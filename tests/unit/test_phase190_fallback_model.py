@@ -9,7 +9,7 @@ from unittest.mock import patch
 import httpx
 import pytest
 
-from hair_platform import llm, llm_usage, model_registry, stage_runner, tool_audit, tool_calling
+from hair_platform import llm, llm_usage, model_registry, stage_runner, tool_calling
 
 
 def _admin(conn):
@@ -126,33 +126,58 @@ def test_tool_loop_retries_only_if_no_tool_ran(backup):
 
 
 def test_crew_stage_reruns_on_backup_unless_a_tool_ran(backup, monkeypatch):
+    """파이프라인 Crew 단계 — 백업 모델은 `crew_runtime.run_crew`가 맡는다(팀·즉석 Crew와 같은 규칙)."""
+    from hair_platform import crew_runtime
+
     _, conn = backup
     monkeypatch.setenv("HAIR_STAGE_RUNTIME", "crewai")
     stage = {"id": 7, "mode": "single", "expected_output": "", "name": "분석"}
     calls = []
 
-    def crew(conn_, agent_ids, descs, actor, **kw):
-        calls.append((kw["provider"], kw["model"]))
+    def crew(conn_, agent_ids, descs, actor, *args, **kw):
+        calls.append((kw.get("provider"), kw.get("model")))
         if len(calls) == 1:
             raise RuntimeError("Crew 실패") from httpx.ConnectError("refused")
         return {"final_output": "ok", "agents": [], "gate_scores": {}, "tcr": 0, "delegations": []}
 
-    with llm_usage.scope(pipeline_run_id=1), tool_audit.stage(7, 1), \
-         patch("hair_platform.crew_runtime.run_crew", side_effect=crew):
+    with patch.object(crew_runtime, "_run_crew_once", side_effect=crew):
         assert stage_runner.run_stage_agents(conn, stage, [1], ["x"], _admin(conn))["final_output"] == "ok"
     assert calls == [(None, None), ("anthropic", "claude-backup")]
 
     calls.clear()
 
-    def crew_tool_then_fail(conn_, agent_ids, descs, actor, **kw):
-        calls.append(kw["provider"])
-        tool_audit.record("메일발송", "메일발송", {}, "보냄", 5, ok=True)
+    def crew_tool_then_fail(conn_, agent_ids, descs, actor, *args, **kw):
+        calls.append(kw.get("provider"))
+        crew_runtime._CREW_TOOLS_STARTED.get().append("send_mail")  # 도구 시작 이벤트가 쌓는 것과 같다
         raise RuntimeError("Crew 실패") from httpx.ConnectError("refused")
 
-    with llm_usage.scope(pipeline_run_id=1), tool_audit.stage(7, 2), \
-         patch("hair_platform.crew_runtime.run_crew", side_effect=crew_tool_then_fail), pytest.raises(RuntimeError):
+    with patch.object(crew_runtime, "_run_crew_once", side_effect=crew_tool_then_fail), pytest.raises(RuntimeError):
         stage_runner.run_stage_agents(conn, stage, [1], ["x"], _admin(conn))
     assert calls == [None]
+
+
+def test_team_crew_runs_on_backup_once(backup):
+    """팀·즉석 Crew(`run_crew` 직접 호출) — 예전엔 백업 모델이 없었다. 백업 모델도 실패하면 그 실패를 올린다."""
+    from hair_platform import crew_runtime
+
+    _, conn = backup
+    calls = []
+
+    def crew(conn_, agent_ids, descs, actor, *args, **kw):
+        calls.append(kw.get("model"))
+        if kw.get("model") != "claude-backup":
+            raise httpx.ReadTimeout("slow")
+        return {"final_output": "팀 결과", "agents": [], "gate_scores": {}, "tcr": 0, "delegations": []}
+
+    with patch.object(crew_runtime, "_run_crew_once", side_effect=crew):
+        out = crew_runtime.run_crew(conn, [1, 2], ["a", "b"], _admin(conn), process="sequential", provider="ollama", model="big-35b")
+    assert out["final_output"] == "팀 결과" and calls == ["big-35b", "claude-backup"]
+
+    with patch.object(crew_runtime, "_run_crew_once", side_effect=httpx.ConnectError("all down")), pytest.raises(httpx.ConnectError):
+        crew_runtime.run_crew(conn, [1], ["a"], _admin(conn))
+    with patch.object(crew_runtime, "_run_crew_once", side_effect=ValueError("bad config")) as once, pytest.raises(ValueError):
+        crew_runtime.run_crew(conn, [1], ["a"], _admin(conn))
+    assert once.call_count == 1  # 인프라 오류가 아니면 다시 돌리지 않는다
 
 
 def test_trace_counts_backup_calls(backup):

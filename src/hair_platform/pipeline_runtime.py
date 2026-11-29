@@ -1430,6 +1430,38 @@ def score_stage_output(
     return gate_scores, passed
 
 
+ENGINE_CHOICES = ("graph", "legacy")
+
+
+def default_engine() -> str:
+    """새 실행의 기본 엔진(2026-11-29 — LangGraph로 전환). `HAIR_PIPELINE_ENGINE=legacy`면 예전 엔진(되돌리기용, 한 릴리스 동안)."""
+    import os
+
+    value = (os.environ.get("HAIR_PIPELINE_ENGINE") or "graph").strip().lower()
+    return value if value in ENGINE_CHOICES else "graph"
+
+
+def choose_graph_engine(conn: sqlite3.Connection, template_id: int, requested: bool | None) -> bool:
+    """이 실행을 LangGraph 엔진으로 돌릴지 — 호출자가 정했으면 그대로(설치·템플릿 검사는 호출자 몫), 아니면 기본 엔진.
+    기본값이 LangGraph여도 설치되지 않았거나(`graph` extra) 그 템플릿을 지원하지 않으면 조용히 예전 엔진으로 돈다.
+    두 엔진의 전체 실행 비교(`test_phase195_engine_full_parity`)에서 차이를 없앤 뒤 기본으로 바꿨다."""
+    if requested is not None:
+        return requested
+    if default_engine() != "graph":
+        return False
+    from hair_platform import graph_engine_available
+
+    if not graph_engine_available():
+        return False
+    from hair_platform import execution_graph
+
+    try:
+        execution_graph.validate_template_supported(conn, template_id)
+    except ValueError:
+        return False
+    return True
+
+
 def needs_human_for_gates(gate_scores: dict) -> bool:
     """Gate 결과 때문에 통과해도 사람 결재가 필요한가 — 두 실행 엔진 공통."""
     return bool(

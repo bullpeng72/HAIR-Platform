@@ -925,7 +925,8 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
     return '<details class="card" open><summary>' +
       esc(run.pipeline_template_name || "파이프라인") + " — " +
       esc(PIPELINE_RUN_STATUS_LABEL[run.status] || run.status) +
-      (run.engine === "graph" ? ' <span class="muted" title="LangGraph 실행엔진(신규) — 서버 재시작에도 중단 지점부터 정확히 재개됩니다">⚡신규엔진</span>' : "") +
+      // 기본 엔진은 LangGraph(2026-11-29) — 예전 엔진으로 돈 실행만 표시한다.
+      (run.engine === "legacy" ? ' <span class="muted" title="예전 실행엔진으로 돈 실행 — 서버가 다시 시작되면 진행 중이던 단계부터 다시 합니다">기존 엔진</span>' : "") +
       "</summary>" +
       pipelineBreadcrumbHtml(run) +
       // 실행 중 단계 진행률(2026-11-24, P0-2) — 아래 폴링이 이 블록만 갱신한다.
@@ -952,9 +953,9 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
       // 경우의 에러 메시지를 그대로 보여준다(클라이언트 쪽에
       // 단계 모드 데이터를 새로 안 끌어와도 됨 — 과설계 방지).
       '<label class="muted" style="display:block;margin-top:0.3rem">' +
-      '<input type="checkbox" id="ws-pipeline-use-graph-engine"> ' +
-      '신규 실행엔진(LangGraph) 사용 — 서버 재시작에도 중단 지점부터 ' +
-      '정확히 재개됩니다(모든 단계 모드 지원).</label>' +
+      // 2026-11-29 — 기본이 LangGraph로 바뀌어 체크박스는 "예전 엔진으로 되돌리기"(한 릴리스 동안).
+      '<input type="checkbox" id="ws-pipeline-use-legacy-engine"> ' +
+      '기존 실행엔진으로 실행 — 문제가 있을 때만(기본은 LangGraph: 서버가 다시 시작돼도 중단 지점부터 정확히 이어 갑니다).</label>' +
       '<p class="muted">선택한 파이프라인의 1단계부터 순서대로 진행됩니다 — "사람 승인 필요"로 표시된 단계가 아니면 Gate 기준 통과 시 자동으로 다음 단계로 넘어갑니다.</p>'
     // 사용자 요청(2026-11-17, "Human Agency Scale... 코파일럿... 실행
     // 중단 요청" → "구현 시작") — 진행 중인 실행에 "중단 요청" 버튼을
@@ -1240,12 +1241,11 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
       if (!(await confirmModal(
         "이 파이프라인을 처음부터 끝까지 실행합니다 — 단계마다 실제 LLM API를 호출해 비용이 발생하고, 참여자·재시도가 많을수록 누적 비용이 커질 수 있습니다. 계속할까요?"
       ))) return;
-      const useGraphEngineBox = document.getElementById("ws-pipeline-use-graph-engine");
+      const legacyBox = document.getElementById("ws-pipeline-use-legacy-engine");
       try {
-        await api("POST", "/api/tasks/" + taskId + "/execute-pipeline", {
-          pipeline_template_id: templateId,
-          use_graph_engine: !!(useGraphEngineBox && useGraphEngineBox.checked),
-        });
+        const body = { pipeline_template_id: templateId };
+        if (legacyBox && legacyBox.checked) body.use_graph_engine = false;  // 체크하지 않으면 기본 엔진(LangGraph)
+        await api("POST", "/api/tasks/" + taskId + "/execute-pipeline", body);
         showMsg("global-msg", "파이프라인 실행을 시작했습니다.", "ok");
         renderCollabWorkspace(taskId, containerId);
       } catch (e) { showMsg("global-msg", e.message, "error"); }

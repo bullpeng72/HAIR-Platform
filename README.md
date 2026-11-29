@@ -275,7 +275,7 @@ PyPI에 `hair-platform`으로 배포된다 — `pip install "hair-platform[...]"
 | `korean` | `pip install -e ".[korean]"` | 결과물에서 사전에 없는 한국어 낱말(모델이 지어낸 낱말)을 찾는 참고용 "낱말확인" 배지. 분석기가 메모리 약 360MB·디스크 약 100MB를 쓴다(`HAIR_LEXICON_CHECK=0`으로 끔) | kiwipiepy |
 | `dbconnect` | `pip install -e ".[dbconnect]"` | "사내 DB 조회"로 PostgreSQL·MySQL을 연결할 때(SQLite는 추가 설치 없음) | psycopg[binary], pymysql |
 | `vectordb` | `pip install -e ".[vectordb]"` | 지식 베이스 검색을 벡터 DB(ChromaDB, 서버 없이 `<db>-vectors/` 폴더)로 한다 — 청크 1만 개에서 검색 1회 약 1.7초 → 약 40ms(실측, 결과 동일). crewai를 설치하면 보통 함께 깔린다. 없으면 예전 방식(SQLite 전체 비교)으로 그대로 동작 | chromadb |
-| `graph` | `pip install -e ".[graph]"` | LangGraph 실행엔진(팀 관리에서 "그래프 엔진"을 켤 때 — 체크포인트·사람 승인 중단/재개). 없이 켜면 설치 안내가 뜬다 | langgraph, langgraph-checkpoint-sqlite |
+| `graph` | `pip install -e ".[graph]"` | LangGraph 실행엔진 — 파이프라인 기본 엔진(2026-11-29부터, 체크포인트·사람 승인 중단/재개). 설치하지 않으면 파이프라인은 기존 엔진으로 돌고, 실행 화면·팀 관리에서 직접 켜면 설치 안내가 뜬다 | langgraph, langgraph-checkpoint-sqlite |
 | `dev` | `pip install -e ".[dev]"` | 테스트/린트를 돌릴 때 | pytest, ruff, black(선택 — CI에서는 쓰지 않음: 기존 코드가 black 형식이 아님) |
 | `e2e` | `pip install -e ".[e2e]"` + `python -m playwright install chromium` | 화면 자동 테스트(`tests/e2e`)를 돌릴 때(개발용). 서버에 설치하면 HTML 결과물을 실제 브라우저로 열어 보는 "화면실행" 점검(`browser_execution`)도 켜진다(없으면 그 점검만 미평가) | playwright |
 | `all` | `pip install -e ".[dev,all]"` | 전체 골든셋을 오프라인으로 깨끗하게 통과시킬 때(= `llm`+`crewai`+`mcp`+`documents`+`graph`+`korean`+`vectordb` 전부) | 위 extras 전부(dev 제외) |
@@ -330,7 +330,7 @@ hair check --db-path hair.db   # + 연동 설정에 등록된 비밀 환경변�
 | 서버 운영(작업 프로세스·시간대) | `HAIR_WORKER_MODE` | `embedded`(기본) 또는 `external` — 아래 "작업 프로세스로 실행 유지" 참고 |
 | | `HAIR_TIMEZONE` | 캘린더 일정을 보여 줄 시간대(IANA 이름, 예: `Asia/Seoul`, 비우면 서버 PC 시간대) |
 | | `HAIR_TLS_CA_FILE` | 사내 인증서(사내 CA·자체 서명) 파일 경로. 메일 수신함(IMAP)·메일 알림(SMTP)은 서버 인증서를 검증한다(2026-11-26부터 — 예전엔 검증하지 않았다). 사내 메일 서버 연결이 "인증서를 확인할 수 없습니다"로 실패할 때만 지정 |
-| 고급 옵션(기본값 권장) | 아래 표의 `HAIR_STAGE_RUNTIME`~`HAIR_ALLOW_LOCAL_CODE_RUN` 14개 | `hair init`은 "고급 옵션을 설정하시겠습니까?"에 y일 때만 묻는다. `hair check`는 값이 정해진 범위(선택지·0/1·숫자) 밖이면 경고 |
+| 고급 옵션(기본값 권장) | 아래 표의 `HAIR_PIPELINE_ENGINE`~`HAIR_ALLOW_LOCAL_CODE_RUN` 15개 | `hair init`은 "고급 옵션을 설정하시겠습니까?"에 y일 때만 묻는다. `hair check`는 값이 정해진 범위(선택지·0/1·숫자) 밖이면 경고 |
 
 #### 작업 프로세스로 실행 유지 — `HAIR_WORKER_MODE`
 
@@ -381,6 +381,7 @@ hair check --db-path hair.db      # 작업 프로세스가 떠 있는지까지 �
 | `HAIR_BACKUP_DIR` | (비어 있음 = DB 파일 옆 `backups/`) | 백업 저장 폴더 — `hair backup`·자동 백업·`hair reset-data` 전 백업이 여기에 `.tar.gz`로 쌓인다. 디스크 고장에 대비해 다른 디스크·NAS를 권장 |
 | `HAIR_BACKUP_KEEP` | `7` | `hair serve`가 하루 한 번 뜨는 자동 백업을 최근 몇 개 남길지. `0`이면 자동 백업 끔(수동 `hair backup`은 그대로) |
 | `HAIR_ALLOW_LOCAL_CODE_RUN` | `0`(끔) | `1`이면 Docker 샌드박스 대신 로컬에서 코드 테스트(Python·JavaScript)를 실행하고, 브라우저 샌드박스를 켤 수 없는 환경에서도 화면실행 점검을 돌림(Docker가 없는 개발 환경용 — 격리가 없어지므로 운영에는 권장하지 않음) |
+| `HAIR_PIPELINE_ENGINE` | `graph` | 파이프라인 실행 엔진. `graph`(LangGraph)는 단계마다 체크포인트를 남겨 서버가 다시 시작돼도 중단 지점부터 정확히 이어 간다. `legacy`는 예전 엔진(되돌리기용 — 한 릴리스 동안 유지). 두 엔진의 전체 실행 기록은 같다(`test_phase195_engine_full_parity`). LangGraph가 설치되지 않았거나(`graph` extra) 지원하지 않는 템플릿이면 `graph`여도 예전 엔진으로 돈다. 실행 화면의 "기존 실행엔진으로 실행"으로 한 번만 예전 엔진을 고를 수도 있다 |
 | `HAIR_STAGE_RUNTIME` | `direct` | 파이프라인 단일·순차 릴레이 단계의 Agent 실행 방식. `direct`는 대화와 같은 직접 호출(실측: 품질·판정 동일, 영업 메일 −18% 시간·−29% 호출), `crewai`는 예전 CrewAI 방식. 병행 위임 단계·팀 멘션·Crew 빌더는 늘 CrewAI |
 | `HAIR_STAGE_STALL_SECONDS` | `2700`(45분) | 파이프라인 단계가 이 시간 동안 진행 표시·작성 중 미리보기 없이 멈추면 정리하고(모든 스레드 스택을 활동 기록에 남김) "이어서 실행"할 수 있게 함. `0`이면 끔 |
 | `HAIR_VECTOR_BACKEND` | `chroma` | 지식 베이스 검색 엔진. `sqlite`면 예전 방식(SQLite의 임베딩 전체와 비교 — 정확하지만 청크가 많으면 느림). chromadb가 없거나 메모리 DB면 자동으로 `sqlite` |
@@ -707,7 +708,7 @@ src/hair_platform/
   reference_pipeline_seeds.py # 레퍼런스 Agent 39종 + Skill/Tool Pool + 파이프라인 템플릿 8종(소프트웨어 개발/사업·기획/제안서 작성/실적 보고 + domain_packs.py의 재무·영업·법무·인사) 기본 시드
   agent_optimizer.py # Agent별 LLM provider/model/tuning_config 최적화 추천(규칙 기반 + 선택적 LLM 보정, admin)
   id_scheme.py       # Agent/Tool/Skill 표시용 코드 체계(`AGT-REF-001` 등, 종류 구분용) — 정수 PK는 그대로, `code`만 별도 배정
-  execution_graph.py # LangGraph 기반 에이전틱 실행엔진(팀별 선택) — 체크포인트·사람 승인 중단·재개
+  execution_graph.py # LangGraph 기반 에이전틱 실행엔진(파이프라인 기본, `HAIR_PIPELINE_ENGINE`) — 체크포인트·사람 승인 중단·재개
   skill_catalog.py   # 기본 스킬 가이드(정본) + 신규 스킬 시드 + 한 번만 적용하는 Agent-스킬 연결
   skill_markdown.py  # 스킬 구조화 필드 ↔ 마크다운 import/export
   skill_prompting.py # 스킬 그라운딩 프롬프트 조립(관련 스킬 상세·활용 원칙·품질 기준·도구 안내·결과물 언어)

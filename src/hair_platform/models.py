@@ -849,7 +849,8 @@ class PipelineExecuteRequest(BaseModel):
     # `False`(기존 `pipeline_runtime.py` 엔진, 전부 무변화) — 이 엔진은
     # 아직 `single`/`sequential_relay`만 지원해(`parallel_delegated`
     # 템플릿이면 즉시 400) 모든 템플릿에 안전하게 켤 수 있는 건 아니다.
-    use_graph_engine: bool = False
+    # 2026-11-29 — 생략(None)하면 플랫폼 기본 엔진(LangGraph, `HAIR_PIPELINE_ENGINE`)을 쓴다. False면 예전 엔진(되돌리기용).
+    use_graph_engine: bool | None = None
 
 
 class KnowledgeSubmissionCreate(BaseModel):

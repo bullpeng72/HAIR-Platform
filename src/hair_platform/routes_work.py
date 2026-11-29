@@ -1548,6 +1548,8 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             # 상태로 고아가 됐다.
             if not graph_engine_available():
                 raise HTTPException(status_code=400, detail=GRAPH_ENGINE_INSTALL_HINT)
+        # 엔진 고르기(2026-11-29) — 명시하지 않으면 기본 엔진(LangGraph, 설치 안 됐거나 지원하지 않는 템플릿이면 예전 엔진).
+        use_graph = pipeline_runtime.choose_graph_engine(conn, payload.pipeline_template_id, payload.use_graph_engine)
         try:
             run_id = pipeline_runtime.start_pipeline_run(
                 conn, user["id"], payload.pipeline_template_id, task_id
@@ -1562,7 +1564,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                 "pipeline_template_has_no_stages": "단계가 없는 파이프라인 템플릿입니다",
             }.get(str(exc), str(exc))
             raise HTTPException(status_code=400, detail=detail) from None
-        if payload.use_graph_engine:
+        if use_graph:
             # 사용자 요청(2026-11-18, "다음 개선 진행해줘") — LangGraph
             # 실행엔진은 아직 `single`/`sequential_relay`만 지원한다.
             # `start_pipeline_run()`이 이미 run 행을 만들어버린 뒤라

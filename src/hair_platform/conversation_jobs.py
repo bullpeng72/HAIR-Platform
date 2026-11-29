@@ -487,7 +487,9 @@ def run_team_mention_job(
             actor_id,
             # 그래프 엔진 의존성(`graph` extra)이 없는 설치본이면 기존 엔진으로 돈다(2026-11-23) —
             # 다른 환경에서 켜 둔 팀 설정이 남아 있어도 백그라운드에서 ImportError로 죽지 않게.
-            use_graph_engine=bool(team_row["use_graph_engine"]) and _graph_engine_available(),
+            # 기본 엔진(2026-11-29 — LangGraph): 팀에서 켜 두지 않았어도 기본 엔진을 따른다(못 쓰면 예전 엔진).
+            use_graph_engine=(bool(team_row["use_graph_engine"]) and _graph_engine_available())
+            or pipeline_runtime.choose_graph_engine(conn, team_row["pipeline_template_id"], None),
         )
         return
     try:

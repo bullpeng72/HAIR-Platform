@@ -43,6 +43,8 @@ MCPServerAdapter` 클래스 자체)로만 검증할 수 있다.
 
 from __future__ import annotations
 
+import contextvars
+import inspect
 import json
 import logging
 import os
@@ -657,8 +659,36 @@ _CONTENT_TYPE_INSTRUCTIONS = {
 }
 
 
+# 이 Crew 실행에서 시작된 도구 수(2026-11-29, 백업 모델) — 도구가 하나라도 시작됐으면 백업 모델로 다시 돌리지 않는다.
+_CREW_TOOLS_STARTED: contextvars.ContextVar[list | None] = contextvars.ContextVar("crew_tools_started", default=None)
+
+
+def run_crew(conn: sqlite3.Connection, agent_ids: list[int], task_descriptions: list[str], actor_id: int,
+             *args: Any, **kwargs: Any) -> dict:
+    """Crew 실행 — 모델 서버 접속 실패·서버 오류로 끝나면, 도구가 아직 하나도 시작되지 않았을 때만 admin이 정한 백업 모델로
+    한 번 다시 돌린다(2026-11-29, Phase C 확장 — 팀·즉석 Crew·파이프라인 Crew 단계 모두. 예전엔 파이프라인 단계만
+    `stage_runner`에서 다시 돌렸다). 인자는 `_run_crew_once`와 같다."""
+    # 위치 인자로 넘긴 설정도 이름으로 맞춘다 — 백업 모델로 다시 돌 때 provider·model만 바꾼다.
+    options = dict(_RUN_CREW_SIGNATURE.bind(conn, agent_ids, task_descriptions, actor_id, *args, **kwargs).arguments)
+    for key in ("conn", "agent_ids", "task_descriptions", "actor_id"):
+        options.pop(key, None)
+    provider, model = options.get("provider"), options.get("model")
+    started: list[str] = []
+    token = _CREW_TOOLS_STARTED.set(started)
+    try:
+        return _run_crew_once(conn, agent_ids, task_descriptions, actor_id, **options)
+    except Exception as exc:
+        target = None if started else llm.fallback_for(provider, model, exc)
+        if target is None:
+            raise
+        with llm.using_fallback(provider, model, exc):
+            return _run_crew_once(conn, agent_ids, task_descriptions, actor_id, **{**options, "provider": target[0], "model": target[1]})
+    finally:
+        _CREW_TOOLS_STARTED.reset(token)
+
+
 @knowledge_access.viewer_from_actor  # 지식 검색 공개 범위를 요청자 기준으로(2026-11-25, P1-5)
-def run_crew(
+def _run_crew_once(
     conn: sqlite3.Connection,
     agent_ids: list[int],
     task_descriptions: list[str],
@@ -1276,7 +1306,11 @@ def run_crew(
         def _on_tool_error(source, event) -> None:
             _record_tool(source, event, False, f"도구 실행 중 오류가 발생했습니다: {event.error}")
 
+        _tools_started = _CREW_TOOLS_STARTED.get()  # 다른 스레드에서 불려도 같은 목록에 쌓는다
+
         def _on_tool_started(source, event) -> None:
+            if not _looks_like_delegation(event.tool_name) and _tools_started is not None:
+                _tools_started.append(event.tool_name)
             if not _looks_like_delegation(event.tool_name):
                 label = _progress.TOOL_LABELS.get(event.tool_name, event.tool_name)
                 _say(f"{event.agent_role or 'Agent'} — 도구 '{label}' 실행 중")
@@ -1484,6 +1518,10 @@ def run_crew(
         # Crew 메모리(2026-11-29, Phase C) — 쓴 임베더와 이번 실행의 저장 결과. 메모리를 끈 실행은 None.
         "memory": None if not memory else {"embedder": memory_note, **memory_saves},
     }
+
+
+# 실제 실행 함수의 인자 모양(모듈을 읽을 때 한 번 — 테스트가 `_run_crew_once`를 바꿔 끼워도 같은 모양으로 맞춘다)
+_RUN_CREW_SIGNATURE = inspect.signature(_run_crew_once)
 
 
 def run_crew_for_team(

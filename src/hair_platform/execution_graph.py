@@ -123,6 +123,8 @@ class PipelineGraphState(TypedDict):
     # 재시도를 막아야 하는지) — 둘 다 라우팅 결정에 쓰여 TypedDict에
     # 선언해야 한다(위 교훈 참고).
     cancelled: bool | None
+    # 반려된 단계가 시도 한도를 다 써서 실행을 끝냈는지(2026-11-29, 두 엔진 비교에서 발견 — 라우팅에 쓰여 선언한다).
+    rejected_final: bool | None
     budget_exceeded: bool | None
 
 
@@ -298,7 +300,9 @@ def _node_run_stage(state: PipelineGraphState, config) -> dict:
     if passed and not needs_human_on_pass:
         row_status = "passed"
     elif passed and needs_human_on_pass:
-        row_status = "running"  # 아래에서 승인 대기로 바뀜
+        # 기존 엔진과 같이 '통과'로 남긴다(2026-11-29, 두 엔진 전체 비교에서 발견 — 예전엔 'running'으로 남아 결재를 기다리는
+        # 동안 진행 카드에 "진행 중"으로 보였다). 결재 대기는 실행 상태(paused_for_approval)와 결재 건으로 나타난다.
+        row_status = "passed"
     elif attempt < stage["max_retry"]:
         row_status = "failed_retrying"
     else:
@@ -406,7 +410,7 @@ def _node_run_stage(state: PipelineGraphState, config) -> dict:
             },
         )
         conn.commit()
-    elif row_status == "running":
+    elif passed and needs_human_on_pass:
         approvals.create_approval_chain(
             conn, state["actor_id"], "pipeline_run_stage", stage_row_id
         )
@@ -528,17 +532,24 @@ def _node_human_approval(state: PipelineGraphState, config) -> dict:
     )
     status = "approved" if decision.get("decision") == "approve" else "rejected"
     run_stage_row = conn.execute(
-        "SELECT id, deliverable_id FROM pipeline_run_stages WHERE pipeline_run_id = ? "
+        "SELECT id, deliverable_id, stage_id, attempt FROM pipeline_run_stages WHERE pipeline_run_id = ? "
         "ORDER BY id DESC LIMIT 1",
         (state["run_id"],),
     ).fetchone()
+    reason = decision.get("reason")
+    # 반려 사유를 단계 기록에도 남긴다(기존 엔진과 같다 — 결재 도우미의 "최근 반려 사유"·배운 점이 이 값을 읽는다).
     conn.execute(
-        "UPDATE pipeline_run_stages SET status = ? WHERE id = ?",
-        (status, run_stage_row["id"]),
+        "UPDATE pipeline_run_stages SET status = ?, decision_reason = ? WHERE id = ?",
+        (status, reason if status == "rejected" else None, run_stage_row["id"]),
     )
-    conn.execute(
-        "UPDATE pipeline_runs SET status = 'running' WHERE id = ?", (state["run_id"],)
-    )
+    # 반려인데 이 단계의 시도 한도를 다 썼으면 실행을 실패로 끝낸다(기존 엔진과 같다 — 예전 그래프 엔진은 한도 없이 다시 돌았다).
+    rejected_final = status == "rejected" and run_stage_row["attempt"] >= (state.get("stage_max_retry") or 0)
+    if rejected_final:
+        conn.execute("UPDATE pipeline_runs SET status = 'failed', finished_at = datetime('now') WHERE id = ?", (state["run_id"],))
+    else:
+        conn.execute(
+            "UPDATE pipeline_runs SET status = 'running' WHERE id = ?", (state["run_id"],)
+        )
     if status == "approved" and run_stage_row["deliverable_id"] is not None:
         # 읽기 쪽 호환성(`pipeline_runtime.resolve_stage_decision()`와
         # 동일) — 사람 승인까지 끝난 단계인데 deliverable 자체가
@@ -549,17 +560,27 @@ def _node_human_approval(state: PipelineGraphState, config) -> dict:
         )
     conn.commit()
     if status == "approved":
-        return {"passed": True, "retry_feedback": ""}
-    reason = decision.get("reason") or "(구체적 사유 입력 없음)"
+        return {"passed": True, "retry_feedback": "", "rejected_final": False}
+    if rejected_final:
+        return {"passed": False, "rejected_final": True}
+    # 같은 단계를 다음 시도로 바로 다시 돈다 — 예전엔 Gate 재시도 노드(`prepare_retry`)를 거쳐 시도 번호가 한 번 더 올라가고
+    # (1차 반려 → 3차), 사람 반려 사유가 Gate 요약으로 덮여 다시 쓰는 Agent에게 전달되지 않았다(2026-11-29 두 엔진 비교에서 발견).
+    # 문구는 기존 엔진(`_execute_stage_attempt`)과 같다.
+    attempt = run_stage_row["attempt"]
+    feedback = (f"\n\n[이전 시도({attempt}차) 사람 반려 사유] {reason} 이를 구체적으로 반영해 다시 작성하세요." if reason else
+                f"\n\n[이전 시도({attempt}차)] 사람이 반려했습니다(구체적 사유 입력 없음) — 내용을 다시 점검해 더 신중하게 작성하세요.")
     return {
         "passed": False,
-        "attempt": state["attempt"] + 1,
-        "retry_feedback": f"\n\n[사람 반려 사유] {reason} 이를 반영해 다시 작성하세요.",
+        "rejected_final": False,
+        "attempt": _next_attempt(conn, state["run_id"], run_stage_row["stage_id"]),
+        "retry_feedback": feedback,
     }
 
 
-def _route_after_approval(state: PipelineGraphState) -> Literal["advance", "retry"]:
-    return "advance" if state["passed"] else "retry"
+def _route_after_approval(state: PipelineGraphState) -> str:
+    if state["passed"]:
+        return "advance"
+    return END if state.get("rejected_final") else "rerun"
 
 
 def _node_advance(state: PipelineGraphState, config) -> dict:
@@ -632,7 +653,7 @@ def build_graph():
     builder.add_conditional_edges(
         "human_approval",
         _route_after_approval,
-        {"advance": "advance", "retry": "prepare_retry"},
+        {"advance": "advance", "rerun": "run_stage", END: END},
     )
     builder.add_conditional_edges(
         "advance", _route_after_advance, {"run_stage": "run_stage", END: END}
@@ -663,6 +684,7 @@ def _build_initial_state(
         "stage_name": None,
         "cancelled": None,
         "budget_exceeded": None,
+        "rejected_final": None,
     }
 
 
@@ -703,7 +725,24 @@ def run_pipeline_graph(
 # "updates")`로 바꾸면 노드별 업데이트가 그때그때 나오므로, "run_stage"
 # /"advance" 청크가 보일 때마다 콜백을 부른다(`__interrupt__` 청크도
 # 그대로 나온다 — 실측 확인, `tests/unit/test_execution_graph.py`).
-_PER_STAGE_STEP_KEYS = {"run_stage", "advance"}
+# `__interrupt__`(2026-11-29, 기본 엔진 전환 때 발견) — 사람 승인에서 멈추면 승인 노드가 끝나지 않고 이 키만 온다. 예전엔 이때
+# 콜백이 없어 대화에 "진행 중"으로 남고 결재자 초대·@멘션도 없었다(기존 엔진은 승인 대기 상태로 한 번 더 알린다).
+_PER_STAGE_STEP_KEYS = {"run_stage", "advance", "__interrupt__"}
+
+
+def _notify_step(step: dict) -> bool:
+    """이 스트림 업데이트에서 대화에 진행 상황을 알릴지 — 단계가 곧 사람 승인으로 멈출 때의 `run_stage`는 건너뛴다(바로 뒤
+    `__interrupt__`가 승인 대기 상태로 한 번 알린다 — 기존 엔진처럼 한 번만)."""
+    if not (_PER_STAGE_STEP_KEYS & set(step.keys())):
+        return False
+    upd = step.get("run_stage")
+    if isinstance(upd, dict) and "__interrupt__" not in step:
+        to_approval = (upd.get("passed") and upd.get("needs_human")) or (
+            not upd.get("passed") and not upd.get("cancelled")
+            and ((upd.get("attempt") or 0) >= (upd.get("stage_max_retry") or 0) or upd.get("budget_exceeded")))
+        if to_approval:
+            return False
+    return True
 
 
 def run_pipeline_graph_with_callback(
@@ -726,7 +765,7 @@ def run_pipeline_graph_with_callback(
     graph = build_graph().compile(checkpointer=checkpointer)
     config = _run_config(conn, run_id)
     for step in graph.stream(initial_state, config=config, stream_mode="updates"):
-        if on_stage_resolved is not None and _PER_STAGE_STEP_KEYS & set(step.keys()):
+        if on_stage_resolved is not None and _notify_step(step):
             on_stage_resolved()
     _cleanup_checkpoint_if_terminal(conn, run_id, checkpointer)
 
@@ -761,7 +800,7 @@ def resume_pipeline_graph_with_callback(
     config = _run_config(conn, run_id)
     resume_value = Command(resume=decision) if decision is not None else None
     for step in graph.stream(resume_value, config=config, stream_mode="updates"):
-        if on_stage_resolved is not None and _PER_STAGE_STEP_KEYS & set(step.keys()):
+        if on_stage_resolved is not None and _notify_step(step):
             on_stage_resolved()
     _cleanup_checkpoint_if_terminal(conn, run_id, checkpointer)
 
