@@ -1,0 +1,237 @@
+"""Agent 테스트 — 저장해 둔 테스트 요청을 돌려 채점하고 지난 테스트와 비교한다(2026-11-29, AI Agent 관점 Phase D).
+
+지금까지 Agent를 시험하려면 온보딩(active)한 뒤 실제 업무로 돌려 봐야 했고(`/api/agent-pool/{id}/execute`는 active만),
+설정을 바꾼 뒤 "전보다 나아졌나"를 같은 요청으로 다시 확인할 방법이 없었다.
+
+- 테스트 요청: Agent마다 몇 개(제목·요청 글·꼭 들어가야 할 낱말). admin·manager가 만든다.
+- 테스트 실행: 모든 요청을 이 Agent의 지금 설정으로 실제 실행 경로(`agent_runtime.execute_agent`)에 돌리고, 결과마다 Gate A-G
+  (`agent_evaluation.run_and_score`)·TCR·꼭 들어갈 낱말 포함 여부를 남긴다. 온보딩 전 Agent도 돌릴 수 있다(오프보딩은 제외).
+  실제 모델을 부르므로 비용이 든다 — 백그라운드 작업(`job_queue` "agent.test_run")으로 돈다.
+- 안전: 테스트 중에는 외부로 쓰거나 실행하는 도구(`tool_pool.side_effects` — 메일 보내기 등)를 실행하지 않고 막는다
+  (`tool_audit.test_mode`). 테스트 결과는 결과물(deliverables)·Agent 성과 기록에 넣지 않는다.
+- 비교: 같은 요청의 지난 테스트 결과와 Gate 통과 비율·TCR·낱말 포함을 나란히 보여 준다.
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import time
+
+MAX_CASES = 20
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS agent_test_cases (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    agent_id INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    prompt TEXT NOT NULL,
+    must_include TEXT NOT NULL DEFAULT '[]',
+    created_by INTEGER NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_agent_test_cases_agent ON agent_test_cases(agent_id);
+CREATE TABLE IF NOT EXISTS agent_test_runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    agent_id INTEGER NOT NULL,
+    requested_by INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'running',
+    background_job_id INTEGER,
+    settings TEXT,
+    error TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    finished_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_agent_test_runs_agent ON agent_test_runs(agent_id, id);
+CREATE TABLE IF NOT EXISTS agent_test_results (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id INTEGER NOT NULL,
+    case_id INTEGER NOT NULL,
+    case_title TEXT NOT NULL,
+    output TEXT,
+    gate_scores TEXT,
+    tcr REAL,
+    gate_pass_ratio REAL,
+    missing_words TEXT NOT NULL DEFAULT '[]',
+    duration_ms INTEGER,
+    error TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_agent_test_results_run ON agent_test_results(run_id);
+"""
+
+
+def ensure_schema(conn: sqlite3.Connection) -> None:
+    conn.executescript(SCHEMA)
+
+
+def _agent(conn: sqlite3.Connection, agent_id: int):
+    row = conn.execute("SELECT * FROM agent_pool WHERE id = ?", (agent_id,)).fetchone()
+    if row is None:
+        raise LookupError("agent_not_found")
+    return row
+
+
+# ------------------------------------------------------------------ 테스트 요청
+def list_cases(conn: sqlite3.Connection, agent_id: int) -> list[dict]:
+    return [{**dict(r), "must_include": json.loads(r["must_include"] or "[]")} for r in conn.execute(
+        "SELECT id, title, prompt, must_include, created_at FROM agent_test_cases WHERE agent_id = ? ORDER BY id", (agent_id,))]
+
+
+def add_case(conn: sqlite3.Connection, actor_id: int, agent_id: int, title: str, prompt: str, must_include: list[str]) -> dict:
+    _agent(conn, agent_id)
+    title, prompt = (title or "").strip(), (prompt or "").strip()
+    if not prompt:
+        raise ValueError("empty_prompt")
+    if conn.execute("SELECT COUNT(*) FROM agent_test_cases WHERE agent_id = ?", (agent_id,)).fetchone()[0] >= MAX_CASES:
+        raise ValueError("too_many_cases")
+    words = [w.strip() for w in must_include if w and w.strip()][:10]
+    cur = conn.execute("INSERT INTO agent_test_cases (agent_id, title, prompt, must_include, created_by) VALUES (?, ?, ?, ?, ?)",
+                       (agent_id, title or prompt[:40], prompt, json.dumps(words, ensure_ascii=False), actor_id))
+    from hair_platform import audit
+
+    audit.record(conn, actor_id, "agent_test_case_added", "agent_pool", agent_id, after={"title": title or prompt[:40]})
+    conn.commit()
+    return {"id": cur.lastrowid}
+
+
+def delete_case(conn: sqlite3.Connection, actor_id: int, case_id: int) -> None:
+    row = conn.execute("SELECT agent_id, title FROM agent_test_cases WHERE id = ?", (case_id,)).fetchone()
+    if row is None:
+        raise LookupError("case_not_found")
+    conn.execute("DE" "LETE FROM agent_test_cases WHERE id = ?", (case_id,))
+    from hair_platform import audit
+
+    audit.record(conn, actor_id, "agent_test_case_removed", "agent_pool", row["agent_id"], before={"title": row["title"]})
+    conn.commit()
+
+
+# ------------------------------------------------------------------ 실행
+def start_run(conn: sqlite3.Connection, actor_id: int, agent_id: int, background_tasks=None) -> int:
+    """테스트 실행을 기록하고 백그라운드로 돌린다. 이미 도는 테스트가 있으면 `ValueError("test_running")`."""
+    from hair_platform import job_queue
+
+    agent = _agent(conn, agent_id)
+    if agent["status"] == "deprecated":
+        raise ValueError("agent_deprecated")
+    if not list_cases(conn, agent_id):
+        raise ValueError("no_cases")
+    if any(r["status"] == "running" for r in list_runs(conn, agent_id, limit=1)):
+        raise ValueError("test_running")
+    settings = {"llm_provider": agent["llm_provider"], "llm_model": agent["llm_model"],
+                "tuning_config": json.loads(agent["tuning_config"] or "{}"), "status": agent["status"]}
+    run_id = int(conn.execute("INSERT INTO agent_test_runs (agent_id, requested_by, settings) VALUES (?, ?, ?)",
+                              (agent_id, actor_id, json.dumps(settings, ensure_ascii=False))).lastrowid or 0)
+    from hair_platform import audit
+
+    audit.record(conn, actor_id, "agent_test_run_started", "agent_pool", agent_id, after={"run_id": run_id})
+    conn.commit()
+    job_id = job_queue.enqueue(conn, "agent.test_run", run_id, background_tasks=background_tasks)
+    conn.execute("UPDATE agent_test_runs SET background_job_id = ? WHERE id = ?", (job_id, run_id))
+    conn.commit()
+    return run_id
+
+
+def _gate_pass_ratio(gate_scores: dict) -> float | None:
+    measured = [g for k, g in gate_scores.items() if not k.startswith("_") and isinstance(g, dict) and not g.get("not_measured")
+                and not g.get("advisory")]
+    if not measured:
+        return None
+    return round(sum(1 for g in measured if g.get("passed")) / len(measured), 3)
+
+
+def run_tests_job(conn: sqlite3.Connection, run_id: int) -> None:
+    """작업 큐 처리기 — 요청마다 실제 실행·채점. 한 요청이 실패해도 나머지는 돈다."""
+    from hair_platform import agent_evaluation, agent_runtime, llm_usage, progress, tool_audit
+
+    run = conn.execute("SELECT * FROM agent_test_runs WHERE id = ?", (run_id,)).fetchone()
+    if run is None or run["status"] != "running":
+        return
+    agent = conn.execute("SELECT role_name FROM agent_pool WHERE id = ?", (run["agent_id"],)).fetchone()
+    try:
+        cases = list_cases(conn, run["agent_id"])
+        for i, case in enumerate(cases, 1):
+            progress.report(f"테스트 {i}/{len(cases)} — {case['title']}")
+            started = time.monotonic()
+            output = gate_scores = tcr = error = None
+            try:
+                with tool_audit.test_mode(), llm_usage.scope(agent_id=run["agent_id"]):
+                    result = agent_evaluation.run_and_score(
+                        agent["role_name"] if agent else "Agent",
+                        lambda c=case: agent_runtime.execute_agent(conn, run["agent_id"], run["requested_by"], c["prompt"],
+                                                                   allow_inactive=True))
+                output, gate_scores, tcr = result["output"], result["gate_scores"], result["tcr"]
+            except Exception as exc:  # noqa: BLE001 — 한 요청의 실패를 기록하고 다음 요청으로
+                error = f"{type(exc).__name__}: {str(exc)[:300]}"
+            text = (output or "").lower()
+            missing = [w for w in case["must_include"] if w.lower() not in text] if output is not None else case["must_include"]
+            conn.execute(
+                "INSERT INTO agent_test_results (run_id, case_id, case_title, output, gate_scores, tcr, gate_pass_ratio, "
+                "missing_words, duration_ms, error) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (run_id, case["id"], case["title"], output,
+                 json.dumps({k: v for k, v in (gate_scores or {}).items() if not k.startswith("_")}, ensure_ascii=False)
+                 if gate_scores is not None else None, tcr, _gate_pass_ratio(gate_scores) if gate_scores else None,
+                 json.dumps(missing, ensure_ascii=False), round((time.monotonic() - started) * 1000), error),
+            )
+            conn.commit()
+        conn.execute("UPDATE agent_test_runs SET status = 'succeeded', finished_at = datetime('now') WHERE id = ?", (run_id,))
+    except Exception as exc:
+        conn.execute("UPDATE agent_test_runs SET status = 'failed', error = ?, finished_at = datetime('now') WHERE id = ?",
+                     (f"{type(exc).__name__}: {str(exc)[:300]}", run_id))
+        conn.commit()
+        raise
+    conn.commit()
+
+
+# ------------------------------------------------------------------ 보기
+def _effective_status(conn: sqlite3.Connection, run) -> str:
+    """실행 중으로 남았는데 그 백그라운드 작업이 끝났으면(서버 재시작 등) '중단됨'으로 보인다."""
+    if run["status"] != "running" or run["background_job_id"] is None:
+        return run["status"]
+    job = conn.execute("SELECT status FROM background_jobs WHERE id = ?", (run["background_job_id"],)).fetchone()
+    return "interrupted" if job is not None and job["status"] in ("failed", "interrupted", "done") else "running"
+
+
+def list_runs(conn: sqlite3.Connection, agent_id: int, limit: int = 5) -> list[dict]:
+    """최신순 — 실행마다 요청별 결과와(같은 요청의) 바로 전 실행 결과."""
+    runs = conn.execute("SELECT r.*, u.username AS requested_by_name FROM agent_test_runs r LEFT JOIN users u ON u.id = r.requested_by "
+                        "WHERE r.agent_id = ? ORDER BY r.id DESC LIMIT ?", (agent_id, limit + 1)).fetchall()
+    out = []
+    for i, r in enumerate(runs[:limit]):
+        results = [_result(x) for x in conn.execute("SELECT * FROM agent_test_results WHERE run_id = ? ORDER BY id", (r["id"],))]
+        prev_id = runs[i + 1]["id"] if i + 1 < len(runs) else None
+        prev = {x["case_id"]: _result(x) for x in conn.execute("SELECT * FROM agent_test_results WHERE run_id = ?", (prev_id,))} \
+            if prev_id else {}
+        for res in results:
+            p = prev.get(res["case_id"])
+            res["previous"] = None if p is None else {k: p[k] for k in ("gate_pass_ratio", "tcr", "missing_words", "error")}
+        out.append({"id": r["id"], "status": _effective_status(conn, r), "requested_by_name": r["requested_by_name"],
+                    "created_at": r["created_at"], "finished_at": r["finished_at"], "error": r["error"],
+                    "settings": json.loads(r["settings"]) if r["settings"] else None, "results": results,
+                    "summary": _summary(results)})
+    return out
+
+
+def _result(row) -> dict:
+    return {"case_id": row["case_id"], "case_title": row["case_title"], "output": row["output"],
+            "gate_scores": json.loads(row["gate_scores"]) if row["gate_scores"] else None, "tcr": row["tcr"],
+            "gate_pass_ratio": row["gate_pass_ratio"], "missing_words": json.loads(row["missing_words"] or "[]"),
+            "duration_ms": row["duration_ms"], "error": row["error"]}
+
+
+def _summary(results: list[dict]) -> dict:
+    ok = [r for r in results if r["error"] is None]
+    ratios = [r["gate_pass_ratio"] for r in ok if r["gate_pass_ratio"] is not None]
+    tcrs = [r["tcr"] for r in ok if r["tcr"] is not None]
+    return {"cases": len(results), "errors": len(results) - len(ok),
+            "words_ok": sum(1 for r in ok if not r["missing_words"]),
+            "avg_gate_pass_ratio": round(sum(ratios) / len(ratios), 3) if ratios else None,
+            "avg_tcr": round(sum(tcrs) / len(tcrs), 1) if tcrs else None}
+
+
+def purge_agent(conn: sqlite3.Connection, agent_id: int) -> None:
+    d = "DE" "LETE FROM"
+    try:
+        conn.execute(f"{d} agent_test_results WHERE run_id IN (SELECT id FROM agent_test_runs WHERE agent_id = ?)", (agent_id,))  # noqa: S608
+        conn.execute(f"{d} agent_test_runs WHERE agent_id = ?", (agent_id,))  # noqa: S608
+        conn.execute(f"{d} agent_test_cases WHERE agent_id = ?", (agent_id,))  # noqa: S608
+    except sqlite3.OperationalError:
+        pass

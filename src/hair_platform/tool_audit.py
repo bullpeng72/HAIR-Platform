@@ -25,6 +25,7 @@ from typing import Any
 
 PREVIEW_CHARS = 600
 _STAGE: contextvars.ContextVar[dict | None] = contextvars.ContextVar("tool_audit_stage", default=None)
+_TEST_MODE: contextvars.ContextVar[bool] = contextvars.ContextVar("tool_audit_test_mode", default=False)
 # 도구가 실패했을 때 `run_tool`이 돌려주는 문구의 앞부분 — 성공/실패 구분용.
 FAILURE_PREFIXES = ("알 수 없는 도구입니다", "도구 실행 중 오류가 발생했습니다")
 
@@ -50,6 +51,24 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
 
 
 @contextlib.contextmanager
+def test_mode() -> Iterator[None]:
+    """Agent 테스트(2026-11-29, `agent_tests`) — 이 문맥 안에서는 외부로 쓰거나 실행하는 도구를 실행하지 않고 막는다."""
+    token = _TEST_MODE.set(True)
+    try:
+        yield
+    finally:
+        _TEST_MODE.reset(token)
+
+
+def in_test_mode() -> bool:
+    return _TEST_MODE.get()
+
+
+TEST_BLOCKED_MESSAGE = ("[테스트 실행 — '{label}'은(는) 외부로 쓰거나 실행하는 도구라 테스트에서는 실행하지 않았습니다. "
+                        "실제로 실행했다고 가정하지 말고, 무엇을 실행했을지 결과물에 적으세요]")
+
+
+@contextlib.contextmanager
 def stage(stage_id: int, attempt: int | None) -> Iterator[None]:
     token = _STAGE.set({"stage_id": stage_id, "attempt": attempt})
     try:
@@ -70,7 +89,29 @@ def capture() -> dict:
     from hair_platform import knowledge_access, llm_usage, progress
 
     return {"scope": dict(llm_usage._SCOPE.get()), "stage": dict(_STAGE.get() or {}),
-            "job": progress.current_job() or (None, None), "user_id": knowledge_access.current_viewer()}
+            "job": progress.current_job() or (None, None), "user_id": knowledge_access.current_viewer(),
+            "test": _TEST_MODE.get()}
+
+
+def guard(name: str, label: str, arguments: Any, ctx: dict | None = None) -> str | None:
+    """도구를 실행하기 전 안전 판단(2026-11-29 공통화 — 직접 호출·Crew 실행 모두). 실행하면 안 되면 모델에게 돌려줄 글을
+    돌려주고 그 사실을 기록한다, 실행해도 되면 None.
+    1) 테스트 중 쓰기·실행 도구 → 실행 안 함  2) 외부 데이터를 읽은 실행의 쓰기·실행 도구 → 막음(사람 승인으로)
+    3) 사람 확인('ask')으로 정한 도구 → 실행 요청으로 보관(`tool_requests`)."""
+    from hair_platform import pool_registry, tool_requests
+
+    meta = pool_registry.TOOL_META.get(name, {})
+    cap = ctx or capture()
+    if meta.get("side_effects") and (cap.get("test") or _TEST_MODE.get()):
+        result = TEST_BLOCKED_MESSAGE.format(label=label)
+    elif meta.get("side_effects") and is_tainted(cap):
+        result = BLOCKED_MESSAGE.format(label=label)
+    elif meta.get("approval") == "ask":
+        return tool_requests.hold(name, label, arguments, cap)
+    else:
+        return None
+    record(name, label, arguments, result, 0, ok=False, blocked=True, ctx=cap)
+    return result
 
 
 def record(name: str, label: str, arguments: Any, result: str, duration_ms: int | None, *, ok: bool | None = None,

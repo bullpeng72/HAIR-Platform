@@ -835,6 +835,86 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             ) from exc
         return {"id": agent_id, "tuning_config": saved}
 
+    @app.get("/api/agent-pool/{agent_id}/changes")
+    def list_agent_changes_endpoint(agent_id: int, user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
+        """Agent 설정 변경 기록(2026-11-29, AI Agent 관점 Phase D) — 변경마다 전·후 결과물 지표와 판정. 권한은 설정 변경과 같다."""
+        from hair_platform import agent_changes
+
+        if conn.execute("SELECT 1 FROM agent_pool WHERE id = ?", (agent_id,)).fetchone() is None:
+            raise HTTPException(status_code=404, detail="Agent를 찾을 수 없습니다")
+        return agent_changes.list_changes(conn, agent_id)
+
+    @app.post("/api/agent-changes/{change_id}/revert")
+    def revert_agent_change_endpoint(change_id: int, user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
+        """바꾸기 전 값으로 되돌린다 — 그 뒤 같은 항목이 다시 바뀌었으면 409."""
+        from hair_platform import agent_changes
+
+        try:
+            return agent_changes.revert(conn, user["id"], change_id)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail="변경 기록을 찾을 수 없습니다") from exc
+        except ValueError as exc:
+            detail = {"change_superseded": "그 뒤에 같은 항목이 다시 바뀌어 되돌릴 수 없습니다 — 최신 변경부터 되돌리세요",
+                      "change_already_reverted": "이미 되돌린 변경입니다",
+                      "change_not_revertible": "되돌릴 수 없는 변경입니다"}.get(str(exc), str(exc))
+            raise HTTPException(status_code=409, detail=detail) from exc
+
+    # Agent 테스트(2026-11-29, AI Agent 관점 Phase D) — 저장한 테스트 요청을 지금 설정으로 돌려 채점·비교(온보딩 전에도).
+    _TEST_ERRORS = {"empty_prompt": (400, "테스트 요청 글을 입력하세요"),
+                    "too_many_cases": (400, "테스트 요청은 Agent마다 20개까지입니다"),
+                    "no_cases": (400, "먼저 테스트 요청을 하나 이상 저장하세요"),
+                    "test_running": (409, "이미 테스트가 진행 중입니다 — 끝난 뒤 다시 실행하세요"),
+                    "agent_deprecated": (409, "오프보딩된 Agent는 테스트할 수 없습니다")}
+
+    def _test_error(exc: Exception):
+        if isinstance(exc, LookupError):
+            return HTTPException(status_code=404, detail="Agent 또는 테스트 요청을 찾을 수 없습니다")
+        code, detail = _TEST_ERRORS.get(str(exc), (400, str(exc)))
+        return HTTPException(status_code=code, detail=detail)
+
+    @app.get("/api/agent-pool/{agent_id}/tests")
+    def get_agent_tests(agent_id: int, user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
+        from hair_platform import agent_tests
+
+        if conn.execute("SELECT 1 FROM agent_pool WHERE id = ?", (agent_id,)).fetchone() is None:
+            raise HTTPException(status_code=404, detail="Agent를 찾을 수 없습니다")
+        return {"cases": agent_tests.list_cases(conn, agent_id), "runs": agent_tests.list_runs(conn, agent_id)}
+
+    @app.post("/api/agent-pool/{agent_id}/test-cases", status_code=201)
+    def add_agent_test_case(agent_id: int, payload: dict = Body(...),
+                            user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
+        from hair_platform import agent_tests
+
+        words = payload.get("must_include") or []
+        if isinstance(words, str):
+            words = [w for w in words.replace("\n", ",").split(",")]
+        try:
+            return agent_tests.add_case(conn, user["id"], agent_id, str(payload.get("title") or ""),
+                                        str(payload.get("prompt") or ""), [str(w) for w in words])
+        except (LookupError, ValueError) as exc:
+            raise _test_error(exc) from exc
+
+    @app.delete("/api/agent-test-cases/{case_id}")
+    def delete_agent_test_case(case_id: int, user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
+        from hair_platform import agent_tests
+
+        try:
+            agent_tests.delete_case(conn, user["id"], case_id)
+        except LookupError as exc:
+            raise _test_error(exc) from exc
+        return {"deleted": case_id}
+
+    @app.post("/api/agent-pool/{agent_id}/test-runs", status_code=202)
+    def start_agent_test_run(agent_id: int, background_tasks: BackgroundTasks,
+                             user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
+        """실제 모델을 부르므로 비용이 든다. 쓰기·실행 도구는 테스트에서 실행하지 않는다."""
+        from hair_platform import agent_tests
+
+        try:
+            return {"run_id": agent_tests.start_run(conn, user["id"], agent_id, background_tasks=background_tasks)}
+        except (LookupError, ValueError) as exc:
+            raise _test_error(exc) from exc
+
     @app.patch("/api/agent-pool/{agent_id}/persona")
     def set_agent_persona(
         agent_id: int,
@@ -1001,6 +1081,42 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                 status_code=409, detail=f"이미 있는 이름입니다: {payload.name}"
             ) from exc
         return {"id": tool_id}
+
+    @app.put("/api/tool-pool/{tool_id}/approval")
+    def set_tool_approval(tool_id: int, payload: dict = Body(...), user: sqlite3.Row = Depends(require_role(Role.ADMIN))):
+        """도구별 사람 확인(2026-11-29) — 'auto'(바로 실행) 또는 'ask'(실행 요청으로 보관 → 사람이 실행). 위험한 설정이라 admin만."""
+        from hair_platform import tool_requests
+
+        try:
+            return tool_requests.set_approval(conn, user["id"], tool_id, str(payload.get("approval") or ""))
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail="도구를 찾을 수 없습니다") from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="approval은 auto 또는 ask여야 합니다") from exc
+
+    @app.get("/api/tool-requests")
+    def list_tool_requests(user: sqlite3.Row = Depends(get_current_user)):
+        """대화·Agent 실행에서 보관한 도구 실행 요청(대기) — admin·manager는 전부, 그 밖은 자기 요청만."""
+        from hair_platform import tool_requests
+
+        return tool_requests.list_open(conn, user)
+
+    @app.post("/api/tool-requests/{request_id}/{decision}")
+    def decide_tool_request(request_id: int, decision: str, user: sqlite3.Row = Depends(get_current_user)):
+        """실행(execute) 또는 거절(reject) — admin·manager나 그 요청을 만든 사람. 파이프라인 단계의 요청은 단계 결재에서만."""
+        from hair_platform import tool_requests
+
+        if decision not in ("execute", "reject"):
+            raise HTTPException(status_code=404, detail="알 수 없는 처리입니다")
+        row = conn.execute("SELECT * FROM tool_call_requests WHERE id = ?", (request_id,)).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="실행 요청을 찾을 수 없습니다")
+        if not tool_requests.can_decide(user, dict(row)):
+            raise HTTPException(status_code=403, detail="이 실행 요청을 처리할 권한이 없습니다(파이프라인 단계의 요청은 그 단계 결재에서 처리)")
+        try:
+            return (tool_requests.execute if decision == "execute" else tool_requests.reject)(conn, user["id"], request_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail="이미 처리된 실행 요청입니다") from exc
 
     @app.patch("/api/tool-pool/{tool_id}")
     def update_tool_pool_entry(

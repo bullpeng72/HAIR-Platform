@@ -1399,6 +1399,12 @@ def score_stage_output(
     ext = _ta.external_data_gate(conn, run_id, stage["id"], attempt)
     if ext is not None:
         gate_scores["external_data"] = ext
+    # 사람 확인으로 보관한 도구 실행 요청(2026-11-29, `tool_requests`) — 있으면 결재로 넘기고, "승인하고 실행"에서 실행한다.
+    from hair_platform import tool_requests as _tr
+
+    held = _tr.stage_gate(conn, run_id, stage["id"], attempt)
+    if held is not None:
+        gate_scores["tool_requests"] = held
     required = _required_tools(stage)
     if required:
         from hair_platform import tool_audit
@@ -1431,6 +1437,8 @@ def needs_human_for_gates(gate_scores: dict) -> bool:
         (gate_scores.get("external_data") or {}).get("blocked")
         # 점검기와 검토 판정이 다르면 사람이 확인(2026-11-27, 개선 계획 2-4 후반)
         or (gate_scores.get("checker_crosscheck") or {}).get("disagree")
+        # 사람 확인 도구의 실행 요청이 기다리고 있으면(2026-11-29)
+        or (gate_scores.get("tool_requests") or {}).get("pending")
     )
 
 def _execute_stage_attempt(
@@ -2006,6 +2014,7 @@ def list_pipeline_runs_for_task(conn: sqlite3.Connection, task_id: int) -> list[
             "WHERE prs.pipeline_run_id = ? ORDER BY ps.seq_order, prs.attempt",
             (run["id"],),
         ).fetchall()
+        usage = llm_usage.usage_by_stage_attempt(conn, run["id"])  # 실행 추적(2026-11-29) — 단계·시도별 모델 사용
         result.append(
             {
                 "id": run["id"],
@@ -2044,6 +2053,7 @@ def list_pipeline_runs_for_task(conn: sqlite3.Connection, task_id: int) -> list[
                         "tools": tool_audit.summary(
                             tool_audit.for_stage_attempt(conn, run["id"], sr["stage_id"], sr["attempt"])
                         ),
+                        "usage": usage.get((sr["stage_id"], sr["attempt"])),
                     }
                     for sr in stage_results
                 ],

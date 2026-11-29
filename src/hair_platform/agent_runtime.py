@@ -280,8 +280,12 @@ def execute_agent(
     *,
     retrieval_sink: dict | None = None,
     retrieval_query: str | None = None,
+    allow_inactive: bool = False,
 ) -> str:
-    """온보딩된(status='active') Agent에게 프롬프트를 넘겨 실제로 일을 시킨다.
+    """`allow_inactive`(2026-11-29, Agent 테스트 — `agent_tests`) — 온보딩 전 Agent도 실행하고, 결과를 Agent 행
+    (`last_output`·모델)에 저장하지 않는다(테스트가 Agent 설정을 바꾸지 않게). 오프보딩(deprecated)은 여전히 막는다.
+
+    온보딩된(status='active') Agent에게 프롬프트를 넘겨 실제로 일을 시킨다.
 
     `provider`/`model`을 안 넘기면 이 Agent에 저장된 모델 설정(`PATCH
     /api/agent-pool/{id}/model`로 지정, 또는 생성 시 `use_llm=True`로 이미
@@ -304,7 +308,7 @@ def execute_agent(
     ).fetchone()
     if agent is None:
         raise ValueError("agent_not_found")
-    if agent["status"] != "active":
+    if agent["status"] != "active" and not (allow_inactive and agent["status"] != "deprecated"):
         raise PermissionError("agent_not_active")
 
     skills = json.loads(agent["skill_tags"])
@@ -516,14 +520,15 @@ def execute_agent(
         # 도구 결과(2026-11-25, P1-7) — 파이프라인 직접 실행(`stage_runner`)이 단계 채점 근거로 쓴다.
         retrieval_sink["tool_results"] = [result for _name, result in tool_calls]
 
-    conn.execute(
-        "UPDATE agent_pool SET last_output = ?, llm_provider = ?, llm_model = ? WHERE id = ?",
-        (output, resolved_provider, resolved_model, agent_id),
-    )
+    if not allow_inactive:
+        conn.execute(
+            "UPDATE agent_pool SET last_output = ?, llm_provider = ?, llm_model = ? WHERE id = ?",
+            (output, resolved_provider, resolved_model, agent_id),
+        )
     audit.record(
         conn,
         actor_id,
-        "agent_executed",
+        "agent_test_executed" if allow_inactive else "agent_executed",
         "agent_pool",
         agent_id,
         before={"prompt": prompt},
@@ -588,6 +593,8 @@ def set_model_config(
     provider: str,
     model: str | None,
     mcp_servers: list[dict] | None = None,
+    *,
+    exact: bool = False,
 ) -> tuple[str, str]:
     """Agent별 기본 LLM provider/model(+ MCP 서버 설정)을 저장한다(비용
     없음 — 설정만 한다).
@@ -603,7 +610,8 @@ def set_model_config(
     if agent is None:
         raise ValueError("agent_not_found")
 
-    resolved_provider, resolved_model = llm.resolve_provider_and_model(provider, model)
+    # `exact`(2026-11-29, 변경 되돌리기) — 기본값으로 채우지 않고 그대로 저장한다(예전 값이 "설정 안 함"이었으면 그대로).
+    resolved_provider, resolved_model = (provider, model) if exact else llm.resolve_provider_and_model(provider, model)
     if mcp_servers is not None:
         conn.execute(
             "UPDATE agent_pool SET llm_provider = ?, llm_model = ?, mcp_servers = ? "
@@ -635,8 +643,13 @@ def set_model_config(
         before={"llm_provider": agent["llm_provider"], "llm_model": agent["llm_model"]},
         after=after,
     )
+    from hair_platform import agent_changes  # 변경 기록·되돌리기(2026-11-29)
+
+    agent_changes.record(conn, actor_id, agent_id, "model",
+                         {"llm_provider": agent["llm_provider"], "llm_model": agent["llm_model"],
+                          "mcp_servers": json.loads(agent["mcp_servers"]) if agent["mcp_servers"] else []}, after)
     conn.commit()
-    return resolved_provider, resolved_model
+    return resolved_provider, resolved_model  # type: ignore[return-value]  # exact일 때만 None일 수 있다
 
 
 def set_tuning_config(
@@ -674,6 +687,10 @@ def set_tuning_config(
         before={"tuning_config": json.loads(agent["tuning_config"])},
         after={"tuning_config": cleaned},
     )
+    from hair_platform import agent_changes  # 변경 기록·되돌리기(2026-11-29)
+
+    agent_changes.record(conn, actor_id, agent_id, "tuning",
+                         {"tuning_config": json.loads(agent["tuning_config"] or "{}")}, {"tuning_config": cleaned})
     conn.commit()
     return cleaned
 
@@ -727,6 +744,10 @@ def set_persona(
         before={k: agent[k] for k in fields},
         after=fields,
     )
+    from hair_platform import agent_changes  # 변경 기록·되돌리기(2026-11-29) — 빈 값과 NULL은 같은 "자동 생성"
+
+    agent_changes.record(conn, actor_id, agent_id, "persona", {k: agent[k] or "" for k in fields},
+                         {k: v or "" for k, v in fields.items()})
     conn.commit()
     updated = conn.execute(
         "SELECT goal, backstory, expected_output FROM agent_pool WHERE id = ?",

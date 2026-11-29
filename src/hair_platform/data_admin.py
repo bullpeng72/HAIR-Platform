@@ -483,6 +483,12 @@ def delete_agent(conn: sqlite3.Connection, actor_id: int, agent_id: int) -> None
 
     conn.execute("DELETE FROM knowledge_chunks WHERE source_agent_id = ?", (agent_id,))
     conn.execute("DELETE FROM agent_tool_links WHERE agent_id = ?", (agent_id,))
+    from hair_platform import agent_changes  # 설정 변경 기록(2026-11-29)
+
+    agent_changes.purge_agent(conn, agent_id)
+    from hair_platform import agent_tests  # 테스트 요청·결과(2026-11-29)
+
+    agent_tests.purge_agent(conn, agent_id)
     _delete_resource_rows(conn, "agent", agent_id)  # 숙련도(2026-11-28)
     conn.execute("DELETE FROM agent_pool WHERE id = ?", (agent_id,))
     audit.record(

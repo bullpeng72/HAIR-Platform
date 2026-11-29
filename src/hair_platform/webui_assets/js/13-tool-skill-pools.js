@@ -72,7 +72,8 @@ async function renderPoolRegistry(content) {
     '</ul>'
     ) +
     table(["코드", "이름", "종류", "분류", "설명", "활성", "동작"], tools.map(t => [
-      esc(t.code || "-"), esc(t.name) + (t.side_effects ? ' <span class="gate-badge gate-warn" title="외부로 쓰거나 실행하는 도구 — 외부 데이터를 읽은 실행에서는 막고 사람 승인(2026-11-26)">쓰기</span>' : ""), esc(t.kind), esc(POOL_CATEGORY_LABEL[t.category] || t.category), '<div class="clamp-2" title="' + escAttr(t.description || "") + '">' + esc(t.description) + "</div>", t.is_active ? "활성" : "비활성",
+      esc(t.code || "-"), esc(t.name) + (t.side_effects ? ' <span class="gate-badge gate-warn" title="외부로 쓰거나 실행하는 도구 — 외부 데이터를 읽은 실행에서는 막고 사람 승인(2026-11-26)">쓰기</span>' : "") +
+        (t.approval === "ask" ? ' <span class="gate-badge gate-warn" title="Agent가 불러도 바로 실행하지 않고 실행 요청으로 보관 — 사람이 실행(2026-11-29)">사람 확인</span>' : ""), esc(t.kind), esc(POOL_CATEGORY_LABEL[t.category] || t.category), '<div class="clamp-2" title="' + escAttr(t.description || "") + '">' + esc(t.description) + "</div>", t.is_active ? "활성" : "비활성",
       (isAdmin || !["mcp_stdio", "mcp_remote", "custom_python"].includes(t.kind))
         ? '<div class="actions"><button class="small" data-edit-tool="' + t.id + '">수정</button>' +
           (isAdmin ? '<details class="row-more"><summary title="더 보기">⋯</summary><button class="small danger" data-delete-tool="' + t.id + '">삭제</button></details>' : "") +
@@ -311,6 +312,13 @@ async function renderPoolRegistry(content) {
         '<option value="sw_dev"' + (t.category === "sw_dev" ? " selected" : "") + '>개발업무</option>' +
         '</select></label>' +
         '<label style="display:block;margin-top:0.4rem" title="외부로 메시지를 보내거나, 파일·데이터를 바꾸거나, 명령을 실행하는 도구입니다. 메일·캘린더·사내 DB·웹 검색 같은 외부 데이터를 이미 읽은 실행에서는 이 도구를 자동으로 쓰지 못하게 막고 사람 승인으로 넘깁니다(외부 내용 속 지시로 AI가 조종되는 것을 막기 위해). MCP는 기본으로 켜져 있습니다."><input type="checkbox" id="tpe-side-effects"' + (t.side_effects ? " checked" : "") + '> 외부로 쓰거나 실행하는 도구 <span class="muted">— 외부 데이터를 읽은 실행에서는 막고 사람 승인</span></label>' +
+        // 사람 확인(2026-11-29) — admin만 바꿀 수 있다(위험한 설정).
+        (isAdmin
+          ? '<label style="display:block;margin-top:0.4rem">실행 방식<br><select id="tpe-approval" style="margin-top:0.2rem">' +
+            '<option value="auto"' + (t.approval !== "ask" ? " selected" : "") + '>바로 실행(기본)</option>' +
+            '<option value="ask"' + (t.approval === "ask" ? " selected" : "") + '>사람 확인 — 실행 요청으로 보관하고 사람이 실행</option></select> ' +
+            '<span class="muted">파이프라인 단계에서는 그 단계를 결재로 넘겨 "승인하고 실행"에서 실행하고, 대화·업무 실행에서는 "결재" 화면의 "도구 실행 요청"에서 실행합니다.</span></label>'
+          : "") +
         (isCustom
           ? '<label style="display:block;margin-top:0.6rem">Python 함수<br>' +
             '<textarea id="tpe-custom-source" rows="24" style="width:100%;box-sizing:border-box;font-family:monospace;resize:vertical;min-height:420px;margin-top:0.2rem">' + esc(t.config.function_source || "") + '</textarea></label>' +
@@ -348,6 +356,10 @@ async function renderPoolRegistry(content) {
             category: tr.querySelector("#tpe-category").value,
             side_effects: tr.querySelector("#tpe-side-effects").checked,
           });
+          const approvalSel = tr.querySelector("#tpe-approval");
+          if (approvalSel && approvalSel.value !== (t.approval || "auto")) {
+            await api("PUT", "/api/tool-pool/" + t.id + "/approval", { approval: approvalSel.value });
+          }
           showMsg("global-msg", "도구를 수정했습니다.", "ok");
           refresh();
         } catch (e) { showMsg("global-msg", e.message, "error"); }

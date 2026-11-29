@@ -1,0 +1,163 @@
+"""Agent 테스트(2026-11-29, AI Agent 관점 Phase D) — 저장한 테스트 요청을 지금 설정으로 돌려 채점하고 지난 테스트와 비교한다.
+온보딩 전 Agent도 돌릴 수 있고, 테스트 중 쓰기·실행 도구는 실행하지 않으며, 테스트가 Agent 행(마지막 결과·모델)을 바꾸지 않는다."""
+
+from __future__ import annotations
+
+from unittest.mock import patch
+
+import pytest
+
+from hair_platform import agent_tests, data_admin, pool_registry, tool_audit, tool_calling
+
+
+def _setup(conn, status="pending_onboarding"):
+    admin = conn.execute("SELECT id FROM users WHERE username = 'admin1'").fetchone()[0]
+    agent = conn.execute("INSERT INTO agent_pool (role_name, skill_tags, status) VALUES ('테스트분석가', '[]', ?)", (status,)).lastrowid
+    conn.commit()
+    agent_tests.add_case(conn, admin, agent, "매출 정리", "3분기 매출을 표로 정리해 주세요", ["3분기", "전 분기"])
+    agent_tests.add_case(conn, admin, agent, "", "고객 불만을 요약해 주세요", [])
+    return admin, agent
+
+
+class _Now:
+    """BackgroundTasks 대신 — 작업을 그 자리에서 돌린다(직접 호출하면 스레드로 돌아 테스트가 기다리지 못한다)."""
+
+    def add_task(self, fn, *args, **kwargs):
+        fn(*args, **kwargs)
+
+
+def _start(conn, admin, agent):
+    return agent_tests.start_run(conn, admin, agent, background_tasks=_Now())
+
+
+def _score(gates_pass: int, tcr: float):
+    def run_and_score(role, fn, **kw):
+        out = fn()
+        gates = {g: {"passed": i < gates_pass, "score": 0.5} for i, g in enumerate("ABCD")}
+        return {"output": out, "gate_scores": {**gates, "_report": "x"}, "tcr": tcr}
+    return run_and_score
+
+
+def test_run_scores_unonboarded_agent_and_compares_with_previous(client_and_conn):
+    _, conn = client_and_conn
+    admin, agent = _setup(conn)
+    answers = iter(["3분기 매출 표", "요약", "3분기와 전 분기 비교 표", "요약"])
+    with patch("hair_platform.llm.call_llm", side_effect=lambda *a, **k: next(answers)), \
+         patch("hair_platform.agent_evaluation.run_and_score", side_effect=_score(2, 60.0)):
+        r1 = _start(conn, admin, agent)
+    with patch("hair_platform.llm.call_llm", side_effect=lambda *a, **k: next(answers)), \
+         patch("hair_platform.agent_evaluation.run_and_score", side_effect=_score(3, 80.0)):
+        r2 = _start(conn, admin, agent)
+    runs = agent_tests.list_runs(conn, agent)
+    assert [r["id"] for r in runs] == [r2, r1] and runs[0]["status"] == "succeeded"
+    first, second = runs[0]["results"]
+    assert first["case_title"] == "매출 정리" and first["missing_words"] == [] and first["gate_pass_ratio"] == 0.75
+    assert first["previous"] == {"gate_pass_ratio": 0.5, "tcr": 60.0, "missing_words": ["전 분기"], "error": None}
+    assert second["case_title"] == "고객 불만을 요약해 주세요"  # 제목이 없으면 요청 앞부분
+    assert "_report" not in first["gate_scores"]
+    assert runs[0]["summary"] == {"cases": 2, "errors": 0, "words_ok": 2, "avg_gate_pass_ratio": 0.75, "avg_tcr": 80.0}
+    row = conn.execute("SELECT status, last_output, llm_provider FROM agent_pool WHERE id = ?", (agent,)).fetchone()
+    assert tuple(row) == ("pending_onboarding", None, None)  # 테스트는 Agent 행을 바꾸지 않는다
+    assert conn.execute("SELECT COUNT(*) FROM deliverables WHERE author_type = 'agent' AND author_id = ?", (agent,)).fetchone()[0] == 0
+
+
+def test_one_failing_case_does_not_stop_the_rest(client_and_conn):
+    _, conn = client_and_conn
+    admin, agent = _setup(conn)
+    calls = iter([RuntimeError("model down"), "요약"])
+
+    def call(*a, **k):
+        v = next(calls)
+        if isinstance(v, Exception):
+            raise v
+        return v
+
+    with patch("hair_platform.llm.call_llm", side_effect=call), \
+         patch("hair_platform.agent_evaluation.run_and_score", side_effect=_score(4, 90.0)):
+        _start(conn, admin, agent)
+    run = agent_tests.list_runs(conn, agent)[0]
+    assert run["status"] == "succeeded" and run["summary"]["errors"] == 1
+    assert run["results"][0]["error"].startswith("RuntimeError: model down") and run["results"][0]["missing_words"] == ["3분기", "전 분기"]
+    assert run["results"][1]["error"] is None
+
+
+def test_write_tools_are_blocked_in_test_mode_only():
+    class _Mail:
+        def __init__(self):
+            self.sent = 0
+
+        def run(self, **kw):
+            self.sent += 1
+            return "보냄"
+
+    mail = _Mail()
+    with patch.dict(pool_registry.TOOL_META, {"메일발송": {"side_effects": True}}):
+        with tool_audit.test_mode():
+            out = tool_calling.run_tool({"메일발송": mail}, "메일발송", {})
+        assert "테스트에서는 실행하지 않았습니다" in out and mail.sent == 0
+        assert tool_calling.run_tool({"메일발송": mail}, "메일발송", {}) == "보냄" and mail.sent == 1
+
+
+def test_start_run_errors(client_and_conn):
+    _, conn = client_and_conn
+    admin = conn.execute("SELECT id FROM users WHERE username = 'admin1'").fetchone()[0]
+    agent = conn.execute("INSERT INTO agent_pool (role_name, skill_tags, status) VALUES ('빈분석가', '[]', 'active')").lastrowid
+    conn.commit()
+    with pytest.raises(ValueError, match="no_cases"):
+        agent_tests.start_run(conn, admin, agent)
+    with pytest.raises(ValueError, match="empty_prompt"):
+        agent_tests.add_case(conn, admin, agent, "t", "  ", [])
+    agent_tests.add_case(conn, admin, agent, "t", "요청", [])
+    conn.execute("INSERT INTO agent_test_runs (agent_id, requested_by, status) VALUES (?, ?, 'running')", (agent, admin))
+    conn.commit()
+    with pytest.raises(ValueError, match="test_running"):
+        agent_tests.start_run(conn, admin, agent)
+    conn.execute("UPDATE agent_pool SET status = 'deprecated' WHERE id = ?", (agent,))
+    conn.commit()
+    with pytest.raises(ValueError, match="agent_deprecated"):
+        agent_tests.start_run(conn, admin, agent)
+
+
+def test_run_left_running_after_its_job_ended_shows_interrupted(client_and_conn):
+    _, conn = client_and_conn
+    admin, agent = _setup(conn)
+    job = conn.execute("INSERT INTO background_jobs (kind, args, kwargs, status) VALUES ('agent.test_run', '[0]', '{}', 'interrupted')").lastrowid
+    conn.execute("INSERT INTO agent_test_runs (agent_id, requested_by, status, background_job_id) VALUES (?, ?, 'running', ?)",
+                 (agent, admin, job))
+    conn.commit()
+    assert agent_tests.list_runs(conn, agent)[0]["status"] == "interrupted"
+
+
+def test_api_permissions_and_flow(client_and_conn):
+    client, conn = client_and_conn
+    _admin, agent = _setup(conn)
+    client.post("/login", json={"username": "member1", "password": "memberpass"})
+    assert client.get(f"/api/agent-pool/{agent}/tests").status_code == 403
+    assert client.post(f"/api/agent-pool/{agent}/test-runs").status_code == 403
+    client.post("/login", json={"username": "manager1", "password": "managerpass"})
+    assert client.get("/api/agent-pool/999999/tests").status_code == 404
+    r = client.post(f"/api/agent-pool/{agent}/test-cases", json={"title": "x", "prompt": "보고서", "must_include": "가, 나"})
+    assert r.status_code == 201
+    cases = client.get(f"/api/agent-pool/{agent}/tests").json()["cases"]
+    assert cases[-1]["must_include"] == ["가", "나"]
+    assert client.post(f"/api/agent-pool/{agent}/test-cases", json={"prompt": ""}).status_code == 400
+    with patch("hair_platform.llm.call_llm", return_value="결과"), \
+         patch("hair_platform.agent_evaluation.run_and_score", side_effect=_score(1, 50.0)):
+        r = client.post(f"/api/agent-pool/{agent}/test-runs")
+    assert r.status_code == 202, r.text
+    body = client.get(f"/api/agent-pool/{agent}/tests").json()
+    assert body["runs"][0]["status"] == "succeeded" and len(body["runs"][0]["results"]) == 3
+    assert client.delete(f"/api/agent-test-cases/{cases[-1]['id']}").status_code == 200
+    assert client.delete(f"/api/agent-test-cases/{cases[-1]['id']}").status_code == 404
+
+
+def test_deleting_agent_purges_tests(client_and_conn):
+    _, conn = client_and_conn
+    admin, agent = _setup(conn)
+    with patch("hair_platform.llm.call_llm", return_value="결과"), \
+         patch("hair_platform.agent_evaluation.run_and_score", side_effect=_score(1, 50.0)):
+        _start(conn, admin, agent)
+    data_admin.delete_agent(conn, admin, agent)
+    for table in ("agent_test_cases", "agent_test_runs"):
+        assert conn.execute(f"SELECT COUNT(*) FROM {table} WHERE agent_id = ?", (agent,)).fetchone()[0] == 0  # noqa: S608
+    assert conn.execute("SELECT COUNT(*) FROM agent_test_results").fetchone()[0] == 0

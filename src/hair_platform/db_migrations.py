@@ -603,6 +603,15 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
     from hair_platform import data_connectors  # 사내 DB 조회 연동(2026-11-26, P1-9)
 
     data_connectors.ensure_schema(conn)
+    from hair_platform import agent_changes  # Agent 설정 변경 기록·되돌리기(2026-11-29, Phase D)
+
+    agent_changes.ensure_schema(conn)
+    from hair_platform import agent_tests  # Agent 테스트 요청·실행(2026-11-29, Phase D)
+
+    agent_tests.ensure_schema(conn)
+    from hair_platform import tool_requests  # 도구별 사람 확인·실행 요청(2026-11-29, Phase D)
+
+    tool_requests.ensure_schema(conn)
     from hair_platform import mail_inbox  # 메일 수신함 읽기(2026-11-26, P1-9 2단계)
 
     mail_inbox.ensure_schema(conn)

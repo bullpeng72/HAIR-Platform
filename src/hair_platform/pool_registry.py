@@ -26,7 +26,9 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import time
 from contextlib import ExitStack
+from typing import Any
 
 from hair_platform import (
     audit,
@@ -61,13 +63,85 @@ def register_tool_meta(row, tools: list) -> None:
         native_id = None
     external = kind in ("mcp_stdio", "mcp_remote") or (kind == "native" and native_id in EXTERNAL_NATIVE_IDS)
     side_effects = bool(row["side_effects"]) if "side_effects" in row.keys() else False
+    # 사람 확인(2026-11-29, `tool_requests`) — 'ask'면 실행하지 않고 실행 요청으로 보관한다.
+    approval = (row["approval"] if "approval" in row.keys() else None) or "auto"
     for t in tools:
         name = getattr(t, "name", None)
         if not name:
             continue
         if kind != "custom_python":
             progress.TOOL_LABELS.setdefault(name, row["name"])
-        TOOL_META[name] = {"pool": row["name"], "external": external, "side_effects": side_effects}
+        TOOL_META[name] = {"pool": row["name"], "pool_id": row["id"], "external": external, "side_effects": side_effects,
+                           "approval": approval}
+
+
+def register_agent_mcp_meta(tools: list) -> None:
+    """Agent별 MCP 서버(`agent_pool.mcp_servers`)의 도구 — 도구 Pool 행이 없어 무엇을 하는지 모르므로 Pool의 MCP 기본값처럼
+    외부 데이터·쓰기 도구로 본다(2026-11-29). 같은 이름이 Pool에 이미 등록돼 있으면 그 설정을 따른다."""
+    for t in tools:
+        name = getattr(t, "name", None)
+        if name and name not in TOOL_META:
+            TOOL_META[name] = {"pool": name, "pool_id": None, "external": True, "side_effects": True, "approval": "auto"}
+
+
+def guard_crewai_tools(tools: list) -> list:
+    """CrewAI 실행의 도구를 같은 이름·입력 형식의 감싼 도구로 바꾼다(2026-11-29, 도구 승인 단계).
+
+    예전에는 CrewAI가 도구를 직접 실행해 직접 호출 경로(`tool_calling.run_tool`)의 안전 규칙 — 외부 데이터를 읽은 실행의
+    쓰기 도구 차단, 외부 데이터 경계 표시, 테스트 중 쓰기 도구 차단 — 이 **Crew 실행에는 전혀 걸리지 않았다**(Crew의 도구
+    기록에 외부 데이터 표시도 없어 오염 판단 자체가 되지 않았다). 감싼 도구는 실행 전에 `tool_audit.guard`(차단·사람 확인)를
+    거치고, 실행 결과를 직접 기록한다(기록 시점이 실행 직후라 같은 Crew의 다음 도구가 바로 오염을 안다)."""
+    from crewai.tools.base_tool import Tool
+
+    from hair_platform import progress, tool_audit
+
+    ctx = tool_audit.capture()
+    out = []
+    for inner in tools:
+        name = getattr(inner, "name", None)
+        if not name or name not in TOOL_META:
+            out.append(inner)
+            continue
+        TOOL_META[name]["guarded"] = True
+        label = str(progress.TOOL_LABELS.get(name) or TOOL_META[name].get("pool") or name)
+
+        def run(_inner=inner, _name=name, _label=label, **kwargs) -> str:
+            held = tool_audit.guard(_name, _label, kwargs, ctx)
+            if held is not None:
+                return held
+            started = time.monotonic()
+            try:
+                result = str(_inner.run(**kwargs))
+            except Exception as exc:  # noqa: BLE001 — 실패 사유를 모델에게 돌려준다(직접 호출 경로와 같다)
+                result = f"도구 실행 중 오류가 발생했습니다: {exc}"
+            external = bool(TOOL_META.get(_name, {}).get("external"))
+            tool_audit.record(_name, _label, kwargs, result, int((time.monotonic() - started) * 1000), external=external, ctx=ctx)
+            if external and not result.startswith(tool_audit.FAILURE_PREFIXES):
+                result = tool_audit.wrap_external(result, _label)
+            return result
+
+        kwargs: dict[str, Any] = {"name": name, "description": getattr(inner, "description", "") or name, "func": run}
+        schema = getattr(inner, "args_schema", None)
+        if schema is not None:
+            kwargs["args_schema"] = schema
+        out.append(Tool(**kwargs))
+    return out
+
+
+def build_tools(conn: sqlite3.Connection, stack: ExitStack, row) -> list:
+    """도구 Pool 행 하나로 실제 도구 객체를 만든다(메타 등록 포함) — `resolve_pool_tools`와 사람 확인 뒤 실행이 같이 쓴다."""
+    config = json.loads(row["config"])
+    if row["kind"] == "native":
+        factory = NATIVE_TOOL_FACTORIES.get(config.get("native_id"))
+        if factory is None:
+            return []
+        made = [factory(conn)]
+    elif row["kind"] == "custom_python":
+        made = [_custom_python_crewai_tool(row)]
+    else:
+        made = list(connect_mcp_tools(stack, config))
+    register_tool_meta(row, made)
+    return made
 
 
 NATIVE_TOOL_FACTORIES = {
@@ -274,6 +348,7 @@ def _tool_row_to_dict(row: sqlite3.Row) -> dict:
         # 외부로 쓰거나 실행하는 도구(2026-11-26, 개선 계획 1-3). 빠져 있으면 화면 수정 양식이 늘 "꺼짐"으로 보여
         # 설명만 고쳐 저장해도 표시가 조용히 꺼졌다(화면 자동 테스트가 발견).
         "side_effects": bool(row["side_effects"]) if "side_effects" in row.keys() else False,
+        "approval": (row["approval"] if "approval" in row.keys() else None) or "auto",  # 사람 확인(2026-11-29)
     }
 
 
@@ -600,10 +675,14 @@ def link_agent_tool(
         is None
     ):
         raise ValueError("tool_not_found")
-    conn.execute(
+    cur = conn.execute(
         "INSERT OR IGNORE INTO agent_tool_links (agent_id, tool_pool_id) VALUES (?, ?)",
         (agent_id, tool_pool_id),
     )
+    if cur.rowcount:  # 변경 기록·되돌리기(2026-11-29) — 실제로 새로 붙었을 때만
+        from hair_platform import agent_changes
+
+        agent_changes.record(conn, actor_id, agent_id, "tool_link", {"tool_pool_id": None}, {"tool_pool_id": tool_pool_id})
     audit.record(
         conn,
         actor_id,
@@ -618,10 +697,14 @@ def link_agent_tool(
 def unlink_agent_tool(
     conn: sqlite3.Connection, actor_id: int, agent_id: int, tool_pool_id: int
 ) -> None:
-    conn.execute(
+    cur = conn.execute(
         "DELETE FROM agent_tool_links WHERE agent_id = ? AND tool_pool_id = ?",
         (agent_id, tool_pool_id),
     )
+    if cur.rowcount:  # 변경 기록·되돌리기(2026-11-29) — 실제로 떨어졌을 때만
+        from hair_platform import agent_changes
+
+        agent_changes.record(conn, actor_id, agent_id, "tool_unlink", {"tool_pool_id": tool_pool_id}, {"tool_pool_id": None})
     audit.record(
         conn,
         actor_id,
@@ -900,18 +983,7 @@ def resolve_pool_tools(
         ).fetchone()
         if row is None:
             continue
-        config = json.loads(row["config"])
-        if row["kind"] == "native":
-            factory = NATIVE_TOOL_FACTORIES.get(config.get("native_id"))
-            if factory is None:
-                continue
-            made = [factory(conn)]
-        elif row["kind"] == "custom_python":
-            made = [_custom_python_crewai_tool(row)]
-        else:
-            made = list(connect_mcp_tools(stack, config))
-        register_tool_meta(row, made)
-        tools.extend(made)
+        tools.extend(build_tools(conn, stack, row))
     return tools
 
 

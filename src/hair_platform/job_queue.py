@@ -47,6 +47,7 @@ KINDS: dict[str, str] = {
     "pipeline.stage": "hair_platform.pipeline_runtime:run_pipeline_stage_job",
     "pipeline.graph": "hair_platform.execution_graph:run_pipeline_graph_job",
     "pipeline.resume_graph": "hair_platform.execution_graph:resume_interrupted_graph_job",
+    "agent.test_run": "hair_platform.agent_tests:run_tests_job",  # Agent 테스트(2026-11-29, Phase D)
 }
 
 # 실행 행을 가리키는 첫 인자 — 작업 프로세스 기동 정리가 아직 대기 중인 작업의 행을 건드리지 않게(`protected_ids`).

@@ -267,7 +267,16 @@ def brief_for_run_stage(conn: sqlite3.Connection, run_stage_id: int) -> dict:
         "past_rejections": _past_rejections(conn, rs["stage_id"], rs["id"]),
         "active_lessons": _active_lessons(conn, rs["stage_id"]),
         "action": _action_preview(conn, rs["id"]),
+        # 사람 확인 도구의 실행 요청(2026-11-29) — "승인하고 실행"을 누르면 실행된다.
+        "tool_requests": _tool_requests_preview(conn, rs["id"]),
     }
+
+
+def _tool_requests_preview(conn: sqlite3.Connection, run_stage_id: int) -> list[dict]:
+    from hair_platform import tool_requests
+
+    return [{"id": r["id"], "tool": r["tool_label"], "arguments": r["arguments"], "status": r["status"],
+             "status_label": r["status_label"], "result": (r["result"] or "")[:300]} for r in tool_requests.for_run_stage(conn, run_stage_id)]
 
 
 def _action_preview(conn: sqlite3.Connection, run_stage_id: int) -> dict | None:
@@ -309,7 +318,7 @@ def brief_for_deliverable(conn: sqlite3.Connection, deliverable_id: int) -> dict
         "risk": risk, "checks": checks, "checks_summary": _checks_summary(checks), "attention": attention,
         "changes": ({**(_diff(prev["content"], d["content"]) or {}), "against": f"이전 판 #{d['revises_id']}",
                      "previous_rejection_reason": None} if prev is not None else None),
-        "past_rejections": [], "active_lessons": [], "action": None,
+        "past_rejections": [], "active_lessons": [], "action": None, "tool_requests": [],
     }
 
 

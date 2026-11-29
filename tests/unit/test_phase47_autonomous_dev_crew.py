@@ -113,7 +113,7 @@ def test_gc_hierarchical_crew_excludes_manager_from_worker_agents_and_allows_del
     assert len(crew.agents) == 5
     assert crew.manager_agent is not None
     assert crew.manager_agent.role == "개발 계획 수립가"
-    assert crew.memory is True
+    assert type(crew.memory).__name__ == "Memory"  # 플랫폼 임베더로 만든 Crew 메모리(2026-11-29 — 예전엔 memory=True)
 
     worker_roles_in_crew = {a.role for a in crew.agents}
     assert worker_roles_in_crew == set(_WORKER_ROLE_NAMES)

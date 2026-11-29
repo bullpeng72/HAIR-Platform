@@ -16,6 +16,10 @@ async function renderApprovals(content) {
     html += '<section class="card"><h2>내 승인 대기함</h2>' + approvalTable(inbox, true, "requester") +
       '<div id="approval-content-detail" style="margin-top:0.75rem"></div></section>';
   }
+  // 도구 실행 요청(2026-11-29, 도구별 사람 확인) — 대화·Agent 실행에서 '사람 확인' 도구를 부르면 여기서 실행·거절한다.
+  let toolReqs = [];
+  try { toolReqs = await api("GET", "/api/tool-requests"); } catch (e) { toolReqs = []; }
+  if (toolReqs.length) html += toolRequestsSectionHtml(toolReqs);
   const mine = await api("GET", qs("/api/approvals", { scope: "mine" }));
   html += '<section class="card"><h2>내가 요청한 건</h2>' +
     helpBox(
@@ -104,6 +108,7 @@ function approvalBriefHtml(b) {
   if (b.past_rejections.length) html += "<h4>이 단계의 최근 반려 사유</h4><ul class=\"ab-list\">" + b.past_rejections.map(x => "<li>" + esc(x) + "</li>").join("") + "</ul>";
   if (b.active_lessons.length) html += '<p class="muted">이 단계에 적용 중인 배운 점 ' + b.active_lessons.length + "개가 지시문에 들어가 있습니다.</p>";
   if (b.action) html += approvalActionHtml(b);
+  if (b.tool_requests && b.tool_requests.length) html += approvalToolRequestsHtml(b);
   return html + "</div>";
 }
 
@@ -122,6 +127,48 @@ function approvalActionHtml(b) {
     '<span class="muted">표의 "승인"은 승인만 하고 보내지 않습니다.</span></p></div>';
 }
 
+// 사람 확인 도구(2026-11-29) — 단계 결재에서 "승인하고 실행"을 누르면 실행되는 도구 호출.
+function _toolArgsText(args) {
+  const t = JSON.stringify(args || {});
+  return t.length > 300 ? t.slice(0, 300) + "…" : t;
+}
+function approvalToolRequestsHtml(b) {
+  const pending = b.tool_requests.filter(r => r.status === "pending");
+  let html = '<div class="ab-action"><h4>승인하고 실행하면 실행할 도구 호출 ' + b.tool_requests.length + "건</h4><ul class=\"ab-list\">" +
+    b.tool_requests.map(r => "<li><b>" + esc(r.tool) + "</b> — " + esc(r.status_label) + '<pre class="ab-diff">' + esc(_toolArgsText(r.arguments)) + "</pre>" +
+      (r.result ? '<span class="muted">결과: ' + esc(r.result) + "</span>" : "") + "</li>").join("") + "</ul>";
+  const actionButtonShown = b.action && b.action.ready && !b.action.executed;
+  if (pending.length && !actionButtonShown) {
+    html += '<p><input placeholder="사유(선택)" id="ab-run-reason" style="width:14rem"> <button class="small primary" data-approve-run="' + b.approval_id + '">승인하고 실행</button> ' +
+      '<span class="muted">표의 "승인"은 승인만 하고 실행하지 않습니다.</span></p>';
+  } else if (pending.length) {
+    html += '<p class="muted">위 "승인하고 실행"을 누르면 이 도구 호출도 함께 실행됩니다.</p>';
+  }
+  return html + "</div>";
+}
+function toolRequestsSectionHtml(rows) {
+  return '<section class="card"><h2>도구 실행 요청 <span class="muted">' + rows.length + "건</span></h2>" +
+    '<p class="muted">\'사람 확인\'으로 정한 도구를 Agent가 대화·업무 실행에서 부른 기록입니다. 내용을 보고 실행하거나 거절하세요(파이프라인 단계에서 나온 요청은 그 단계의 결재에서 처리합니다).</p>' +
+    '<div class="table-wrap"><table><thead><tr><th>요청 시각</th><th>도구</th><th>입력</th><th></th></tr></thead><tbody>' +
+    rows.map(r => "<tr><td>" + esc(fmtTime(r.created_at)) + "</td><td>" + esc(r.tool_label) + '</td><td><pre class="ab-diff">' + esc(_toolArgsText(r.arguments)) +
+      '</pre></td><td><div class="actions"><button class="small primary" data-tool-request="' + r.id + '" data-tool-decision="execute">실행</button>' +
+      '<button class="small" data-tool-request="' + r.id + '" data-tool-decision="reject">거절</button></div></td></tr>').join("") +
+    "</tbody></table></div></section>";
+}
+document.addEventListener("click", async (ev) => {
+  const btn = ev.target.closest && ev.target.closest("[data-tool-request]");
+  if (!btn) return;
+  const execute = btn.dataset.toolDecision === "execute";
+  if (execute && btn.dataset.confirming !== "1") { btn.dataset.confirming = "1"; btn.textContent = "정말 실행"; return; }
+  btn.disabled = true;
+  try {
+    const r = await api("POST", "/api/tool-requests/" + btn.dataset.toolRequest + "/" + btn.dataset.toolDecision);
+    showMsg("global-msg", r.status === "executed" ? "실행했습니다." : r.status === "rejected" ? "거절했습니다(실행하지 않음)." : "실행했지만 실패했습니다: " + (r.result || ""),
+      r.status === "failed" ? "error" : "ok");
+    refresh();
+  } catch (e) { btn.disabled = false; showMsg("global-msg", e.message, "error"); }
+});
+
 document.addEventListener("click", async (ev) => {
   const btn = ev.target.closest && ev.target.closest("[data-approve-run]");
   if (!btn) return;
@@ -131,8 +178,14 @@ document.addEventListener("click", async (ev) => {
   try {
     const r = await api("POST", "/api/approvals/" + btn.dataset.approveRun + "/decide", {
       approve: true, reason: (reasonEl && reasonEl.value.trim()) || null, run_action: true });
-    const a = r.action || {};
-    showMsg("global-msg", a.status === "sent" ? "승인하고 보냈습니다(" + (a.target || "") + ")." : "승인했지만 보내지 못했습니다: " + (a.error || a.status), a.status === "sent" ? "ok" : "error");
+    const a = r.action;
+    const tools = r.tool_requests || [];
+    const toolFailed = tools.filter(t => t.status === "failed").length;
+    const parts = [];
+    if (a) parts.push(a.status === "sent" ? "보냈습니다(" + (a.target || "") + ")" : "보내지 못했습니다: " + (a.error || a.status));
+    if (tools.length) parts.push("도구 호출 " + tools.length + "건 실행" + (toolFailed ? "(실패 " + toolFailed + "건)" : ""));
+    const bad = (a && a.status !== "sent") || toolFailed;
+    showMsg("global-msg", "승인했습니다 — " + (parts.join(" · ") || "실행할 것이 없었습니다"), bad ? "error" : "ok");
     refresh();
   } catch (e) { btn.disabled = false; showMsg("global-msg", e.message, "error"); }
 });

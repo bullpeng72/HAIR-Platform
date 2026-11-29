@@ -169,6 +169,146 @@ function contextPolicyFormHtml(a) {
 // 옮긴다(버튼에 걸린 저장 핸들러가 그대로 따라온다). 저장 후 목록이 다시 그려지면
 // `_reattachAgentSettings()`가 새 본문으로 바꿔 끼워 창과 입력값을 유지한다.
 let _agentSettingsOpenId = null;
+// Agent 테스트(2026-11-29, Phase D)
+function _agentTestsHtml(agentId, data) {
+  const pct = (v) => v == null ? "—" : Math.round(v * 100) + "%";
+  const cases = data.cases.length
+    ? '<ul class="plain-list">' + data.cases.map(c => "<li><b>" + esc(c.title) + '</b> <span class="muted">' + esc(c.prompt.length > 80 ? c.prompt.slice(0, 80) + "…" : c.prompt) + "</span>" +
+        (c.must_include.length ? ' <span class="muted">· 꼭 들어갈 낱말: ' + esc(c.must_include.join(", ")) + "</span>" : "") +
+        ' <button class="small" data-del-test-case="' + c.id + '">삭제</button></li>').join("") + "</ul>"
+    : '<p class="muted">저장된 테스트 요청이 없습니다 — 아래에서 추가하세요.</p>';
+  const form = '<div class="agent-test-form"><input id="at-title-' + agentId + '" placeholder="제목(선택)">' +
+    '<textarea id="at-prompt-' + agentId + '" rows="3" placeholder="테스트 요청 — 예: 3분기 매출 실적을 표로 정리하고 전 분기와 비교해 주세요"></textarea>' +
+    '<input id="at-words-' + agentId + '" placeholder="꼭 들어가야 할 낱말(쉼표로 구분, 선택) — 예: 3분기, 전 분기">' +
+    '<button class="small" data-add-test-case="' + agentId + '">요청 추가</button></div>';
+  const run = data.runs[0];
+  const running = run && run.status === "running";
+  const runBtn = data.cases.length
+    ? '<p><button class="small primary" data-run-agent-tests="' + agentId + '"' + (running ? " disabled" : "") + ">" +
+      (running ? "테스트 진행 중…" : "테스트 실행(비용 발생 — 요청 " + data.cases.length + "개)") + "</button></p>"
+    : "";
+  let results = "";
+  if (run) {
+    const st = { running: "진행 중", succeeded: "끝남", failed: "실패", interrupted: "중단됨(서버 재시작 등)" }[run.status] || run.status;
+    const sm = run.summary;
+    const model = run.settings && run.settings.llm_model ? " · 모델 " + esc(run.settings.llm_model) : " · 기본 모델";
+    results = "<h5>최근 테스트 — " + esc(fmtTime(run.created_at)) + " · " + esc(st) + model + "</h5>" +
+      (sm.cases ? '<p class="muted">요청 ' + sm.cases + "개 · Gate 통과 평균 " + pct(sm.avg_gate_pass_ratio) + " · TCR 평균 " + (sm.avg_tcr ?? "—") +
+        " · 낱말 모두 포함 " + sm.words_ok + "개" + (sm.errors ? ' · <span class="gate-warn">실행 실패 ' + sm.errors + "개</span>" : "") + "</p>" : "") +
+      (run.error ? '<p class="msg error">' + esc(run.error) + "</p>" : "") +
+      (run.results.length ? '<div class="table-wrap"><table><thead><tr><th>요청</th><th>Gate 통과</th><th>TCR</th><th>낱말</th><th>시간</th><th>결과</th></tr></thead><tbody>' +
+        run.results.map(r => {
+          const p = r.previous;
+          const delta = (cur, prev, fmt) => p && prev != null && cur != null && cur !== prev
+            ? ' <span class="' + (cur > prev ? "gate-ok" : "gate-warn") + '">(전 ' + fmt(prev) + ")</span>" : "";
+          return "<tr><td>" + esc(r.case_title) + "</td><td>" + pct(r.gate_pass_ratio) + delta(r.gate_pass_ratio, p && p.gate_pass_ratio, pct) +
+            "</td><td>" + (r.tcr ?? "—") + delta(r.tcr, p && p.tcr, (v) => String(v)) + "</td><td>" +
+            (r.error ? "—" : (r.missing_words.length ? '<span class="gate-warn">빠짐: ' + esc(r.missing_words.join(", ")) + "</span>" : '<span class="gate-ok">모두 포함</span>')) +
+            "</td><td>" + esc(_fmtMs(r.duration_ms)) + "</td><td>" +
+            (r.error ? '<span class="gate-warn">실패: ' + esc(r.error) + "</span>"
+              : '<details><summary>보기</summary><div class="artifact-preview" style="white-space:pre-wrap">' + esc(r.output || "") + "</div></details>") + "</td></tr>";
+        }).join("") + "</tbody></table></div>" : (running ? '<p class="muted">첫 요청을 실행하는 중입니다…</p>' : ""));
+  }
+  return "<h5>테스트 요청</h5>" + cases + form + runBtn + results;
+}
+const _agentTestsTimers = {};
+async function _loadAgentTests(box) {
+  const id = box.dataset.agentTests;
+  const body = box.querySelector(".agent-tests-body");
+  clearTimeout(_agentTestsTimers[id]);
+  try {
+    const data = await api("GET", "/api/agent-pool/" + id + "/tests");
+    body.innerHTML = _agentTestsHtml(id, data);
+    body.classList.remove("muted");
+    if (data.runs[0] && data.runs[0].status === "running" && box.open && document.body.contains(box)) {
+      _agentTestsTimers[id] = setTimeout(() => _loadAgentTests(box), 4000);  // 진행 중이면 결과가 쌓이는 대로 다시 불러온다
+    }
+  } catch (e) { body.textContent = "불러오지 못했습니다: " + e.message; }
+}
+document.addEventListener("toggle", (ev) => {
+  const d = ev.target;
+  if (d instanceof HTMLDetailsElement && d.dataset.agentTests && d.open) _loadAgentTests(d);
+}, true);
+document.addEventListener("click", async (ev) => {
+  const t = ev.target.closest && ev.target.closest("[data-add-test-case],[data-del-test-case],[data-run-agent-tests]");
+  if (!t) return;
+  const box = t.closest("[data-agent-tests]");
+  try {
+    if (t.dataset.addTestCase) {
+      const id = t.dataset.addTestCase;
+      await api("POST", "/api/agent-pool/" + id + "/test-cases", {
+        title: document.getElementById("at-title-" + id).value,
+        prompt: document.getElementById("at-prompt-" + id).value,
+        must_include: document.getElementById("at-words-" + id).value,
+      });
+    } else if (t.dataset.delTestCase) {
+      await api("DELETE", "/api/agent-test-cases/" + t.dataset.delTestCase);
+    } else {
+      t.disabled = true;
+      await api("POST", "/api/agent-pool/" + t.dataset.runAgentTests + "/test-runs");
+      showMsg("agent-settings-msg", "테스트를 시작했습니다 — 결과가 나오는 대로 아래에 보입니다.", "ok");
+    }
+    if (box) _loadAgentTests(box);
+  } catch (e) {
+    t.disabled = false;
+    showMsg("agent-settings-msg", e.message, "error");
+  }
+});
+
+// 변경 기록(2026-11-29, Phase D) — 펼칠 때 불러오고, "되돌리기"는 확인 뒤 바꾸기 전 값으로.
+function _agentChangesHtml(rows) {
+  if (!rows.length) return '<p class="muted">아직 기록된 변경이 없습니다(이 기능 이후의 변경부터 남습니다).</p>';
+  const fmtVal = (v) => {
+    if (!v) return "";
+    return Object.entries(v).map(([k, x]) => {
+      const t = typeof x === "string" ? x : JSON.stringify(x);
+      return k + ": " + (t === "" || t === "null" ? "(자동/없음)" : (t.length > 80 ? t.slice(0, 80) + "…" : t));
+    }).join(" · ");
+  };
+  const metric = (m) => m.results + "건" + (m.approval_rate != null ? " · 승인 " + Math.round(m.approval_rate * 100) + "%" : "") +
+    (m.avg_tcr != null ? " · TCR " + m.avg_tcr : "");
+  return '<div class="table-wrap"><table><thead><tr><th>시각</th><th>변경</th><th>전 → 후</th><th>결과</th><th></th></tr></thead><tbody>' +
+    rows.map(r => "<tr><td>" + esc(fmtTime(r.created_at)) + '<div class="muted">' + esc(r.actor_name || "") + "</div></td><td>" + esc(r.summary) +
+      (r.reverted_by ? ' <span class="muted">(되돌림)</span>' : "") + '</td><td class="muted" style="white-space:normal">' +
+      esc(fmtVal(r.before_value)) + " → " + esc(fmtVal(r.after_value)) + "</td><td>" +
+      '<span class="' + (r.verdict.level === "ok" ? "gate-ok" : r.verdict.level === "warn" ? "gate-warn" : "muted") + '">' + esc(r.verdict.label) + "</span>" +
+      '<div class="muted">' + esc(r.verdict.note || "") + '</div><div class="muted">전 ' + esc(metric(r.before)) + " / 후 " + esc(metric(r.after)) + "</div></td><td>" +
+      (r.revertible ? '<button class="small" data-revert-agent-change="' + r.id + '">되돌리기</button>' : "") + "</td></tr>").join("") +
+    "</tbody></table></div>";
+}
+async function _loadAgentChanges(box) {
+  const body = box.querySelector(".agent-changes-body");
+  body.textContent = "불러오는 중…";
+  try {
+    body.innerHTML = _agentChangesHtml(await api("GET", "/api/agent-pool/" + box.dataset.agentChanges + "/changes"));
+    body.classList.remove("muted");
+  } catch (e) { body.textContent = "불러오지 못했습니다: " + e.message; }
+}
+document.addEventListener("toggle", (ev) => {
+  const d = ev.target;
+  if (d instanceof HTMLDetailsElement && d.dataset.agentChanges && d.open) _loadAgentChanges(d);
+}, true);
+document.addEventListener("click", async (ev) => {
+  const btn = ev.target.closest && ev.target.closest("[data-revert-agent-change]");
+  if (!btn) return;
+  if (btn.dataset.confirming !== "1") {  // 확인 단계(브라우저 confirm 대신 버튼을 한 번 더)
+    btn.dataset.confirming = "1";
+    btn.textContent = "정말 되돌리기";
+    btn.classList.add("danger");
+    return;
+  }
+  btn.disabled = true;
+  try {
+    await api("POST", "/api/agent-changes/" + btn.dataset.revertAgentChange + "/revert");
+    showMsg("agent-settings-msg", "되돌렸습니다 — 설정 화면을 다시 열면 바뀐 값이 보입니다.", "ok");
+    const box = btn.closest("[data-agent-changes]");
+    if (box) _loadAgentChanges(box);
+  } catch (e) {
+    btn.disabled = false;
+    showMsg("agent-settings-msg", e.message, "error");
+  }
+});
+
 function openAgentSettings(agentId, title) {
   closeAgentSettings();
   const body = document.getElementById("agent-settings-" + agentId);
@@ -322,6 +462,12 @@ async function renderAgentPool(content) {
         settings += tuningFormHtml(a);
         settings += personaFormHtml(a);
         settings += contextPolicyFormHtml(a);
+        // Agent 테스트(2026-11-29, AI Agent 관점 Phase D) — 저장한 요청으로 지금 설정을 시험(온보딩 전에도).
+        settings += _asSection("테스트", "", "자주 맡길 요청을 몇 개 저장해 두고 지금 설정으로 실제 실행해 봅니다. 결과마다 자동 평가(Gate·TCR)와 꼭 들어가야 할 낱말을 확인하고, 지난 테스트와 비교합니다. 온보딩 전에도 돌릴 수 있습니다. 실제 모델을 부르므로 비용이 들고, 메일 보내기 같은 쓰기·실행 도구는 테스트에서 실행하지 않습니다. 결과는 결과물·성과 기록에 넣지 않습니다.",
+          '<details class="agent-tests" data-agent-tests="' + a.id + '"><summary>테스트 요청·결과 보기</summary><div class="agent-tests-body muted">펼치면 불러옵니다.</div></details>');
+        // 변경 기록(2026-11-29, AI Agent 관점 Phase D) — 설정을 바꾼 뒤 결과가 좋아졌는지, 되돌리기.
+        settings += _asSection("변경 기록", "", "역할/인격·모델·파인튜닝·도구 연결을 바꾼 기록입니다. 변경마다 그 전 30일과 그 뒤(다음 변경까지, 최대 30일) 이 Agent 결과물의 결재 승인률·자동 평가(TCR)를 비교합니다. 양쪽 모두 결과물이 3건 이상이어야 판정합니다.",
+          '<details class="agent-changes" data-agent-changes="' + a.id + '"><summary>변경 기록 보기</summary><div class="agent-changes-body muted">펼치면 불러옵니다.</div></details>');
       }
       if (isAdmin) {
         settings += _asSection("운영 지표", '<span class="as-scope">관리자</span>', "",

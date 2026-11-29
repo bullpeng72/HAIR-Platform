@@ -455,7 +455,7 @@ function crewAdvancedOptionsHtml(prefix, isSupervisor, enableSelfReview) {
   return '<details class="muted" style="margin-top:0.4rem">' +
     "<summary>고급 설정(메모리" + (isSupervisor ? "·사전 계획·매니저 전용 LLM" : "") + ")</summary>" +
     '<div class="inline" style="margin-top:0.3rem">' +
-    '<label><input type="checkbox" id="' + prefix + '-memory" checked> 메모리 사용(끄면 provider가 openai가 아니어도 OPENAI_API_KEY 없이 실행할 수 있습니다)</label>' +
+    '<label><input type="checkbox" id="' + prefix + '-memory" checked> 메모리 사용 — 이전 실행 내용을 기억합니다(임베딩은 내부지식검색과 같은 설정). 켜면 작업마다 기억할 내용을 뽑는 모델 호출이 1번 더 나갑니다</label>' +
     "</div>" +
     selfReviewField +
     supervisorFields +

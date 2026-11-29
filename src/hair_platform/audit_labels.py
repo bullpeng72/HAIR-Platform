@@ -33,7 +33,7 @@ WORDS: dict[str, str] = {
     "judgment": "판단", "job": "작업", "hours": "시간", "evaluation": "평가", "embedding": "임베딩",
     "defaults": "기본값", "decision": "결정", "content": "내용", "consent": "동의", "concurrent": "동시 실행",
     "chunk": "조각", "change": "변경", "capacity": "처리 용량", "cancel": "취소", "baseline": "기준선",
-    "auxiliary": "보조", "approver": "결재자", "adhoc": "즉석", "active": "사용 여부", "employee": "사번", "id": "",
+    "auxiliary": "보조", "fallback": "백업", "test": "테스트", "case": "요청", "request": "실행 요청", "approver": "결재자", "adhoc": "즉석", "active": "사용 여부", "employee": "사번", "id": "",
     "edit": "수정", "first": "처음", "dependency": "선행 관계", "time": "작업 시간", "entry": "항목", "logged": "기록",
     # 동작
     "updated": "수정", "deleted": "삭제", "changed": "변경", "created": "생성", "set": "설정", "started": "시작",
@@ -51,6 +51,7 @@ WORDS: dict[str, str] = {
 }
 
 ACTION_OVERRIDES: dict[str, str] = {
+    "tool_approval_updated": "도구 실행 방식(사람 확인) 수정",
     "pipeline_stage_awaiting_approval": "파이프라인 단계 결재 대기",
     "task_requires_human_judgment_updated": "할 일 사람 판단 필요 여부 수정",
     "conversation_message_saved_as_deliverable": "대화 메시지를 결과물로 저장",
@@ -88,7 +89,7 @@ ACTION_OVERRIDES: dict[str, str] = {
 SUBJECT_LABELS: dict[str, str] = {
     "agent_pool": "Agent", "agent_execution_jobs": "Agent 실행 작업", "ai_budget_config": "AI 사용 한도",
     "api_keys": "API 키", "approval": "결재", "assignment": "배정", "automation_triggers": "이벤트 트리거",
-    "auxiliary_llm_config": "보조 모델 설정", "briefs": "업무 요청", "calendar_feeds": "캘린더",
+    "auxiliary_llm_config": "보조 모델 설정", "fallback_llm_config": "백업 모델 설정", "briefs": "업무 요청", "calendar_feeds": "캘린더",
     "code_repositories": "코드 저장소", "config_check": "설정 점검", "conversation_jobs": "대화 작업",
     "conversation_messages": "대화 메시지", "conversation_participants": "대화 참여자", "conversations": "대화",
     "crew_run": "Crew 실행", "data_connections": "사내 DB 연결", "deliverable": "결과물", "deliverables": "결과물",
@@ -103,7 +104,7 @@ SUBJECT_LABELS: dict[str, str] = {
     "process_value_settings": "프로세스 비용 설정", "rag_search_config": "검색 설정",
     "resource_settings": "자원 설정", "skill_pool": "스킬", "stage_example": "좋은 결과 예시",
     "stage_lesson": "배운 점", "system": "시스템", "task": "할 일", "tasks": "할 일",
-    "task_dependencies": "할 일 선행 관계", "task_participants": "할 일 참여자", "team": "팀", "tool_pool": "도구",
+    "task_dependencies": "할 일 선행 관계", "task_participants": "할 일 참여자", "team": "팀", "tool_pool": "도구", "tool_call_request": "도구 실행 요청",
     "user": "사용자", "users": "사용자",
 }
 

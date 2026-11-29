@@ -851,13 +851,21 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
   // 있다. 아래 렌더링은 원래 제네릭하게 모든 키를 순회하므로 자동으로
   // 배지가 뜨지만, 긴 영문 키를 그대로 배지 글자로 쓰면 어색해 짧은
   // 한글 라벨로 바꿔 보여준다(A-G는 그대로 글자 자체가 식별자).
-  const GATE_EXTRA_LABELS = { code_syntax: "구문", requirements_traceability: "추적성", delegation_check: "위임확인", numeric_grounding: "수치근거", deliverable_runnable: "실행가능", test_execution: "테스트실행", browser_execution: "화면실행", quote_grounding: "인용근거", term_consistency: "용어확인", checker_crosscheck: "점검대조", review_verdict: "판정", lexicon_check: "낱말확인", plan_coverage: "배정확인", required_tools: "필수도구", external_data: "외부데이터" };
+  const GATE_EXTRA_LABELS = { code_syntax: "구문", requirements_traceability: "추적성", delegation_check: "위임확인", numeric_grounding: "수치근거", deliverable_runnable: "실행가능", test_execution: "테스트실행", browser_execution: "화면실행", quote_grounding: "인용근거", term_consistency: "용어확인", checker_crosscheck: "점검대조", review_verdict: "판정", lexicon_check: "낱말확인", plan_coverage: "배정확인", required_tools: "필수도구", external_data: "외부데이터", tool_requests: "실행대기" };
   const _stageToolsHtml = (tools) => {
     if (!tools) return "";
     if (!tools.length) return ' <span class="muted" title="이 시도에서 Agent가 부른 도구가 없습니다">· 도구 사용 없음</span>';
     return ' <span class="stage-tools" title="이 시도에서 Agent가 실제로 부른 도구(호출 기록)">🔧 ' +
       tools.map(t => esc(t.tool) + (t.calls > 1 ? " ×" + t.calls : "") + (t.failed ? ' <span class="gate-warn">실패 ' + t.failed + "</span>" : "")).join(", ") +
       "</span>";
+  };
+  // 실행 추적(2026-11-29, AI Agent 관점 Phase B) — 단계·시도별 모델 호출 수·토큰·시간, 펼치면 호출 순서.
+  const _stageUsageHtml = (u) => {
+    if (!u || !u.calls) return "";
+    const tokens = (u.prompt_tokens || 0) + (u.completion_tokens || 0);
+    return ' <span class="muted" title="이 시도의 모델 호출 — 입력 ' + (u.prompt_tokens || 0).toLocaleString() + " · 출력 " +
+      (u.completion_tokens || 0).toLocaleString() + " 토큰" + (u.untimed ? " (시간 없는 호출 " + u.untimed + "건)" : "") + '">· 모델 ' +
+      u.calls + "회 · " + _fmtTokens(tokens) + " 토큰" + (u.duration_ms ? " · " + _fmtMs(u.duration_ms) : "") + "</span>";
   };
   const pipelineTimelineHtml = (run) => {
     if (!run) return "";
@@ -898,6 +906,8 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
                   (gid === "browser_execution" && g.passed ? " — 열기·버튼 " + (g.clicked || 0) + "개 눌러 봄, 오류 없음" + (g.blocked_count ? " (외부 요청 " + g.blocked_count + "건 막음)" : "") : "") +
                   (!g.passed && g.reason && (gid === "browser_execution" || gid === "test_execution") ? " — " + g.reason : "") +
                   (g.blocked && g.blocked.length ? " — 막힌 쓰기 도구: " + g.blocked.join(", ") + "(사람 확인 필요)" : "") +
+                  // 사람 확인 도구(2026-11-29) — 결재에서 "승인하고 실행"을 누르면 실행된다.
+                  (gid === "tool_requests" && g.pending ? " — 사람 확인을 기다리는 도구 호출: " + g.pending.join(", ") + "(결재에서 '승인하고 실행')" : "") +
                   (g.conditional ? " — 검토자가 승인하면서 고칠 곳을 짚었습니다: " + (g.note || "") + (g.strict ? " (엄격 검토: 되돌려 고침)" : " — 결재 전에 이 부분을 확인하세요") : "");
               return '<span class="gate-badge ' + cls + '" title="' + escAttr(title) + '">' + label + "</span>";
             })
@@ -909,7 +919,7 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
         esc(sr.stage_seq_order + ". " + sr.stage_name) +
         (sr.attempt > 1 ? " (시도 " + sr.attempt + ")" : "") + " " + gateSummary +
         // 실제로 부른 도구(2026-11-26, 개선 계획 1-1) — 결과물에 "점검했다"고만 적고 부르지 않았는지 사람이 확인할 수 있게.
-        _stageToolsHtml(sr.tools) +
+        _stageToolsHtml(sr.tools) + _stageUsageHtml(sr.usage) +
         "</li>";
     }).join("");
     return '<details class="card" open><summary>' +
@@ -922,6 +932,8 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
       '<div id="pipeline-live-' + run.id + '">' + _pipelineLiveHtml(run) + '</div>' +
       GATE_LEGEND_HTML +
       '<ul class="job-progress-list">' + rows + "</ul>" +
+      '<details class="run-trace" data-run-trace="' + run.id + '"><summary>실행 추적 — 모델·도구 호출 순서와 걸린 시간</summary>' +
+      '<div class="run-trace-body muted">펼치면 불러옵니다.</div></details>' +
       (run.status === "paused_for_approval"
         ? '<p class="muted">사람 승인이 필요한 단계입니다 — "결재/승인" 메뉴에서 처리하세요.</p>'
         : "") +

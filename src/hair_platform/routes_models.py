@@ -459,6 +459,26 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return {"provider": payload.provider, "model": payload.model}
 
+    # 백업 모델(2026-11-29, AI Agent 관점 Phase C) — 접속 실패·서버 오류 때 한 번 다시 부를 모델.
+    @app.get("/api/fallback-llm-config")
+    def get_fallback_llm_config_endpoint(user: sqlite3.Row = Depends(require_role(Role.ADMIN))):
+        from hair_platform import model_options
+
+        configured = llm.get_fallback_llm(conn)
+        return {"provider": configured["provider"] if configured else None,
+                "model": configured["model"] if configured else None,
+                "in_use": bool(model_options.fallback_model())}
+
+    @app.put("/api/fallback-llm-config")
+    def set_fallback_llm_config_endpoint(payload: AuxiliaryLlmConfigUpdate,
+                                         user: sqlite3.Row = Depends(require_role(Role.ADMIN))):
+        """같은 모양(provider·model, 둘 다 비우면 해제)이라 보조 작업 모델의 요청 형식을 그대로 쓴다."""
+        try:
+            llm.set_fallback_llm(conn, user["id"], payload.provider, payload.model)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"provider": payload.provider, "model": payload.model}
+
     @app.get("/api/org-policy")
     def get_org_policy_endpoint(user: sqlite3.Row = Depends(get_current_user)):
         """조직 정책(2026-11-21) — 사번 입력란이 형식 안내를 보여 주도록 로그인 사용자 누구나

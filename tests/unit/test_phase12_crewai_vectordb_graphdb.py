@@ -638,7 +638,7 @@ def test_gc98_run_crew_hierarchical_with_manager_agent_id_does_not_crash(
     crew = captured["crew"]
     assert len(crew.agents) == 1  # 매니저(agent1)는 agents 목록에서 빠졌다
     assert crew.manager_agent is not None
-    assert crew.memory is True  # memory=True 반영 확인
+    assert type(crew.memory).__name__ == "Memory"  # 플랫폼 임베더로 만든 Crew 메모리(2026-11-29 — 예전엔 memory=True)
     assert len(crew.tasks) == 1  # 코워커에게 쪼개 위임할 Task가 하나뿐
     assert crew.tasks[0].agent is None  # 특정 워커에 미리 고정하지 않음
 
@@ -704,7 +704,7 @@ def test_gc100_run_crew_sets_max_iter_and_memory_by_default(client_and_conn):
         )
 
     crew = captured["crew"]
-    assert crew.memory is True
+    assert type(crew.memory).__name__ == "Memory"  # 플랫폼 임베더로 만든 Crew 메모리(2026-11-29 — 예전엔 memory=True)
     assert all(a.max_iter == crew_runtime.DELEGATION_MAX_ITER for a in crew.agents)
 
 

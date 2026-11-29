@@ -52,6 +52,10 @@ import sqlite3
 
 from hair_platform import pool_registry
 
+# 실제로 실행한 도구 수(2026-11-29, 백업 모델) — `llm.call_llm_with_tools`가 접속 실패 뒤 백업 모델로 다시 부르기 전에
+# 도구가 이미 실행됐는지 본다(쓰기 도구가 두 번 실행되지 않게). 문맥 밖에서는 세지 않는다.
+_EXECUTED: contextvars.ContextVar[list | None] = contextvars.ContextVar("tool_calling_executed", default=None)
+
 MAX_TOOL_CALL_ITERATIONS = 5
 
 # 동적으로 호출할 수 있는 native 도구(2026-11-24, P0-3) — 정적 주입 경로가 없는 native 도구만
@@ -359,16 +363,20 @@ def run_tool(tools_by_name: dict, name: str, arguments: dict) -> str:
     meta = pool_registry.TOOL_META.get(name, {})
     label = progress.TOOL_LABELS.get(name, name)
     # 외부 데이터 경계(2026-11-26, 개선 계획 1-3): 외부 데이터를 이미 읽은 실행에서는 외부로 쓰거나 실행하는 도구를 막는다.
-    if tool is not None and meta.get("side_effects") and tool_audit.is_tainted():
-        result = tool_audit.BLOCKED_MESSAGE.format(label=label)
-        tool_audit.record(name, label, arguments, result, 0, ok=False, blocked=True)
+    # 실행 전 안전 판단(2026-11-29 공통화 — `tool_audit.guard`): 테스트 중 쓰기 도구, 외부 데이터를 읽은 실행의 쓰기 도구,
+    # 사람 확인('ask')으로 정한 도구는 실행하지 않는다.
+    held = tool_audit.guard(name, label, arguments) if tool is not None else None
+    if held is not None:
         log = _CALL_LOG.get()
         if log is not None:
-            log.append((name, result))
-        return result
+            log.append((name, held))
+        return held
     if tool is None:
         result = f"알 수 없는 도구입니다: {name}"
     else:
+        executed = _EXECUTED.get()
+        if executed is not None:
+            executed.append(name)
         try:
             result = str(tool.run(**arguments))
         except Exception as exc:  # noqa: BLE001

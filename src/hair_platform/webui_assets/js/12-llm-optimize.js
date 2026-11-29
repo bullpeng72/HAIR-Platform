@@ -3,13 +3,14 @@
 async function renderAgentOptimization(content) {
   content.innerHTML = '<section class="card"><h2>LLM 설정 최적화 추천</h2><p class="muted">불러오는 중…</p></section>';
   let recs, platformLlm;
-  let registry, auxLlm;
+  let registry, auxLlm, fbLlm;
   try {
-    [recs, platformLlm, registry, auxLlm] = await Promise.all([
+    [recs, platformLlm, registry, auxLlm, fbLlm] = await Promise.all([
       api("GET", "/api/agent-pool-optimization/recommendations"),
       api("GET", "/api/platform-llm-config"),
       api("GET", "/api/model-registry"),
       api("GET", "/api/auxiliary-llm-config"),
+      api("GET", "/api/fallback-llm-config"),
     ]);
   } catch (e) {
     content.innerHTML = "";
@@ -86,8 +87,38 @@ async function renderAgentOptimization(content) {
       : '') +
     "</section>";
 
+  // 백업 모델(2026-11-29, AI Agent 관점 Phase C) — 접속 실패·서버 오류 때 한 번 다시 부를 모델.
+  const fbConfigured = fbLlm.provider && fbLlm.model;
+  const fbLlmHtml =
+    '<section class="card"><h2>백업 모델</h2>' +
+    helpBox(
+      '<ul class="muted help-list">' +
+      '<li>모델 호출이 <b>접속 실패·시간 초과·서버 오류·과부하·요청 한도</b>로 실패하면 이 모델로 <b>한 번</b> 다시 부릅니다. 결과물 품질이 낮아 생기는 재시도에는 쓰지 않습니다.</li>' +
+      '<li>도구를 쓰는 작업은 <b>도구가 하나도 실행되기 전에</b> 실패했을 때만 다시 부릅니다 — 메일 보내기 같은 쓰기 도구가 두 번 실행되지 않게.</li>' +
+      '<li>본 작업 모델과 <b>다른 곳에서 도는 모델</b>을 고르세요(예: 로컬 Ollama가 본 모델이면 클라우드 모델). 같은 Ollama 서버의 다른 모델은 서버가 꺼졌을 때 함께 실패합니다.</li>' +
+      '<li>백업 모델로 다시 부른 호출은 파이프라인 카드의 <b>실행 추적</b>에 원래 모델·실패 이유와 함께 표시됩니다. 비워 두면 예전처럼 실패를 그대로 알립니다.</li>' +
+      '</ul>'
+    ) +
+    '<p>' + (fbConfigured
+      ? '<b>설정됨</b> — ' + esc(fbLlm.provider) + ' / <b>' + esc(fbLlm.model) + '</b>' +
+        (fbLlm.in_use ? '' : ' <span class="msg error">레지스트리에서 비활성화돼 지금은 쓰이지 않습니다</span>')
+      : '<span class="muted">설정 안 함 — 모델 호출이 실패하면 그대로 실패로 알립니다</span>') + '</p>' +
+    (activeModels.length
+      ? '<form class="inline" id="fb-llm-config-form">' +
+        '<select id="fb-model"><option value="">(사용 안 함)</option>' +
+        activeModels.map(m => {
+          const value = m.provider + "|" + m.name;
+          const selected = (m.provider === fbLlm.provider && m.name === fbLlm.model) ? " selected" : "";
+          return '<option value="' + escAttr(value) + '"' + selected + '>' + esc(m.provider) + " / " + esc(m.name) + '</option>';
+        }).join("") +
+        '</select>' +
+        '<button type="submit" class="small primary">저장</button>' +
+        '</form>'
+      : '') +
+    "</section>";
+
   const changedCount = recs.filter(r => r.changed).length;
-  content.innerHTML = platformLlmHtml + auxLlmHtml + '<section class="card"><h2>LLM 설정 최적화 추천</h2>' +
+  content.innerHTML = platformLlmHtml + auxLlmHtml + fbLlmHtml + '<section class="card"><h2>LLM 설정 최적화 추천</h2>' +
     helpBox(
       '<ul class="muted help-list">' +
       '<li>모델 순위: ① 이 Agent에 <b>쓸 수 없는 모델은 제외</b>(✗ — Agent가 도구를 쓰는데 성능 테스트에서 도구 호출을 못 한 모델) → ② 관리자가 "모델 레지스트리"에서 그 tier에 매핑한 모델(★) → ③ 성능 테스트 점검에서 문제가 적은 모델(⚠ 수치 변형·한국어 혼입·추론 끔 무시) → ④ 성능 테스트가 그 tier를 추천한 모델 → ⑤ 모델 이름 추정. 성능 테스트(전체 점검)를 하지 않은 모델은 능력을 판단하지 않습니다.</li>' +
@@ -161,6 +192,18 @@ async function renderAgentOptimization(content) {
     try {
       await api("PUT", "/api/auxiliary-llm-config", { provider, model });
       showMsg("global-msg", picked ? "보조 작업 모델을 저장했습니다." : "보조 작업 모델을 해제했습니다.", "ok");
+      refresh();
+    } catch (e) { showMsg("global-msg", e.message, "error"); }
+  });
+
+  const fbLlmForm = document.getElementById("fb-llm-config-form");
+  if (fbLlmForm) fbLlmForm.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const picked = document.getElementById("fb-model").value;
+    const [provider, model] = picked ? picked.split("|") : [null, null];
+    try {
+      await api("PUT", "/api/fallback-llm-config", { provider, model });
+      showMsg("global-msg", picked ? "백업 모델을 저장했습니다." : "백업 모델을 해제했습니다.", "ok");
       refresh();
     } catch (e) { showMsg("global-msg", e.message, "error"); }
   });

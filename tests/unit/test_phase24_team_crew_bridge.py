@@ -996,7 +996,7 @@ def test_run_crew_memory_and_planning_toggle_pass_through_to_crew(client_and_con
     captured = {}
 
     def _kickoff_capture(self, *args, **kwargs):
-        captured["memory"] = self.memory
+        captured["memory"] = self.memory if isinstance(self.memory, bool) else type(self.memory).__name__
         captured["planning"] = self.planning
         return _crew_output("최종", ["x", "y"])
 
@@ -1019,7 +1019,7 @@ def test_run_crew_memory_and_planning_toggle_pass_through_to_crew(client_and_con
             ["글을 쓰세요", "교정하세요"],
             admin_id,
         )
-    assert captured == {"memory": True, "planning": False}
+    assert captured == {"memory": "Memory", "planning": False}  # 플랫폼 임베더로 만든 메모리(2026-11-29)
 
 
 def test_run_crew_manager_llm_uses_separate_manager_provider_when_auto_manager(

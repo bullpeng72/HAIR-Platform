@@ -786,3 +786,10 @@ td, th { word-break: keep-all; overflow-wrap: break-word; }
 @media (max-width: 600px) { #conv-message-input { min-height: 4.2rem; } }
 .sl-legend { margin: 0.4rem 0 0; padding-left: 1.1rem; font-size: 0.85rem; }
 .sl-legend li { margin: 0.1rem 0; }
+
+/* Agent 테스트(2026-11-29, Phase D) — 설정 창의 테스트 요청 목록·입력 */
+.agent-tests .plain-list { list-style: none; padding-left: 0; margin: 0.3rem 0; }
+.agent-tests .plain-list li { margin: 0.25rem 0; overflow-wrap: anywhere; }
+.agent-test-form { display: flex; flex-direction: column; gap: 0.35rem; margin: 0.5rem 0; max-width: 100%; }
+.agent-test-form textarea, .agent-test-form input { width: 100%; box-sizing: border-box; }
+.agent-test-form button { align-self: flex-start; }

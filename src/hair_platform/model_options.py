@@ -86,6 +86,7 @@ def validate(options: dict | None) -> dict:
 _ACTIVE_MODELS: dict[str, list[str]] = {}
 _PLATFORM_DEFAULT: dict[str, str] = {}
 _AUXILIARY: dict[str, str] = {}  # 보조 작업 모델(`auxiliary_llm_config`, 2026-11-24 P0-2)
+_FALLBACK: dict[str, str] = {}  # 백업 모델(`fallback_llm_config`, 2026-11-29 Phase C)
 # 모델명 → admin이 등록한 컨텍스트 한도(토큰). 임베딩 글자수 한도 계산에 쓴다
 # (`vectorstore.max_embed_chars`, 하드코딩 점검 3번).
 _CONTEXT_WINDOWS: dict[str, int] = {}
@@ -97,6 +98,7 @@ def refresh(conn: sqlite3.Connection) -> None:
     _ACTIVE_MODELS.clear()
     _PLATFORM_DEFAULT.clear()
     _AUXILIARY.clear()
+    _FALLBACK.clear()
     _CONTEXT_WINDOWS.clear()
     try:
         rows = conn.execute(
@@ -141,6 +143,19 @@ def refresh(conn: sqlite3.Connection) -> None:
     # 레지스트리에서 비활성화·삭제된 모델이면 쓰지 않는다(본 작업 모델로 돌아간다).
     if aux is not None and aux[0] and aux[1] and aux[1] in _ACTIVE_MODELS.get(aux[0], []):
         _AUXILIARY.update(provider=aux[0], model=aux[1])
+    try:
+        fb = conn.execute("SELECT provider, model FROM fallback_llm_config WHERE id = 1").fetchone()
+    except sqlite3.OperationalError:
+        fb = None
+    if fb is not None and fb[0] and fb[1] and fb[1] in _ACTIVE_MODELS.get(fb[0], []):  # 비활성화된 모델이면 쓰지 않는다
+        _FALLBACK.update(provider=fb[0], model=fb[1])
+
+
+def fallback_model() -> tuple[str, str] | None:
+    """admin이 정한 백업 모델(접속 실패·서버 오류 때 한 번 다시 부를 모델) — 없으면 None."""
+    if _FALLBACK.get("provider") and _FALLBACK.get("model"):
+        return _FALLBACK["provider"], _FALLBACK["model"]
+    return None
 
 
 def auxiliary_model() -> tuple[str, str] | None:

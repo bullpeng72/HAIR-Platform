@@ -23,7 +23,7 @@ from __future__ import annotations
 import os
 import sqlite3
 
-from hair_platform import agent_evaluation, agent_runtime, crew_runtime
+from hair_platform import agent_evaluation, agent_runtime, crew_runtime, llm
 
 RUNTIMES = ("crewai", "direct")
 DIRECT_MODES = ("single", "sequential_relay")
@@ -61,21 +61,46 @@ def run_stage_agents(
     if runtime_for(stage) == "direct":
         return _run_direct(conn, stage, agent_ids, task_descriptions, actor_id, provider=provider, model=model,
                            expected_outputs=expected_outputs, eval_task_type=eval_task_type)
-    return crew_runtime.run_crew(
-        conn,
-        agent_ids,
-        task_descriptions,
-        actor_id,
-        process=process,
-        # 단계 간 출력은 base_input으로 직접 이어 붙이므로 CrewAI 자체 메모리는 끈다(숨은 OpenAI 임베딩 의존 — 2026-11-06 실측).
-        memory=False,
-        eval_task_type=eval_task_type,
-        provider=provider,
-        model=model,
-        manager_agent_id=manager_agent_id,
-        expected_outputs=expected_outputs,
-        self_review=self_review,
-    )
+    def crew(provider_: str | None, model_: str | None) -> dict:
+        return crew_runtime.run_crew(
+            conn,
+            agent_ids,
+            task_descriptions,
+            actor_id,
+            process=process,
+            # 단계 간 출력은 base_input으로 직접 이어 붙이므로 CrewAI 자체 메모리는 끈다(숨은 OpenAI 임베딩 의존 — 2026-11-06 실측).
+            memory=False,
+            eval_task_type=eval_task_type,
+            provider=provider_,
+            model=model_,
+            manager_agent_id=manager_agent_id,
+            expected_outputs=expected_outputs,
+            self_review=self_review,
+        )
+
+    # 백업 모델(2026-11-29, AI Agent 관점 Phase C) — Crew가 모델 서버 접속 실패·서버 오류로 끝나면, 이 시도에서 도구가 아직
+    # 하나도 실행되지 않았을 때만 admin이 정한 백업 모델로 이 단계 Crew를 한 번 다시 돌린다(쓰기 도구가 두 번 실행되지 않게).
+    tools_before = _attempt_tool_count(conn)
+    try:
+        return crew(provider, model)
+    except Exception as exc:
+        target = llm.fallback_for(provider, model, exc) if _attempt_tool_count(conn) == tools_before else None
+        if target is None:
+            raise
+        with llm.using_fallback(provider, model, exc):
+            return crew(*target)
+
+
+def _attempt_tool_count(conn: sqlite3.Connection) -> int | None:
+    """지금 단계 시도에서 기록된 도구 호출 수(단계 밖이면 None — 비교 기준으로만 쓴다)."""
+    from hair_platform import llm_usage, tool_audit
+
+    st = tool_audit._STAGE.get() or {}
+    run_id = llm_usage.current_pipeline_run_id()
+    if not st or run_id is None:
+        return None
+    return conn.execute("SELECT COUNT(*) FROM tool_calls WHERE pipeline_run_id = ? AND stage_id = ? AND stage_attempt = ?",
+                        (run_id, st.get("stage_id"), st.get("attempt"))).fetchone()[0]
 
 
 def _role(conn: sqlite3.Connection, agent_id: int) -> str:

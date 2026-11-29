@@ -35,6 +35,19 @@ _CONN: sqlite3.Connection | None = None
 # "어느 업무·Agent·파이프라인에 얼마가 들었나"를 알 수 없었다. 작업 실행기가 `with_scope`(또는
 # `scope`)로 맥락을 정하면 그 안의 모든 호출 기록에 붙는다(바깥 맥락과 합쳐진다).
 SCOPE_KEYS = ("task_id", "agent_id", "pipeline_run_id", "conversation_id")
+# 실행 추적(2026-11-29) — 파이프라인 단계·시도와 호출 시간. 예전 행·단계 밖 호출은 NULL.
+_TRACE_KEYS = ("stage_id", "stage_attempt", "duration_ms")
+# 백업 모델(2026-11-29, Phase C) — `fallback()` 문맥 안의 호출 기록에 "원래 모델 — 실패 이유"를 남긴다.
+_FALLBACK_NOTE: contextvars.ContextVar[str | None] = contextvars.ContextVar("llm_usage_fallback", default=None)
+
+
+@contextlib.contextmanager
+def fallback(note: str):
+    token = _FALLBACK_NOTE.set(note[:300])
+    try:
+        yield
+    finally:
+        _FALLBACK_NOTE.reset(token)
 _SCOPE: contextvars.ContextVar[dict] = contextvars.ContextVar("llm_usage_scope", default={})  # noqa: B039 — 읽기 전용(항상 복사해 새 dict로 set)
 
 
@@ -117,7 +130,21 @@ def current_pipeline_run_id() -> int | None:
     return _SCOPE.get().get("pipeline_run_id")
 
 
-def record(provider: str, model: str, prompt_tokens: Any, completion_tokens: Any, source: str = "direct") -> None:
+def elapsed_ms(started: float | None) -> int | None:
+    import time
+
+    return None if started is None else max(0, round((time.monotonic() - started) * 1000))
+
+
+def _stage() -> dict:
+    """지금 단계·시도(파이프라인 단계 실행 중일 때 — `tool_audit.stage`가 세운다). 실행 추적(2026-11-29)."""
+    from hair_platform import tool_audit
+
+    return dict(tool_audit._STAGE.get() or {})
+
+
+def record(provider: str, model: str, prompt_tokens: Any, completion_tokens: Any, source: str = "direct",
+           duration_ms: int | None = None) -> None:
     tracked = _CALLS.get()
     if tracked is not None and provider:
         tracked.append((provider, model))
@@ -133,21 +160,25 @@ def record(provider: str, model: str, prompt_tokens: Any, completion_tokens: Any
         from hair_platform import knowledge_access  # 요청자(2026-11-25, P2-14 — 사용자별 AI 비용 한도)
 
         user_id = knowledge_access.current_viewer()
+        st = _stage()
+        note = _FALLBACK_NOTE.get()
+        values = {"provider": provider, "model": model, "prompt_tokens": p, "completion_tokens": c, "source": source,
+                  **{k: ctx.get(k) for k in SCOPE_KEYS}, "user_id": user_id,
+                  # 단계·시도·걸린 시간(2026-11-29, 실행 추적 — 어느 단계·시도가 시간과 토큰을 썼나)
+                  "stage_id": st.get("stage_id"), "stage_attempt": st.get("attempt"), "duration_ms": duration_ms,
+                  # 백업 모델로 다시 부른 호출이면 원래 모델과 실패 이유(2026-11-29, Phase C)
+                  "fallback_from": note}
         with _LOCK:
-            try:
-                conn.execute(
-                    "INSERT INTO llm_usage (provider, model, prompt_tokens, completion_tokens, source, "
-                    "task_id, agent_id, pipeline_run_id, conversation_id, user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    (provider, model, p, c, source, ctx.get("task_id"), ctx.get("agent_id"),
-                     ctx.get("pipeline_run_id"), ctx.get("conversation_id"), user_id),
-                )
-            except sqlite3.OperationalError:  # user_id 열이 생기기 전(마이그레이션 전) 스키마
-                conn.execute(
-                    "INSERT INTO llm_usage (provider, model, prompt_tokens, completion_tokens, source, "
-                    "task_id, agent_id, pipeline_run_id, conversation_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    (provider, model, p, c, source, ctx.get("task_id"), ctx.get("agent_id"),
-                     ctx.get("pipeline_run_id"), ctx.get("conversation_id")),
-                )
+            # 예전 스키마(마이그레이션 전 — 추적 열·user_id 열이 없음)면 있는 열만 쓴다.
+            for drop in ((), ("fallback_from",), ("fallback_from", *_TRACE_KEYS), ("fallback_from", *_TRACE_KEYS, "user_id")):
+                cols = [k for k in values if k not in drop]
+                try:
+                    conn.execute(f"INSERT INTO llm_usage ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})",  # noqa: S608 — 열 이름은 내부 고정
+                                 tuple(values[k] for k in cols))
+                    break
+                except sqlite3.OperationalError:
+                    if drop and drop[-1] == "user_id":
+                        raise
             conn.commit()
     except Exception:  # noqa: BLE001 — 기록 실패가 LLM 호출을 깨뜨리지 않게
         pass
@@ -174,16 +205,16 @@ def _measured(item: dict) -> None:
         items.append(item)
 
 
-def record_anthropic(model: str, resp: Any) -> None:
+def record_anthropic(model: str, resp: Any, started: float | None = None) -> None:
     usage = getattr(resp, "usage", None)
     _measured({"input_tokens": getattr(usage, "input_tokens", None), "output_tokens": getattr(usage, "output_tokens", None)})
-    record("anthropic", model, getattr(usage, "input_tokens", 0), getattr(usage, "output_tokens", 0))
+    record("anthropic", model, getattr(usage, "input_tokens", 0), getattr(usage, "output_tokens", 0), duration_ms=elapsed_ms(started))
 
 
-def record_openai(model: str, resp: Any) -> None:
+def record_openai(model: str, resp: Any, started: float | None = None) -> None:
     usage = getattr(resp, "usage", None)
     _measured({"input_tokens": getattr(usage, "prompt_tokens", None), "output_tokens": getattr(usage, "completion_tokens", None)})
-    record("openai", model, getattr(usage, "prompt_tokens", 0), getattr(usage, "completion_tokens", 0))
+    record("openai", model, getattr(usage, "prompt_tokens", 0), getattr(usage, "completion_tokens", 0), duration_ms=elapsed_ms(started))
 
 
 def record_ollama(model: str, data: Any) -> None:
@@ -196,10 +227,12 @@ def record_ollama(model: str, data: Any) -> None:
             "eval_s": (data.get("eval_duration") or 0) / ns,
             "thinking_chars": len(message.get("thinking") or "") if isinstance(message, dict) else 0,
         })
-        record("ollama", model, data.get("prompt_eval_count"), data.get("eval_count"))
+        total = data.get("total_duration")  # 나노초 — Ollama가 직접 잰 호출 시간
+        record("ollama", model, data.get("prompt_eval_count"), data.get("eval_count"),
+               duration_ms=round(total / 1e6) if isinstance(total, (int, float)) else None)
 
 
-def _litellm_success(kwargs, completion_response, start_time, end_time) -> None:  # noqa: ARG001
+def _litellm_success(kwargs, completion_response, start_time, end_time) -> None:
     try:
         # litellm은 콜백의 `model`에서 provider 접두사를 떼어 넘기므로(`ollama_chat/hf.co/a/b` →
         # `hf.co/a/b`) 첫 `/`로 나누면 `hf.co`가 provider가 된다(2026-11-24 실측). provider는
@@ -219,7 +252,12 @@ def _litellm_success(kwargs, completion_response, start_time, end_time) -> None:
         if usage is None and isinstance(completion_response, dict):
             usage = completion_response.get("usage")
         get = (lambda k: usage.get(k)) if isinstance(usage, dict) else (lambda k: getattr(usage, k, 0))
-        record(provider, model, get("prompt_tokens"), get("completion_tokens"), source="crewai")
+        duration = None
+        try:
+            duration = max(0, round((end_time - start_time).total_seconds() * 1000))
+        except Exception:  # noqa: BLE001 — 시간 형식이 다르면 시간 없이 기록
+            pass
+        record(provider, model, get("prompt_tokens"), get("completion_tokens"), source="crewai", duration_ms=duration)
     except Exception:  # noqa: BLE001
         pass
 
@@ -279,10 +317,13 @@ def report(conn: sqlite3.Connection, days: int | None = 30) -> dict:
 def ensure_scope_columns(conn: sqlite3.Connection) -> None:
     """업무 맥락 컬럼(2026-11-23, P2-11) — 예전 행은 NULL(맥락 없음)로 남는다."""
     existing = {r[1] for r in conn.execute("PRAGMA table_info(llm_usage)")}
-    for column in SCOPE_KEYS:
+    for column in (*SCOPE_KEYS, *_TRACE_KEYS):
         if column not in existing:
             conn.execute(f"ALTER TABLE llm_usage ADD COLUMN {column} INTEGER")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_llm_usage_task_id ON llm_usage(task_id)")
+    if "fallback_from" not in existing:
+        conn.execute("ALTER TABLE llm_usage ADD COLUMN fallback_from TEXT")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_llm_usage_run ON llm_usage(pipeline_run_id, stage_id, stage_attempt)")
 
 
 def _cost(row) -> float | None:
@@ -358,3 +399,71 @@ def work_report(conn: sqlite3.Connection, days: int | None = 30, limit: int = 50
         a = conn.execute("SELECT role_name, name FROM agent_pool WHERE id = ?", (agent_id,)).fetchone()
         agent_rows.append({"agent_id": agent_id, "name": (a["name"] or a["role_name"]) if a else None, **b})
     return {"days": days, "tasks": task_rows, "agents": agent_rows, "unattributed": unattributed}
+
+
+# ------------------------------------------------------------------ 실행 추적(2026-11-29, AI Agent 관점 Phase B)
+# 파이프라인 실행 한 건에서 어느 단계·시도가 모델을 몇 번 불렀고 토큰·시간을 얼마나 썼는지. 도구 호출은 `tool_calls`에
+# 이미 단계·시도·시간이 있다 — 여기서 둘을 시간 순으로 합쳐 보여 준다.
+TRACE_LIMIT = 500
+
+
+def usage_by_stage_attempt(conn: sqlite3.Connection, run_id: int) -> dict[tuple[int, int], dict]:
+    """(단계, 시도)별 모델 호출 수·토큰·시간 합계 — 진행 카드가 단계 줄마다 보여 준다(한 번의 묶음 조회)."""
+    try:
+        rows = conn.execute(
+            "SELECT stage_id, stage_attempt, COUNT(*) AS calls, SUM(prompt_tokens) AS prompt_tokens, "
+            "SUM(completion_tokens) AS completion_tokens, SUM(duration_ms) AS duration_ms, "
+            "SUM(CASE WHEN duration_ms IS NULL THEN 1 ELSE 0 END) AS untimed "
+            "FROM llm_usage WHERE pipeline_run_id = ? AND stage_id IS NOT NULL GROUP BY stage_id, stage_attempt",
+            (run_id,),
+        ).fetchall()
+    except sqlite3.OperationalError:  # 추적 열이 생기기 전
+        return {}
+    return {(r["stage_id"], r["stage_attempt"]): {k: r[k] for k in ("calls", "prompt_tokens", "completion_tokens",
+                                                                    "duration_ms", "untimed")} for r in rows}
+
+
+def run_trace(conn: sqlite3.Connection, run_id: int) -> dict:
+    """실행 한 건의 모델·도구 호출을 시간 순으로(최대 `TRACE_LIMIT`건) + 단계 밖 호출(계획 검토·결재 도우미 등) 합계."""
+    stages = {r["id"]: (r["seq_order"], r["name"]) for r in conn.execute(
+        "SELECT ps.id, ps.seq_order, ps.name FROM pipeline_stages ps JOIN pipeline_runs pr "
+        "ON pr.pipeline_template_id = ps.pipeline_template_id WHERE pr.id = ?", (run_id,))}
+    events: list[dict] = []
+    try:
+        for r in conn.execute(
+            "SELECT * FROM llm_usage WHERE pipeline_run_id = ? ORDER BY id LIMIT ?", (run_id, TRACE_LIMIT + 1)):
+            events.append({"kind": "model", "created_at": r["created_at"], "label": r["provider"] + "/" + r["model"],
+                           "stage_id": r["stage_id"], "attempt": r["stage_attempt"], "duration_ms": r["duration_ms"],
+                           "prompt_tokens": r["prompt_tokens"], "completion_tokens": r["completion_tokens"],
+                           "via": "CrewAI" if r["source"] == "crewai" else "직접 호출",
+                           "fallback_from": r["fallback_from"] if "fallback_from" in r.keys() else None,
+                           "_order": (r["created_at"], 0, r["id"])})
+    except sqlite3.OperationalError:
+        pass
+    for r in conn.execute(
+        "SELECT id, created_at, tool_label, ok, duration_ms, stage_id, stage_attempt, external, blocked FROM tool_calls "
+        "WHERE pipeline_run_id = ? ORDER BY id LIMIT ?", (run_id, TRACE_LIMIT + 1)):
+        events.append({"kind": "tool", "created_at": r["created_at"], "label": r["tool_label"], "stage_id": r["stage_id"],
+                       "attempt": r["stage_attempt"], "duration_ms": r["duration_ms"], "ok": bool(r["ok"]),
+                       "external": bool(r["external"]), "blocked": bool(r["blocked"]), "_order": (r["created_at"], 1, r["id"])})
+    # 기록 시각은 초 단위라 같은 초 안의 순서는 단계 순서·시도 → 모델 먼저(모델이 도구 호출을 정한다) → 기록 순으로 정한다.
+    def _key(e: dict):
+        created, kind, row_id = e.pop("_order")
+        seq = stages.get(e["stage_id"], (10**9,))[0]
+        return (created, seq, e["attempt"] or 0, kind, row_id)
+
+    events.sort(key=_key)
+    truncated = len(events) > TRACE_LIMIT
+    events = events[:TRACE_LIMIT]
+    for e in events:
+        seq_name = stages.get(e["stage_id"])
+        e["stage"] = f"{seq_name[0]}. {seq_name[1]}" if seq_name else None
+    models = [e for e in events if e["kind"] == "model"]
+    total = {"model_calls": len(models), "tool_calls": len(events) - len(models),
+             "prompt_tokens": sum(e["prompt_tokens"] or 0 for e in models),
+             "completion_tokens": sum(e["completion_tokens"] or 0 for e in models),
+             "model_ms": sum(e["duration_ms"] or 0 for e in models),
+             "tool_ms": sum(e["duration_ms"] or 0 for e in events if e["kind"] == "tool"),
+             "outside_stage_calls": sum(1 for e in models if e["stage_id"] is None),
+             "fallback_calls": sum(1 for e in models if e.get("fallback_from"))}
+    return {"events": events, "total": total, "truncated": truncated}

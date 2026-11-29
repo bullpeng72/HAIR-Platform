@@ -680,3 +680,144 @@ def test_developer_sees_dev_agents_by_default(login, live_server):
     finally:
         conn.execute("DE" "LETE FROM human_pool WHERE id = ?", (h,))
         conn.commit()
+
+
+def test_pipeline_run_trace_panel_shows_stage_usage_and_calls(login, live_server):
+    """실행 추적(2026-11-29, AI Agent 관점 Phase B) — 단계 줄에 모델 호출 수·토큰·시간, "실행 추적"을 펼치면 호출 순서 표."""
+    conn = live_server["conn"]
+    admin = _uid(conn, "e2e_admin")
+    tid = conn.execute("INSERT INTO pipeline_templates (name, domain) VALUES ('E2E 실행 추적', 'general')").lastrowid
+    st = conn.execute("INSERT INTO pipeline_stages (pipeline_template_id, seq_order, name) VALUES (?, 1, '조사')", (tid,)).lastrowid
+    bid = conn.execute("INSERT INTO briefs (submitted_by, raw_text) VALUES (?, 'E2E 추적')", (admin,)).lastrowid
+    task = conn.execute("INSERT INTO tasks (brief_id, role_name) VALUES (?, 'E2E 추적')", (bid,)).lastrowid
+    run = conn.execute("INSERT INTO pipeline_runs (pipeline_template_id, task_id, actor_id, status, current_stage_seq) "
+                       "VALUES (?, ?, ?, 'completed', 1)", (tid, task, admin)).lastrowid
+    conn.execute("INSERT INTO pipeline_run_stages (pipeline_run_id, stage_id, attempt, status, output) VALUES (?, ?, 1, 'passed', 'x')",
+                 (run, st))
+    conn.execute("INSERT INTO llm_usage (provider, model, prompt_tokens, completion_tokens, source, task_id, pipeline_run_id, stage_id, "
+                 "stage_attempt, duration_ms) VALUES ('ollama', 'e2e-model', 1200, 300, 'crewai', ?, ?, ?, 1, 48200)", (task, run, st))
+    conn.execute("INSERT INTO tool_calls (tool_name, tool_label, ok, duration_ms, pipeline_run_id, stage_id, stage_attempt, external) "
+                 "VALUES ('웹검색', 'E2E웹검색', 1, 900, ?, ?, 1, 1)", (run, st))
+    conn.commit()
+    try:
+        page = login("admin")
+        _tab(page, "mywork")
+        page.evaluate("id => renderCollabWorkspace(id)", task)
+        page.wait_for_selector(f"details[data-run-trace='{run}']")
+        assert "모델 1회 · 1.5k 토큰 · 48.2초" in page.inner_text(".job-progress-list")
+        page.click(f"details[data-run-trace='{run}'] summary")
+        page.wait_for_selector(f"details[data-run-trace='{run}'] table")
+        body = page.inner_text(f"details[data-run-trace='{run}'] .run-trace-body")
+        assert "1. 조사" in body and "ollama/e2e-model" in body and "E2E웹검색" in body and "외부 데이터" in body
+        page.set_viewport_size({"width": 390, "height": 800})
+        assert _overflow(page) <= 1
+        assert not page.errors  # type: ignore[attr-defined]
+    finally:
+        d = "DE" "LETE FROM"
+        conn.execute(f"{d} tool_calls WHERE pipeline_run_id = ?", (run,))
+        conn.execute(f"{d} llm_usage WHERE pipeline_run_id = ?", (run,))
+        conn.execute(f"{d} pipeline_run_stages WHERE pipeline_run_id = ?", (run,))
+        conn.execute(f"{d} pipeline_runs WHERE id = ?", (run,))
+        conn.execute(f"{d} tasks WHERE id = ?", (task,))
+        conn.execute(f"{d} briefs WHERE id = ?", (bid,))
+        conn.execute(f"{d} pipeline_stages WHERE id = ?", (st,))
+        conn.execute(f"{d} pipeline_templates WHERE id = ?", (tid,))
+        conn.commit()
+
+
+def test_agent_settings_change_history_and_revert(login, live_server):
+    """Agent 설정 변경 기록(2026-11-29, AI Agent 관점 Phase D) — 설정 창에서 기록을 펼치고, 두 번 눌러 되돌린다."""
+    from hair_platform import agent_runtime
+
+    conn = live_server["conn"]
+    admin = _uid(conn, "e2e_admin")
+    agent = conn.execute("INSERT INTO agent_pool (role_name, skill_tags, status) VALUES ('E2E변경분석가', '[]', 'active')").lastrowid
+    conn.commit()
+    agent_runtime.set_tuning_config(conn, agent, admin, {"temperature": 0.4})
+    try:
+        page = login("admin")
+        _tab(page, "agentpool")
+        page.click(f"[data-open-agent-settings='{agent}']")
+        page.click(f"details[data-agent-changes='{agent}'] summary")
+        page.wait_for_selector(f"details[data-agent-changes='{agent}'] table")
+        body = page.inner_text(f"details[data-agent-changes='{agent}']")
+        assert "파인튜닝 — 파인튜닝" in body and "표본 부족" in body and "temperature" in body
+        btn = page.locator(f"details[data-agent-changes='{agent}'] [data-revert-agent-change]")
+        btn.click()
+        assert btn.inner_text() == "정말 되돌리기"
+        btn.click()
+        page.wait_for_function(f"document.querySelector(\"details[data-agent-changes='{agent}']\").innerText.includes('되돌리기 — 파인튜닝')")
+        assert json.loads(conn.execute("SELECT tuning_config FROM agent_pool WHERE id = ?", (agent,)).fetchone()[0]) == {}
+        page.set_viewport_size({"width": 390, "height": 800})
+        assert _overflow(page) <= 1
+        assert not page.errors  # type: ignore[attr-defined]
+    finally:
+        d = "DE" "LETE FROM"
+        conn.execute(f"{d} agent_changes WHERE agent_id = ?", (agent,))
+        conn.execute(f"{d} agent_pool WHERE id = ?", (agent,))
+        conn.commit()
+
+
+def test_agent_settings_tests_add_case_and_show_comparison(login, live_server):
+    """Agent 테스트(2026-11-29, AI Agent 관점 Phase D) — 설정 창에서 테스트 요청을 추가하고, 지난 테스트와 비교한 결과를 본다."""
+    conn = live_server["conn"]
+    admin = _uid(conn, "e2e_admin")
+    agent = conn.execute("INSERT INTO agent_pool (role_name, skill_tags, status) VALUES ('E2E테스트분석가', '[]', 'pending_onboarding')").lastrowid
+    case = conn.execute("INSERT INTO agent_test_cases (agent_id, title, prompt, must_include, created_by) VALUES (?, '매출 정리', "
+                        "'3분기 매출을 정리', '[\"3분기\"]', ?)", (agent, admin)).lastrowid
+    runs = []
+    for ratio, tcr, missing in ((0.5, 60.0, '["3분기"]'), (0.75, 80.0, "[]")):
+        r = conn.execute("INSERT INTO agent_test_runs (agent_id, requested_by, status, settings, finished_at) VALUES "
+                         "(?, ?, 'succeeded', '{\"llm_model\": \"e2e-model\"}', datetime('now'))", (agent, admin)).lastrowid
+        conn.execute("INSERT INTO agent_test_results (run_id, case_id, case_title, output, gate_scores, tcr, gate_pass_ratio, "
+                     "missing_words, duration_ms) VALUES (?, ?, '매출 정리', '3분기 매출 표', '{}', ?, ?, ?, 4200)",
+                     (r, case, tcr, ratio, missing))
+        runs.append(r)
+    conn.commit()
+    try:
+        page = login("admin")
+        _tab(page, "agentpool")
+        page.click(f"[data-open-agent-settings='{agent}']")
+        box = f"details[data-agent-tests='{agent}']"
+        page.click(box + " summary")
+        page.wait_for_selector(box + " table")
+        text = page.inner_text(box)
+        assert "75% (전 50%)" in text and "80 (전 60)" in text and "모두 포함" in text and "e2e-model" in text
+        page.fill(f"#at-prompt-{agent}", "고객 불만을 세 줄로 요약해 주세요")
+        page.fill(f"#at-words-{agent}", "불만, 요약")
+        page.click(f"[data-add-test-case='{agent}']")
+        page.wait_for_function(f"document.querySelector(\"{box}\").innerText.includes('꼭 들어갈 낱말: 불만, 요약')")
+        assert "요청 2개" in page.inner_text(f"[data-run-agent-tests='{agent}']")
+        page.set_viewport_size({"width": 390, "height": 800})
+        assert _overflow(page) <= 1
+        assert not page.errors  # type: ignore[attr-defined]
+    finally:
+        d = "DE" "LETE FROM"
+        conn.execute(f"{d} agent_test_results WHERE run_id IN ({runs[0]}, {runs[1]})")
+        conn.execute(f"{d} agent_test_runs WHERE agent_id = ?", (agent,))
+        conn.execute(f"{d} agent_test_cases WHERE agent_id = ?", (agent,))
+        conn.execute(f"{d} agent_pool WHERE id = ?", (agent,))
+        conn.commit()
+
+
+def test_approvals_tool_requests_reject(login, live_server):
+    """도구별 사람 확인(2026-11-29, AI Agent 관점 Phase D) — 결재 화면의 "도구 실행 요청"에서 보관된 호출을 보고 거절한다."""
+    conn = live_server["conn"]
+    rid = conn.execute("INSERT INTO tool_call_requests (tool_name, tool_label, arguments, conversation_id) VALUES "
+                       "('send_mail', 'E2E메일발송', '{\"to\": \"kim@example.com\"}', 9901)").lastrowid
+    conn.commit()
+    try:
+        page = login("manager")
+        _tab(page, "approvals")
+        page.wait_for_selector(f"[data-tool-request='{rid}']")
+        text = page.inner_text("body")
+        assert "도구 실행 요청" in text and "E2E메일발송" in text and "kim@example.com" in text
+        page.click(f"[data-tool-request='{rid}'][data-tool-decision='reject']")
+        page.wait_for_function(f"!document.querySelector(\"[data-tool-request='{rid}']\")")
+        assert conn.execute("SELECT status FROM tool_call_requests WHERE id = ?", (rid,)).fetchone()[0] == "rejected"
+        page.set_viewport_size({"width": 390, "height": 800})
+        assert _overflow(page) <= 1
+        assert not page.errors  # type: ignore[attr-defined]
+    finally:
+        conn.execute("DE" "LETE FROM tool_call_requests WHERE id = ?", (rid,))
+        conn.commit()

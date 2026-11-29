@@ -251,6 +251,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             # 재개) — 아래서 `pipeline_run_stage` 분기 진입 시 확정된다.
             pipeline_run_is_graph_engine = False
             action_run_stage_id = None  # 결재 후 실행 동작(2026-11-27) — 최종 승인된 파이프라인 단계
+            rejected_run_stage_id = None  # 반려된 파이프라인 단계 — 보관한 도구 실행 요청을 실행 안 함으로(2026-11-29)
             new_pipeline_run_id = None
             new_pipeline_run_actor_id = None
             next_step_pending = False
@@ -358,6 +359,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                         conn, subject_id, user["id"], False, payload.reason
                     )
                 elif subject_type == "pipeline_run_stage":
+                    rejected_run_stage_id = subject_id
                     # 배운 점 후보(2026-11-27, AI Native 분석 2단계) — 반려 사유는 이 실행의 재시도뿐 아니라
                     # 운영자가 적용하면 같은 단계의 다음 실행들에도 들어간다(`process_learning`).
                     process_learning.capture_rejection(conn, subject_id, payload.reason)
@@ -418,6 +420,14 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         # 결재 후 실행 동작(2026-11-27, 4단계) — 커밋 뒤, 결재자가 "승인하고 실행"을 골랐을 때만 보낸다.
         action_result = (stage_actions.execute(conn, action_run_stage_id, user["id"], bool(payload.run_action))
                          if action_run_stage_id is not None else None)
+        # 사람 확인 도구의 실행 요청(2026-11-29, `tool_requests`) — "승인하고 실행"이면 실행, 승인만·반려면 실행하지 않는다.
+        from hair_platform import tool_requests
+
+        tool_request_results = []
+        if action_run_stage_id is not None:
+            tool_request_results = tool_requests.decide_for_run_stage(conn, user["id"], action_run_stage_id, bool(payload.run_action))
+        elif rejected_run_stage_id is not None:
+            tool_request_results = tool_requests.decide_for_run_stage(conn, user["id"], rejected_run_stage_id, False)
         if knowledge_submission_to_register is not None:
             # 승인된 지식 등록 — 임베딩은 오래 걸릴 수 있어 커밋 뒤
             # 백그라운드에서 색인한다(`knowledge_submissions` 모듈 설명).
@@ -497,4 +507,5 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             "pipeline_run_id": pipeline_run_id,
             "new_pipeline_run_id": new_pipeline_run_id,
             "action": action_result,
+            "tool_requests": tool_request_results,
         }

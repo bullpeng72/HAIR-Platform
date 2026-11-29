@@ -1630,6 +1630,21 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             raise HTTPException(status_code=403, detail="이 업무의 협업 워크스페이스에 접근할 권한이 없습니다")
         return tool_audit.for_run(conn, run_id)
 
+    @app.get("/api/pipeline-runs/{run_id}/trace")
+    def pipeline_run_trace(run_id: int, user: sqlite3.Row = Depends(get_current_user)):
+        """실행 추적(2026-11-29, AI Agent 관점 Phase B) — 이 실행의 모델·도구 호출을 시간 순으로(단계·시도·걸린 시간·토큰).
+        권한은 진행상황 카드와 같다(admin·manager, 또는 그 할 일의 참가자)."""
+        from hair_platform import llm_usage
+
+        run = conn.execute("SELECT task_id FROM pipeline_runs WHERE id = ?", (run_id,)).fetchone()
+        if run is None:
+            raise HTTPException(status_code=404, detail="파이프라인 실행을 찾을 수 없습니다")
+        if user["role"] not in ("admin", "manager") and (
+            deliverables.task_participant_relationship(conn, run["task_id"], user["id"]) is None
+        ):
+            raise HTTPException(status_code=403, detail="이 업무의 협업 워크스페이스에 접근할 권한이 없습니다")
+        return llm_usage.run_trace(conn, run_id)
+
     @app.post("/api/pipeline-runs/{run_id}/resume")
     def resume_pipeline_run_endpoint(
         run_id: int,

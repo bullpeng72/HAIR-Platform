@@ -403,6 +403,14 @@ CREATE TABLE IF NOT EXISTS auxiliary_llm_config (
     model TEXT NOT NULL
 );
 
+-- 백업 모델(2026-11-29, AI Agent 관점 Phase C) — 모델 호출이 접속 실패·시간 초과·서버 오류·과부하로 실패하면 이 모델로
+-- 한 번 다시 부른다(품질 실패에는 쓰지 않는다). 비어 있으면 예전처럼 실패를 그대로 올린다.
+CREATE TABLE IF NOT EXISTS fallback_llm_config (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    provider TEXT NOT NULL CHECK (provider IN ('anthropic', 'openai', 'ollama')),
+    model TEXT NOT NULL
+);
+
 -- 사용자 요청(2026-11-03, "RAG 검색 품질 향상... 우선순위를 정해
 -- 진행해줘") — `vectorstore.search()`가 지금까지 관련성 임계값 없이
 -- top_k(모든 호출부에 3으로 하드코딩)만큼 무조건 반환했다(무관한

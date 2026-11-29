@@ -154,11 +154,13 @@ def _mcp_tools(stack: ExitStack, mcp_servers: list[dict]) -> list:
     하므로 — 지연 import 원칙)."""
     if not mcp_servers:
         return []
-    return [
+    tools = [
         tool
         for cfg in mcp_servers
         for tool in pool_registry.connect_mcp_tools(stack, cfg)
     ]
+    pool_registry.register_agent_mcp_meta(tools)  # 외부 데이터·쓰기 도구로 본다(2026-11-29)
+    return tools
 
 
 def _skill_based_tools(
@@ -177,6 +179,11 @@ def _skill_based_tools(
     옮겼다 — 새 스킬을 추가할 때 코드를 안 고치고 `skill_pool`에 레코드만
     추가하면 된다."""
     return pool_registry.resolve_pool_tools(conn, stack, skills, agent_id=agent_id)
+
+
+def _guarded(tools: list) -> list:
+    """Crew 실행 도구에 직접 호출과 같은 안전 규칙을 건다(2026-11-29 — `pool_registry.guard_crewai_tools`)."""
+    return pool_registry.guard_crewai_tools(tools)
 
 
 def _static_augmentation(
@@ -209,6 +216,39 @@ def _static_augmentation(
     if not parts:
         return description
     return "\n\n".join(parts) + f"\n\n요청: {description}"
+
+
+def _platform_embedder(provider: str, model: str) -> Callable[[list[str]], list[list[float]]]:
+    """CrewAI 메모리가 부를 임베딩 함수 — 플랫폼의 임베딩 설정(`vectorstore`, 내부지식검색과 같은 모델)."""
+
+    def embed(texts: list[str]) -> list[list[float]]:
+        return [vectorstore.embed_text(t, provider, model)[2] for t in texts]
+
+    return embed
+
+
+def crew_memory(conn: sqlite3.Connection, memory_llm: Any) -> tuple[Any, str]:
+    """Crew 메모리(2026-11-29, AI Agent 관점 Phase C) — 플랫폼의 임베딩 설정으로 만든다.
+
+    예전에는 `Crew(memory=True)`를 그대로 넘겨 CrewAI 기본 임베더(OpenAI)를 썼다. `OPENAI_API_KEY`가 없는 로컬 배포에서는
+    실행은 끝나지만 **메모리 저장이 매번 조용히 실패**했다(실측: `memory_save_failed` — "CHROMA_OPENAI_API_KEY ... not set").
+    그런데도 Task마다 기억할 내용을 뽑는 모델 호출은 그대로 나가 비용만 들었다. CrewAI 내장 Ollama 임베더는 `ollama` 패키지가
+    필요해 쓰지 않고, 플랫폼의 임베딩 함수(`vectorstore.embed_text` — admin 임베딩 설정, 없으면 키 유무로 OpenAI/Ollama)를
+    넘긴다. 저장 위치는 임베딩 모델별로 나눈다 — 모델이 바뀌면 벡터 차원이 달라 같은 저장소에 섞을 수 없다.
+    반환: (CrewAI `Memory`, 사람이 읽을 임베더 이름)."""
+    import re
+
+    from crewai.memory.unified_memory import Memory
+    from crewai_core.paths import db_storage_path
+
+    provider, model = vectorstore.resolve_default_provider_and_model(conn)
+    slug = re.sub(r"[^A-Za-z0-9._-]+", "_", f"{provider}_{model}")
+    storage = os.path.join(db_storage_path(), "crew_memory", slug)
+    os.makedirs(storage, exist_ok=True)
+    kwargs: dict[str, Any] = {"embedder": _platform_embedder(provider, model), "root_scope": "/crew/crew", "storage": storage}
+    if memory_llm is not None:  # 기억할 내용 뽑기 — CrewAI 기본(첫 Agent의 모델)과 같게
+        kwargs["llm"] = memory_llm
+    return Memory(**kwargs), f"{provider}/{model}"
 
 
 def _reset_crewai_local_task_output_storage() -> None:
@@ -547,7 +587,7 @@ def crewai_agent_generator(
             backstory=_agent_backstory(conn, role_name, required_skills),
             llm=crew_llm,
             allow_delegation=False,  # 단일 Agent Crew라 위임할 동료가 없다.
-            tools=_skill_based_tools(conn, pool_stack, required_skills),
+            tools=_guarded(_skill_based_tools(conn, pool_stack, required_skills)),
             verbose=False,
         )
         task = Task(
@@ -655,13 +695,10 @@ def run_crew(
 
     `memory=True`(약속했으나 누락됐던 부분, 2026-09-27
     리뷰에서 발견해 반영함, 기본값)로 Crew 전체가 이전 실행 맥락을
-    기억한다 — **주의**: CrewAI의 기본 메모리 임베더는 provider와
-    무관하게 OpenAI 임베딩 API를 쓴다(Anthropic은 임베딩 API 자체가
-    없다). 즉 provider="anthropic"/"ollama"로 이 함수를 호출해도
-    `OPENAI_API_KEY`가 별도로 필요하다 — 없으면 메모리 저장 시점에
-    CrewAI가 에러를 낸다. `OPENAI_API_KEY` 없이 non-openai provider를
-    쓰려면 호출자가 `memory=False`로 꺼야 한다(사용자 요청, 2026-10-20,
-    "Crew 레벨 고급 옵션" — 4단계).
+    기억한다. 임베딩은 플랫폼의 임베딩 설정(`crew_memory()` — 내부지식검색과 같은 모델, 기본 Ollama)을 쓴다(2026-11-29).
+    예전에는 CrewAI 기본 임베더(OpenAI)를 써서 `OPENAI_API_KEY`가 없으면 저장이 매번 조용히 실패했다. 메모리를 켜면
+    Task마다 기억할 내용을 뽑는 모델 호출이 하나 더 나간다 — 비용을 줄이려면 `memory=False`(사용자 요청, 2026-10-20,
+    "Crew 레벨 고급 옵션" — 4단계). 이번 실행의 저장 결과는 반환값 `memory`에 남는다.
 
     `planning=False`(기본값) — `True`로 켜면 CrewAI가 Crew 실행 전에
     별도 LLM 호출로 전체 작업 계획을 먼저 세운다(`Crew(planning=True)`,
@@ -829,7 +866,7 @@ def run_crew(
                 # AgentModelConfig.mcp_servers(Agent별 개별 MCP 설정)
                 # + skill_pool/agent_tool_links(Tool Pool) — 둘 다 실제
                 # CrewAI Tool이라 같은 리스트에 합친다.
-                tools=(
+                tools=_guarded(
                     _mcp_tools(mcp_stack, json.loads(row["mcp_servers"]))
                     + _skill_based_tools(
                         conn,
@@ -1109,7 +1146,7 @@ def run_crew(
             "agents": worker_agents,
             "tasks": worker_tasks,
             "verbose": False,
-            "memory": memory,
+            "memory": False,  # 아래에서 플랫폼 임베더로 만든 메모리를 넣는다(2026-11-29)
             # 사용자 요청(2026-09-27, "다른 리뷰 항목 마저 진행해줘")으로 Task
             # 완료마다 감사로그를 남긴다. `step_callback`은 일부러 안 쓴다 —
             # CrewAI가 콜백에 넘기는 AgentAction/AgentFinish에는 어느 Agent가
@@ -1138,6 +1175,13 @@ def run_crew(
         else:
             raise ValueError(f"지원하지 않는 process입니다: {process!r}")
 
+        memory_note: str | None = None
+        if memory:
+            try:
+                crew_kwargs["memory"], memory_note = crew_memory(conn, getattr(worker_agents[0], "llm", None) if worker_agents else None)
+            except Exception as exc:  # noqa: BLE001 — 메모리를 못 만들면 메모리 없이 실행하고 그렇다고 남긴다
+                memory_note = f"꺼짐 — 메모리를 만들지 못함: {exc}"
+                logging.getLogger(__name__).warning("Crew 메모리를 만들지 못해 메모리 없이 실행합니다: %s", exc)
         _reset_crewai_local_task_output_storage()
         crew = Crew(**crew_kwargs)
 
@@ -1216,6 +1260,8 @@ def run_crew(
         def _record_tool(source, event, ok: bool, result) -> None:
             if _looks_like_delegation(event.tool_name):
                 return
+            if pool_registry.TOOL_META.get(event.tool_name or "", {}).get("guarded"):
+                return  # 감싼 도구는 실행 직후 스스로 기록했다(2026-11-29)
             ms = None
             started, finished = getattr(event, "started_at", None), getattr(event, "finished_at", None)
             if started is not None and finished is not None:
@@ -1237,7 +1283,21 @@ def run_crew(
             else:
                 _say(f"{event.agent_role or 'Agent'} — 동료에게 위임 중")
 
+        # 메모리 저장 결과(2026-11-29) — 예전엔 저장 실패가 조용히 지나갔다. 실행 결과에 몇 건 저장·실패했는지 남긴다.
+        from crewai.events.types.memory_events import MemorySaveCompletedEvent, MemorySaveFailedEvent
+
+        memory_saves = {"saved": 0, "failed": 0, "error": None}
+
+        def _on_memory_saved(source, event) -> None:
+            memory_saves["saved"] += 1
+
+        def _on_memory_failed(source, event) -> None:
+            memory_saves["failed"] += 1
+            memory_saves["error"] = str(getattr(event, "error", "") or "")[:300]
+
         with crewai_event_bus.scoped_handlers():
+            crewai_event_bus.on(MemorySaveCompletedEvent)(_on_memory_saved)
+            crewai_event_bus.on(MemorySaveFailedEvent)(_on_memory_failed)
             crewai_event_bus.on(ToolUsageFinishedEvent)(_capture_delegation)
             crewai_event_bus.on(TaskStartedEvent)(_on_task_started)
             crewai_event_bus.on(TaskCompletedEvent)(_on_task_completed)
@@ -1348,6 +1408,9 @@ def run_crew(
                 }
             )
 
+    if memory and memory_saves["failed"]:
+        logging.getLogger(__name__).warning("Crew 메모리 저장 실패 %d건(임베더 %s): %s", memory_saves["failed"], memory_note,
+                                            memory_saves["error"])
     audit.record(
         conn,
         actor_id,
@@ -1358,6 +1421,8 @@ def run_crew(
             "agent_ids": agent_ids,
             "process": process,
             "delegation_count": len(delegations),
+            # Crew 메모리 저장 결과(2026-11-29) — 활동 기록에서 메모리가 실제로 저장됐는지 본다.
+            "memory": None if not memory else {"embedder": memory_note, **memory_saves},
             # CrewAI가 실제로 집계해주는 토큰 사용량 — 참고용 기록일 뿐
             # 비용 조회(cost.py)의 cost_estimate 계산에는 아직 연결
             # 안 함(2026-09-27, "CrewAI 개념을 제대로 활용하는지 확인" 요청
@@ -1416,6 +1481,8 @@ def run_crew(
         # CrewAI가 집계해주지 않아(UsageMetrics에 없음) 여기 포함하지
         # 않는다 — 없는 값을 지어내지 않는다.
         "token_usage": result.token_usage.model_dump(),
+        # Crew 메모리(2026-11-29, Phase C) — 쓴 임베더와 이번 실행의 저장 결과. 메모리를 끈 실행은 None.
+        "memory": None if not memory else {"embedder": memory_note, **memory_saves},
     }
 
 

@@ -386,10 +386,9 @@ def _node_run_stage(state: PipelineGraphState, config) -> dict:
     # 2단계 — 읽기 쪽 호환성: 결재함(`GET /api/approvals`)이 실제로
     # 보여주려면 진짜 `approvals` 행이 있어야 한다. 에스컬레이션과
     # "통과했지만 승인 필요" 둘 다 같은 체인 생성 함수를 쓴다(원본과
-    # 동일). 주의 — 이 엔진의 재개는 아직 `resume_pipeline_graph()`를
-    # 직접 호출해야 한다(결재함의 승인/반려 버튼이 이 그래프의
-    # `interrupt()`를 직접 재개시키는 다리는 다음 단계 — 모듈
-    # docstring 참고).
+    # 동일). 결재함의 승인/반려는 `routes_approvals`가 job `conversation.resume_graph_from_approval`
+    # → `resume_pipeline_graph_from_approval_with_callback()`로 이 그래프의 `interrupt()`를 재개한다(3단계에서 연결 —
+    # 예전 주석의 "다음 단계"는 끝났다, 2026-11-29 정정).
     if row_status == "escalated":
         approvals.create_approval_chain(
             conn, state["actor_id"], "pipeline_run_stage", stage_row_id
@@ -863,7 +862,6 @@ def get_checkpointer(conn: sqlite3.Connection):
         return saver
 
 
-@llm_usage.with_scope(task_id=llm_usage.task_of_pipeline_run, pipeline_run_id="run_id")
 def _fail_run_on_error(fn):
     """그래프 엔진 백그라운드 작업의 최종 경계(2026-11-26, P1-7 3단계). 예전엔 노드에서 예외가 나면(LLM 호출 실패 등)
     `graph.invoke()` 밖으로 그대로 올라가 실행이 'running'으로 영원히 남았다 — 기본 엔진처럼 실패로 기록한다.
@@ -911,6 +909,10 @@ def resume_interrupted_graph_job(conn: sqlite3.Connection, run_id: int) -> dict:
 
 
 @_fail_run_on_error
+# 실행 맥락(2026-11-29 수정) — 예전엔 이 맥락이 `_fail_run_on_error`(데코레이터 함수 자체)에 붙어 있어 워크스페이스에서
+# 시작한 그래프 실행의 도구·LLM 사용 기록에 pipeline_run_id가 비었다 → 필수 도구 판정이 늘 실패(재시도·에스컬레이션),
+# 외부 데이터 표시(쓰기 도구 차단)가 단계를 넘어 이어지지 않고, 실행별 비용이 잡히지 않았다. 테스트: test_phase187.
+@llm_usage.with_scope(task_id=llm_usage.task_of_pipeline_run, pipeline_run_id="run_id")
 def run_pipeline_graph_job(conn: sqlite3.Connection, run_id: int, actor_id: int) -> dict:
     """`app.py`의 `trigger_pipeline_execution()`이 `payload.use_graph_
     engine=True`일 때 `BackgroundTasks`로 거는 진입점 — 공유
@@ -932,6 +934,7 @@ def run_pipeline_graph_job_with_callback(
 
 
 @_fail_run_on_error
+@llm_usage.with_scope(task_id=llm_usage.task_of_pipeline_run, pipeline_run_id="run_id")  # 결재 뒤 재개도 같은 실행 맥락(2026-11-29)
 def resume_pipeline_graph_from_approval(
     conn: sqlite3.Connection, run_id: int, decision: dict
 ) -> dict:
@@ -948,6 +951,7 @@ def resume_pipeline_graph_from_approval(
 
 
 @_fail_run_on_error
+@llm_usage.with_scope(task_id=llm_usage.task_of_pipeline_run, pipeline_run_id="run_id")
 def resume_pipeline_graph_from_approval_with_callback(
     conn: sqlite3.Connection, run_id: int, decision: dict, on_stage_resolved=None
 ) -> None:

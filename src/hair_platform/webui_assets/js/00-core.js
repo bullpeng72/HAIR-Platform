@@ -1304,6 +1304,47 @@ function downloadDeliverable(content, contentType, deliverableId) {
   URL.revokeObjectURL(url);
 }
 
+// 실행 추적(2026-11-29, AI Agent 관점 Phase B) — 토큰·시간 짧게, 그리고 파이프라인 진행 카드의 "실행 추적"을 펼칠 때 불러온다.
+function _fmtTokens(n) {
+  n = n || 0;
+  return n >= 10000 ? (n / 1000).toFixed(0) + "k" : n >= 1000 ? (n / 1000).toFixed(1) + "k" : String(n);
+}
+function _fmtMs(ms) {
+  if (ms == null) return "";
+  if (ms < 1000) return ms + "ms";
+  const s = ms / 1000;
+  return s < 60 ? s.toFixed(1) + "초" : Math.floor(s / 60) + "분 " + Math.round(s % 60) + "초";
+}
+function _runTraceHtml(t) {
+  const tot = t.total;
+  const head = '<p>모델 ' + tot.model_calls + "회 · " + _fmtTokens(tot.prompt_tokens + tot.completion_tokens) + " 토큰 · 모델 시간 " +
+    (_fmtMs(tot.model_ms) || "0ms") + " · 도구 " + tot.tool_calls + "회(" + (_fmtMs(tot.tool_ms) || "0ms") + ")" +
+    (tot.outside_stage_calls ? " · 단계 밖 모델 호출 " + tot.outside_stage_calls + "회(계획 검토·결재 도우미 등)" : "") +
+    (tot.fallback_calls ? ' · <span class="gate-warn">백업 모델로 다시 부른 호출 ' + tot.fallback_calls + "회</span>" : "") + "</p>";
+  if (!t.events.length) return head + '<p class="muted">기록된 호출이 없습니다(이 기능 이전의 실행이거나 아직 시작 전).</p>';
+  const rows = t.events.map(e => "<tr><td>" + esc(fmtTime(e.created_at)) + "</td><td>" + esc(e.stage ? e.stage + (e.attempt > 1 ? " (시도 " + e.attempt + ")" : "") : "단계 밖") +
+    "</td><td>" + (e.kind === "model" ? "🧠 " + esc(e.label) + ' <span class="muted">' + esc(e.via) + "</span>" +
+      (e.fallback_from ? ' <span class="gate-warn" title="' + escAttr("원래 모델이 실패해 백업 모델로 다시 불렀습니다: " + e.fallback_from) + '">↪ 백업 모델(원래 ' + esc(e.fallback_from.split(" — ")[0]) + ")</span>" : "") :
+      "🔧 " + esc(e.label) + (e.ok ? "" : ' <span class="gate-warn">실패</span>') + (e.external ? ' <span class="muted">외부 데이터</span>' : "") +
+      (e.blocked ? ' <span class="gate-warn">막힘</span>' : "")) +
+    "</td><td>" + (e.kind === "model" ? _fmtTokens((e.prompt_tokens || 0) + (e.completion_tokens || 0)) : "") + "</td><td>" + esc(_fmtMs(e.duration_ms) || "—") + "</td></tr>").join("");
+  return head + '<div class="table-wrap"><table><thead><tr><th>시각</th><th>단계</th><th>호출</th><th>토큰</th><th>시간</th></tr></thead><tbody>' + rows +
+    "</tbody></table></div>" + (t.truncated ? '<p class="muted">앞의 500건만 보여 줍니다.</p>' : "");
+}
+document.addEventListener("toggle", async (ev) => {
+  const d = ev.target;
+  if (!(d instanceof HTMLDetailsElement) || !d.dataset.runTrace || !d.open) return;
+  const body = d.querySelector(".run-trace-body");
+  if (!body) return;
+  body.textContent = "불러오는 중…";
+  try {
+    body.innerHTML = _runTraceHtml(await api("GET", "/api/pipeline-runs/" + d.dataset.runTrace + "/trace"));
+    body.classList.remove("muted");
+  } catch (e) {
+    body.textContent = "불러오지 못했습니다: " + e.message;
+  }
+}, true);
+
 async function api(method, path, body) {
   const opts = { method, headers: {}, credentials: "same-origin" };
   if (body !== undefined) {

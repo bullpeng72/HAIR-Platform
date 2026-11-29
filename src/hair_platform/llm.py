@@ -29,6 +29,7 @@ from typing import Any
 import json
 import os
 import sqlite3
+import time
 
 from hair_platform import audit, llm_gate, llm_usage, model_options, tool_calling
 
@@ -96,6 +97,93 @@ def set_platform_default_llm(
     )
     conn.commit()
     model_options.refresh(conn)  # 모델명 없는 호출의 기본 모델이 바로 따라오게
+
+
+def get_fallback_llm(conn: sqlite3.Connection) -> dict | None:
+    """백업 모델(2026-11-29, AI Agent 관점 Phase C) — 설정한 적 없으면 None."""
+    try:
+        row = conn.execute("SELECT provider, model FROM fallback_llm_config WHERE id = 1").fetchone()
+    except sqlite3.OperationalError:
+        return None
+    return None if row is None else {"provider": row["provider"], "model": row["model"]}
+
+
+def set_fallback_llm(conn: sqlite3.Connection, actor_id: int, provider: str | None, model: str | None) -> None:
+    """백업 모델 지정 — 비우면 해제. 보조 작업 모델과 같은 조건(레지스트리에 등록·활성화된 모델만)."""
+    before = get_fallback_llm(conn)
+    model = (model or "").strip()
+    if not provider or not model:
+        conn.execute("DE" "LETE FROM fallback_llm_config WHERE id = 1")
+        after = None
+    else:
+        if provider not in DEFAULT_MODELS:
+            raise ValueError(f"unsupported_provider:{provider!r}")
+        if conn.execute("SELECT 1 FROM model_registry WHERE provider = ? AND name = ? AND is_active = 1",
+                        (provider, model)).fetchone() is None:
+            raise ValueError(f"model_not_registered:{provider}:{model}")
+        conn.execute("INSERT INTO fallback_llm_config (id, provider, model) VALUES (1, ?, ?) ON CONFLICT(id) DO UPDATE SET "
+                     "provider = excluded.provider, model = excluded.model", (provider, model))
+        after = {"provider": provider, "model": model}
+    audit.record(conn, actor_id, "fallback_llm_config_updated", "fallback_llm_config", 1, before=before, after=after)
+    conn.commit()
+    model_options.refresh(conn)
+
+
+# 인프라 오류(2026-11-29, Phase C) — 모델 서버에 닿지 못했거나(접속·시간 초과) 서버 쪽이 실패한(5xx·과부하·요청 한도) 경우만.
+# 잘못된 요청·인증·없는 모델·AI 사용 한도·품질 실패는 백업 모델로 바꿔도 같은 결과이거나 바꾸면 안 되는 것이라 넣지 않는다.
+_INFRA_ERROR_NAMES = frozenset({
+    "APIConnectionError", "APITimeoutError", "Timeout", "InternalServerError", "ServiceUnavailableError",
+    "RateLimitError", "OverloadedError", "ConnectError", "ConnectTimeout", "ReadTimeout", "WriteTimeout", "PoolTimeout",
+    "RemoteProtocolError", "ReadError", "ConnectionError", "ConnectionRefusedError", "ConnectionResetError", "TimeoutError",
+})
+
+
+def is_infra_error(exc: BaseException) -> bool:
+    """예외(그 원인 사슬 포함)가 모델 서버 접속·서버 쪽 실패인가 — CrewAI·litellm이 감싼 예외도 본다."""
+    seen = 0
+    cur: BaseException | None = exc
+    while cur is not None and seen < 8:
+        if any(c.__name__ in _INFRA_ERROR_NAMES for c in type(cur).__mro__):
+            return True
+        status = getattr(cur, "status_code", None)
+        response = getattr(cur, "response", None)
+        if status is None and response is not None:
+            status = getattr(response, "status_code", None)
+        if isinstance(status, int) and (status >= 500 or status == 429):
+            return True
+        cur = cur.__cause__ or cur.__context__
+        seen += 1
+    return False
+
+
+_IN_FALLBACK: contextvars.ContextVar[bool] = contextvars.ContextVar("llm_in_fallback", default=False)
+
+
+def fallback_for(provider: str | None, model: str | None, exc: BaseException) -> tuple[str, str] | None:
+    """이 실패를 백업 모델로 다시 부를 수 있으면 그 모델 — 인프라 오류이고, 백업 모델이 설정돼 있고, 다른 모델이며,
+    이미 백업 모델로 다시 부르는 중이 아닐 때만."""
+    target = model_options.fallback_model()
+    if target is None or target == (provider, model) or _IN_FALLBACK.get() or not is_infra_error(exc):
+        return None
+    return target
+
+
+@contextlib.contextmanager
+def using_fallback(provider: str | None, model: str | None, exc: BaseException):
+    """백업 모델로 다시 부르는 동안 — 사용량 기록에 원래 모델·실패 이유를 남기고, 진행 표시와 로그로 알린다."""
+    import logging
+
+    from hair_platform import progress
+
+    reason = f"{provider or '기본'}/{model or '기본'} — {type(exc).__name__}: {str(exc)[:160]}"
+    logging.getLogger(__name__).warning("모델 호출 실패 — 백업 모델로 다시 부릅니다: %s", reason)
+    progress.report(f"모델 '{model or provider or '기본'}' 응답 실패 — 백업 모델로 다시 시도 중")
+    token = _IN_FALLBACK.set(True)
+    try:
+        with llm_usage.fallback(reason):
+            yield
+    finally:
+        _IN_FALLBACK.reset(token)
 
 
 def get_auxiliary_llm(conn: sqlite3.Connection) -> dict | None:
@@ -213,6 +301,31 @@ def _auto_detect() -> str:
 
 
 def call_llm(
+    provider: str,
+    model: str,
+    system: str,
+    prompt: str,
+    *,
+    timeout_seconds: float | None = None,
+    temperature: float | None = None,
+    on_partial=None,
+    max_output_tokens: int | None = None,
+) -> str:
+    """모델 호출 — 접속 실패·서버 오류면 admin이 정한 백업 모델로 한 번 다시 부른다(2026-11-29, Phase C `fallback_for`).
+    백업 모델이 없거나 다른 종류의 실패면 예외를 그대로 올린다."""
+    kwargs: dict[str, Any] = {"timeout_seconds": timeout_seconds, "temperature": temperature, "on_partial": on_partial,
+                              "max_output_tokens": max_output_tokens}
+    try:
+        return _call_llm_once(provider, model, system, prompt, **kwargs)
+    except Exception as exc:
+        target = fallback_for(provider, model, exc)
+        if target is None:
+            raise
+        with using_fallback(provider, model, exc):
+            return _call_llm_once(target[0], target[1], system, prompt, **kwargs)
+
+
+def _call_llm_once(
     provider: str,
     model: str,
     system: str,
@@ -351,6 +464,23 @@ def call_llm_with_tools(
     extra: dict[str, Any] = {"temperature": temperature} if temperature is not None else {}
     if not tools:
         return call_llm(provider, model, system, prompt, timeout_seconds=timeout_seconds, **extra)
+    # 백업 모델(2026-11-29, Phase C) — 도구가 하나도 실행되기 전에 실패했을 때만 다시 부른다(쓰기 도구가 두 번 실행되지 않게).
+    executed: list[str] = []
+    token = tool_calling._EXECUTED.set(executed)
+    try:
+        return _call_with_tools_once(provider, model, system, prompt, tools, timeout_seconds, max_iterations, extra)
+    except Exception as exc:
+        target = None if executed else fallback_for(provider, model, exc)
+        if target is None:
+            raise
+        with using_fallback(provider, model, exc):
+            return _call_with_tools_once(target[0], target[1], system, prompt, tools, timeout_seconds, max_iterations, extra)
+    finally:
+        tool_calling._EXECUTED.reset(token)
+
+
+def _call_with_tools_once(provider: str, model: str, system: str, prompt: str, tools: list,
+                          timeout_seconds: float | None, max_iterations: int, extra: dict[str, Any]) -> str:
     # 도구 호출 루프는 스트리밍이 아니다 — 끝날 때까지 경과 시간 표시(2026-11-26, 1-5 — 인사 실측: 도구가 붙은 검토
     # 단계가 34분 동안 진행 표시 없이 "응답 생성 중"에 멈춰 보였다).
     # 모델별 동시 호출 상한·우선순위(2026-11-27, 개선 계획 3-1 — `llm_gate`). 도구 루프 전체가 한 자리를 쓴다.
@@ -404,6 +534,7 @@ def _call_anthropic_with_tools(
     messages: list = [{"role": "user", "content": prompt}]
     interim: list[str] = []  # 도구 호출 턴의 본문(`tool_calling.merge_interim_text()`)
     for _ in range(max_iterations):
+        t0 = time.monotonic()  # 호출 시간(2026-11-29, 실행 추적)
         resp = client.messages.create(
             model=model,
             max_tokens=_ANTHROPIC_MAX_OUTPUT_TOKENS,
@@ -412,7 +543,7 @@ def _call_anthropic_with_tools(
             tools=tool_schemas,
             **model_options.request_options("anthropic", model, temperature),
         )
-        llm_usage.record_anthropic(model, resp)
+        llm_usage.record_anthropic(model, resp, started=t0)
         text = "".join(b.text for b in resp.content if b.type == "text")
         if resp.stop_reason != "tool_use":
             return tool_calling.merge_interim_text(interim, text)
@@ -433,6 +564,7 @@ def _call_anthropic_with_tools(
     # 상한 도달 — 도구를 끄고(tool_choice none) 최종 답을 받는다.
     messages[-1]["content"].append({"type": "text", "text": _FINAL_ANSWER_INSTRUCTION})
     try:
+        t0 = time.monotonic()  # 호출 시간(2026-11-29, 실행 추적)
         resp = client.messages.create(
             model=model,
             max_tokens=_ANTHROPIC_MAX_OUTPUT_TOKENS,
@@ -442,7 +574,7 @@ def _call_anthropic_with_tools(
             tool_choice={"type": "none"},
             **model_options.request_options("anthropic", model, temperature),
         )
-        llm_usage.record_anthropic(model, resp)
+        llm_usage.record_anthropic(model, resp, started=t0)
         final = "".join(b.text for b in resp.content if b.type == "text")
     except Exception:  # noqa: BLE001 — 마무리 실패 시 기존 안내문으로
         final = ""
@@ -473,13 +605,14 @@ def _call_openai_with_tools(
     ]
     interim: list[str] = []  # 도구 호출 턴의 본문(`tool_calling.merge_interim_text()`)
     for _ in range(max_iterations):
+        t0 = time.monotonic()  # 호출 시간(2026-11-29, 실행 추적)
         resp = client.chat.completions.create(
             model=model,
             messages=messages,
             tools=tool_schemas,
             **model_options.request_options("openai", model, temperature),
         )
-        llm_usage.record_openai(model, resp)
+        llm_usage.record_openai(model, resp, started=t0)
         msg = resp.choices[0].message
         if not msg.tool_calls:
             return tool_calling.merge_interim_text(interim, msg.content or "")
@@ -504,6 +637,7 @@ def _call_openai_with_tools(
     # 상한 도달 — 도구를 끄고(tool_choice none) 최종 답을 받는다.
     messages.append({"role": "user", "content": _FINAL_ANSWER_INSTRUCTION})
     try:
+        t0 = time.monotonic()  # 호출 시간(2026-11-29, 실행 추적)
         resp = client.chat.completions.create(
             model=model,
             messages=messages,
@@ -511,7 +645,7 @@ def _call_openai_with_tools(
             tool_choice="none",
             **model_options.request_options("openai", model, temperature),
         )
-        llm_usage.record_openai(model, resp)
+        llm_usage.record_openai(model, resp, started=t0)
         final = resp.choices[0].message.content or ""
     except Exception:  # noqa: BLE001 — 마무리 실패 시 기존 안내문으로
         final = ""
@@ -658,6 +792,7 @@ def _call_anthropic(
     # 항상 잘렸을 것이다(Ollama 쪽과 달리 이쪽은 재현 없이도 코드만
     # 봐도 확정적인 버그). Claude 최신 모델이 공통으로 지원하는
     # 8192토큰으로 올린다.
+    t0 = time.monotonic()  # 호출 시간(2026-11-29, 실행 추적)
     resp = client.messages.create(
         model=model,
         max_tokens=min(_ANTHROPIC_MAX_OUTPUT_TOKENS, max_output_tokens or _ANTHROPIC_MAX_OUTPUT_TOKENS),
@@ -665,7 +800,7 @@ def _call_anthropic(
         messages=[{"role": "user", "content": prompt}],
         **model_options.request_options("anthropic", model, temperature),
     )
-    llm_usage.record_anthropic(model, resp)
+    llm_usage.record_anthropic(model, resp, started=t0)
     return "".join(block.text for block in resp.content if block.type == "text")
 
 
@@ -682,6 +817,7 @@ def _call_openai(
     client = openai.OpenAI(
         timeout=timeout_seconds or _CLOUD_LLM_TIMEOUT_SECONDS
     )  # OPENAI_API_KEY 환경변수를 사용한다.
+    t0 = time.monotonic()  # 호출 시간(2026-11-29, 실행 추적)
     resp = client.chat.completions.create(
         model=model,
         messages=[
@@ -690,7 +826,7 @@ def _call_openai(
         ],
         **model_options.request_options("openai", model, temperature, max_output_tokens),
     )
-    llm_usage.record_openai(model, resp)
+    llm_usage.record_openai(model, resp, started=t0)
     return resp.choices[0].message.content or ""
 
 
@@ -761,6 +897,7 @@ def _stream_anthropic(model, system, prompt, timeout_seconds, on_partial, temper
 
     client = anthropic.Anthropic(timeout=timeout_seconds or _CLOUD_LLM_TIMEOUT_SECONDS)
     text = ""
+    t0 = time.monotonic()  # 호출 시간(2026-11-29, 실행 추적)
     with client.messages.stream(
         model=model,
         max_tokens=_ANTHROPIC_MAX_OUTPUT_TOKENS,
@@ -774,7 +911,7 @@ def _stream_anthropic(model, system, prompt, timeout_seconds, on_partial, temper
             text += piece
             on_partial(text)
         final = stream.get_final_message()
-    llm_usage.record_anthropic(model, final)
+    llm_usage.record_anthropic(model, final, started=t0)
     return "".join(block.text for block in final.content if block.type == "text") or text
 
 
@@ -784,6 +921,7 @@ def _stream_openai(model, system, prompt, timeout_seconds, on_partial, temperatu
     client = openai.OpenAI(timeout=timeout_seconds or _CLOUD_LLM_TIMEOUT_SECONDS)
     text = ""
     usage_chunk = None
+    t0 = time.monotonic()  # 호출 시간(2026-11-29, 실행 추적)
     for chunk in client.chat.completions.create(
         model=model,
         messages=[{"role": "system", "content": system}, {"role": "user", "content": prompt}],
@@ -799,7 +937,7 @@ def _stream_openai(model, system, prompt, timeout_seconds, on_partial, temperatu
             text += chunk.choices[0].delta.content
             on_partial(text)
     if usage_chunk is not None:
-        llm_usage.record_openai(model, usage_chunk)
+        llm_usage.record_openai(model, usage_chunk, started=t0)
     return text
 
 
