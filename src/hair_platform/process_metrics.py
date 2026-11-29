@@ -9,7 +9,8 @@
 - AI 작업 시간: 단계 기록마다 `started_at`(단계 시작) → `created_at`(단계 기록은 AI가 끝났을 때 생긴다).
 - 사람 대기 시간: 사람 결재가 걸린 단계 기록의 `created_at` → 그 결재의 마지막 결정 시각(`audit_log`의
   `approval_approved`/`approval_rejected` — 두 실행 엔진 모두 결재함 경로로 결정하므로 공통으로 남는다).
-- 그 밖(작업 순서 대기 등): 리드타임에서 위 둘을 뺀 나머지(0 미만이면 0). 작업 큐 대기·단계 사이 준비 시간이다.
+- 사람 작업(2026-11-29, `human_steps`): 사람 작업 단계의 작업을 연 때부터 완료까지 — AI 작업에 넣지 않고 자동 처리율에서도 뺀다.
+- 그 밖(작업 순서 대기 등): 리드타임에서 위 셋을 뺀 나머지(0 미만이면 0). 작업 큐 대기·단계 사이 준비 시간이다.
 - 재작업: 품질 검사 실패로 다시 한 시도(`failed_retrying`) + 사람이 반려한 시도(`rejected`).
 - 한 번에 완료: 재작업도, 사람 검토로 넘어간 실패(`escalated`)도 없이 끝난 완료 실행.
 - 자동 처리율: 통과한 단계 결과 중 사람 결재 없이 넘어간 비율.
@@ -131,7 +132,7 @@ def _load_runs(conn: sqlite3.Connection, days: int, template_id: int | None = No
         marks = ",".join("?" * len(chunk))
         stage_rows += [dict(s) for s in conn.execute(
             f"SELECT rs.id, rs.pipeline_run_id, rs.stage_id, rs.attempt, rs.status, rs.created_at, "
-            f"{started_col} AS started_at, s.seq_order, s.name AS stage_name FROM pipeline_run_stages rs "
+            f"{started_col} AS started_at, s.seq_order, s.name AS stage_name, s.mode AS stage_mode FROM pipeline_run_stages rs "
             f"JOIN pipeline_stages s ON s.id = rs.stage_id WHERE rs.pipeline_run_id IN ({marks}) ORDER BY rs.id",
             chunk,
         ).fetchall()]
@@ -193,11 +194,17 @@ def _run_metrics(run: dict, now: datetime) -> dict:
     """실행 한 건의 시간 분해·재작업·사람 개입."""
     ai = 0.0
     wait = 0.0
+    human_work = 0.0  # 사람 작업 단계(2026-11-29, `human_steps`) — 사람 작업을 연 때부터 완료까지
     for s in run["stages"]:
         a = _seconds(_ts(s["started_at"]), _ts(s["created_at"]))
-        s["ai_seconds"] = a
+        is_human_step = s.get("stage_mode") == "human"
+        s["ai_seconds"] = None if is_human_step else a
+        s["human_work_seconds"] = a if is_human_step else None
         if a is not None:
-            ai += a
+            if is_human_step:
+                human_work += a
+            else:
+                ai += a
         w = None
         if s["human"]:
             end = _ts(s["decided_at"]) if s["decided_at"] else (now if run["status"] == "paused_for_approval" else None)
@@ -212,12 +219,14 @@ def _run_metrics(run: dict, now: datetime) -> dict:
         "lead_seconds": lead,
         "ai_seconds": ai,
         "wait_seconds": wait,
-        "other_seconds": max(0.0, lead - ai - wait) if lead is not None else None,
+        "human_work_seconds": human_work,
+        "other_seconds": max(0.0, lead - ai - wait - human_work) if lead is not None else None,
         "rework": rework,
         "escalated": escalated,
         "first_pass": run["status"] == "completed" and rework == 0 and escalated == 0,
         "passed_steps": sum(1 for s in run["stages"] if s["status"] in _PASSED_STATUSES),
-        "automated_steps": sum(1 for s in run["stages"] if s["status"] in _PASSED_STATUSES and not s["human"]),
+        "automated_steps": sum(1 for s in run["stages"] if s["status"] in _PASSED_STATUSES and not s["human"]
+                               and s.get("stage_mode") != "human"),
         "human_decisions": sum(1 for s in run["stages"] if s["human"] and s["decided_at"]),
     }
 
@@ -245,6 +254,7 @@ def _summarize(runs: list[dict], baseline_minutes: int | None, hourly_cost: floa
         "lead_mean_seconds": _mean(leads),
         "ai_mean_seconds": _mean([m["ai_seconds"] for m in m_completed]),
         "wait_mean_seconds": _mean([m["wait_seconds"] for m in m_completed]),
+        "human_work_mean_seconds": _mean([m["human_work_seconds"] for m in m_completed]),
         "other_mean_seconds": _mean([m["other_seconds"] for m in m_completed if m["other_seconds"] is not None]),
         "first_pass_rate": _rate(sum(1 for m in m_completed if m["first_pass"]), len(completed)),
         "rework_per_run": _mean([float(r["m"]["rework"]) for r in runs if r["status"] in ("completed", "failed")]),

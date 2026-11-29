@@ -219,13 +219,14 @@ function _pmCost(v, partial) {
 }
 
 // 리드타임 구성 막대 — AI 작업 / 사람 대기 / 그 밖(작업 순서 대기 등)
-function _pmTimeBar(ai, wait, other) {
-  const a = ai || 0, w = wait || 0, o = other || 0, total = a + w + o;
+// human — 사람 작업 단계에서 사람이 일한 시간(2026-11-29, AI Native 프로세스 혁신 Phase B — 결재 대기와 다르다)
+function _pmTimeBar(ai, wait, other, human) {
+  const a = ai || 0, w = wait || 0, o = other || 0, h = human || 0, total = a + w + o + h;
   if (!total) return '<span class="muted">—</span>';
   const seg = (v, cls, label) => v > 0
     ? '<span class="pm-seg ' + cls + '" style="width:' + (v / total * 100).toFixed(1) + '%" title="' + label + " " + _pmDur(v) + '"></span>' : "";
-  return '<span class="pm-bar" role="img" aria-label="AI ' + _pmDur(a) + ", 사람 대기 " + _pmDur(w) + ", 그 밖 " + _pmDur(o) + '">' +
-    seg(a, "pm-ai", "AI 작업") + seg(w, "pm-wait", "사람 대기") + seg(o, "pm-other", "그 밖") + "</span>";
+  return '<span class="pm-bar" role="img" aria-label="AI ' + _pmDur(a) + (h ? ", 사람 작업 " + _pmDur(h) : "") + ", 사람 대기 " + _pmDur(w) + ", 그 밖 " + _pmDur(o) + '">' +
+    seg(a, "pm-ai", "AI 작업") + seg(h, "pm-human", "사람 작업") + seg(w, "pm-wait", "사람 대기") + seg(o, "pm-other", "그 밖") + "</span>";
 }
 
 function _pmSignals(list) {
@@ -303,13 +304,14 @@ async function renderProcessMetrics(content) {
       (t.hourly_cost || "") + '" placeholder="예: 40"> <button class="small" id="pm-hourly-save">저장</button> <span class="muted" id="pm-hourly-msg">' +
       "기준 시간과 곱해 건당 가치·순절감을 계산합니다(AI 비용과 같은 USD).</span></p>" : "") +
     _pmTiles(t, true) +
-    '<div class="pm-legend muted"><span class="pm-seg pm-ai"></span> AI 작업 <span class="pm-seg pm-wait"></span> 사람 대기 <span class="pm-seg pm-other"></span> 그 밖</div>' +
+    '<div class="pm-legend muted"><span class="pm-seg pm-ai"></span> AI 작업 <span class="pm-seg pm-human"></span> 사람 작업 <span class="pm-seg pm-wait"></span> 사람 대기(결재) <span class="pm-seg pm-other"></span> 그 밖</div>' +
     "<h3>파이프라인별</h3>" +
-    '<div class="pm-wide">' + table(["파이프라인", "실행", "완료율", "완료까지", "시간 구성", "한 번에 완료", "재작업/건", "자동 처리율", "건당 비용", "기준 시간", "지금 맡기면", "먼저 손볼 곳", "개선 제안", "동작"],
+    '<div class="pm-wide">' + table(["파이프라인", "책임자", "실행", "완료율", "완료까지", "시간 구성", "한 번에 완료", "재작업/건", "자동 처리율", "건당 비용", "기준 시간", "지금 맡기면", "먼저 손볼 곳", "개선 제안", "동작"],
       d.templates.map(p => [
         esc(p.name) + (p.is_active ? "" : ' <span class="muted">(비활성)</span>'),
+        (p.owner_name ? esc(p.owner_name) : '<span class="muted">없음</span>') + (p.review_due ? ' <span class="gate-badge gate-warn">검토할 때</span>' : ""),
         String(p.runs), _pmPct(p.completion_rate), _pmDur(p.lead_median_seconds),
-        _pmTimeBar(p.ai_mean_seconds, p.wait_mean_seconds, p.other_mean_seconds),
+        _pmTimeBar(p.ai_mean_seconds, p.wait_mean_seconds, p.other_mean_seconds, p.human_work_mean_seconds),
         _pmPct(p.first_pass_rate), p.rework_per_run === null ? "—" : p.rework_per_run.toFixed(1),
         _pmPct(p.automation_rate), (p.tokens_per_run ? _pmCost(p.cost_per_run, p.cost_partial) : "—") +
           (p.value_ratio !== null && p.value_ratio !== undefined ? '<div class="muted pm-note">가치 ×' + (p.value_ratio >= 100 ? Math.round(p.value_ratio) : p.value_ratio.toFixed(1)) + "</div>" : ""),
@@ -331,8 +333,14 @@ async function renderProcessMetrics(content) {
     "<h3>주별 추이(최근 8주)</h3>" +
     '<div class="pm-chart"><canvas id="pm-trend-canvas"></canvas></div>' +
     _pmCapacityHtml(d.capacity) +
-    "</section>";
+    "</section>" +
+    // 자동화 후보(2026-11-29, AI Native 프로세스 혁신 Phase A) — 파이프라인 없이 반복되는 요청.
+    '<section class="card"><details id="pm-candidates"><summary><h2>자동화 후보 — 파이프라인 없이 자주 반복되는 일</h2></summary>' +
+    '<p class="muted">최근 90일 동안 업무 요청·대화로 비슷하게 여러 번(3건 이상·2명 이상, 또는 5건 이상) 맡긴 일입니다. 파이프라인으로 만들면 ' +
+    "단계·검토·결재가 정해지고 성과가 측정됩니다. 대화 내용은 보여 주지 않고 건수에만 셉니다(예시는 업무 요청에서만).</p>" +
+    '<div id="pm-candidates-body" class="muted">펼치면 불러옵니다.</div></details></section>';
   _pmBindCommon(content);
+  _pmBindCandidates(content);
   const hs = content.querySelector("#pm-hourly-save");
   if (hs) hs.onclick = async () => {
     const raw = content.querySelector("#pm-hourly").value.trim();
@@ -346,6 +354,83 @@ async function renderProcessMetrics(content) {
 }
 
 /* ---------- 처리 용량(2026-11-27, AI Native 분석 4단계 — 7번) ---------- */
+// 프로세스 책임자·검토(2026-11-29, AI Native 프로세스 혁신 Phase A) — 책임자는 이 프로세스의 '먼저 손볼 곳'·개선 제안·검토 알림을
+// 인박스로 받는다. 검토 완료는 책임자나 admin.
+async function _pmLoadOwner(content, templateId) {
+  const box = content.querySelector("#pm-owner");
+  if (!box) return;
+  let st, names = [];
+  try {
+    [st, names] = await Promise.all([api("GET", "/api/process-metrics/templates/" + templateId + "/owner"),
+      api("GET", "/api/users/names").catch(() => [])]);
+  } catch (e) { box.textContent = "책임자를 불러오지 못했습니다: " + e.message; return; }
+  const opts = '<option value="">(없음)</option>' + names.filter(u => u.role === "admin" || u.role === "manager").map(u =>
+    '<option value="' + u.id + '"' + (u.id === st.owner_id ? " selected" : "") + ">" + esc(u.username) + "</option>").join("");
+  const canReview = ME.role === "admin" || ME.id === st.owner_id;
+  box.innerHTML = '<label for="pm-owner-select"><b>책임자</b></label> <select id="pm-owner-select">' + opts + "</select> " +
+    '<span class="muted">— "먼저 손볼 곳"·개선 제안·검토 알림이 책임자의 인박스로 갑니다.</span><br>' +
+    "<b>마지막 검토</b> " + (st.reviewed_at ? esc(fmtTime(st.reviewed_at)) + (st.reviewed_by_name ? " · " + esc(st.reviewed_by_name) : "") : '<span class="muted">없음</span>') +
+    " · 그 뒤 끝난 실행 " + st.runs_since_review + "건" + (st.review_due ? ' <span class="gate-badge gate-warn">검토할 때</span>' : "") +
+    (canReview ? ' <input id="pm-review-note" placeholder="검토 메모(선택)" style="width:12rem"> <button class="small" id="pm-reviewed">검토 완료</button>' : "");
+  box.querySelector("#pm-owner-select").onchange = async (ev) => {
+    try {
+      await api("PUT", "/api/process-metrics/templates/" + templateId + "/owner", { owner_id: ev.target.value ? Number(ev.target.value) : null });
+      showMsg("global-msg", "책임자를 저장했습니다.", "ok");
+      _pmLoadOwner(content, templateId);
+    } catch (e) { showMsg("global-msg", e.message, "error"); }
+  };
+  const rv = box.querySelector("#pm-reviewed");
+  if (rv) rv.onclick = async () => {
+    try {
+      await api("POST", "/api/process-metrics/templates/" + templateId + "/reviewed", { note: box.querySelector("#pm-review-note").value });
+      showMsg("global-msg", "검토 완료로 표시했습니다.", "ok");
+      _pmLoadOwner(content, templateId);
+    } catch (e) { showMsg("global-msg", e.message, "error"); }
+  };
+}
+
+// 자동화 후보(2026-11-29, Phase A).
+function _pmCandidatesHtml(rows) {
+  if (!rows.length) return '<p class="muted">지금은 후보가 없습니다 — 비슷한 요청이 여러 사람에게서 반복되면 여기 나옵니다.</p>';
+  return rows.map((c, i) => '<div class="deliverable-card pm-candidate"><div><b>' + esc(c.label) + "</b> " +
+    '<span class="gate-badge gate-info">' + c.count + "건 · " + c.people + "명</span>" +
+    ' <span class="muted">업무 요청 ' + c.briefs + " · 대화 " + c.conversations + (c.last_at ? " · 최근 " + esc(fmtTime(c.last_at)) : "") +
+    (c.hours_logged ? " · 기록된 작업 " + c.hours_logged + "시간" : "") + (c.chat_tokens ? " · 대화 AI " + _fmtTokens(c.chat_tokens) + " 토큰" : "") + "</span></div>" +
+    (c.examples.length ? '<ul class="ab-list">' + c.examples.map(e => "<li>" + esc(e) + "</li>").join("") + "</ul>" : "") +
+    '<div class="actions"><button class="small primary" data-pm-cand-draft="' + i + '">파이프라인 초안 만들기</button>' +
+    '<button class="small" data-pm-cand-dismiss="' + i + '">자동화 안 함</button></div></div>').join("");
+}
+function _pmBindCandidates(content) {
+  const box = content.querySelector("#pm-candidates");
+  if (!box) return;
+  let rows = [];
+  const body = content.querySelector("#pm-candidates-body");
+  const load = async () => {
+    body.textContent = "불러오는 중…";
+    try {
+      rows = await api("GET", "/api/process-metrics/automation-candidates");
+      body.innerHTML = _pmCandidatesHtml(rows);
+      body.classList.remove("muted");
+    } catch (e) { body.textContent = "불러오지 못했습니다: " + e.message; }
+  };
+  box.addEventListener("toggle", () => { if (box.open) load(); });
+  body.addEventListener("click", async (ev) => {
+    const draft = ev.target.closest("[data-pm-cand-draft]");
+    const dismiss = ev.target.closest("[data-pm-cand-dismiss]");
+    if (draft) {
+      window._plDraftPrefill = rows[Number(draft.dataset.pmCandDraft)].draft_description;  // 파이프라인 관리의 초안 칸에 채운다
+      selectTab("pipelines");
+    } else if (dismiss) {
+      if (dismiss.dataset.confirming !== "1") { dismiss.dataset.confirming = "1"; dismiss.textContent = "정말 숨기기"; return; }
+      try {
+        await api("POST", "/api/process-metrics/automation-candidates/dismiss", { items: rows[Number(dismiss.dataset.pmCandDismiss)].items });
+        showMsg("global-msg", "이 묶음을 후보에서 뺐습니다 — 같은 종류의 새 요청이 쌓이면 다시 나옵니다.", "ok");
+        load();
+      } catch (e) { showMsg("global-msg", e.message, "error"); }
+    }
+  });
+}
+
 function _pmEstimate(e) {
   if (!e) return '<span class="muted">—</span>';
   if (e.total_seconds === null || e.total_seconds === undefined) return '<span class="muted" title="완료 기록이 없어 추정할 수 없습니다">기록 없음</span>';
@@ -401,11 +486,12 @@ async function renderProcessMetricsDetail(content, templateId) {
   ]);
   const statusName = { completed: "완료", failed: "실패", cancelled: "취소", running: "진행 중", paused_for_approval: "결재 대기" };
   content.innerHTML =
-    '<section class="card"><p><button class="small" id="pm-back">← 프로세스 성과</button></p>' +
+    '<section class="card"><p><button class="small" id="pm-back">← 프로세스 성과</button> <button class="small" data-open-guide="' + templateId + '">업무 안내서</button></p>' +
     "<h2>" + esc(d.name) + ' <span class="muted pm-domain">' + esc(d.domain) + "</span></h2>" +
     '<div class="pm-head">' + _pmPeriodButtons() + '<span class="muted">기준 ' + esc(fmtTime(d.generated_at)) + "</span></div>" +
     _pmTiles(s, true) +
     (s.signals.length ? '<p class="pm-signals"><b>먼저 손볼 곳</b> ' + _pmSignals(s.signals) + "</p>" : "") +
+    '<div class="pm-owner" id="pm-owner" data-template="' + templateId + '"><span class="muted">책임자 불러오는 중…</span></div>' +
     '<div class="pm-baseline"><label for="pm-baseline-input"><b>기준 시간</b> — 예전 방식(사람이 직접)으로 이 업무 한 건에 걸리던 시간</label> ' +
     '<input id="pm-baseline-input" type="number" min="1" step="1" inputmode="numeric" value="' + (s.baseline_minutes || "") + '" placeholder="예: 120"> 분 ' +
     '<button class="small" id="pm-baseline-save">저장</button> ' +
@@ -420,6 +506,7 @@ async function renderProcessMetricsDetail(content, templateId) {
 '<div class="pm-wide">' + table(["단계", "지나간 실행", "시도", "처음에 통과", "다시 작성", "사람 검토", "AI 작업(평균)", "사람 대기(평균)", "시간 비중", "지금"], flowRows,
       { empty: "단계가 없습니다." }) + "</div>" +
     _pmLessonsHtml(d) +
+    '<div id="pm-exp"></div>' +  // 비교 실행(2026-11-29, AI Native Phase D)
     _pmExamplesHtml(d.examples) +
     _pmPolicyHtml(d.policy) +
     _pmChangesHtml(d.changes) +
@@ -437,6 +524,8 @@ async function renderProcessMetricsDetail(content, templateId) {
     "</section>";
   _pmBindCommon(content);
   document.getElementById("pm-back").onclick = () => { _pmTemplateId = null; refresh(); };
+  _pmLoadOwner(content, templateId);
+  _pmLoadExperiments(content.querySelector("#pm-exp"), templateId);
   const save = async (minutes) => {
     const msg = document.getElementById("pm-baseline-msg");
     try {
@@ -604,5 +693,152 @@ function _pmBindLearning(content) {
     const msg = document.getElementById("pm-lesson-add-msg");
     if (text.length < 4) { msg.textContent = "네 글자 이상 적어 주세요."; return; }
     act(() => api("POST", "/api/process-metrics/stages/" + document.getElementById("pm-lesson-stage").value + "/lessons", { text }), msg);
+  };
+}
+
+// ── 회사 전체 AI 활용 현황(2026-11-29, AI Native 프로세스 혁신 Phase C — `ai_adoption`) ──
+// 프로세스 성과는 파이프라인 하나하나만 보여 줬다 — 부서별로 얼마나 AI로 일하는지·아낀 시간·비용·아직 시작 안 한 부서를 한 화면에.
+let _adDays = 30;
+function _adWayBar(r) {
+  const p = r.pipeline || 0, a = r.agent || 0, m = r.manual || 0, total = p + a + m;
+  if (!total) return '<span class="muted">—</span>';
+  const seg = (v, cls, label) => v > 0 ? '<span class="pm-seg ' + cls + '" style="width:' + (v / total * 100).toFixed(1) + '%" title="' + label + " " + v + '건"></span>' : "";
+  return '<span class="pm-bar" role="img" aria-label="파이프라인 ' + p + "건, Agent 직접 " + a + "건, AI 없이 " + m + '건">' +
+    seg(p, "pm-ai", "파이프라인") + seg(a, "ad-agent", "Agent 직접") + seg(m, "pm-other", "AI 없이") + "</span>";
+}
+function _adMoney(v) { return v ? "$" + (v < 10 ? v.toFixed(2) : Math.round(v).toLocaleString()) : "—"; }
+async function renderAiAdoption(content) {
+  const d = await api("GET", "/api/reports/ai-adoption?days=" + _adDays);
+  const t = d.total;
+  const peak = Math.max(1, ...d.trend.map(w => w.active_people));
+  content.innerHTML =
+    '<section class="card"><h2>AI 활용 현황</h2>' +
+    helpBox('<ul class="muted help-list">' +
+      "<li>회사 전체와 <b>부서별</b>로 얼마나 AI와 함께 일하는지 봅니다. 부서는 <b>사람 인력</b> 화면에서 사람마다 정합니다(비어 있으면 “부서 미지정”).</li>" +
+      "<li><b>활동한 사람</b> = 기간 안에 업무를 요청했거나 AI와 대화한 사람(열람 전용 계정 제외). <b>일하는 방식</b> = 기간 안에 들어온 업무 요청이 파이프라인으로·Agent에게 바로·AI 없이 처리된 비율.</li>" +
+      "<li><b>AI가 맡은 작업량</b> = 완료된 파이프라인 실행마다 그 프로세스의 기준 시간(예전 방식으로 걸리던 시간)을 더한 추정치. 기준 시간은 프로세스 성과 화면에서 넣습니다.</li>" +
+      "<li><b>AI 비용</b> = 그 부서 사람이 시작한 모델 호출 금액(단가가 등록된 모델만). 로컬 모델은 0입니다.</li>" +
+      "</ul>") +
+    '<div class="pm-head"><div class="pm-period" role="group" aria-label="기간">' + [7, 30, 90].map(n =>
+      '<button class="small' + (n === _adDays ? " active" : "") + '" data-ad-days="' + n + '" aria-pressed="' + (n === _adDays) + '">' + n + "일</button>").join("") + "</div></div>" +
+    '<div class="pm-tiles">' +
+      _pmTile("활동한 사람", t.active_people + " / " + t.people, "채택률 " + _pmPct(t.adoption_rate)) +
+      _pmTile("AI로 처리된 업무", _pmPct(t.ai_share), "업무 요청 " + t.requests + "건 중 파이프라인 " + t.pipeline + " · Agent " + t.agent) +
+      _pmTile("프로세스로 처리", _pmPct(t.pipeline_share), "완료된 파이프라인 실행 " + t.runs_completed + "건") +
+      _pmTile("AI 대화", String(t.chats), "AI가 답한 대화") +
+      _pmTile("AI가 맡은 작업량", t.baseline_hours ? t.baseline_hours.toFixed(1) + "시간" : "—", t.baseline_hours ? "기준 시간 × 완료 건수(추정)" : "기준 시간을 넣으면 계산됩니다") +
+      _pmTile("AI 비용", _adMoney(t.cost), "단가가 등록된 모델 호출") +
+    "</div>" +
+    (t.not_started.length ? '<p class="ad-note"><span class="gate-badge gate-warn">아직 시작 안 함</span> ' + t.not_started.map(esc).join(", ") +
+      " — 이 기간에 업무 요청도 AI 대화도 없습니다.</p>" : "") +
+    (t.unassigned_people ? '<p class="muted ad-note">부서가 정해지지 않은 사람 ' + t.unassigned_people + '명 — <a href="#" data-ad-goto-humans>사람 인력</a>에서 부서를 넣으면 부서별로 나뉩니다.</p>' : "") +
+    "<h3>최근 8주 활동한 사람</h3>" +
+    '<div class="ad-trend" role="img" aria-label="' + escAttr(d.trend.map(w => w.week_start + " " + w.active_people + "명").join(", ")) + '">' +
+      d.trend.map(w => '<div class="ad-trend-col"><span class="ad-trend-n">' + w.active_people + '</span><span class="ad-trend-bar" style="height:' +
+        Math.round(w.active_people / peak * 100) + '%"></span><span class="ad-trend-w">' + esc(w.week_start.slice(5)) + "</span></div>").join("") + "</div>" +
+    "<h3>부서별</h3>" +
+    '<div class="pm-legend muted"><span class="pm-seg pm-ai"></span> 파이프라인 <span class="pm-seg ad-agent"></span> Agent 직접 <span class="pm-seg pm-other"></span> AI 없이</div>' +
+    '<div class="pm-wide">' + table(["부서", "사람", "활동한 사람", "업무 요청", "일하는 방식", "AI 대화", "완료 실행", "AI가 맡은 작업량", "AI 비용"],
+      d.departments.map(r => [
+        esc(r.department) + (r.not_started ? ' <span class="gate-badge gate-warn">시작 안 함</span>' : ""),
+        String(r.people),
+        r.people ? r.active_people + ' <span class="pm-share" title="채택률"><span style="width:' + Math.round((r.adoption_rate || 0) * 100) + '%"></span></span> ' + _pmPct(r.adoption_rate) : "—",
+        String(r.requests), _adWayBar(r) + (r.ai_share !== null ? " " + _pmPct(r.ai_share) : ""), String(r.chats), String(r.runs_completed),
+        r.baseline_hours ? r.baseline_hours.toFixed(1) + "시간" + (r.runs_without_baseline ? ' <span class="muted">(+기준 없음 ' + r.runs_without_baseline + "건)</span>" : "")
+          : (r.runs_without_baseline ? '<span class="muted">기준 시간 없음 ' + r.runs_without_baseline + "건</span>" : "—"),
+        _adMoney(r.cost),
+      ])) + "</div></section>";
+  content.querySelectorAll("[data-ad-days]").forEach(b => b.onclick = () => { _adDays = Number(b.dataset.adDays); refresh(); });
+  const goto = content.querySelector("[data-ad-goto-humans]");
+  if (goto) goto.onclick = e => { e.preventDefault(); selectTab("humanpool"); };
+}
+
+// ── 비교 실행(2026-11-29, AI Native 프로세스 혁신 Phase D — `process_experiments`) ──
+// 단계 하나의 지시문·기대 산출물·모델을 바꾼 변경안을 실행 일부에만 써서, 지금 방식과 같은 기간에 견준다.
+function _pmExpArmRow(label, a) {
+  return [label, String(a.runs), String(a.finished), _pmPct(a.first_pass_rate), _pmDur(a.lead_median_seconds),
+    a.rework_per_run === null || a.rework_per_run === undefined ? "—" : a.rework_per_run.toFixed(2),
+    _pmPct(a.stage_rework_rate), String(a.stage_rejections), a.cost_per_run ? "$" + a.cost_per_run.toFixed(3) : "—"];
+}
+function _pmExpShow(field, v) {
+  if (field === "model") return v ? esc(v.replace("|", " · ")) : "대표 Agent의 모델";
+  return '<span class="pm-exp-text">' + esc(v || "(비어 있음)") + "</span>";
+}
+async function _pmLoadExperiments(slot, templateId) {
+  if (!slot) return;
+  let x;
+  try { x = await api("GET", "/api/process-metrics/templates/" + templateId + "/experiments"); }
+  catch (e) { slot.innerHTML = '<p class="muted">' + esc(e.message) + "</p>"; return; }
+  const a = x.active;
+  let html = "<h3>비교 실행</h3>" +
+    '<p class="muted">단계 하나를 바꾼 <b>변경안</b>을 실행의 일부에만 쓰고, 나머지는 지금 방식 그대로 돌려 <b>같은 기간</b>에 견줍니다 — 변경 전·후 비교와 달리 그 사이 일의 양·종류 변화가 양쪽에 똑같이 듭니다. ' +
+    "양쪽 다 끝난 실행이 " + x.min_finished + "건 이상이면 판정합니다.</p>";
+  if (a) {
+    html += '<div class="pm-exp-box"><p><span class="gate-badge gate-info">진행 중</span> <b>' + esc(a.stage_name) + "</b> 단계의 " + esc(a.field_label) +
+      " · 실행의 " + a.share + "%가 변경안 · " + esc(fmtTime(a.created_at)) + " 시작" + (a.created_by_name ? "(" + esc(a.created_by_name) + ")" : "") + "</p>" +
+      (a.note ? '<p class="muted">' + esc(a.note) + "</p>" : "") +
+      '<details><summary class="muted">지금 방식과 변경안 보기</summary><p><b>지금</b>: ' + _pmExpShow(a.field, a.baseline_value) + "</p><p><b>변경안</b>: " +
+        _pmExpShow(a.field, a.variant_value) + "</p></details>" +
+      '<div class="pm-wide-sm">' + table(["", "실행", "끝남", "한 번에 완료", "완료까지(중앙값)", "재작업/건", "이 단계 다시 작성", "이 단계 반려", "건당 비용"],
+        [_pmExpArmRow("지금 방식", a.current), _pmExpArmRow("변경안", a.variant)]) + "</div>" +
+      '<p class="pm-exp-verdict pm-exp-' + a.verdict.state + '">' + esc(a.verdict.text) + "</p>" +
+      '<div class="actions"><button class="small primary" data-exp-end="adopt">변경안 채택</button>' +
+      '<button class="small" data-exp-end="stop">비교 중단</button> <span class="muted" id="pm-exp-msg">채택하면 변경안이 단계 설정에 저장되고(변경 기록에 남음) 모든 실행에 쓰입니다.</span></div></div>';
+  } else if (!x.stages.length) {
+    html += '<p class="muted">비교할 AI 단계가 없습니다.</p>';
+  } else {
+    const models = await fetchModelsByProvider().catch(() => ({}));
+    const modelOpts = Object.entries(models).flatMap(([p, names]) => (names || []).map(n =>
+      '<option value="' + escAttr(p + "|" + n) + '">' + esc(p + " · " + n) + "</option>")).join("");
+    html += '<form class="pm-exp-form" id="pm-exp-form">' +
+      '<div class="inline" style="flex-wrap:wrap;gap:0.4rem">' +
+      '<label>단계 <select id="pm-exp-stage">' + x.stages.map(st => '<option value="' + st.id + '">' + st.seq_order + ". " + esc(st.name) + "</option>").join("") + "</select></label>" +
+      '<label>바꿀 것 <select id="pm-exp-field">' + Object.entries(x.fields).map(([k, l]) => '<option value="' + k + '">' + esc(l) + "</option>").join("") + "</select></label>" +
+      '<label>변경안 비율 <input id="pm-exp-share" type="number" min="' + x.share_range[0] + '" max="' + x.share_range[1] + '" value="20" style="width:4.5rem"> %</label></div>' +
+      '<textarea id="pm-exp-value" rows="4" style="width:100%;box-sizing:border-box;margin-top:0.3rem" aria-label="변경안"></textarea>' +
+      '<select id="pm-exp-model" hidden aria-label="변경안 모델"><option value="">모델 고르기</option>' + modelOpts + "</select>" +
+      '<input id="pm-exp-note" placeholder="무엇을 기대하는지(선택 — 예: 검토 반려가 줄어드는지)" style="width:100%;box-sizing:border-box;margin-top:0.3rem">' +
+      '<div class="actions"><button class="small primary" type="submit">비교 시작</button> <span class="muted" id="pm-exp-msg"></span></div></form>';
+  }
+  if (x.past.length) {
+    const st = { adopted: "채택", stopped: "중단" };
+    html += '<details><summary class="muted">지난 비교 실행 ' + x.past.length + "건</summary><ul>" + x.past.map(p =>
+      "<li>" + esc(p.stage_name) + " · " + esc(p.field_label) + " · " + (st[p.status] || esc(p.status)) + " · " + esc(fmtTime(p.ended_at || p.created_at)) + "</li>").join("") + "</ul></details>";
+  }
+  slot.innerHTML = html;
+  const msg = t => { const m = slot.querySelector("#pm-exp-msg"); if (m) m.textContent = t; };
+  slot.querySelectorAll("[data-exp-end]").forEach(b => {
+    let armed = false;
+    b.onclick = async () => {
+      const adopt = b.dataset.expEnd === "adopt";
+      if (!armed) { armed = true; b.textContent = adopt ? "한 번 더 누르면 채택" : "한 번 더 누르면 중단"; return; }
+      try { await api("POST", "/api/process-metrics/experiments/" + a.id + "/end", { adopt }); _pmLoadExperiments(slot, templateId); }
+      catch (e) { msg(e.message); }
+    };
+  });
+  const form = slot.querySelector("#pm-exp-form");
+  if (!form) return;
+  const fill = () => {
+    const stage = x.stages.find(st => String(st.id) === form.querySelector("#pm-exp-stage").value);
+    const field = form.querySelector("#pm-exp-field").value;
+    const isModel = field === "model";
+    form.querySelector("#pm-exp-value").hidden = isModel;
+    form.querySelector("#pm-exp-model").hidden = !isModel;
+    if (!isModel) form.querySelector("#pm-exp-value").value = stage ? stage[field] : "";  // 지금 값에서 고쳐 쓴다
+  };
+  form.querySelector("#pm-exp-stage").onchange = fill;
+  form.querySelector("#pm-exp-field").onchange = fill;
+  fill();
+  form.onsubmit = async e => {
+    e.preventDefault();
+    const field = form.querySelector("#pm-exp-field").value;
+    try {
+      await api("POST", "/api/process-metrics/templates/" + templateId + "/experiments", {
+        stage_id: Number(form.querySelector("#pm-exp-stage").value), field,
+        value: field === "model" ? form.querySelector("#pm-exp-model").value : form.querySelector("#pm-exp-value").value,
+        share: Number(form.querySelector("#pm-exp-share").value), note: form.querySelector("#pm-exp-note").value,
+      });
+      _pmLoadExperiments(slot, templateId);
+    } catch (err) { msg(err.message); }
   };
 }

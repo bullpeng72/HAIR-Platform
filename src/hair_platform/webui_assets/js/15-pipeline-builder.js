@@ -10,7 +10,10 @@ const PIPELINE_MODE_LABEL = {
   sequential_relay: "순차 릴레이(N명, 앞사람 결과를 이어받음)",
   // 계획 분담(2026-11-23, P2-9) — 첫 번째 역할이 리드: 계획 → 나머지가 분담 실행 → 리드가 병합
   plan_merge: "계획 분담(첫 역할=리드가 나눠 맡기고 결과를 합침)",
+  // 사람 작업(2026-11-29, AI Native 프로세스 혁신 Phase B) — 사람이 하고 결과를 적으면 다음 단계로 이어진다
+  human: "사람 작업(사람이 하고 결과를 적음 — 다음 단계가 이어받음)",
 };
+let _plUserNames = null;  // 사람 작업 단계의 맡을 사람 고르기(한 번만 불러옴)
 
 function pipelineStageAgentRowHtml(activeAgents) {
   return '<div class="inline pipeline-agent-row" style="margin-bottom:0.3rem">' +
@@ -119,7 +122,11 @@ function pipelineStageCardHtml(templateId, stage, index, total, stages) {
     "</div>" +
     (stage.instructions ? '<p class="muted">' + esc(stage.instructions) + "</p>" : "") +
     (stage.expected_output ? '<p class="muted"><b>기대 산출물:</b> ' + esc(stage.expected_output) + "</p>" : "") +
-    "<p>참여 역할: " + agentsText + "</p>" +
+    (stage.mode === "human"
+      ? "<p>👤 맡을 사람: " + (stage.human_assignee_name ? esc(stage.human_assignee_name)
+          : stage.human_assignee_role ? "역할 \u201c" + esc(stage.human_assignee_role) + "\u201d(맡은 일이 적은 사람)" : "실행을 시작한 사람") +
+        (stage.human_due_hours ? " · 기한 " + stage.human_due_hours + "시간" : "") + "</p>"
+      : "<p>참여 역할: " + agentsText + "</p>") +
     '<p class="muted">Gate 통과 기준 ' + Math.round(stage.min_gate_pass_ratio * 100) + "% · 최대 재시도 " +
     stage.max_retry + "회 · 사람 승인 " + (stage.requires_human_approval ? "필요" : "불필요") +
     " " + _pipelineStageCollaborationBadge(stage) + "</p>" +
@@ -149,6 +156,13 @@ function pipelineAddStageFormHtml(templateId, activeAgents) {
     Object.keys(PIPELINE_MODE_LABEL).map(m => '<option value="' + m + '">' + PIPELINE_MODE_LABEL[m] + "</option>").join("") +
     "</select>" +
     "</div>" +
+    // 사람 작업 단계(2026-11-29) — 맡을 사람(계정) 또는 사람 인력의 역할, 기한. 비우면 실행을 시작한 사람이 맡는다.
+    '<div class="stage-human-fields inline" hidden style="margin-top:0.3rem;flex-wrap:wrap;gap:0.4rem">' +
+    '<label>맡을 사람 <select class="stage-human-user"><option value="">(지정 안 함)</option></select></label>' +
+    '<label>또는 역할 <input class="stage-human-role" placeholder="사람 인력의 역할 — 예: 영업 담당" style="width:12rem"></label>' +
+    '<label>기한 <input type="number" class="stage-human-due" min="1" max="720" placeholder="시간" style="width:5rem"> 시간</label>' +
+    '<p class="muted" style="margin:0;flex-basis:100%">사람이 할 일은 아래 지시문에 적으세요. 실행이 이 단계에 오면 맡은 사람의 인박스에 앞 단계 결과와 함께 뜨고, ' +
+    "결과를 적어 완료하면 다음 단계가 그 결과를 받아 이어 갑니다. 역할로 정하면 그 역할의 로그인 계정이 있는 사람 중 맡은 일이 적은 사람에게 갑니다.</p></div>" +
     '<textarea class="stage-instructions" placeholder="이 단계 공통 지시문(선택 — 예: &quot;설계 산출물을 검증하세요&quot;)" style="width:100%;margin-top:0.3rem;min-height:2.2rem"></textarea>' +
     // 사용자 요청(2026-10-20, "고급 에이전트 관리") — 지금까지 모든
     // 단계가 똑같은 플랫폼 공통 Task.expected_output 문구를 썼다(예:
@@ -194,6 +208,7 @@ function pipelineTemplateCardHtml(t, detail, activeAgents) {
     '<div class="pl-title"><h3>' + esc(t.name) +
     (t.is_active ? "" : ' <span class="gate-badge gate-warn">비활성</span>') + "</h3>" +
     '<span class="muted">' + stages.length + "단계 · 사람 승인 " + approvals + "곳" + (t.domain && t.domain !== "general" ? " · " + esc(t.domain) : "") + "</span></div>" +
+    '<button class="small" data-open-guide="' + t.id + '" title="이 프로세스에서 누가 무엇을 하는지">업무 안내서</button> ' +
     '<button class="small' + (open ? "" : " primary") + '" data-pl-toggle="' + t.id + '">' + (open ? "닫기" : "편집") + "</button></div>" +
     (flow ? '<p class="pl-flow muted" title="' + escAttr(flow) + '">' + esc(flow) + "</p>" : "") +
     '<div class="pl-body"' + (open ? "" : " hidden") + ">" +
@@ -279,6 +294,25 @@ async function renderPipelines(content) {
 
   content.querySelectorAll("[data-add-stage-form]").forEach(form => {
     wirePipelineAgentRowRemovers(form);
+    // 사람 작업 단계 — 고르면 역할 줄 대신 맡을 사람·기한 칸(2026-11-29)
+    const modeSel = form.querySelector(".stage-mode");
+    const toggleHuman = async () => {
+      const human = modeSel.value === "human";
+      form.querySelector(".stage-human-fields").hidden = !human;
+      form.querySelector(".stage-agent-rows").hidden = human;
+      form.querySelector(".stage-add-agent-row").hidden = human;
+      if (human && _plUserNames === null) {
+        _plUserNames = await api("GET", "/api/users/names").catch(() => []);
+        const sel = form.querySelector(".stage-human-user");
+        _plUserNames.filter(u => u.role !== "viewer").forEach(u => sel.insertAdjacentHTML("beforeend",
+          '<option value="' + u.id + '">' + esc(u.username) + "</option>"));
+      } else if (human) {
+        const sel = form.querySelector(".stage-human-user");
+        if (sel.options.length === 1) _plUserNames.filter(u => u.role !== "viewer").forEach(u => sel.insertAdjacentHTML("beforeend",
+          '<option value="' + u.id + '">' + esc(u.username) + "</option>"));
+      }
+    };
+    modeSel.addEventListener("change", toggleHuman);
     form.querySelector(".stage-add-agent-row").onclick = () => {
       form.querySelector(".stage-agent-rows").insertAdjacentHTML("beforeend", pipelineStageAgentRowHtml(activeAgents));
       wirePipelineAgentRowRemovers(form);
@@ -287,7 +321,7 @@ async function renderPipelines(content) {
       ev.preventDefault();
       const templateId = form.dataset.addStageForm;
       const mode = form.querySelector(".stage-mode").value;
-      const rows = Array.from(form.querySelectorAll(".pipeline-agent-row"));
+      const rows = mode === "human" ? [] : Array.from(form.querySelectorAll(".pipeline-agent-row"));
       const roleAgents = rows.map(r => ({
         role_name: r.querySelector(".pipeline-agent-role").value,
         instructions: r.querySelector(".pipeline-agent-instructions").value,
@@ -315,6 +349,14 @@ async function renderPipelines(content) {
         expected_output: form.querySelector(".stage-expected-output").value,
       };
       if (mode === "plan_merge") payload.lead_role_name = roleAgents[0].role_name;
+      if (mode === "human") {
+        const u = form.querySelector(".stage-human-user").value;
+        const due = form.querySelector(".stage-human-due").value;
+        payload.human_assignee_user_id = u ? Number(u) : null;
+        payload.human_assignee_role = form.querySelector(".stage-human-role").value.trim() || null;
+        payload.human_due_hours = due ? Number(due) : null;
+        if (!payload.instructions.trim()) { showMsg("global-msg", "사람 작업 단계에는 할 일을 지시문에 적어 주세요.", "error"); return; }
+      }
       try {
         await api("POST", "/api/pipeline-templates/" + templateId + "/stages", payload);
         showMsg("global-msg", "단계를 추가했습니다.", "ok");
@@ -473,6 +515,15 @@ function _plDraftResultHtml(res) {
 function _plBindDraft(content) {
   const btn = content.querySelector("#pl-draft-btn");
   if (!btn) return;
+  // 자동화 후보에서 왔으면(2026-11-29) — 설명을 채우고 초안 칸으로 옮겨 간다(초안 만들기는 사람이 누른다).
+  if (window._plDraftPrefill) {
+    content.querySelector("#pl-draft-desc").value = window._plDraftPrefill;
+    window._plDraftPrefill = null;
+    const card = content.querySelector("#pl-draft-card");
+    if (card) card.scrollIntoView({ behavior: "smooth", block: "start" });
+    const msg0 = content.querySelector("#pl-draft-msg");
+    if (msg0) msg0.textContent = "자동화 후보의 요청 예시를 채웠습니다 — 고친 뒤 '초안 만들기'를 누르세요.";
+  }
   btn.onclick = async () => {
     const desc = content.querySelector("#pl-draft-desc").value.trim();
     const msg = content.querySelector("#pl-draft-msg");
@@ -517,3 +568,65 @@ function _plBindDraftCreate(content) {
   };
 }
 
+
+// ── 업무 안내서(2026-11-29, AI Native 프로세스 혁신 Phase D — `process_guide`) ──
+// 파이프라인 설정에서 바로 만든 "누가 무엇을 하나" — 어느 화면이든 data-open-guide="<파이프라인 id>" 버튼이면 연다.
+function _guideStepHtml(st) {
+  const rows = [];
+  rows.push("<b>" + (st.mode === "human" ? "👤 맡는 사람" : "🤖 맡는 AI") + "</b>: " + esc(st.who) + ' <span class="muted">— ' + esc(st.how) + "</span>" +
+    (st.due_hours ? " · 기한 " + st.due_hours + "시간" : ""));
+  if (st.instructions) rows.push("<b>할 일</b>: " + esc(st.instructions));
+  if (st.expected_output) rows.push("<b>나와야 할 것</b>: " + esc(st.expected_output));
+  if (st.checks && st.checks.length) rows.push("<b>AI가 스스로 확인하는 것</b>: " + st.checks.map(esc).join(", ") +
+    (st.pass_ratio !== null && st.pass_ratio !== undefined ? " (통과 비율 " + Math.round(st.pass_ratio * 100) + "%)" : ""));
+  if (st.on_fail) rows.push("<b>미달이면</b>: " + esc(st.on_fail));
+  if (st.requires_approval) rows.push("<b>✋ 사람 결재</b>: 이 단계가 끝나면 결재자가 결과를 보고 승인·반려합니다. 반려 사유는 다음 시도에 반영됩니다.");
+  if (st.actions && st.actions.length) rows.push("<b>승인되면 자동으로</b>: " + st.actions.map(esc).join(", "));
+  if (st.lessons && st.lessons.length) rows.push("<b>지난 실행에서 배운 점(지시문에 들어감)</b><ul>" + st.lessons.map(l => "<li>" + esc(l) + "</li>").join("") + "</ul>");
+  if (st.experiment) rows.push('<span class="gate-badge gate-info">비교 실행</span> ' + esc(st.experiment));
+  return '<li class="guide-step"><div class="guide-step-head"><b>' + st.seq + ". " + esc(st.name) + "</b>" +
+    (st.is_primary ? ' <span class="gate-badge gate-ok">최종 결과물</span>' : "") + "</div>" +
+    rows.map(r => '<div class="guide-row">' + r + "</div>").join("") + "</li>";
+}
+async function openProcessGuide(templateId) {
+  let g;
+  try { g = await api("GET", "/api/pipeline-templates/" + templateId + "/guide"); }
+  catch (e) { showMsg("global-msg", e.message, "error"); return; }
+  const me = g.my_part;
+  const mine = [];
+  if (me.human_steps.length) mine.push("내가 맡는 사람 작업: " + me.human_steps.map(h => h.seq + "단계 “" + esc(h.name) + "”(" + esc(h.why) + ")").join(", ") +
+    " — 차례가 오면 인박스에 “👤 내가 할 단계”로 뜹니다.");
+  if (me.approval_steps.length) mine.push("내가 요청하면 결재(" + me.approval_steps.map(n => n + "단계").join("·") + ")는 " +
+    (me.approver_fallback ? "admin·manager 누구나" : me.approvers.map(esc).join(" → ")) + "에게 갑니다." +
+    (g.auto_approve_low_risk ? " 위험이 낮다고 판단되면 자동 승인될 수 있습니다." : ""));
+  if (!mine.length) mine.push("이 프로세스에서 내가 따로 맡은 단계는 없습니다 — 요청하면 AI가 처리하고, 결과는 업무 화면과 인박스로 옵니다.");
+  const overlay = document.createElement("div");
+  overlay.className = "confirm-modal-overlay";
+  overlay.innerHTML =
+    '<div class="confirm-modal-box guide-box" role="dialog" aria-modal="true" aria-label="업무 안내서">' +
+    '<div class="guide-head"><h3 style="margin:0">업무 안내서 — ' + esc(g.name) + "</h3>" +
+    '<button type="button" class="small" data-guide-close aria-label="닫기">닫기</button></div>' +
+    (g.description ? '<p class="muted">' + esc(g.description) + "</p>" : "") +
+    '<p class="muted guide-meta">책임자 ' + esc(g.owner || "없음") + (g.last_changed_at ? " · 마지막 변경 " + esc(fmtTime(g.last_changed_at)) : "") +
+      (g.reviewed_at ? " · 검토 " + esc(fmtTime(g.reviewed_at)) : "") + (g.is_active ? "" : " · 비활성") +
+      " · 지금 설정 그대로 만든 안내입니다(설정이 바뀌면 바로 바뀜).</p>" +
+    '<div class="guide-mine"><b>내 역할</b><ul>' + mine.map(m => "<li>" + m + "</li>").join("") + "</ul></div>" +
+    "<p><b>시작하는 법</b>: “AI에게 일 맡기기”에 할 일을 적거나 업무 화면에서 이 파이프라인으로 실행합니다" +
+      (g.auto_starts.length ? " · 자동으로도 시작됩니다: " + g.auto_starts.map(esc).join(", ") : "") +
+      (g.baseline_minutes ? " · 예전 방식으로는 한 건에 약 " + g.baseline_minutes + "분 걸리던 일입니다" : "") + ".</p>" +
+    '<ol class="guide-steps">' + g.steps.map(_guideStepHtml).join("") + "</ol>" +
+    '<p class="muted">중간에 방향이 틀렸으면 업무 화면의 “실행 중단 요청”으로 멈출 수 있습니다.</p></div>';
+  document.body.appendChild(overlay);
+  const close = () => { overlay.remove(); document.removeEventListener("keydown", onKey); };
+  const onKey = e => { if (e.key === "Escape") close(); };
+  document.addEventListener("keydown", onKey);
+  overlay.querySelector("[data-guide-close]").onclick = close;
+  overlay.onclick = ev => { if (ev.target === overlay) close(); };
+  overlay.querySelector("[data-guide-close]").focus();
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest && e.target.closest("[data-open-guide]");
+  if (!b) return;
+  e.preventDefault();
+  openProcessGuide(b.dataset.openGuide);
+});

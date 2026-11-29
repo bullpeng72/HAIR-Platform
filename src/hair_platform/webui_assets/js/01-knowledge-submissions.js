@@ -644,6 +644,7 @@ const TABS = [
   { id: "dashboard", label: "대시보드", group: "admin", roles: ["admin", "manager"], render: renderDashboard },
   // 프로세스 성과(2026-11-27, AI Native 분석 1단계) — 파이프라인별 리드타임 분해·한 번에 완료·자동 처리율·병목 단계.
   { id: "processmetrics", label: "프로세스 성과", group: "admin", roles: ["admin", "manager"], render: renderProcessMetrics },
+  { id: "aiadoption", label: "AI 활용 현황", group: "admin", roles: ["admin", "manager"], render: renderAiAdoption },  // 2026-11-29, AI Native Phase C
   // 자원 운용(2026-11-27, Resource Management Phase B) — 사람별 4주 활용도·기한·인원 부족·역할별 수요.
   { id: "resourceplanning", label: "자원 운용", group: "admin", roles: ["admin", "manager"], render: renderResourcePlanning },
   // 자원 분석(2026-11-27, Resource Management Phase D) — 역할별 사람 vs AI·채워지지 않은 수요·스킬 갭·팀·업무 분배.
@@ -776,7 +777,7 @@ const NAV_HINTS = {
 };
 const NAV_WORK = ["home", "conversations", "briefs", "mywork", "board"];
 const NAV_REVIEW = ["inbox", "approvals", "gallery"];
-const NAV_STATUS = ["dashboard", "processmetrics", "resourceplanning", "resourceinsights", "performance", "cost", "fairness", "audit", "orgchart", "search"];
+const NAV_STATUS = ["dashboard", "processmetrics", "aiadoption", "resourceplanning", "resourceinsights", "performance", "cost", "fairness", "audit", "orgchart", "search"];
 
 function buildNav() {
   const nav = document.getElementById("tabs");

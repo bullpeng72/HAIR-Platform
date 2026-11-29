@@ -83,7 +83,7 @@ from hair_platform import (
 # 병행 위임(parallel_delegated, CrewAI hierarchical)은 2026-11-26 제거(P1-7 4단계) — 실측에서 리드가 실제로 위임하지 않고
 # 혼자 처리하거나 계획만 요약하는 문제가 반복돼 신규 지정을 막아 뒀고 사용 0건이었다. 남은 단계는 기동 때 계획 분담으로
 # 바뀐다(`db._migrate_parallel_delegated_to_plan_merge`).
-VALID_MODES = ("single", "sequential_relay", "plan_merge")
+VALID_MODES = ("single", "sequential_relay", "plan_merge", "human")  # human — 사람 작업 단계(2026-11-29, `human_steps`)
 LEAD_MODES = ("plan_merge",)
 GATE_IDS = ["A", "B", "C", "D", "E", "F", "G"]
 
@@ -119,6 +119,15 @@ def create_pipeline_template(
     return template_id
 
 
+def _human_stage_fields(conn: sqlite3.Connection, stage_row) -> dict:
+    keys = stage_row.keys()
+    user_id = stage_row["human_assignee_user_id"] if "human_assignee_user_id" in keys else None
+    name = conn.execute("SELECT username FROM users WHERE id = ?", (user_id,)).fetchone() if user_id else None
+    return {"human_assignee_user_id": user_id, "human_assignee_name": name[0] if name else None,
+            "human_assignee_role": stage_row["human_assignee_role"] if "human_assignee_role" in keys else None,
+            "human_due_hours": stage_row["human_due_hours"] if "human_due_hours" in keys else None}
+
+
 def _stage_to_dict(conn: sqlite3.Connection, stage_row: sqlite3.Row) -> dict:
     agents = conn.execute(
         "SELECT role_name, seq_order, instructions FROM pipeline_stage_agents "
@@ -144,6 +153,8 @@ def _stage_to_dict(conn: sqlite3.Connection, stage_row: sqlite3.Row) -> dict:
         "is_requirements_source": bool(stage_row["is_requirements_source"]),
         "strict_review": bool(stage_row["strict_review"]) if "strict_review" in stage_row.keys() else False,
         "required_tools": _required_tools(stage_row),  # 필수 도구(2026-11-26, 개선 계획 1-2)
+        # 사람 작업 단계(2026-11-29, `human_steps`) — 맡을 사람·역할·기한
+        **_human_stage_fields(conn, stage_row),
         # 단계별 모델(2026-11-26, 개선 계획 3-2) — 비어 있으면 대표 Agent의 모델
         "llm_provider": stage_row["llm_provider"] if "llm_provider" in stage_row.keys() else None,
         "llm_model": stage_row["llm_model"] if "llm_model" in stage_row.keys() else None,
@@ -307,7 +318,7 @@ def add_stage(
         raise ValueError(f"invalid_mode:{mode!r}")
     if output_content_type not in ("text", "markdown", "html", "code"):
         raise ValueError(f"invalid_output_content_type:{output_content_type!r}")
-    if not agents:
+    if not agents and mode != "human":  # 사람 작업 단계에는 Agent가 없다(2026-11-29)
         raise ValueError("stage_needs_at_least_one_agent")
     if mode == "single" and len(agents) != 1:
         raise ValueError("single_mode_requires_exactly_one_agent")
@@ -401,6 +412,10 @@ def update_stage(
         "required_tools",
         "llm_provider",
         "llm_model",
+        # 사람 작업 단계(2026-11-29, `human_steps`) — 맡을 사람(계정 또는 사람 인력 역할)·기한(시간)
+        "human_assignee_user_id",
+        "human_assignee_role",
+        "human_due_hours",
     }
     unknown = set(fields) - allowed
     if unknown:
@@ -447,6 +462,21 @@ def update_stage(
             value = 1 if value else 0
         if key == "on_fail_return_stage_id":
             value = value or None  # 0·빈 값 = 해제
+        if key == "human_assignee_user_id" and value:
+            u = conn.execute("SELECT 1 FROM users WHERE id = ? AND is_active = 1 AND role != 'viewer'", (value,)).fetchone()
+            if u is None:
+                raise ValueError("invalid_human_assignee")
+        elif key == "human_assignee_user_id":
+            value = None
+        if key == "human_assignee_role":
+            value = (str(value).strip() or None) if value else None
+        if key == "human_due_hours":
+            if value in (None, "", 0):
+                value = None
+            elif not (1 <= int(value) <= 720):
+                raise ValueError("invalid_human_due_hours")
+            else:
+                value = int(value)
         set_clauses.append(f"{key} = ?")
         values.append(value)
     values.append(stage_id)
@@ -1044,6 +1074,10 @@ def run_pipeline_stage_job(
         "SELECT * FROM pipeline_stages WHERE pipeline_template_id = ? AND seq_order = ?",
         (run["pipeline_template_id"], run["current_stage_seq"]),
     ).fetchone()
+    # 비교 실행(2026-11-29, AI Native 프로세스 혁신 Phase D — `process_experiments`) — 이 실행이 변경안 쪽이면 바뀐 값으로
+    from hair_platform import process_experiments
+
+    stage = process_experiments.apply(conn, run_id, stage)
     if stage is None:
         conn.execute(
             "UPDATE pipeline_runs SET status = 'completed', finished_at = datetime('now') "
@@ -1535,6 +1569,15 @@ def _execute_stage_attempt(
         if prior is not None
         else _stage_initial_input(conn, run["task_id"])
     )
+    # 사람 작업 단계(2026-11-29, AI Native 프로세스 혁신 Phase B — `human_steps`) — 사람 작업을 열고 멈춘다. 맡은 사람이 완료하면
+    # `human_steps.continue_legacy`가 단계 기록을 남기고 다음 단계를 잇는다.
+    if stage["mode"] == "human":
+        from hair_platform import human_steps
+
+        human_steps.open_task(conn, run, stage, attempt, base_input)
+        if on_stage_resolved is not None:
+            on_stage_resolved()
+        return
 
     retry_feedback = ""
     if attempt > 1:
@@ -2018,6 +2061,12 @@ def resolve_stage_decision(
     return run_id
 
 
+def _pending_human_step(conn: sqlite3.Connection, run_id: int) -> dict | None:
+    from hair_platform import inbox
+
+    return inbox._human_step_brief(conn, run_id)
+
+
 def _run_progress_fields(conn: sqlite3.Connection, run: sqlite3.Row) -> dict:
     stages = conn.execute(
         "SELECT seq_order, name FROM pipeline_stages WHERE pipeline_template_id = ? ORDER BY seq_order",
@@ -2078,6 +2127,8 @@ def list_pipeline_runs_for_task(conn: sqlite3.Connection, task_id: int) -> list[
                 "interrupted_at": run["interrupted_at"] if "interrupted_at" in run.keys() else None,
                 # 진행률(2026-11-24, P0-2) — 실행 중인 단계의 이름·지금 하는 일·시작 시각·작성 중 미리보기.
                 **_run_progress_fields(conn, run),
+                # 사람 작업 단계에서 기다리는 중이면(2026-11-29, `human_steps`) — 누가·무슨 단계·기한
+                "human_step": _pending_human_step(conn, run["id"]) if run["status"] == "paused_for_approval" else None,
                 "stage_results": [
                     {
                         "id": sr["id"],

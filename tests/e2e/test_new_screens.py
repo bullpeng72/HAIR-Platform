@@ -909,3 +909,195 @@ def test_onboard_button_shows_latest_test(login, live_server):
         conn.execute(f"{d} agent_test_cases WHERE agent_id = ?", (agent,))
         conn.execute(f"{d} agent_pool WHERE id = ?", (agent,))
         conn.commit()
+
+
+def test_automation_candidates_and_process_owner(login, live_server):
+    """AI Native 프로세스 혁신 Phase A(2026-11-29) — 자동화 후보에서 초안 칸으로, 책임자 지정·검토 완료, 책임자 인박스."""
+    conn = live_server["conn"]
+    member, manager, admin = _uid(conn, "e2e_member"), _uid(conn, "e2e_manager"), _uid(conn, "e2e_admin")
+    briefs = [conn.execute("INSERT INTO briefs (submitted_by, raw_text) VALUES (?, ?)", (u, t)).lastrowid for u, t in (
+        (member, "E2E 거래처 미수금 현황을 엑셀로 정리해 주세요"), (manager, "E2E 거래처 미수금 현황 엑셀로 정리 부탁드립니다"),
+        (member, "E2E 지난달 거래처 미수금 현황을 엑셀 표로 정리해 주세요"))]
+    tid, _rs = _seed_pipeline(conn, "owner")
+    conn.commit()
+    try:
+        page = login("admin")
+        _tab(page, "processmetrics")
+        page.click("#pm-candidates summary")
+        page.wait_for_selector("[data-pm-cand-draft]")
+        assert "미수금" in page.inner_text("#pm-candidates-body")
+        page.locator("[data-pm-cand-draft]").first.click()
+        page.wait_for_function("currentTab === 'pipelines'")
+        page.wait_for_function("document.querySelector('#pl-draft-desc') && document.querySelector('#pl-draft-desc').value.includes('미수금')")
+        # 책임자 지정·검토 완료
+        _tab(page, "processmetrics")
+        page.click(f'button[data-pm-open="{tid}"]')
+        page.wait_for_selector("#pm-owner-select")
+        page.select_option("#pm-owner-select", str(admin))
+        page.wait_for_function("document.querySelector('#pm-owner') && document.querySelector('#pm-owner').innerText.includes('검토')")
+        for _ in range(50):
+            if conn.execute("SELECT owner_id FROM pipeline_templates WHERE id = ?", (tid,)).fetchone()[0] == admin:
+                break
+            page.wait_for_timeout(100)
+        assert conn.execute("SELECT owner_id FROM pipeline_templates WHERE id = ?", (tid,)).fetchone()[0] == admin
+        page.wait_for_selector("#pm-reviewed")
+        page.click("#pm-reviewed")
+        page.wait_for_function("document.querySelector('#pm-owner').innerText.includes('e2e_admin')")
+        # 책임자 인박스 — 실패 3건·결재 대기 실행이 있는 프로세스
+        conn.execute("UPDATE pipeline_runs SET status = 'failed' WHERE pipeline_template_id = ? AND status = 'completed'", (tid,))
+        conn.commit()
+        from hair_platform import process_owners
+
+        process_owners.clear_cache()
+        _tab(page, "inbox")
+        page.wait_for_selector(f"[data-open-process='{tid}']")
+        assert "내가 맡은 프로세스" in page.inner_text("body")
+        page.click(f"[data-open-process='{tid}']")
+        page.wait_for_selector("#pm-owner")
+        page.set_viewport_size({"width": 390, "height": 860})
+        # 추이 차트(Chart.js)는 창 크기가 바뀐 뒤 잠깐 있다가 다시 그린다 — 다 맞춰질 때까지 기다린다(끝내 안 맞으면 실패)
+        page.wait_for_function("document.documentElement.scrollWidth - window.innerWidth <= 1", timeout=3000)
+        assert _overflow(page) <= 1
+        assert not page.errors  # type: ignore[attr-defined]
+    finally:
+        d = "DE" "LETE FROM"
+        conn.execute(f"{d} briefs WHERE id IN ({','.join('?' * len(briefs))})", briefs)
+        conn.execute("UPDATE pipeline_templates SET owner_id = NULL, reviewed_at = NULL, reviewed_by = NULL WHERE id = ?", (tid,))
+        conn.execute("UPDATE pipeline_templates SET is_active = 0 WHERE id = ?", (tid,))
+        conn.commit()
+
+
+def test_human_step_stage_builder_and_inbox_completion(login, live_server):
+    """사람 작업 단계(2026-11-29, AI Native 프로세스 혁신 Phase B) — 파이프라인 관리에서 만들고, 맡은 사람이 인박스에서 완료한다."""
+    from hair_platform import pipeline_runtime as pr
+
+    conn = live_server["conn"]
+    admin, member = _uid(conn, "e2e_admin"), _uid(conn, "e2e_member")
+    tid = pr.create_pipeline_template(conn, admin, "E2E 사람 작업 파이프라인")
+    conn.commit()
+    try:
+        page = login("admin")
+        _tab(page, "pipelines")
+        page.locator(f"[data-pipeline-template-card='{tid}'] [data-pl-toggle]").click()  # 카드는 접혀 있다
+        form = page.locator(f"form[data-add-stage-form='{tid}']")
+        form.wait_for()
+        form.locator(".stage-name").fill("현장 점검")
+        form.locator(".stage-mode").select_option("human")
+        form.locator(".stage-human-fields").wait_for(state="visible")
+        assert not form.locator(".stage-agent-rows").is_visible()
+        page.wait_for_function(f"document.querySelector(\"form[data-add-stage-form='{tid}'] .stage-human-user\").options.length > 1")
+        form.locator(".stage-human-user").select_option(str(member))
+        form.locator(".stage-human-due").fill("24")
+        form.locator(".stage-instructions").fill("현장에 가서 설비 상태를 확인하고 결과를 적으세요")
+        form.locator("button[type=submit]").click()
+        page.wait_for_function("document.body.innerText.includes('👤 맡을 사람: e2e_member')")
+        stage = conn.execute("SELECT * FROM pipeline_stages WHERE pipeline_template_id = ?", (tid,)).fetchone()
+        assert (stage["mode"], stage["human_assignee_user_id"], stage["human_due_hours"]) == ("human", member, 24)
+        # 실행 — 첫 단계가 사람 작업이라 바로 멈춘다(기존 엔진으로 같은 프로세스에서)
+        b = conn.execute("INSERT INTO briefs (submitted_by, raw_text) VALUES (?, 'E2E 설비 점검')", (admin,)).lastrowid
+        task = conn.execute("INSERT INTO tasks (brief_id, role_name) VALUES (?, 'E2E 점검')", (b,)).lastrowid
+        conn.commit()
+        run_id = pr.start_pipeline_run(conn, admin, tid, task)
+        pr.run_pipeline_stage_job(conn, run_id, admin)
+        assert conn.execute("SELECT status FROM pipeline_runs WHERE id = ?", (run_id,)).fetchone()[0] == "paused_for_approval"
+        page = login("member")
+        _tab(page, "inbox")
+        page.wait_for_selector("[data-human-step-complete]")
+        assert "내가 할 단계" in page.inner_text("body") and "설비 상태를 확인" in page.inner_text("body")
+        page.locator("[data-human-step-output]").first.fill("설비 정상, 3번 벨트 교체 필요")
+        page.locator("[data-human-step-complete]").first.click()
+        page.wait_for_function("!document.querySelector('[data-human-step-complete]')")
+        assert conn.execute("SELECT status FROM pipeline_runs WHERE id = ?", (run_id,)).fetchone()[0] == "completed"
+        page.set_viewport_size({"width": 390, "height": 860})
+        assert _overflow(page) <= 1
+        assert not page.errors  # type: ignore[attr-defined]
+    finally:
+        conn.execute("UPDATE pipeline_templates SET is_active = 0 WHERE id = ?", (tid,))
+        conn.commit()
+
+
+def test_ai_adoption_report_and_department_field(login, live_server):
+    """회사 전체 AI 활용 현황(2026-11-29, AI Native 프로세스 혁신 Phase C) — 사람 인력에서 부서를 넣고 부서별로 본다."""
+    conn = live_server["conn"]
+    member = _uid(conn, "e2e_member")
+    hid = conn.execute("SELECT id FROM human_pool WHERE user_id = ?", (member,)).fetchone()
+    created_person = hid is None
+    if hid is None:
+        hid = conn.execute("INSERT INTO human_pool (name, role, skill_tags, user_id) VALUES ('E2E 멤버', '직원', '[]', ?)", (member,)).lastrowid
+    else:
+        hid = hid[0]
+    b = conn.execute("INSERT INTO briefs (submitted_by, raw_text) VALUES (?, 'E2E 활용 현황 요청')", (member,)).lastrowid
+    task = conn.execute("INSERT INTO tasks (brief_id, role_name) VALUES (?, 'E2E 담당')", (b,)).lastrowid
+    conn.commit()
+    try:
+        page = login("admin")
+        _tab(page, "humanpool")
+        page.locator(f"#dept-{hid}").fill("E2E영업")
+        page.locator(f"[data-set-dept='{hid}']").click()
+        page.wait_for_function("document.body.innerText.includes('부서를 저장했습니다')")
+        assert conn.execute("SELECT department FROM human_pool WHERE id = ?", (hid,)).fetchone()[0] == "E2E영업"
+        _tab(page, "aiadoption")
+        page.wait_for_selector(".ad-trend")
+        body = page.inner_text("body")
+        assert "AI 활용 현황" in body and "활동한 사람" in body and "E2E영업" in body
+        page.locator("[data-ad-days='90']").click()
+        page.wait_for_selector("[data-ad-days='90'][aria-pressed='true']")
+        page.set_viewport_size({"width": 390, "height": 860})
+        page.wait_for_function("document.documentElement.scrollWidth <= window.innerWidth + 1")
+        assert _overflow(page) <= 1
+        assert not page.errors  # type: ignore[attr-defined]
+    finally:
+        conn.execute("UPDATE human_pool SET department = NULL WHERE id = ?", (hid,))
+        # 뒤의 "빈 목록" 화면 테스트가 이 멤버의 업무를 보지 않도록 지운다
+        conn.execute("DE" "LETE FROM tasks WHERE id = ?", (task,))
+        conn.execute("DE" "LETE FROM briefs WHERE id = ?", (b,))
+        if created_person:  # 사람 인력 기록이 생기면 내 업무에 스킬 칸이 더 보인다
+            conn.execute("DE" "LETE FROM human_pool WHERE id = ?", (hid,))
+        conn.commit()
+
+
+def test_process_guide_and_split_run(login, live_server):
+    """업무 안내서·비교 실행(2026-11-29, AI Native 프로세스 혁신 Phase D) — 카드에서 안내서를 열고, 자세히 화면에서 비교를 시작·중단한다."""
+    from hair_platform import pipeline_runtime as pr
+
+    conn = live_server["conn"]
+    admin = _uid(conn, "e2e_admin")
+    conn.execute("INSERT OR IGNORE INTO agent_pool (role_name, skill_tags, status) VALUES ('E2E 안내 작성가', '[]', 'active')")
+    tid = pr.create_pipeline_template(conn, admin, "E2E 안내서 파이프라인")
+    sid = pr.add_stage(conn, admin, tid, "초안 작성", "single", [("E2E 안내 작성가", "")])
+    pr.update_stage(conn, admin, sid, instructions="E2E 기존 지시문", requires_human_approval=1)
+    conn.commit()
+    try:
+        page = login("admin")
+        _tab(page, "pipelines")
+        page.locator(f"[data-pipeline-template-card='{tid}'] [data-open-guide='{tid}']").click()
+        page.wait_for_selector(".guide-box")
+        guide = page.inner_text(".guide-box")
+        assert "업무 안내서" in guide and "초안 작성" in guide and "E2E 안내 작성가" in guide and "사람 결재" in guide and "내 역할" in guide
+        page.set_viewport_size({"width": 390, "height": 860})
+        assert _overflow(page) <= 1
+        page.keyboard.press("Escape")
+        page.wait_for_selector(".guide-box", state="detached")
+        page.set_viewport_size({"width": 1280, "height": 900})
+        _tab(page, "processmetrics")
+        page.click(f'button[data-pm-open="{tid}"]')
+        page.wait_for_selector("#pm-exp-form")
+        assert page.locator("#pm-exp-value").input_value() == "E2E 기존 지시문"  # 지금 값에서 고쳐 쓴다
+        page.locator("#pm-exp-value").fill("E2E 변경안 지시문")
+        page.locator("#pm-exp-share").fill("30")
+        page.locator("#pm-exp-form button[type=submit]").click()
+        page.wait_for_selector("[data-exp-end='stop']")
+        assert "실행의 30%가 변경안" in page.inner_text("#pm-exp") and "아직 이릅니다" in page.inner_text("#pm-exp")
+        stop = page.locator("[data-exp-end='stop']")
+        stop.click()
+        stop.click()  # 두 번 눌러야 끝난다
+        page.wait_for_selector("#pm-exp-form")
+        assert conn.execute("SELECT status FROM process_experiments WHERE template_id = ?", (tid,)).fetchone()[0] == "stopped"
+        assert conn.execute("SELECT instructions FROM pipeline_stages WHERE id = ?", (sid,)).fetchone()[0] == "E2E 기존 지시문"
+        page.set_viewport_size({"width": 390, "height": 860})
+        page.wait_for_function("document.documentElement.scrollWidth <= window.innerWidth + 1")
+        assert _overflow(page) <= 1
+        assert not page.errors  # type: ignore[attr-defined]
+    finally:
+        conn.execute("UPDATE pipeline_templates SET is_active = 0 WHERE id = ?", (tid,))
+        conn.commit()

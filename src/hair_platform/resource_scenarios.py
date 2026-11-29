@@ -23,7 +23,8 @@ import sqlite3
 
 from hair_platform import audit
 
-PEOPLE_COLUMNS = ["employee_id", "name", "role", "skills", "weekly_hours", "hourly_rate", "max_concurrent_tasks", "availability"]
+PEOPLE_COLUMNS = ["employee_id", "name", "role", "skills", "weekly_hours", "hourly_rate", "max_concurrent_tasks", "availability",
+                  "department"]  # department — 부서(2026-11-29, 선택)
 ABSENCE_COLUMNS = ["employee_id", "starts_on", "ends_on", "reason"]
 MAX_ROWS = 2000
 
@@ -143,6 +144,8 @@ def import_people(conn: sqlite3.Connection, actor_id: int, text: str, apply: boo
                 fields["name"] = r["name"][:100]
             if r.get("role"):
                 fields["role"] = r["role"][:100]
+            if r.get("department"):  # 부서(2026-11-29)
+                fields["department"] = r["department"][:100]
             if r.get("skills"):
                 fields["skill_tags"] = json.dumps([s.strip() for s in r["skills"].split(";") if s.strip()][:50], ensure_ascii=False)
             for col, lo, hi, kind in (("weekly_hours", 1, 80, float), ("hourly_rate", 0, 10000, float),

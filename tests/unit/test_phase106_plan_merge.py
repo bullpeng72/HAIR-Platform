@@ -167,7 +167,10 @@ def test_migration_widens_mode_check_and_keeps_rows(tmp_path):
     agents_before = conn.execute("SELECT COUNT(*) FROM pipeline_stage_agents").fetchone()[0]
     # 옛 CHECK로 되돌린 DB를 만든다
     sql = conn.execute("SELECT sql FROM sqlite_master WHERE name = 'pipeline_stages'").fetchone()[0]
-    old_sql = sql.replace(db._NEW_STAGE_MODE_CHECK, db._OLD_STAGE_MODE_CHECK).replace(
+    # 지금 스키마의 CHECK는 사람 작업 단계(2026-11-29)까지 들어 있다 — 가장 옛 CHECK로 되돌려 옛 → 계획 분담 → 사람 작업 순으로 넓어지는지 본다
+    from hair_platform import db_migrations
+
+    old_sql = sql.replace(db_migrations._HUMAN_STAGE_MODE_CHECK, db._OLD_STAGE_MODE_CHECK).replace(
         "pipeline_stages", "ps_old", 1)
     conn.execute("PRAGMA foreign_keys=OFF")
     conn.executescript(f"BEGIN; {old_sql}; INSERT INTO ps_old SELECT * FROM pipeline_stages; DROP TABLE pipeline_stages;"
@@ -183,6 +186,8 @@ def test_migration_widens_mode_check_and_keeps_rows(tmp_path):
     tpl = conn.execute("SELECT id FROM pipeline_templates LIMIT 1").fetchone()[0]
     conn.execute("INSERT INTO pipeline_stages (pipeline_template_id, seq_order, name, mode) VALUES (?, 999, 'x', 'plan_merge')", (tpl,))
     db._migrate_pipeline_stage_plan_merge_mode(conn)  # 두 번 돌려도 아무 일 없음
+    conn.execute("INSERT INTO pipeline_stages (pipeline_template_id, seq_order, name, mode) VALUES (?, 998, 'y', 'human')", (tpl,))
+    assert db_migrations._HUMAN_STAGE_MODE_CHECK in conn.execute("SELECT sql FROM sqlite_master WHERE name = 'pipeline_stages'").fetchone()[0]
 
 
 def test_worker_skipped_by_lead_gets_default_subtask_and_badge():

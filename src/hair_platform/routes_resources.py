@@ -104,7 +104,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             cur = conn.execute(
                 "INSERT INTO human_pool "
                 "(name, role, skill_tags, availability, cost_estimate, manager_id, "
-                "user_id, employee_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                "user_id, employee_id, department) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     payload.name,
                     payload.role,
@@ -114,6 +114,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                     payload.manager_id,
                     payload.user_id,
                     payload.employee_id,
+                    (payload.department or "").strip()[:100] or None,  # 부서(2026-11-29)
                 ),
             )
         except sqlite3.IntegrityError as exc:
@@ -138,6 +139,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                 # 사용자 요청(2026-10-27, "사람의 경우 ID는 향후 사번
                 # 적용 예정으로 8자리~12자리 입력 및 표시 가능해야 함")
                 "employee_id": row["employee_id"],
+                "department": row["department"] if "department" in row.keys() else None,  # 부서(2026-11-29)
                 "name": row["name"],
                 "role": row["role"],
                 "skill_tags": json.loads(row["skill_tags"]),
@@ -181,6 +183,8 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         updates: dict[str, object] = {}
         if payload.role is not None:
             updates["role"] = payload.role
+        if payload.department is not None:  # 부서(2026-11-29) — 빈 문자열이면 지움
+            updates["department"] = payload.department.strip()[:100] or None
         if payload.skill_tags is not None:
             updates["skill_tags"] = json.dumps(payload.skill_tags, ensure_ascii=False)
         if payload.availability is not None:
@@ -1654,6 +1658,17 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             raise HTTPException(status_code=400, detail=detail) from exc
         return teams.get_team(conn, team_id)
 
+    # 업무 안내서(2026-11-29, AI Native 프로세스 혁신 Phase D — `process_guide`) — 참여하는 사람 누구나(열람 전용 포함) 읽는다.
+    # 지금 설정에서 바로 만들고, 결재 뒤 동작은 종류만 보여 준다(받는 주소·웹훅 주소는 없음).
+    @app.get("/api/pipeline-templates/{template_id}/guide")
+    def get_pipeline_guide(template_id: int, user: sqlite3.Row = Depends(get_current_user)):
+        from hair_platform import process_guide
+
+        guide = process_guide.build(conn, template_id, user["id"])
+        if guide is None:
+            raise HTTPException(status_code=404, detail="파이프라인을 찾을 수 없습니다")
+        return guide
+
     @app.get("/api/pipeline-templates")
     def list_pipeline_templates_endpoint(
         user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER)),
@@ -1779,6 +1794,10 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                 output_content_type=payload.output_content_type,
                 expected_output=payload.expected_output,
             )
+            if payload.mode == "human":  # 사람 작업 단계 설정(2026-11-29)
+                pipeline_runtime.update_stage(conn, user["id"], stage_id, human_assignee_user_id=payload.human_assignee_user_id,
+                                              human_assignee_role=payload.human_assignee_role,
+                                              human_due_hours=payload.human_due_hours)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return {"id": stage_id}

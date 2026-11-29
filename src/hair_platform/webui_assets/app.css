@@ -26,6 +26,8 @@
     --pm-ai: #4a90d9;
     --pm-wait: #e8890c;
     --pm-other: #b8bec7;
+    --pm-human: #8e6bbf;  /* 사람 작업 단계(2026-11-29) */
+    --ad-agent: #2a9d8f;  /* AI 활용 현황 — Agent 직접(2026-11-29) */
     --pm-info-bg: #e0ecfb;
     --pm-info-fg: #1d4f91;
     --color-border: #e2e4e8;
@@ -685,6 +687,32 @@
   .pm-ai { background: var(--pm-ai); }
   .pm-wait { background: var(--pm-wait); }
   .pm-other { background: var(--pm-other); }
+  .pm-human { background: var(--pm-human); }
+  /* AI 활용 현황(2026-11-29) */
+  .ad-agent { background: var(--ad-agent); }
+  /* 비교 실행(2026-11-29) */
+  .pm-exp-box { border: 1px solid var(--color-border); border-radius: 8px; padding: 0.6rem 0.8rem; margin: 0.4rem 0 0.8rem; }
+  .pm-exp-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .pm-exp-verdict { font-weight: 600; }
+  .pm-exp-variant_better { color: var(--status-success-fg); }
+  .pm-exp-variant_worse { color: var(--status-danger-fg); }
+  /* 업무 안내서(2026-11-29) */
+  .guide-box { max-width: 760px; max-height: 88vh; overflow-y: auto; }
+  .guide-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 0.6rem; }
+  .guide-meta { font-size: 0.8rem; margin: 0.3rem 0 0.6rem; }
+  .guide-mine { border-left: 3px solid var(--pm-ai); padding: 0.3rem 0.7rem; margin: 0.5rem 0; background: var(--color-bg, transparent); }
+  .guide-mine ul { margin: 0.2rem 0 0; padding-left: 1.1rem; }
+  .guide-steps { padding-left: 1.2rem; }
+  .guide-step { margin: 0 0 0.8rem; }
+  .guide-step-head { margin-bottom: 0.2rem; }
+  .guide-row { font-size: 0.88rem; line-height: 1.5; margin: 0.15rem 0; overflow-wrap: anywhere; }
+  .guide-row ul { margin: 0.1rem 0; padding-left: 1.1rem; }
+  .ad-note { margin: 0.3rem 0; }
+  .ad-trend { display: flex; align-items: flex-end; gap: 0.4rem; height: 7rem; max-width: 32rem; margin: 0.3rem 0 0.8rem; }
+  .ad-trend-col { flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 0.15rem; }
+  .ad-trend-bar { width: 100%; min-height: 2px; background: var(--pm-ai); border-radius: 3px 3px 0 0; }
+  .ad-trend-n { font-size: 0.75rem; font-variant-numeric: tabular-nums; }
+  .ad-trend-w { font-size: 0.7rem; color: var(--color-muted); }
   .pm-signal { display: inline-block; margin: 0.1rem 0; white-space: normal; text-align: left; }
   .pm-signals { line-height: 1.8; }
   .pm-share { display: inline-block; width: 4rem; height: 0.55rem; background: var(--color-border); border-radius: 3px; overflow: hidden; vertical-align: middle; }

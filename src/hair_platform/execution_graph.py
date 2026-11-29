@@ -135,7 +135,7 @@ def validate_template_supported(conn: sqlite3.Connection, template_id: int) -> N
     안내한다."""
     rows = conn.execute(
         "SELECT name, mode FROM pipeline_stages WHERE pipeline_template_id = ? "
-        "AND mode NOT IN ('single', 'sequential_relay', 'plan_merge')",
+        "AND mode NOT IN ('single', 'sequential_relay', 'plan_merge', 'human')",
         (template_id,),
     ).fetchall()
     if rows:
@@ -181,6 +181,29 @@ def _node_run_stage(state: PipelineGraphState, config) -> dict:
         "SELECT * FROM pipeline_stages WHERE pipeline_template_id = ? AND seq_order = ?",
         (state["pipeline_template_id"], state["seq_orders"][state["seq_index"]]),
     ).fetchone()
+    # 비교 실행(2026-11-29, AI Native 프로세스 혁신 Phase D — `process_experiments`) — 이 실행이 변경안 쪽이면 바뀐 값으로
+    from hair_platform import process_experiments
+
+    stage = process_experiments.apply(conn, state["run_id"], stage)
+
+    # 사람 작업 단계(2026-11-29, AI Native 프로세스 혁신 Phase B — `human_steps`) — 사람 작업을 열고 멈춘다. 맡은 사람이 완료하면
+    # 이 노드가 처음부터 다시 돌아(LangGraph 재개) 같은 작업을 찾고, 그 결과를 단계 산출물로 남겨 다음 단계로 간다.
+    if stage["mode"] == "human":
+        from hair_platform import human_steps
+
+        run_row = conn.execute("SELECT * FROM pipeline_runs WHERE id = ?", (state["run_id"],)).fetchone()
+        task = human_steps.open_task(conn, run_row, stage, state["attempt"], state["base_input"])
+        interrupt({"run_id": state["run_id"], "human_step_id": task["id"], "stage_name": stage["name"]})
+        done = human_steps.task_view(conn, task["id"])
+        if done["status"] != "done":
+            raise RuntimeError(f"human_step_not_done:{task['id']}")
+        row_id = human_steps.record_stage_row(conn, done)
+        conn.execute("UPDATE pipeline_runs SET status = 'running' WHERE id = ?", (state["run_id"],))
+        conn.commit()
+        return {"stage_output": done["output"], "gate_scores": {}, "passed": True, "needs_human": False,
+                "attempt": state["attempt"], "retry_feedback": "", "stage_row_id": row_id,
+                "stage_max_retry": stage["max_retry"], "stage_name": stage["name"], "cancelled": False,
+                "budget_exceeded": False}  # type: ignore[return-value]
 
     stage_agents = conn.execute(
         "SELECT * FROM pipeline_stage_agents WHERE stage_id = ? ORDER BY seq_order, id",

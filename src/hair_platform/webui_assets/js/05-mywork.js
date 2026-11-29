@@ -926,6 +926,8 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
     return '<details class="card" open><summary>' +
       esc(run.pipeline_template_name || "파이프라인") + " — " +
       esc(PIPELINE_RUN_STATUS_LABEL[run.status] || run.status) +
+      // 업무 안내서(2026-11-29) — 이 프로세스에서 누가 무엇을 하는지
+      ' <button type="button" class="small" data-open-guide="' + run.pipeline_template_id + '">업무 안내서</button>' +
       // 기본 엔진은 LangGraph(2026-11-29) — 예전 엔진으로 돈 실행만 표시한다.
       (run.engine === "legacy" ? ' <span class="muted" title="예전 실행엔진으로 돈 실행 — 서버가 다시 시작되면 진행 중이던 단계부터 다시 합니다">기존 엔진</span>' : "") +
       "</summary>" +
@@ -936,7 +938,10 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
       '<ul class="job-progress-list">' + rows + "</ul>" +
       '<details class="run-trace" data-run-trace="' + run.id + '"><summary>실행 추적 — 모델·도구 호출 순서와 걸린 시간</summary>' +
       '<div class="run-trace-body muted">펼치면 불러옵니다.</div></details>' +
-      (run.status === "paused_for_approval"
+      (run.status === "paused_for_approval" && run.human_step
+        ? '<p class="muted">👤 사람 작업 단계 — <b>' + esc(run.human_step.stage_name || "") + "</b>: " + esc(run.human_step.assignee || "맡은 사람") +
+          "님이 인박스에서 결과를 적어 완료하면 다음 단계가 이어집니다" + (run.human_step.due_at ? "(기한 " + esc(fmtTime(run.human_step.due_at)) + ")" : "") + ".</p>"
+        : run.status === "paused_for_approval"
         ? '<p class="muted">사람 승인이 필요한 단계입니다 — "결재/승인" 메뉴에서 처리하세요.</p>'
         : "") +
       "</details>";

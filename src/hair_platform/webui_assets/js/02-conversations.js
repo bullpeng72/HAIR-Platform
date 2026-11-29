@@ -302,6 +302,8 @@ async function _pollMyMentions() {
 // 몰랐다. 처음 불러온 목록은 "이미 있던 것"으로만 기억하고(로그인 직후 알림 폭주 방지), 그 뒤 새로 생긴 항목만 알린다.
 let _inboxSeenKeys = null;
 function _inboxItemKey(i) {
+  if (i.type === "human_step") return i.type + ":" + i.human_step_id + ":" + (i.overdue ? "late" : "");
+  if (i.type === "process_attention") return i.type + ":" + i.template_id + ":" + (i.signals || []).length + ":" + (i.review_due ? "r" : "");
   return i.type + ":" + (i.approval_id || i.job_id || i.run_id || i.deliverable_id || "") + ":" + (i.task_id || "") + ":" +
     (i.completed_at || i.failed_at || i.assigned_at || (i.type === "due_soon" ? (i.overdue ? "late" : "soon") : "") ||
      (i.type === "pipeline_waiting" ? "stage" + i.stage_seq : ""));
@@ -316,6 +318,8 @@ function _inboxNotifyText(i) {
   if (i.type === "pipeline_waiting") return ["⏸ 파이프라인 결재 대기", (i.template_name || "") + " · " + (i.approver ? i.approver + " 결재 차례" : "결재 대기")];
   if (i.type === "assigned_to_me") return ["📌 새로 맡은 일", (i.role_name || "") + (i.due_date ? " · 기한 " + i.due_date : "")];
   if (i.type === "due_soon") return [i.overdue ? "⏰ 기한 지남" : "⏰ 기한 임박", (i.role_name || "") + " · " + (i.due_date || "")];
+  if (i.type === "human_step") return ["👤 내가 할 단계", (i.template_name || "") + " · " + (i.stage_name || "") + (i.overdue ? " — 기한 지남" : "")];
+  if (i.type === "process_attention") return ["🧭 내가 맡은 프로세스", (i.template_name || "") + (i.review_due ? " — 검토할 때" : "")];
   return ["HAIR 알림", i.role_name || ""];
 }
 function _notifyNewInboxItems(items) {

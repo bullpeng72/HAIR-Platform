@@ -50,6 +50,7 @@ FIELD_LABELS = {
     "checks_requirements_traceability": "요구사항 추적 검사", "is_requirements_source": "요구사항 원본",
     "on_fail_return_stage_id": "실패 시 돌아갈 단계", "output_content_type": "결과 형식", "expected_output": "기대 결과",
     "strict_review": "엄격 검토", "required_tools": "필수 도구", "llm_provider": "모델 제공자", "llm_model": "모델",
+    "human_assignee_user_id": "맡을 사람", "human_assignee_role": "맡을 역할", "human_due_hours": "기한(시간)",
 }
 
 SCHEMA = """

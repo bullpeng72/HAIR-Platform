@@ -29,6 +29,7 @@ async function renderHumanPool(content) {
     '<select id="hp-user-id" required>' + linkableOptionsHtml(null) + '</select>' +
     '<input id="hp-name" placeholder="이름(표시용, 계정 선택 시 자동 채움)" required>' +
     '<input id="hp-role" placeholder="역할" required>' +
+    '<input id="hp-department" placeholder="부서(선택 — 예: 영업1팀)" style="width:11rem">' +  // 부서(2026-11-29) — AI 활용 현황을 부서별로
     skillPickerHtml("hp-skills-picker", "hp-skills") +
     skillDatalist +
     '<input id="hp-cost" type="number" step="0.01" placeholder="비용" value="0">' +
@@ -59,7 +60,7 @@ async function renderHumanPool(content) {
     // 8자리~12자리 입력 및 표시 가능해야 함") — "ID" 열을 사번으로
     // 바꾸고(미입력이면 Agent/Tool/Skill과 같은 "#id" 폴백), 기존
     // 레코드에도 "사번 저장" 인라인 입력을 둔다(점수입력과 같은 패턴).
-    table(["사번", "이름", "역할", "스킬", "가용성", "비용", "동의", "성과점수", "연결된 계정", "동작"], people.map(p => {
+    table(["사번", "이름", "역할", "부서", "스킬", "가용성", "비용", "동의", "성과점수", "연결된 계정", "동작"], people.map(p => {
       const middleActions = p.availability === "offboarded" ? "" :
         '<button class="small" data-toggle-consent="' + p.id + '" data-consent="' + (p.performance_consent ? "0" : "1") + '">' +
           (p.performance_consent ? "동의 철회" : "동의") + "</button>" +
@@ -73,7 +74,10 @@ async function renderHumanPool(content) {
       const deleteAction = isAdmin ? '<button class="small danger" data-delete-human="' + p.id + '">삭제</button>' : "";
       const linkedAccount = p.user_id === null ? "-" :
         (usersById[p.user_id] ? esc(usersById[p.user_id].username) : "#" + p.user_id);
-      return [esc(p.employee_id || ("#" + p.id)), esc(p.name), esc(p.role), esc(p.skill_tags.join(", ")), esc(label(p.availability)), p.cost_estimate,
+      const deptCell = p.availability === "offboarded" ? esc(p.department || "-") :
+        '<span class="pair"><input id="dept-' + p.id + '" value="' + escAttr(p.department || "") + '" placeholder="부서" aria-label="부서" style="width:7rem">' +
+        '<button class="small" data-set-dept="' + p.id + '">저장</button></span>';
+      return [esc(p.employee_id || ("#" + p.id)), esc(p.name), esc(p.role), deptCell, esc(p.skill_tags.join(", ")), esc(label(p.availability)), p.cost_estimate,
         p.performance_consent ? "동의함" : "미동의",
         p.performance_score === null ? "-" : p.performance_score,
         linkedAccount,
@@ -104,6 +108,7 @@ async function renderHumanPool(content) {
         skill_tags: document.getElementById("hp-skills").value.split(",").map(s => s.trim()).filter(Boolean),
         cost_estimate: Number(document.getElementById("hp-cost").value) || 0,
         user_id: Number(userIdValue),
+        department: document.getElementById("hp-department").value.trim() || null,
       }, employeeIdValue ? { employee_id: employeeIdValue } : {}));
       showMsg("global-msg", "등록했습니다.", "ok");
       refresh();
@@ -123,6 +128,16 @@ async function renderHumanPool(content) {
       try {
         await api("POST", "/api/human-pool/" + btn.dataset.setScore + "/performance", { score: Number(input.value) });
         showMsg("global-msg", "점수를 입력했습니다.", "ok");
+        refresh();
+      } catch (e) { showMsg("global-msg", e.message, "error"); }
+    };
+  });
+  content.querySelectorAll("[data-set-dept]").forEach(btn => {  // 부서(2026-11-29) — 비우면 지움
+    btn.onclick = async () => {
+      const value = document.getElementById("dept-" + btn.dataset.setDept).value.trim();
+      try {
+        await api("PATCH", "/api/human-pool/" + btn.dataset.setDept, { department: value });
+        showMsg("global-msg", value ? "부서를 저장했습니다." : "부서를 지웠습니다.", "ok");
         refresh();
       } catch (e) { showMsg("global-msg", e.message, "error"); }
     };
@@ -509,7 +524,7 @@ function _renderHrImport(slot) {
   if (!slot || ME.role !== "admin") return;
   slot.innerHTML = '<section class="card"><h2>인사 자료 가져오기</h2>' +
     '<p class="muted">인사 시스템에서 내보낸 <b>CSV</b>로 사람·부재를 한꺼번에 넣습니다. 먼저 <b>미리 보기</b>로 줄마다 만들기·고치기·건너뜀·오류를 확인하고, <b>적용</b>을 눌러야 저장됩니다. 사람은 사번으로 찾아 있으면 고치고 없으면 만듭니다(오프보딩된 사람은 건너뜀).</p>' +
-    '<p class="muted">사람 열: <code>employee_id,name,role,skills,weekly_hours,hourly_rate,max_concurrent_tasks,availability</code>(스킬은 ;로 구분, 빈 칸은 그대로 둠) · 부재 열: <code>employee_id,starts_on,ends_on,reason</code>(날짜 YYYY-MM-DD)</p>' +
+    '<p class="muted">사람 열: <code>employee_id,name,role,skills,weekly_hours,hourly_rate,max_concurrent_tasks,availability,department</code>(스킬은 ;로 구분, department=부서는 선택, 빈 칸은 그대로 둠) · 부재 열: <code>employee_id,starts_on,ends_on,reason</code>(날짜 YYYY-MM-DD)</p>' +
     '<p class="muted"><b>캘린더</b>: "연동 설정"에 등록한 캘린더에서 앞으로 N일 안의 휴가·연차·병가·부재 일정을 부재로 넣습니다. 제목에 들어 있는 이름(또는 주최자)으로 사람을 찾고, 여러 사람과 맞거나 못 찾으면 넣지 않습니다. 반차는 부재가 하루 단위라 건너뛰고, 이미 겹치는 부재가 있으면 건너뜁니다.</p>' +
     '<div class="inline" style="flex-wrap:wrap"><select id="hr-kind" aria-label="가져올 것"><option value="people">사람</option><option value="absences">부재</option><option value="calendar">캘린더</option></select>' +
     '<span id="hr-cal" hidden><select id="hr-feed" aria-label="캘린더"></select> 앞으로 <input type="number" id="hr-days" min="1" max="92" value="60" style="width:4rem" aria-label="일 수">일</span>' +

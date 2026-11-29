@@ -1618,6 +1618,47 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             )
         return pipeline_runtime.list_pipeline_runs_for_task(conn, task_id)
 
+    # 사람 작업 단계(2026-11-29, AI Native 프로세스 혁신 Phase B — `human_steps`)
+    @app.get("/api/human-steps/{step_id}")
+    def get_human_step(step_id: int, user: sqlite3.Row = Depends(get_current_user)):
+        from hair_platform import human_steps
+
+        try:
+            t = human_steps.task_view(conn, step_id)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail="사람 작업을 찾을 수 없습니다") from exc
+        if not human_steps.can_complete(user, t):
+            raise HTTPException(status_code=403, detail="맡은 사람이나 admin·manager만 볼 수 있습니다")
+        return t
+
+    @app.post("/api/human-steps/{step_id}/complete")
+    def complete_human_step(step_id: int, background_tasks: BackgroundTasks, payload: dict = Body(...),
+                            user: sqlite3.Row = Depends(get_current_user)):
+        """결과를 적어 끝내고 다음 단계로 잇는다 — 맡은 사람 또는 admin·manager. 기존 엔진은 다음 단계 작업을, LangGraph는 멈춘
+        그래프를 재개한다."""
+        from hair_platform import human_steps
+
+        try:
+            t = human_steps.task_view(conn, step_id)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail="사람 작업을 찾을 수 없습니다") from exc
+        if not human_steps.can_complete(user, t):
+            raise HTTPException(status_code=403, detail="이 작업을 맡은 사람이나 admin·manager만 완료할 수 있습니다")
+        try:
+            done = human_steps.complete(conn, user["id"], step_id, str(payload.get("output") or ""))
+        except ValueError as exc:
+            detail = {"empty_output": "결과를 적어 주세요", "human_step_not_pending": "이미 끝났거나 실행이 멈춰 있지 않은 작업입니다"}
+            raise HTTPException(status_code=409 if str(exc) != "empty_output" else 400, detail=detail.get(str(exc), str(exc))) from exc
+        if done["engine"] == "graph":
+            job_queue.enqueue(conn, "conversation.resume_graph_from_approval", done["pipeline_run_id"],
+                              {"decision": "human_done", "human_step_id": step_id}, background_tasks=background_tasks)
+        else:
+            human_steps.continue_legacy(conn, done)
+            row = conn.execute("SELECT status FROM pipeline_runs WHERE id = ?", (done["pipeline_run_id"],)).fetchone()
+            if row and row["status"] == "running":
+                job_queue.enqueue(conn, "pipeline.stage", done["pipeline_run_id"], done["actor_id"], background_tasks=background_tasks)
+        return {"id": step_id, "status": "done", "run_id": done["pipeline_run_id"]}
+
     @app.get("/api/pipeline-runs/{run_id}/tool-calls")
     def list_pipeline_run_tool_calls(run_id: int, user: sqlite3.Row = Depends(get_current_user)):
         """이 실행에서 Agent가 실제로 부른 도구(2026-11-26, 개선 계획 1-1 — `tool_audit`). 권한은 진행상황 카드와 같다."""

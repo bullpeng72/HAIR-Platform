@@ -669,7 +669,7 @@ CREATE TABLE IF NOT EXISTS pipeline_stages (
     seq_order INTEGER NOT NULL,
     name TEXT NOT NULL,
     mode TEXT NOT NULL DEFAULT 'single'
-        CHECK (mode IN ('single', 'sequential_relay', 'parallel_delegated', 'plan_merge')),
+        CHECK (mode IN ('single', 'sequential_relay', 'parallel_delegated', 'plan_merge', 'human')),
     lead_role_name TEXT,
     instructions TEXT NOT NULL DEFAULT '',
     gate_ids TEXT NOT NULL DEFAULT '["A","B","C","D","E","F","G"]',

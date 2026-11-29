@@ -12,6 +12,8 @@ async function renderInbox(content) {
     pipeline_completed: "✅ 파이프라인 완료",
     pipeline_waiting: "⏸ 파이프라인 결재 대기",
     due_soon: "⏰ 기한",
+    process_attention: "🧭 내가 맡은 프로세스",
+    human_step: "👤 내가 할 단계",
   };
   const cards = items.map(item => {
     if (item.type === "approval_pending") {
@@ -43,6 +45,12 @@ async function renderInbox(content) {
     }
     // 새로 맡은 일·기한(2026-11-28)
     // 파이프라인 완료·결재 대기(2026-11-28)
+    if (item.type === "pipeline_waiting" && item.human_step) {  // 사람 작업 단계에서 기다림(2026-11-29)
+      const h = item.human_step;
+      return '<div class="deliverable-card"><div><span class="gate-badge gate-info">👤 사람 작업 대기</span> · ' + esc(item.template_name || "") + " · " + esc(item.role_name) + "</div>" +
+        '<div class="muted">' + esc(h.stage_name || "") + " — " + esc(h.assignee || "맡은 사람") + "님이 결과를 적으면 이어집니다" + (h.due_at ? " · 기한 " + esc(fmtTime(h.due_at)) : "") + "</div>" +
+        '<button class="small" data-goto-task="' + item.task_id + '">업무 열기</button></div>';
+    }
     if (item.type === "pipeline_completed" || item.type === "pipeline_waiting") {
       const waitNote = item.type === "pipeline_waiting"
         ? '<div class="muted">' + esc(String(item.stage_seq)) + "단계에서 사람 결재를 기다립니다 — " + (item.approver ? esc(item.approver) + " 결재 차례" : "admin·manager 누구나") + "</div>"
@@ -50,6 +58,23 @@ async function renderInbox(content) {
       return '<div class="deliverable-card"><div><span class="gate-badge ' + (item.type === "pipeline_completed" ? "gate-ok" : "gate-info") + '">' +
         labelOf[item.type] + "</span> · " + esc(item.template_name || "") + " · " + esc(item.role_name) + "</div>" + waitNote +
         '<button class="small" data-goto-task="' + item.task_id + '">업무 열기</button></div>';
+    }
+    if (item.type === "human_step") {  // 사람 작업 단계(2026-11-29, AI Native 프로세스 혁신 Phase B)
+      return '<div class="deliverable-card human-step-card"><div><b>' + labelOf[item.type] + "</b> · " + esc(item.template_name) + " · " + esc(item.stage_name) +
+        (item.due_at ? ' <span class="gate-badge ' + (item.overdue ? "gate-warn" : "gate-info") + '">' + (item.overdue ? "기한 지남 " : "기한 ") + esc(fmtTime(item.due_at)) + "</span>" : "") + "</div>" +
+        (item.instructions ? '<p class="human-step-inst">' + esc(item.instructions) + "</p>" : "") +
+        (item.input_preview ? '<details><summary class="muted">앞 단계 결과 보기</summary><div class="artifact-preview" style="white-space:pre-wrap">' + esc(item.input_preview) + "</div></details>" : "") +
+        '<textarea class="human-step-output" data-human-step-output="' + item.human_step_id + '" rows="4" placeholder="한 일과 결과를 적으세요 — 다음 단계가 이 글을 받아 이어 갑니다" style="width:100%;box-sizing:border-box"></textarea>' +
+        '<div class="actions"><button class="small primary" data-human-step-complete="' + item.human_step_id + '">완료하고 다음 단계로</button>' +
+        '<button class="small" data-goto-task="' + item.task_id + '">업무 열기</button>' +
+        (item.template_id ? '<button class="small" data-open-guide="' + item.template_id + '">업무 안내서</button>' : "") + "</div></div>";
+    }
+    if (item.type === "process_attention") {  // 프로세스 책임자(2026-11-29, AI Native 프로세스 혁신 Phase A)
+      return '<div class="deliverable-card"><div><b>' + labelOf[item.type] + "</b> · " + esc(item.template_name) +
+        (item.review_due ? ' <span class="gate-badge gate-warn">검토할 때 — 마지막 검토 뒤 실행 ' + item.runs_since_review + "건</span>" : "") + "</div>" +
+        (item.signals.length ? '<ul class="ab-list">' + item.signals.map(t => "<li>" + esc(t) + "</li>").join("") + "</ul>" : "") +
+        (item.lesson_candidates ? '<div class="muted">적용을 기다리는 개선 제안 ' + item.lesson_candidates + "건</div>" : "") +
+        '<button class="small" data-open-process="' + item.template_id + '">프로세스 자세히</button></div>';
     }
     if (item.type === "due_soon") {
       return '<div class="deliverable-card"><div><span class="gate-badge ' + (item.overdue ? "gate-warn" : "gate-info") + '">' +
@@ -91,6 +116,22 @@ async function renderInbox(content) {
 
   content.querySelectorAll("[data-goto-approvals]").forEach(btn => {
     btn.onclick = () => selectTab("approvals");
+  });
+  content.querySelectorAll("[data-human-step-complete]").forEach(btn => {  // 사람 작업 단계 완료(2026-11-29)
+    btn.onclick = async () => {
+      const id = btn.dataset.humanStepComplete;
+      const text = content.querySelector('[data-human-step-output="' + id + '"]').value.trim();
+      if (!text) { showMsg("global-msg", "결과를 적어 주세요.", "error"); return; }
+      btn.disabled = true;
+      try {
+        await api("POST", "/api/human-steps/" + id + "/complete", { output: text });
+        showMsg("global-msg", "완료했습니다 — 다음 단계가 이어서 진행됩니다.", "ok");
+        refresh();
+      } catch (e) { btn.disabled = false; showMsg("global-msg", e.message, "error"); }
+    };
+  });
+  content.querySelectorAll("[data-open-process]").forEach(btn => {  // 내가 맡은 프로세스(2026-11-29)
+    btn.onclick = () => { _pmTemplateId = Number(btn.dataset.openProcess); selectTab("processmetrics"); };
   });
   content.querySelectorAll("[data-goto-task]").forEach(btn => {
     btn.onclick = async () => {

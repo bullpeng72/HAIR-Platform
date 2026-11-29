@@ -223,11 +223,125 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         active = [t for t in result["templates"] if t["is_active"]]
         est = capacity.estimates(conn, [t["template_id"] for t in active], cap,
                                  {t["template_id"]: t.get("run_seconds_median") for t in active})
+        from hair_platform import process_owners  # 책임자·검토할 때(2026-11-29, AI Native 프로세스 혁신 Phase A)
+
         for t in result["templates"]:
             t["lesson_candidates"] = counts.get(t["template_id"], 0)
             t["estimate"] = est.get(t["template_id"])
+            review = process_owners.review_state(conn, t["template_id"])
+            t["owner_name"], t["review_due"] = review["owner_name"], review["review_due"]
         result["capacity"] = cap
         return result
+
+    # 프로세스 책임자·검토(2026-11-29, AI Native 프로세스 혁신 Phase A)
+    @app.get("/api/process-metrics/templates/{template_id}/owner")
+    def get_process_owner(template_id: int, user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
+        from hair_platform import process_owners
+
+        try:
+            return process_owners.review_state(conn, template_id)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail="파이프라인을 찾을 수 없습니다") from exc
+
+    @app.put("/api/process-metrics/templates/{template_id}/owner")
+    def set_process_owner(template_id: int, payload: dict = Body(...),
+                          user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
+        from hair_platform import process_owners
+
+        owner = payload.get("owner_id")
+        try:
+            return process_owners.set_owner(conn, user["id"], template_id, int(owner) if owner not in (None, "") else None)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail="파이프라인을 찾을 수 없습니다") from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="책임자는 사용 중인 admin·manager 계정이어야 합니다(프로세스 성과 화면을 볼 수 있어야 고칠 수 있습니다)") from exc
+
+    @app.post("/api/process-metrics/templates/{template_id}/reviewed")
+    def mark_process_reviewed(template_id: int, payload: dict = Body(default={}),
+                              user: sqlite3.Row = Depends(get_current_user)):
+        """검토 완료 — 그 프로세스의 책임자 또는 admin."""
+        from hair_platform import process_owners
+
+        try:
+            state = process_owners.review_state(conn, template_id)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail="파이프라인을 찾을 수 없습니다") from exc
+        if user["role"] != "admin" and state["owner_id"] != user["id"]:
+            raise HTTPException(status_code=403, detail="그 프로세스의 책임자나 admin만 검토 완료로 표시할 수 있습니다")
+        return process_owners.mark_reviewed(conn, user["id"], template_id, str((payload or {}).get("note") or ""))
+
+    # 비교 실행(2026-11-29, AI Native 프로세스 혁신 Phase D — `process_experiments`)
+    _EXP_ERRORS = {
+        "invalid_field": "바꿀 항목은 지시문·기대 산출물·모델 중 하나입니다",
+        "human_stage": "사람 작업 단계는 비교 실행을 할 수 없습니다",
+        "invalid_share": "변경안 비율은 10~50% 사이여야 합니다",
+        "invalid_model": "모델을 고르세요",
+        "empty_value": "변경안 내용을 적으세요",
+        "same_as_current": "변경안이 지금 설정과 같습니다",
+        "experiment_running": "이 파이프라인에는 이미 진행 중인 비교 실행이 있습니다 — 끝낸 뒤 새로 시작하세요",
+        "experiment_not_running": "이미 끝난 비교 실행입니다",
+    }
+
+    @app.get("/api/process-metrics/templates/{template_id}/experiments")
+    def get_process_experiments(template_id: int, user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
+        from hair_platform import process_experiments
+
+        return process_experiments.for_template(conn, template_id)
+
+    @app.post("/api/process-metrics/templates/{template_id}/experiments", status_code=201)
+    def start_process_experiment(template_id: int, payload: dict = Body(...),
+                                 user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
+        from hair_platform import process_experiments
+
+        try:
+            return process_experiments.start(conn, user["id"], template_id, int(payload.get("stage_id") or 0),
+                                             str(payload.get("field") or ""), str(payload.get("value") or ""),
+                                             int(payload.get("share") or 0), str(payload.get("note") or ""))
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail="단계를 찾을 수 없습니다") from exc
+        except ValueError as exc:
+            status = 409 if str(exc) == "experiment_running" else 400
+            raise HTTPException(status_code=status, detail=_EXP_ERRORS.get(str(exc), str(exc))) from exc
+
+    @app.post("/api/process-metrics/experiments/{experiment_id}/end")
+    def end_process_experiment(experiment_id: int, payload: dict = Body(...),
+                               user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
+        from hair_platform import process_experiments
+
+        try:
+            return process_experiments.end(conn, user["id"], experiment_id, bool(payload.get("adopt")))
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail="비교 실행을 찾을 수 없습니다") from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=_EXP_ERRORS.get(str(exc), str(exc))) from exc
+
+    # 회사 전체 AI 활용 현황(2026-11-29, AI Native 프로세스 혁신 Phase C — `ai_adoption`)
+    @app.get("/api/reports/ai-adoption")
+    def get_ai_adoption(days: int = 30, user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
+        from hair_platform import ai_adoption
+
+        if days not in ai_adoption.PERIOD_CHOICES:
+            raise HTTPException(status_code=400, detail="days는 7·30·90 중 하나입니다")
+        return ai_adoption.report(conn, days)
+
+    # 자동화 후보(2026-11-29, AI Native 프로세스 혁신 Phase A — `automation_candidates`)
+    @app.get("/api/process-metrics/automation-candidates")
+    def get_automation_candidates(user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
+        from hair_platform import automation_candidates
+
+        rows = automation_candidates.candidates(conn)
+        for r in rows:
+            r["draft_description"] = automation_candidates.draft_description(r)
+        return rows
+
+    @app.post("/api/process-metrics/automation-candidates/dismiss")
+    def dismiss_automation_candidate(payload: dict = Body(...), user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
+        from hair_platform import automation_candidates
+
+        items = payload.get("items") or []
+        if not isinstance(items, list) or not items:
+            raise HTTPException(status_code=400, detail="items가 필요합니다")
+        return {"dismissed": automation_candidates.dismiss(conn, user["id"], items)}
 
     @app.put("/api/process-metrics/hourly-cost")
     def put_process_hourly_cost(payload: dict = Body(...), user: sqlite3.Row = Depends(require_role(Role.ADMIN))):

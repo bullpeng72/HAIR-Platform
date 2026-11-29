@@ -185,6 +185,7 @@ class HumanPoolCreate(BaseModel):
     manager_id: int | None = None
     user_id: int | None = None
     employee_id: str | None = None
+    department: str | None = None  # 부서(2026-11-29, AI Native 프로세스 혁신 Phase C — 회사 전체 AI 활용 현황)
 
     _check_employee_id = field_validator("employee_id")(_validate_employee_id)
 
@@ -218,7 +219,7 @@ class HumanPoolUpdate(BaseModel):
     employee_id: str | None = None
 
     _check_employee_id = field_validator("employee_id")(_validate_employee_id)
-
+    department: str | None = None  # 부서(2026-11-29) — 빈 문자열이면 지움
 
 class ApprovalDecision(BaseModel):
     """`reason`(2026-10-07, 실사용 리뷰로 발견한 갭) — 결재자가 그
@@ -735,7 +736,7 @@ class TeamCrewExecuteRequest(BaseModel):
 
 # 2026-11-26(P1-7 4단계): 병행 위임(parallel_delegated) 제거 — 계획 분담(plan_merge)으로 대체. 예전엔 plan_merge가
 # 여기 빠져 있어 화면에 선택지가 있는데도 API가 422로 거부했다(단계를 새로 만들 수 없었음).
-PipelineStageMode = Literal["single", "sequential_relay", "plan_merge"]
+PipelineStageMode = Literal["single", "sequential_relay", "plan_merge", "human"]  # human — 사람 작업 단계(2026-11-29)
 # A-G(agent-evaluator) + 플랫폼이 직접 재는 점수(2026-11-22 — 마이그레이션이 단계에 넣는 값인데
 # API가 A-G만 받아, admin이 그 단계의 Gate 목록을 고쳐 저장하면 422가 났다).
 GateId = Literal[
@@ -811,7 +812,10 @@ class PipelineStageCreate(BaseModel):
     # `Task.expected_output` 기본값. 빈 문자열(기본값)이면
     # `crew_runtime.run_crew()`의 플랫폼 공통 기본 문구를 그대로 쓴다.
     expected_output: str = ""
-
+    # 사람 작업 단계(2026-11-29, `human_steps`) — mode='human'일 때. agents는 비워 둔다.
+    human_assignee_user_id: int | None = None
+    human_assignee_role: str | None = None
+    human_due_hours: int | None = None
 
 class PipelineStageUpdate(BaseModel):
     """부분 갱신 — 보낸 필드만 반영한다(`exclude_unset=True`로 읽는다).
@@ -835,6 +839,10 @@ class PipelineStageUpdate(BaseModel):
     # 이 단계만 다른 모델로(2026-11-26, 개선 계획 3-2) — 빈 문자열이면 해제(대표 Agent의 모델)
     llm_provider: str | None = None
     llm_model: str | None = None
+    # 사람 작업 단계(2026-11-29, `human_steps`) — 맡을 계정·사람 인력 역할·기한(시간)
+    human_assignee_user_id: int | None = None
+    human_assignee_role: str | None = None
+    human_due_hours: int | None = None
 
 
 class PipelineStageReorder(BaseModel):

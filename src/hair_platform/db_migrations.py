@@ -264,6 +264,8 @@ def _backfill_skill_context_policy(conn: sqlite3.Connection) -> None:
 
 _OLD_STAGE_MODE_CHECK = "CHECK (mode IN ('single', 'sequential_relay', 'parallel_delegated'))"
 _NEW_STAGE_MODE_CHECK = "CHECK (mode IN ('single', 'sequential_relay', 'parallel_delegated', 'plan_merge'))"
+# 사람 작업 단계(2026-11-29, AI Native 프로세스 혁신 Phase B — `human_steps`)
+_HUMAN_STAGE_MODE_CHECK = "CHECK (mode IN ('single', 'sequential_relay', 'parallel_delegated', 'plan_merge', 'human'))"
 
 
 def _migrate_parallel_delegated_to_plan_merge(conn: sqlite3.Connection) -> int:
@@ -291,7 +293,16 @@ def _migrate_parallel_delegated_to_plan_merge(conn: sqlite3.Connection) -> int:
     return len(rows)
 
 
+def _migrate_pipeline_stage_human_mode(conn: sqlite3.Connection) -> None:
+    """`pipeline_stages.mode` CHECK에 'human'(사람 작업 단계 — 2026-11-29)을 더한다. 계획 분담 때와 같은 다시 만들기."""
+    _rebuild_stage_mode_check(conn, _NEW_STAGE_MODE_CHECK, _HUMAN_STAGE_MODE_CHECK)
+
+
 def _migrate_pipeline_stage_plan_merge_mode(conn: sqlite3.Connection) -> None:
+    _rebuild_stage_mode_check(conn, _OLD_STAGE_MODE_CHECK, _NEW_STAGE_MODE_CHECK)
+
+
+def _rebuild_stage_mode_check(conn: sqlite3.Connection, old_check: str, new_check: str) -> None:
     """`pipeline_stages.mode` CHECK에 'plan_merge'(계획 분담 — 2026-11-23, P2-9 `plan_merge.py`)를
     더한다. SQLite는 CHECK를 ALTER로 못 바꿔 테이블을 다시 만든다(`_migrate_tool_pool_custom_
     python_kind()`와 같은 방식) — 옛 CHECK가 그대로 있을 때만. 행·id는 그대로 옮기고 인덱스도
@@ -299,13 +310,13 @@ def _migrate_pipeline_stage_plan_merge_mode(conn: sqlite3.Connection) -> None:
     row = conn.execute(
         "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'pipeline_stages'"
     ).fetchone()
-    if row is None or _OLD_STAGE_MODE_CHECK not in row["sql"]:
+    if row is None or old_check not in row["sql"]:
         return
     # 한 번 ALTER RENAME된 테이블은 sqlite_master에 `CREATE TABLE "pipeline_stages"`(따옴표)로 남는다.
     new_sql = re.sub(
         r'^CREATE TABLE\s+["`\[]?pipeline_stages["`\]]?',
         "CREATE TABLE pipeline_stages__new",
-        row["sql"].replace(_OLD_STAGE_MODE_CHECK, _NEW_STAGE_MODE_CHECK),
+        row["sql"].replace(old_check, new_check),
         count=1,
     )
     if "pipeline_stages__new" not in new_sql:
@@ -626,6 +637,20 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
     from hair_platform import otel_export  # 실행 추적 내보내기 기록(2026-11-29, AI Agent 2차 Phase D)
 
     otel_export.ensure_schema(conn)
+    # 프로세스 책임자·자동화 후보(2026-11-29, AI Native 프로세스 혁신 Phase A)
+    from hair_platform import automation_candidates, process_owners
+
+    process_owners.ensure_schema(conn)
+    from hair_platform import human_steps  # 사람 작업 단계(2026-11-29, AI Native 프로세스 혁신 Phase B)
+
+    human_steps.ensure_schema(conn)
+    automation_candidates.ensure_schema(conn)
+    from hair_platform import ai_adoption  # 사람 인력 부서(2026-11-29, AI Native 프로세스 혁신 Phase C)
+
+    ai_adoption.ensure_schema(conn)
+    from hair_platform import process_experiments  # 비교 실행(2026-11-29, AI Native 프로세스 혁신 Phase D)
+
+    process_experiments.ensure_schema(conn)
     from hair_platform import job_queue  # 백그라운드 작업 큐·작업 프로세스(2026-11-26, P1-6 2단계)
 
     job_queue.ensure_schema(conn)
@@ -681,6 +706,7 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
     _ensure_column(conn, "agent_pool", "tuning_config", "TEXT NOT NULL DEFAULT '{}'")
     _migrate_tool_pool_custom_python_kind(conn)
     _migrate_pipeline_stage_plan_merge_mode(conn)
+    _migrate_pipeline_stage_human_mode(conn)  # 사람 작업 단계(2026-11-29)
     _migrate_parallel_delegated_to_plan_merge(conn)
     # 사용자 요청(2026-10-14, "호출 받은 사람에게 브라우저 알림이
     # 오고... ") — 실측으로 발견한 버그: 처음엔 "최초 폴링은 알림 없이

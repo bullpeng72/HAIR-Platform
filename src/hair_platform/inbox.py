@@ -46,6 +46,18 @@ _ASSIGNED_WINDOW_HOURS = 72
 _DUE_SOON_DAYS = 1
 
 
+def _human_step_brief(conn: sqlite3.Connection, run_id: int) -> dict | None:
+    """결재가 아니라 사람 작업 단계에서 멈춘 실행이면 — 누가 무슨 단계를 하는지(2026-11-29, `human_steps`)."""
+    from hair_platform import human_steps
+
+    t = human_steps.pending_task(conn, run_id)
+    if t is None:
+        return None
+    who = conn.execute("SELECT username FROM users WHERE id = ?", (t["assignee_user_id"],)).fetchone()
+    stage = conn.execute("SELECT name FROM pipeline_stages WHERE id = ?", (t["stage_id"],)).fetchone()
+    return {"assignee": who[0] if who else None, "stage_name": stage[0] if stage else None, "due_at": t["due_at"]}
+
+
 def get_inbox(conn: sqlite3.Connection, user_id: int, role: str) -> list[dict]:
     """`GET /api/inbox` — 로그인한 사용자 기준으로 조치가 필요한 항목을
     모아 반환한다. Admin/매니저는 결재 대기함도 함께 보고, 그 외 role은
@@ -126,7 +138,8 @@ def get_inbox(conn: sqlite3.Connection, user_id: int, role: str) -> list[dict]:
             pipeline_waiting.append({"type": "pipeline_waiting", "task_id": task_id, "role_name": w["role_name"],
                                      "run_id": last_run["id"], "template_name": last_run["template_name"],
                                      "stage_seq": last_run["current_stage_seq"],
-                                     "approver": (waiting["username"] if waiting and waiting["username"] else None)})
+                                     "approver": (waiting["username"] if waiting and waiting["username"] else None),
+                                     "human_step": _human_step_brief(conn, last_run["id"])})
         if last_run is not None and last_run["status"] == "failed":
             pipeline_failed.append(
                 {
@@ -196,4 +209,11 @@ def get_inbox(conn: sqlite3.Connection, user_id: int, role: str) -> list[dict]:
     items.extend(low_gate_score)
     items.extend(pipeline_done)
     items.extend(completed)
-    return items
+    # 내가 책임자인 프로세스(2026-11-29, AI Native 프로세스 혁신 Phase A — `process_owners`)
+    from hair_platform import process_owners
+
+    items.extend(process_owners.inbox_items(conn, user_id))
+    # 내가 맡은 사람 작업 단계(2026-11-29, AI Native 프로세스 혁신 Phase B — `human_steps`) — 가장 먼저 보이게 앞에 둔다
+    from hair_platform import human_steps
+
+    return human_steps.for_user(conn, user_id) + items
