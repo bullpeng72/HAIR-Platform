@@ -443,7 +443,7 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
   const isSupervisor = ["admin", "manager"].includes(ME.role);
   const modelsByProvider = isSupervisor ? await fetchModelsByProvider() : {};
   let items, jobs, permission, confirmedAgents, confirmedTeams, taskDetail, activity, depGraph, siblingTasks;
-  let pipelineTemplates, pipelineRuns, budget;
+  let pipelineTemplates, pipelineRuns, budget, codeRepos = [];
   try {
     items = await api("GET", "/api/tasks/" + taskId + "/deliverables");
     jobs = await api("GET", "/api/tasks/" + taskId + "/agent-execution-jobs");
@@ -492,9 +492,11 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
     // 처리") — 팀 Crew 실행과 같은 자리에, 단계형 파이프라인 실행
     // 섹션을 추가한다. 권한은 위 permission 조회와 동일한 Task이므로
     // 별도 403 분기 없이 그대로 보여준다(서버가 다시 검사한다).
-    pipelineTemplates = (await api("GET", "/api/pipeline-templates").catch(() => []))
+    // 구성원은 실행용 목록(2026-11-28) — 관리용 목록은 admin·manager 전용이라 빈 목록이 됐다
+    pipelineTemplates = (await api("GET", isSupervisor ? "/api/pipeline-templates" : "/api/pipeline-templates/runnable").catch(() => []))
       .filter(t => t.is_active);
     pipelineRuns = await api("GET", "/api/tasks/" + taskId + "/pipeline-runs").catch(() => []);
+    codeRepos = await api("GET", "/api/code-repositories/available").catch(() => []);  // 2026-11-28
     // 사용자 요청(2026-11-05, 로드맵 9번 "Task 레벨 비용/재시도 예산
     // 추적") — 실패해도(권한 밖 등) 워크스페이스 전체가 깨지지 않게
     // catch로 감싼다(기존 pipelineRuns 등과 같은 방어).
@@ -558,6 +560,12 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
     // (0===0)가 참이 돼 "Gate 0/0 통과"를 녹색(gate-ok)으로 보여줬다.
     // "아무것도 측정 안 됨"이 "전부 통과"처럼 보이는 오해의 소지가 있는
     // 표시라, 측정된 Gate가 하나도 없으면 별도 문구로 구분한다.
+    // 테스트를 돌리지 않은 이유(2026-11-28, 개발 신입 관점) — 회색 "미평가" 배지의 마우스오버에만 있어 왜 안 돌았는지 몰랐다.
+    const te = d.evaluation && d.evaluation.gate_scores && d.evaluation.gate_scores.test_execution;
+    const testNote = te && te.not_measured && te.reason && !/테스트.*없음/.test(te.reason)
+      ? '<div class="muted pm-note">🧪 테스트를 실행하지 않았습니다 — ' + esc(te.reason.split(" — ")[0]) +
+        (ME.role === "admin" ? (te.reason.includes(" — ") ? " (" + esc(te.reason.split(" — ")[1]) + ")" : "") : " (실행 환경은 관리자에게 문의)") + "</div>"
+      : "";
     const gateBadge = d.evaluation
       ? (() => {
           const gates = Object.values(d.evaluation.gate_scores);
@@ -600,7 +608,7 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
       (d.author_type === "human" && d.status === "draft" && d.author_id === ME.id);
     const deliverableEditTarget = canEditDeliverable ? { kind: "deliverable", id: d.id } : undefined;
     return '<div class="deliverable-card ' + side + '">' +
-    '<div class="muted">' + esc(label(d.author_type)) + " · " + esc(label(d.status)) + " · " + esc(fmtTime(d.created_at)) + " " + gateBadge + '</div>' +
+    '<div class="muted">' + esc(label(d.author_type)) + " · " + esc(label(d.status)) + " · " + esc(fmtTime(d.created_at)) + " " + gateBadge + '</div>' + testNote +
     '<div>' + renderContent(d.content, d.content_type, deliverableEditTarget) + '</div>' +
     '<div class="actions"><button class="small" data-download-deliverable="' + d.id + '">다운로드</button>' +
     // 버전 이력(2026-11-23, P1-6) — 같은 작성자가 다시 낸 버전·직접 고친 기록을 현재본과 비교.
@@ -613,13 +621,16 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
     (d.content_type !== "code" && _hasTable(d.content)
       ? '<button class="small" data-export-docx="' + d.id + '" data-export-fmt="xlsx">Excel로</button>' : "") +
     (d.content_type !== "code" ? '<button class="small" data-export-docx="' + d.id + '" data-export-fmt="pptx">PowerPoint로</button>' : "") +
+    // 코드 파일 zip(2026-11-28) — 경로가 적힌 코드 블록이 있을 때만
+    (_hasPathedCode(d.content) ? '<button class="small" data-export-docx="' + d.id + '" data-export-fmt="zip">파일로 받기(zip)</button>' : "") +
     // 평가 리포트(2026-11-25) — Agent-Evaluator SDK가 만든 Gate A-G 종합 HTML 리포트를 새 탭으로(격리된 출처에서 열림).
     (d.evaluation && d.evaluation.has_report
       ? '<a class="small" href="/api/deliverables/' + d.id + '/evaluation-report" target="_blank" rel="noopener" title="Agent-Evaluator가 만든 Gate A-G 종합 리포트(점수·지표·원인 진단·개선 제안)">평가 리포트</a>'
       : "") +
     (d.status === "approved" && ME.role !== "viewer" ? knowledgeSubmitButton("deliverable", d.id) : "") +
     // 저장소에 커밋(2026-11-24, P0-3 2단계) — 결재를 마친 결과물만, admin만(저장소 등록과 같은 경계).
-    (d.status === "approved" && ME.role === "admin" ? '<button class="small" data-repo-commit="' + d.id + '">저장소에 커밋</button>' : "") +
+    // 저장소에 올리기(2026-11-28) — admin은 main 커밋·PR, 참가자(manager·member)는 PR만
+    (d.status === "approved" && ME.role !== "viewer" ? '<button class="small" data-repo-commit="' + d.id + '">' + (ME.role === "admin" ? "저장소에 커밋" : "저장소에 PR 올리기") + "</button>" : "") +
     '</div>' +
     '<div class="deliverable-history" id="history-' + d.id + '" hidden></div>' +
     '<div class="edit-proposal-panel" id="edit-proposal-' + d.id + '" hidden></div>' +
@@ -686,7 +697,13 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
     ? '<div class="final-result-card">' +
       '<div class="muted">' + finalResultLabel + ' · ' + esc(label(finalResult.author_type)) + ' · ' + esc(fmtTime(finalResult.created_at)) + '</div>' +
       '<div>' + renderContent(finalResult.content, finalResult.content_type, finalResultEditTarget) + '</div>' +
-      '<div class="actions"><button class="small" data-download-deliverable="' + finalResult.id + '">다운로드</button></div>' +
+      '<div class="actions"><button class="small" data-download-deliverable="' + finalResult.id + '">다운로드</button>' +
+      '<button class="small" data-deliverable-history="' + finalResult.id + '">버전 이력</button>' +  // 이전 판과 줄 단위 비교(2026-11-28)
+      // 코드 파일·저장소(2026-11-28) — 예전엔 접힌 "진행 이력" 안의 같은 결과물에만 있어 최종 결과를 보는 사람이 못 찾았다
+      (_hasPathedCode(finalResult.content) ? '<button class="small" data-export-docx="' + finalResult.id + '" data-export-fmt="zip">파일로 받기(zip)</button>' : "") +
+      (ME.role !== "viewer" && _hasPathedCode(finalResult.content)
+        ? '<button class="small" data-repo-commit="' + finalResult.id + '">' + (ME.role === "admin" ? "저장소에 커밋" : "저장소에 PR 올리기") + "</button>" : "") +
+      '</div><div class="deliverable-history" hidden></div><div class="repo-commit-panel" hidden></div>' +
       '</div>'
     : '<p class="muted">아직 승인된 최종 결과물이 없습니다 — 아래는 진행 중인 이력입니다.</p>';
 
@@ -945,9 +962,14 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
         ? '<button class="small primary" data-resume-pipeline-run="' + latestPipelineRun.id + '" title="끝난 단계는 다시 하지 않고, 진행 중이던 단계부터 다시 실행합니다(그 단계의 AI 호출은 다시 듭니다).">이어서 실행</button>'
         : "admin·manager가 이어서 실행할 수 있습니다.") + "</div>"
     : "";
+  // Agent가 읽을 수 있는 코드 저장소(2026-11-28) — 개발 파이프라인·Agent가 코드베이스를 직접 볼 수 있는지
+  const repoLineHtml = '<p class="muted ws-repos">' + (codeRepos.length
+    ? "이 업무의 Agent가 읽을 수 있는 코드 저장소: " + codeRepos.map(r => "<b>" + esc(r.name) + "</b>" + (r.branch ? " (" + esc(r.branch) + ")" : "") +
+        (r.description ? " — " + esc(r.description) : "")).join(" · ")
+    : "등록된 코드 저장소가 없습니다 — Agent는 붙여 준 코드만 봅니다(저장소 등록은 admin, 연동 설정).") + "</p>";
   const pipelineSectionHtml =
     '<section class="card"><h4>파이프라인 실행</h4>' +
-    pipelineExecuteHtml +
+    pipelineExecuteHtml + repoLineHtml +
     interruptedHtml +
     pipelineTimelineHtml(latestPipelineRun) +
     '</section>';
@@ -1008,6 +1030,9 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
     PRIORITY_OPTIONS.map(p => '<option value="' + p + '"' +
       (p === taskDetail.priority ? " selected" : "") + '>' + esc(label(p)) + '</option>').join("") +
     '</select></label>' +
+    // 최종 결과가 승인됐는데 상태가 완료가 아니면(2026-11-28) — 상태는 자동으로 바뀌지 않아 끝난 일이 기한 지남으로 남았다
+    (finalResult && taskDetail.status !== "done" && ME.role !== "viewer"
+      ? ' <span class="muted">최종 결과가 승인됐습니다 —</span> <button class="small" id="ws-mark-done">완료로 바꾸기</button>' : "") +
     '</div>';
 
   // 사용자 요청(2026-11-05, 로드맵 9번 "Task 레벨 비용/재시도 예산
@@ -1176,7 +1201,8 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
       ? '<section class="card"><h4>팀 Agent 실행(Crew)</h4>' +
         contentTypeSelectHtml("ws-team-crew-content-type") + ' ' + teamCrewBtnHtml + '</section>'
       : '') +
-    (isSupervisor || latestPipelineRun ? pipelineSectionHtml : '') +  // 구성원은 실행이 있을 때 진행만 본다(2026-11-28)
+    // 참가자는 파이프라인을 실행할 수 있다(서버 `execute-pipeline`) — 열람자에게만, 그리고 실행할 것도 진행 중인 것도 없을 때 숨긴다
+    (ME.role !== "viewer" && (isSupervisor || latestPipelineRun || pipelineTemplates.length) ? pipelineSectionHtml : '') +
     '<details class="workspace-timeline-section">' +
     '<summary class="muted" style="cursor:pointer">진행 이력(중간 과정 포함)</summary>' +
     '<div id="workspace-timeline">' + timeline + '</div>' +
@@ -1345,7 +1371,8 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
   detail.querySelectorAll("[data-deliverable-history]").forEach(btn => {
     btn.onclick = async () => {
       const id = btn.dataset.deliverableHistory;
-      const box = document.getElementById("history-" + id);
+      const card = btn.closest(".final-result-card, .deliverable-card");  // 누른 단추 옆 패널(2026-11-28)
+      const box = (card && card.querySelector(".deliverable-history")) || document.getElementById("history-" + id);
       if (!box) return;
       if (!box.hidden) { box.hidden = true; return; }
       try {
@@ -1380,13 +1407,16 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
   detail.querySelectorAll("[data-repo-commit]").forEach(btn => {
     btn.onclick = async () => {
       const id = btn.dataset.repoCommit;
-      const box = document.getElementById("repo-commit-" + id);
+      // 누른 단추 옆의 패널(최종 결과 카드·진행 이력 카드 어느 쪽이든, 2026-11-28)
+      const card = btn.closest(".final-result-card, .deliverable-card");
+      const box = (card && card.querySelector(".repo-commit-panel")) || document.getElementById("repo-commit-" + id);
       if (!box.hidden) { box.hidden = true; return; }
       let repos = [];
-      try { repos = (await api("GET", "/api/code-repositories")).filter(r => r.is_active); }
+      try { repos = ME.role === "admin" ? (await api("GET", "/api/code-repositories")).filter(r => r.is_active)
+        : await api("GET", "/api/code-repositories/available"); }
       catch (e) { showMsg("global-msg", e.message, "error"); return; }
       if (!repos.length) {
-        box.innerHTML = '<p class="muted">등록된 코드 저장소가 없습니다 — "연동 설정"에서 먼저 저장소를 등록하세요.</p>';
+        box.innerHTML = '<p class="muted">등록된 코드 저장소가 없습니다 — ' + (ME.role === "admin" ? '"연동 설정"에서 먼저 저장소를 등록하세요.' : "admin에게 저장소 등록을 요청하세요.") + "</p>";
         box.hidden = false;
         return;
       }
@@ -1394,7 +1424,8 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
         '<div class="inline" style="flex-wrap:wrap">' +
         '<select class="rc-repo">' + repos.map(r => '<option value="' + escAttr(r.name) + '">' + esc(r.name) + "</option>").join("") + "</select>" +
         '<button class="small rc-preview">미리보기</button></div>' +
-        '<p class="muted">결과물의 코드 블록 중 <b>경로가 적힌 것만</b>(블록 첫 줄 <code># src/app.py</code> 또는 블록 바로 위 줄 <code>`src/app.py`</code>) 저장소의 <b>main 브랜치에 로컬 커밋</b>합니다. push는 하지 않습니다.</p>' +
+        '<p class="muted">결과물의 코드 블록 중 <b>경로가 적힌 것만</b>(블록 첫 줄 <code># src/app.py</code> 또는 블록 바로 위 줄 <code>`src/app.py`</code>) 저장소에 올립니다. ' +
+        (ME.role === "admin" ? "main에 바로 로컬 커밋하거나(push 없음), 새 브랜치에 올려 PR을 만들 수 있습니다." : "새 브랜치에 커밋해 push하고 PR을 만듭니다 — main은 그대로이고, 병합은 저장소에서 리뷰 후에 합니다.") + "</p>" +
         '<div class="rc-result"></div>';
       box.hidden = false;
       const result = box.querySelector(".rc-result");
@@ -1416,7 +1447,7 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
             (p.ok
               ? '<div class="inline"><input class="rc-message" maxlength="200" placeholder="커밋 메시지(비우면 결과물·업무 번호로)" style="min-width:18rem">' +
                 '<button class="small primary rc-commit" data-mode="pr" title="main에서 새 브랜치(hair/deliverable-번호)를 만들어 커밋하고 origin에 push합니다. GitHub이고 서버에 HAIR_GITHUB_TOKEN이 있으면 PR을 열고, 없으면 PR 만들기 링크를 드립니다. main은 그대로입니다.">브랜치에 올려 PR 만들기</button>' +
-                '<button class="small rc-commit" data-mode="main" title="main 브랜치에 바로 로컬 커밋합니다(push 없음).">' + esc(p.branch) + "에 바로 커밋</button></div>"
+                (ME.role === "admin" ? '<button class="small rc-commit" data-mode="main" title="main 브랜치에 바로 로컬 커밋합니다(push 없음).">' + esc(p.branch) + "에 바로 커밋</button>" : "") + "</div>"
               : '<p class="msg error">통과하지 못한 점검이 있어 커밋할 수 없습니다.</p>');
           result.querySelectorAll(".rc-commit").forEach(commitBtn => {
             commitBtn.onclick = async () => {
@@ -1496,6 +1527,12 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
   // ws-invite-input 검색-초대 배선을 제거했다(위 participants fetch
   // 제거 지점 주석 참고).
 
+  const markDoneBtn = document.getElementById("ws-mark-done");
+  if (markDoneBtn) markDoneBtn.onclick = () => {
+    const sel = document.getElementById("ws-status-select");
+    sel.value = "done";
+    sel.dispatchEvent(new Event("change"));
+  };
   document.getElementById("ws-status-select").addEventListener("change", async (ev) => {
     try {
       await api("PATCH", "/api/tasks/" + taskId + "/status", { status: ev.target.value });

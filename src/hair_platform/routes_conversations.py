@@ -306,9 +306,10 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                      "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
             "xlsx": ("to_xlsx", "xlsx_available", "XLSX_INSTALL_HINT",
                      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+            "zip": ("to_zip", "zip_available", "ZIP_INSTALL_HINT", "application/zip"),  # 코드 파일(2026-11-28)
         }
         if fmt not in kinds:
-            raise HTTPException(status_code=404, detail="지원하지 않는 형식입니다(docx·xlsx)")
+            raise HTTPException(status_code=404, detail="지원하지 않는 형식입니다(docx·xlsx·zip)")
         if not conversations.is_participant(conn, conversation_id, user["id"]):
             raise HTTPException(status_code=403, detail="이 대화의 참가자만 볼 수 있습니다")
         row = conn.execute("SELECT m.content, c.title FROM conversation_messages m JOIN conversations c ON c.id = m.conversation_id "
@@ -321,7 +322,10 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         content = row["content"] or ""
         head = content.lstrip()[:200].lower()
         ctype = "html" if head.startswith("<!doctype html") or head.startswith("<html") else "markdown"  # 화면과 같은 판정
-        data = getattr(exports, fn)(content, ctype, title=row["title"] or f"대화 답변 #{message_id}")
+        try:
+            data = getattr(exports, fn)(content, ctype, title=row["title"] or f"대화 답변 #{message_id}")
+        except ValueError as exc:  # zip — 경로가 적힌 코드 블록이 없다
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         return Response(content=data, media_type=media, headers={
             "Content-Disposition": f'attachment; filename="chat-{conversation_id}-{message_id}.{fmt}"'})
 

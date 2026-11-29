@@ -9,6 +9,8 @@ async function renderInbox(content) {
     low_gate_score: "품질 점검 미달 경고",
     completed: "✅ 완료됨",
     assigned_to_me: "📌 새로 맡은 일",
+    pipeline_completed: "✅ 파이프라인 완료",
+    pipeline_waiting: "⏸ 파이프라인 결재 대기",
     due_soon: "⏰ 기한",
   };
   const cards = items.map(item => {
@@ -40,6 +42,15 @@ async function renderInbox(content) {
         '<button class="small" data-goto-task="' + item.task_id + '">업무 열기</button></div>';
     }
     // 새로 맡은 일·기한(2026-11-28)
+    // 파이프라인 완료·결재 대기(2026-11-28)
+    if (item.type === "pipeline_completed" || item.type === "pipeline_waiting") {
+      const waitNote = item.type === "pipeline_waiting"
+        ? '<div class="muted">' + esc(String(item.stage_seq)) + "단계에서 사람 결재를 기다립니다 — " + (item.approver ? esc(item.approver) + " 결재 차례" : "admin·manager 누구나") + "</div>"
+        : '<div class="muted">' + esc(fmtTime(item.completed_at)) + "</div>";
+      return '<div class="deliverable-card"><div><span class="gate-badge ' + (item.type === "pipeline_completed" ? "gate-ok" : "gate-info") + '">' +
+        labelOf[item.type] + "</span> · " + esc(item.template_name || "") + " · " + esc(item.role_name) + "</div>" + waitNote +
+        '<button class="small" data-goto-task="' + item.task_id + '">업무 열기</button></div>';
+    }
     if (item.type === "due_soon") {
       return '<div class="deliverable-card"><div><span class="gate-badge ' + (item.overdue ? "gate-warn" : "gate-info") + '">' +
         (item.overdue ? "⏰ 기한 지남" : "⏰ 기한 임박") + "</span> · " + esc(item.role_name) + " · " + esc(item.due_date) + "</div>" +
@@ -69,6 +80,7 @@ async function renderInbox(content) {
     helpBox(
       '<ul class="muted help-list">' +
       '<li>📌 새로 맡은 일(최근 3일 안에 내게 확정된 일)·⏰ 기한 지남·내일까지 기한인 내 일도 여기 뜹니다.</li>' +
+      '<li>내 할 일의 파이프라인이 끝나면(✅, 최근 24시간) 또는 사람 결재에서 멈추면(⏸, 누구 차례인지) 여기 뜹니다.</li>' +
       '<li>결재 대기·AI 에이전트 실행 실패·파이프라인 실패(서버 재시작 중단 포함)·품질 점검 미달 경고(승인/반려 전인 것만)·✅ 완료됨(결재가 필요 없는 성공, 최근 24시간 이내만)을 한 곳에 모았습니다.</li>' +
       '<li>브라우저 알림을 허용하면 다른 탭·창에 있어도 새 항목이 생길 때 데스크톱 알림이 뜹니다(약 20초 간격으로 확인).</li>' +
       '<li>완전한 시간순 통합은 아니고 종류별로 묶여 있습니다 — 처리는 각 항목의 원래 화면(결재/내 업무)에서 합니다.</li>' +

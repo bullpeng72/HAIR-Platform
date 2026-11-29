@@ -15,6 +15,26 @@ function _homeWizardLink() {
     : '<button class="small" data-go-tab="home">홈에서 AI에게 일 맡기기</button>';
 }
 
+// 경로가 적힌 코드 블록이 있는가(2026-11-28) — "파일로 받기(zip)" 단추. 서버(`repo_commit.extract_files`)와 같은 두 표기:
+// 블록 첫 줄의 경로 주석(# src/app.py, // web/a.ts, HTML 주석) 또는 블록 바로 앞 줄의 경로(`src/app.py`, ### src/app.py).
+// 주의: 이 파일은 index.html의 <script> 안에 그대로 들어간다 — HTML 주석 여는 글자를 그대로 쓰면(주석 안이라도) 브라우저가
+// 스크립트 끝을 잘못 찾아 화면 전체가 뜨지 않는다(2026-11-28 실측). 정규식에서는 \x3c로 쓴다.
+function _hasPathedCode(text) {
+  if (!text || text.indexOf("```") < 0) return false;
+  return /```[^\n]*\n\s*(#|\/\/|\x3c!--)\s*[\w.\-\/]+\.\w+/.test(text) ||
+    /(`[\w.\-\/]+\.\w+`|\*\*[\w.\-\/]+\.\w+\*\*|#{1,6}\s+[\w.\-\/]+\.\w+|파일:\s*[\w.\-\/]+\.\w+)\s*\n```/.test(text);
+}
+
+// 개발 역할인가(2026-11-28, 개발 신입 관점) — 사람 인력의 역할이 개발 계열이면 개발 Agent·스킬을 기본으로 보여 준다.
+// 세션당 한 번만 묻는다(로그아웃·다른 계정 로그인 때 비운다 — `_meIsDeveloperCache = null`).
+let _meIsDeveloperCache = null;
+function _meIsDeveloper() {
+  if (!_meIsDeveloperCache) {
+    _meIsDeveloperCache = api("GET", "/api/human-pool/me").then(r => !!(r && r.is_developer)).catch(() => false);
+  }
+  return _meIsDeveloperCache;
+}
+
 function escAttr(s) {
   return esc(s).replace(/"/g, "&quot;");
 }

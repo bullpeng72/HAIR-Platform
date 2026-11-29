@@ -390,6 +390,7 @@ def test_chat_answer_word_and_excel_buttons(login, live_server):
         with page.expect_download() as dl2:
             page.click("[data-export-message$=':xlsx']")
         assert dl2.value.suggested_filename.endswith(".xlsx")
+        assert page.locator("[data-export-message$=':zip']").count() == 0  # 경로 있는 코드가 없는 답변에는 없음
         # 복사는 서식(HTML)과 원문을 함께 넣는다 — 메일·워드에 표가 살아서 붙는다
         page.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=live_server["url"].rstrip("/"))
         page.locator(".chat-agent [data-copy-artifact]").first.click()
@@ -481,6 +482,8 @@ def test_task_workspace_shows_request_and_hides_operator_parts_for_member(login,
     t = conn.execute("INSERT INTO tasks (brief_id, role_name) VALUES (?, 'E2E 견적 비교')", (bid,)).lastrowid
     conn.execute("INSERT INTO assignments (task_id, resource_type, resource_id, requested_by, status) VALUES (?, 'human', ?, ?, 'confirmed')",
                  (t, h, manager))
+    dv = conn.execute("INSERT INTO deliverables (task_id, author_type, author_id, content, status) VALUES (?, 'human', ?, ?, 'approved')",
+                      (t, member, "```python\n# src/e2e.py\nx = 1\n```\n")).lastrowid
     conn.commit()
     try:
         page = login("member")
@@ -493,15 +496,33 @@ def test_task_workspace_shows_request_and_hides_operator_parts_for_member(login,
         for gone in ("총 재시도", "Crew 빌더에서 구성하기", "AI 에이전트 실행", "의존관계", "매니저·관리자만 선택"):
             assert gone not in body, gone
         assert page.locator("#ws-submit-form").is_visible()  # 결과물 작성은 그대로
+        # 참가자는 파이프라인을 고를 수 있고(2026-11-28 — 예전엔 "등록된 파이프라인이 없습니다"), 읽을 수 있는 저장소가 보인다
+        assert "소프트웨어 개발 파이프라인" in page.inner_text("#ws-pipeline-template-picker")
+        assert "코드 저장소" in page.inner_text(".ws-repos")
+        # 승인된 자기 코드는 PR로 올린다(2026-11-28) — main에 바로 커밋 단추는 없다
+        btn = page.locator(f'[data-repo-commit="{dv}"]:visible').first  # 최종 결과 카드(진행 이력 안에도 같은 단추가 접혀 있다)
+        assert btn.inner_text() == "저장소에 PR 올리기"
+        btn.click()
+        panel = page.locator(".final-result-card .repo-commit-panel")
+        panel.wait_for(state="visible")
+        assert page.locator(".final-result-card [data-export-fmt='zip']").is_visible()  # 최종 결과에서 바로 zip
+        page.click(".final-result-card [data-deliverable-history]")  # 버전 이력도 최종 결과에서(2026-11-28)
+        page.locator(".final-result-card .deliverable-history").wait_for(state="visible")
+        assert "이전" in page.inner_text(".final-result-card .deliverable-history")
+        assert "admin에게 저장소 등록을 요청" in panel.inner_text()
         admin = login("admin")
         _tab(admin, "mywork")
         admin.evaluate("id => renderCollabWorkspace(id)", t)
         admin.wait_for_selector(".ws-request")
         abody = admin.inner_text("#mywork-detail")
+        page.click("#ws-mark-done")  # 승인됐는데 상태가 완료가 아니면 한 번에(2026-11-28)
+        page.wait_for_selector("#ws-mark-done", state="detached")  # 저장 후 다시 그려지면 사라진다
+        assert page.locator("#ws-status-select").input_value() == "done"
         assert "총 재시도" in abody and "Crew 빌더에서 구성하기" in abody
         assert not page.errors and not admin.errors  # type: ignore[attr-defined]
     finally:
         d = "DE" "LETE FROM"
+        conn.execute(f"{d} deliverables WHERE id = ?", (dv,))
         conn.execute(f"{d} assignments WHERE task_id = ?", (t,))
         conn.execute(f"{d} tasks WHERE id = ?", (t,))
         conn.execute(f"{d} briefs WHERE id = ?", (bid,))
@@ -607,3 +628,55 @@ def test_viewer_empty_lists_do_not_point_to_missing_home_box(login):
     _tab(member, "mywork")
     assert member.locator('#content button[data-go-tab="home"]').count() >= 1
     assert not viewer.errors and not member.errors  # type: ignore[attr-defined]
+
+
+
+def test_code_answer_downloads_as_zip(login, live_server):
+    """코드 파일 zip(2026-11-28) — 경로가 적힌 코드 블록이 있는 답변에 "파일로 받기(zip)", 누르면 경로대로 담긴 zip."""
+    import zipfile
+
+    from hair_platform import conversations
+
+    conn = live_server["conn"]
+    member = _uid(conn, "e2e_member")
+    conv = conversations.create_conversation(conn, member, "E2E 코드")
+    conn.execute("INSERT INTO conversation_messages (conversation_id, author_type, author_id, content) VALUES (?, 'agent', 0, ?)",
+                 (conv["id"], "```python\n# src/app.py\nx = 1\n```\n"))
+    conn.commit()
+    try:
+        page = login("member")
+        _tab(page, "conversations")
+        page.click(f'[data-open-conversation="{conv["id"]}"]')
+        page.wait_for_selector("[data-export-message$=':zip']")
+        with page.expect_download() as dl:
+            page.click("[data-export-message$=':zip']")
+        with zipfile.ZipFile(dl.value.path()) as z:
+            assert z.read("src/app.py").decode() == "x = 1\n"
+        assert not page.errors  # type: ignore[attr-defined]
+    finally:
+        conversations.delete_conversation(conn, conv["id"], member)
+
+
+def test_developer_sees_dev_agents_by_default(login, live_server):
+    """개발 역할(2026-11-28) — 사람 인력 역할이 개발 계열이면 누구에게 맡길까에서 개발 Agent가 기본으로 보인다. 아니면 접혀 있다."""
+    conn = live_server["conn"]
+    member = _uid(conn, "e2e_member")
+    page = login("member")  # 아직 사람 인력 기록 없음 — 개발자 아님
+    _tab(page, "conversations")
+    page.click("#agent-dir-toggle")
+    page.wait_for_selector(".agent-dir-item")
+    assert not page.locator(".agent-dir-dev").is_checked()
+    assert "@백엔드 개발자" not in page.inner_text(".agent-dir-list")
+    h = conn.execute("INSERT INTO human_pool (name, role, skill_tags, user_id) VALUES ('E2E개발', '백엔드 개발자', '[]', ?)", (member,)).lastrowid
+    conn.commit()
+    try:
+        dev = login("member")  # 새 페이지 — 다시 판단
+        _tab(dev, "conversations")
+        dev.click("#agent-dir-toggle")
+        dev.wait_for_selector(".agent-dir-item")
+        assert dev.locator(".agent-dir-dev").is_checked()
+        assert "@백엔드 개발자" in dev.inner_text(".agent-dir-list")
+        assert not page.errors and not dev.errors  # type: ignore[attr-defined]
+    finally:
+        conn.execute("DE" "LETE FROM human_pool WHERE id = ?", (h,))
+        conn.commit()

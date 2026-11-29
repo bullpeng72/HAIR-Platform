@@ -159,4 +159,4 @@ def test_my_human_record_endpoint(people):
     client.post("/login", json={"username": "member1", "password": "memberpass"})
     assert client.get("/api/human-pool/me").json()["id"] == kim
     client.post("/login", json={"username": "viewer1", "password": "viewerpass"})
-    assert client.get("/api/human-pool/me").json() == {"id": None}
+    assert client.get("/api/human-pool/me").json() == {"id": None, "is_developer": False}  # is_developer(2026-11-28)

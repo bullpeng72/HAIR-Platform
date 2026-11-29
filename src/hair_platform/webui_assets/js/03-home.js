@@ -2,13 +2,14 @@
 async function renderHome(content) {
   const role = ME.role;
   const canManage = ["admin", "manager"].includes(role);
-  const [inbox, cfg, notify, usage, worker, health, myWork, briefs, started] = await Promise.all([
+  const [inbox, cfg, notify, usage, worker, health, codeRun, myWork, briefs, started] = await Promise.all([
     api("GET", "/api/inbox").catch(() => []),
     role === "admin" ? api("GET", "/api/admin/config-check").catch(() => null) : Promise.resolve(null),
     role === "admin" ? api("GET", "/api/integrations/notify").catch(() => null) : Promise.resolve(null),
     canManage ? api("GET", "/api/llm-usage?days=30").catch(() => null) : Promise.resolve(null),
     role === "admin" ? api("GET", "/api/admin/worker-status").catch(() => null) : Promise.resolve(null),  // P1-6 2단계
     role === "admin" ? api("GET", "/api/admin/connection-status").catch(() => null) : Promise.resolve(null),  // 연결 상태(2026-11-26, 2-3)
+    role === "admin" ? api("GET", "/api/admin/code-run-status").catch(() => null) : Promise.resolve(null),  // 코드 테스트 실행(2026-11-28)
     api("GET", "/api/my-work").catch(() => []),  // 오늘 내 일(2026-11-28)
     api("GET", "/api/briefs?mine=true&limit=4").catch(() => []),  // 내가 낸 요청 네 건만(2026-11-28 — 예전엔 전체 목록)
     role === "member" ? api("GET", "/api/me/getting-started").catch(() => null) : Promise.resolve(null),  // 첫날 점검표는 구성원에게
@@ -39,9 +40,10 @@ async function renderHome(content) {
   if (notify && !notify.webhook_url) checks.push('외부 알림 웹훅이 설정되지 않았습니다 — 결재 대기를 메신저로 받으려면 <button class="small" data-go="integrations">연동 설정</button>');
   (worker && worker.warnings || []).forEach(w => checks.push("⚠ " + esc(w)));
   (health && health.warnings || []).forEach(w => checks.push((w.startsWith("아직") ? "" : "⚠ ") + esc(w) + ' <button class="small" data-go="integrations">연동 설정</button>'));  // 작업 프로세스(2026-11-26, P1-6 2단계)
-  if (usage && usage.unpriced_models) checks.push("단가가 없는 모델 " + usage.unpriced_models + '개 — 실제 비용을 보려면 <button class="small" data-go="modelregistry">모델 레지스트리</button>에서 단가 입력');
+  if (codeRun && !codeRun.mode) checks.push("개발 결과물의 테스트를 실행하지 않습니다 — 격리 실행 환경(Docker)이 없어 테스트 결과가 늘 \"미평가\"입니다. 서버에 Docker를 설치하세요(위험을 알고 로컬 실행을 허용하려면 HAIR_ALLOW_LOCAL_CODE_RUN=1).");
+    if (usage && usage.unpriced_models) checks.push("단가가 없는 모델 " + usage.unpriced_models + '개 — 실제 비용을 보려면 <button class="small" data-go="modelregistry">모델 레지스트리</button>에서 단가 입력');
   // 할 일·결재가 있으면 "오늘 내 일"을 맨 위에, 없으면 "AI에게 일 맡기기" 다음에(2026-11-28)
-  const hasToday = (myWork || []).some(w => w.task_status !== "done") || count("approval_pending") > 0;
+  const hasToday = (myWork || []).some(w => w.task_status !== "done" && !w.has_final_result) || count("approval_pending") > 0;
   const firstDay = _homeFirstDayBlock(started);
   content.innerHTML =
     // 맡은 일이 있으면 "오늘 내 일"이 먼저, 첫날 점검표는 그 다음(2026-11-28)
@@ -167,7 +169,8 @@ async function _startWizardPick(r, text) {
    없었다. 내게 배정된 끝나지 않은 일(기한 지남 → 가까운 기한 순), 내 결재 대기, 내가 낸 업무 요청의 진행을 모은다. */
 function _homeTodayBlock(myWork, briefs, approvalsWaiting) {
   const todayStr = new Date().toISOString().slice(0, 10);
-  const open = (myWork || []).filter(w => w.task_status !== "done");
+  // 승인된 최종 결과가 있으면 끝난 일로 본다(2026-11-28 — 상태는 자동으로 '완료'가 되지 않는다)
+  const open = (myWork || []).filter(w => w.task_status !== "done" && !w.has_final_result);
   const seen = new Set();
   const tasks = open.filter(w => !seen.has(w.task_id) && seen.add(w.task_id)).sort((a, b) =>
     (a.due_date || "9999") < (b.due_date || "9999") ? -1 : (a.due_date || "9999") > (b.due_date || "9999") ? 1 : a.task_id - b.task_id);
@@ -193,10 +196,11 @@ async function _renderAgentDirectory(slot) {
   slot.innerHTML = '<p class="muted">불러오는 중…</p>';
   let list;
   try { list = await api("GET", "/api/agent-directory"); } catch (e) { slot.innerHTML = '<p class="msg error">' + esc(e.message || "") + "</p>"; return; }
-  slot.innerHTML = '<div class="card agent-dir"><div class="ab-head"><b>누구에게 맡길까? — Agent ' + list.filter(a => !a.dev).length + "명</b>" +
+  const devDefault = await _meIsDeveloper();  // 개발자는 개발 Agent도 기본으로 보인다(2026-11-28)
+  slot.innerHTML = '<div class="card agent-dir"><div class="ab-head"><b>누구에게 맡길까? — Agent ' + list.filter(a => devDefault || !a.dev).length + "명</b>" +
     ' <button class="small" data-agent-dir-close>닫기</button></div>' +
     '<input type="search" class="agent-dir-q" placeholder="하고 싶은 일이나 낱말로 찾기 — 예: 요약, 메일, 계약, 엑셀" aria-label="Agent 찾기">' +
-    (list.some(a => a.dev) ? '<label class="muted"><input type="checkbox" class="agent-dir-dev"> 개발 Agent도 보기(' + list.filter(a => a.dev).length + ")</label>" : "") +
+    (list.some(a => a.dev) ? '<label class="muted"><input type="checkbox" class="agent-dir-dev"' + (devDefault ? " checked" : "") + '> 개발 Agent도 보기(' + list.filter(a => a.dev).length + ")</label>" : "") +
     '<div class="agent-dir-list"></div></div>';
   const listEl = slot.querySelector(".agent-dir-list");
   const draw = (q) => {

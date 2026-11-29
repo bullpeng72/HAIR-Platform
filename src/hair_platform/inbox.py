@@ -81,7 +81,8 @@ def get_inbox(conn: sqlite3.Connection, user_id: int, role: str) -> list[dict]:
     assigned: list[dict] = []
     due: list[dict] = []
     for w in my_work:
-        if w.get("my_relationship") != "assignee" or w.get("task_status") == "done":
+        # 승인된 최종 결과가 있으면 끝난 일(2026-11-28 — 상태는 자동으로 '완료'가 되지 않아 끝난 일이 기한 지남으로 남았다)
+        if w.get("my_relationship") != "assignee" or w.get("task_status") == "done" or w.get("has_final_result"):
             continue
         if w.get("due_date") and w["due_date"] <= due_limit:
             due.append({"type": "due_soon", "task_id": w["task_id"], "role_name": w["role_name"], "due_date": w["due_date"],
@@ -97,6 +98,8 @@ def get_inbox(conn: sqlite3.Connection, user_id: int, role: str) -> list[dict]:
     low_gate_score: list[dict] = []
     completed: list[dict] = []
     pipeline_failed: list[dict] = []
+    pipeline_done: list[dict] = []
+    pipeline_waiting: list[dict] = []
     for w in my_work:
         task_id = w["task_id"]
         # 파이프라인 실행 실패·재시작 중단(2026-11-25, P2-15 — P1-6 "이어서 실행"과 함께). 그 업무의 가장 최근 실행만.
@@ -109,6 +112,21 @@ def get_inbox(conn: sqlite3.Connection, user_id: int, role: str) -> list[dict]:
             ).fetchone()
         except sqlite3.OperationalError:  # interrupted_at 열이 생기기 전
             last_run = None
+        # 파이프라인 완료·결재 대기(2026-11-28, 개발 신입 관점 Phase D) — 8~34분 걸리는 실행이 끝나거나 사람 결재에서 멈춰도
+        # 인박스에 아무것도 뜨지 않았다(실패만 떴다). 완료는 다른 완료처럼 최근 24시간만.
+        if last_run is not None and last_run["status"] == "completed" and (last_run["finished_at"] or "") > completed_cutoff:
+            pipeline_done.append({"type": "pipeline_completed", "task_id": task_id, "role_name": w["role_name"],
+                                  "run_id": last_run["id"], "template_name": last_run["template_name"],
+                                  "completed_at": last_run["finished_at"]})
+        if last_run is not None and last_run["status"] == "paused_for_approval":
+            waiting = conn.execute(
+                "SELECT u.username FROM pipeline_run_stages s JOIN approvals a ON a.subject_type = 'pipeline_run_stage' "
+                "AND a.subject_id = s.id AND a.status = 'pending' LEFT JOIN users u ON u.id = a.approver_id "
+                "WHERE s.pipeline_run_id = ? ORDER BY a.id DESC LIMIT 1", (last_run["id"],)).fetchone()
+            pipeline_waiting.append({"type": "pipeline_waiting", "task_id": task_id, "role_name": w["role_name"],
+                                     "run_id": last_run["id"], "template_name": last_run["template_name"],
+                                     "stage_seq": last_run["current_stage_seq"],
+                                     "approver": (waiting["username"] if waiting and waiting["username"] else None)})
         if last_run is not None and last_run["status"] == "failed":
             pipeline_failed.append(
                 {
@@ -174,6 +192,8 @@ def get_inbox(conn: sqlite3.Connection, user_id: int, role: str) -> list[dict]:
     items.extend(assigned)
     items.extend(execution_failed)
     items.extend(pipeline_failed)
+    items.extend(pipeline_waiting)
     items.extend(low_gate_score)
+    items.extend(pipeline_done)
     items.extend(completed)
     return items

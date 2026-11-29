@@ -255,9 +255,14 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
     @app.get("/api/human-pool/me")
     def get_my_human_record(user: sqlite3.Row = Depends(get_current_user)):
         """로그인한 사람의 사람 인력 레코드(내 부재 적기용) — 연결된 레코드가 없으면 `{"id": null}`."""
+        from hair_platform import pool_catalog
+
         row = conn.execute("SELECT id, name, role, max_concurrent_tasks FROM human_pool WHERE user_id = ? "
                            "AND availability != 'offboarded'", (user["id"],)).fetchone()
-        return dict(row) if row else {"id": None}
+        if not row:
+            return {"id": None, "is_developer": False}
+        # 개발 역할이면 개발 Agent·스킬을 기본으로 보여 준다(2026-11-28)
+        return {**dict(row), "is_developer": bool(pool_catalog.DEV_ROLE_RE.search(row["role"] or ""))}
 
     @app.put("/api/human-pool/{human_id}/capacity")
     def put_human_capacity(human_id: int, payload: dict = Body(...),
@@ -649,7 +654,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             # 개발 Agent — 스킬 절반 넘게 소프트웨어 개발(sw_dev)이면. 화면은 일반 업무 Agent를 먼저 보여 준다.
             dev = bool(tags) and sum(t in dev_skills for t in tags) * 2 > len(tags)
             out.append({"id": r["id"], "role_name": r["role_name"],
-                        "does": pool_catalog.agent_does(conn, r["goal"], tags, 160), "skills": tags[:6], "dev": dev})
+                        "does": pool_catalog.agent_does(conn, r["goal"], tags, 160, role_name=r["role_name"]), "skills": tags[:6], "dev": dev})
         return out
 
     @app.get("/api/agent-pool")
@@ -1474,6 +1479,15 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER)),
     ):
         return pipeline_runtime.list_pipeline_templates(conn)
+
+    @app.get("/api/pipeline-templates/runnable")
+    def list_runnable_pipeline_templates(user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER, Role.MEMBER))):
+        """실행할 수 있는 파이프라인(2026-11-28, 개발 신입 관점 Phase A-1) — 할 일 참가자는 파이프라인을 실행할 수 있지만
+        (`execute-pipeline`) 템플릿 목록이 admin·manager 전용이라 워크스페이스에 "등록된 파이프라인이 없습니다"만 보였다.
+        켜진 템플릿의 이름·설명·단계 수만(단계 구성·지시문 같은 설정은 주지 않는다). `{template_id}`보다 먼저 선언."""
+        return [{"id": t["id"], "name": t["name"], "description": t.get("description") or "",
+                 "stage_count": t.get("stage_count", 0), "is_active": True}
+                for t in pipeline_runtime.list_pipeline_templates(conn) if t.get("is_active")]
 
     @app.get("/api/pipeline-templates/{template_id}")
     def get_pipeline_template_endpoint(

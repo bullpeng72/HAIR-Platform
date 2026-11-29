@@ -172,7 +172,9 @@ def test_api_admin_only_and_round_trip(client_and_conn, repo):
     did = _deliverable(conn, admin, GOOD)
     create_user(conn, "commit_mgr", "pw", Role.MANAGER)
     assert client.post("/login", json={"username": "commit_mgr", "password": "pw"}).status_code == 200
-    assert client.post(f"/api/deliverables/{did}/repo-commit/preview", json={"repository": "shop-api"}).status_code == 403
+    # 2026-11-28 — manager·참가자는 미리보기·PR은 되고, main에 바로 커밋은 admin만(test_phase184 참고)
+    assert client.post(f"/api/deliverables/{did}/repo-commit/preview", json={"repository": "shop-api"}).status_code == 200
+    assert client.post(f"/api/deliverables/{did}/repo-commit", json={"repository": "shop-api", "mode": "main"}).status_code == 403
     assert client.post("/login", json={"username": "admin1", "password": "adminpass"}).status_code == 200
     prev = client.post(f"/api/deliverables/{did}/repo-commit/preview", json={"repository": "shop-api"})
     assert prev.status_code == 200 and prev.json()["ok"]

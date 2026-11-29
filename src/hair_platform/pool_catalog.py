@@ -102,12 +102,39 @@ def as_crewai_tool(conn: sqlite3.Connection):
 ROLE_SUGGESTION_MIN_SCORE = 2
 
 
-def agent_does(conn: sqlite3.Connection, goal: str | None, tags: list[str], limit: int = 120) -> str:
-    """Agent가 하는 일 한 줄(2026-11-28) — 목표가 있으면 그 첫 줄, 없으면(기본 Agent는 비어 있다) 주 스킬 설명의 첫 마디."""
+# 개발 역할(2026-11-28, 개발 신입 관점) — 사람 인력의 역할 이름으로 "개발자인가"를 가른다(개발 Agent·스킬을 기본으로 보여 줄지).
+DEV_ROLE_RE = re.compile(r"개발|엔지니어|developer|engineer|프로그래머|QA|테스터|데브옵스|devops|SRE|아키텍트|프론트|백엔드|풀스택", re.I)
+_SKILL_RANK_WORDS = ("구현", "설계", "분석", "검토", "리뷰", "검증", "계획", "작성")
+
+
+def _representative_skill(role_name: str, tags: list[str]) -> str | None:
+    """Agent를 가장 잘 나타내는 스킬(2026-11-28) — 예전엔 첫 스킬을 썼는데, 개발 Agent의 첫 스킬은 내부 작업 절차
+    (tdd-ai-workflow-checklist·harness-gate-ci)인 경우가 많았다. 역할 이름과 두 글자가 겹치는 스킬 → 한글 이름 스킬
+    (구현·설계·분석… 순) → 나머지."""
+    if not tags:
+        return None
+    first_is_korean = any("가" <= ch <= "힣" for ch in tags[0])
+    if first_is_korean:  # 첫 스킬이 업무 스킬이면 예전처럼 그대로(일반 업무 Agent 설명이 바뀌지 않게)
+        return tags[0]
+    pairs = {role_name[i:i + 2] for i in range(len(role_name or "") - 1)} - {"  "}
+
+    def rank(item: tuple[int, str]) -> tuple:
+        i, t = item
+        overlap = sum(1 for k in range(len(t) - 1) if t[k:k + 2] in pairs)
+        korean = any("가" <= ch <= "힣" for ch in t)
+        word = next((n for n, w in enumerate(_SKILL_RANK_WORDS) if w in t), len(_SKILL_RANK_WORDS))
+        return (-overlap, not korean, word, i)
+
+    return min(enumerate(tags), key=rank)[1]
+
+
+def agent_does(conn: sqlite3.Connection, goal: str | None, tags: list[str], limit: int = 120, role_name: str = "") -> str:
+    """Agent가 하는 일 한 줄(2026-11-28) — 목표가 있으면 그 첫 줄, 없으면(기본 Agent는 비어 있다) 대표 스킬 설명의 첫 마디."""
     if goal and goal.strip():
         return goal.strip().split("\n")[0][:limit]
     parts = []
-    for t in tags[:1]:  # 첫 스킬만 — 둘째부터는 보조 스킬이라 오히려 헷갈린다
+    main = _representative_skill(role_name, tags) if role_name else (tags[0] if tags else None)
+    for t in ([main] if main else []):  # 한 스킬만 — 여럿이면 오히려 헷갈린다
         r = conn.execute("SELECT description FROM skill_pool WHERE name = ?", (t,)).fetchone()
         d = (r["description"] if r else "") or ""
         first = re.split(r"[:—.]|\s-\s", d.replace("**", "").replace("`", ""), maxsplit=1)[0].strip()  # 마크다운 기호 빼기

@@ -14,7 +14,7 @@ import sqlite3
 
 from fastapi import Body, Depends, FastAPI, HTTPException, Request
 
-from hair_platform.auth import Role, require_role
+from hair_platform.auth import Role, get_current_user, require_role
 from hair_platform.models import (
     ActiveToggle,
     ApiKeyCreate,
@@ -80,6 +80,22 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         "repository_not_found": "저장소를 찾을 수 없습니다",
         "git_not_installed": "서버에 git이 설치돼 있지 않습니다",
     }
+
+    @app.get("/api/code-repositories/available")
+    def list_available_code_repositories(user: sqlite3.Row = Depends(get_current_user)):
+        """Agent가 읽을 수 있는 코드 저장소(2026-11-28, 개발 신입 관점 Phase A-3) — 목록이 admin 전용이라 개발자가
+        Agent가 코드베이스를 볼 수 있는지, 어떤 이름으로 부를지 알 수 없었다. 켜진 저장소의 이름·설명·현재 브랜치만
+        (서버 경로는 주지 않는다)."""
+        from hair_platform import code_repos
+
+        out = []
+        for r in code_repos.list_repositories(conn):
+            try:
+                branch = code_repos._git(r["path"], "rev-parse", "--abbrev-ref", "HEAD").strip()
+            except Exception:  # noqa: BLE001 — 경로가 사라졌거나 git 오류여도 목록은 보인다
+                branch = None
+            out.append({"name": r["name"], "description": r["description"], "branch": branch})
+        return out
 
     @app.get("/api/code-repositories")
     def list_code_repositories_endpoint(user: sqlite3.Row = Depends(require_role(Role.ADMIN))):
@@ -278,6 +294,14 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         return system_status.summary(conn)
 
     # ---------- 작업 프로세스 상태(2026-11-26, P1-6 2단계 — `job_queue.py`, admin) ----------
+    @app.get("/api/admin/code-run-status")
+    def get_code_run_status(user: sqlite3.Row = Depends(require_role(Role.ADMIN))):
+        """개발 결과물 테스트를 실제로 돌릴 수 있는가(2026-11-28, 개발 신입 관점 Phase B-7) — 홈 관리 점검용.
+        docker(격리) | local(HAIR_ALLOW_LOCAL_CODE_RUN=1) | None(실행 안 함 → 테스트 결과가 늘 '미평가')."""
+        from hair_platform import code_tests
+
+        return {"mode": code_tests._isolation()}
+
     @app.get("/api/admin/worker-status")
     def worker_status_endpoint(user: sqlite3.Row = Depends(require_role(Role.ADMIN))):
         from hair_platform import job_queue

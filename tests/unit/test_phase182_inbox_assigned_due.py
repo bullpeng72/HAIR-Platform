@@ -36,3 +36,18 @@ def test_new_assignments_and_due_dates_show_in_inbox(client_and_conn):
     assert assigned == [new]  # 최근 3일 안에 확정된 것만
     types = [i["type"] for i in items]
     assert types.index("due_soon") < types.index("assigned_to_me")
+
+
+def test_task_with_approved_final_result_is_not_flagged_overdue(client_and_conn):
+    """승인된 최종 결과가 있으면 끝난 일(2026-11-28) — 상태가 자동으로 '완료'가 되지 않아도 기한 지남 알림을 내지 않는다."""
+    _, conn = client_and_conn
+    member = conn.execute("SELECT id FROM users WHERE username = 'member1'").fetchone()[0]
+    h = conn.execute("INSERT INTO human_pool (name, role, skill_tags, user_id) VALUES ('본인', 'QA', '[]', ?)", (member,)).lastrowid
+    late = (date.today() - timedelta(days=2)).isoformat()
+    finished = _task(conn, member, h, "끝난 일(승인됨)", due=late, confirmed_ago_hours=200)
+    still_open = _task(conn, member, h, "아직 진행", due=late, confirmed_ago_hours=200)
+    conn.execute("INSERT INTO deliverables (task_id, author_type, author_id, content, status) VALUES (?, 'human', ?, '결과', 'approved')",
+                 (finished, member))
+    conn.commit()
+    due = [i["task_id"] for i in inbox.get_inbox(conn, member, "member") if i["type"] == "due_soon"]
+    assert due == [still_open]

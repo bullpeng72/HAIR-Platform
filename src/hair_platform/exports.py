@@ -381,3 +381,44 @@ def to_pptx(content: str, content_type: str = "markdown", title: str | None = No
     buf = io.BytesIO()
     prs.save(buf)
     return buf.getvalue()
+
+
+# ---------------------------------------------------------------------- 코드 파일 zip(2026-11-28, 개발 신입 관점 Phase A-4)
+# 여러 파일로 된 코드 결과물이 텍스트 파일 하나로만 받아졌다. 경로가 적힌 코드 블록만 그 경로대로 담는다 — 저장소 커밋
+# (`repo_commit.extract_files`)과 같은 규칙. 경로 없는 블록은 추측하지 않고 안내 파일에 적는다.
+ZIP_SKIPPED_NOTE = "_HAIR_건너뛴_블록.txt"
+
+
+def zip_available() -> bool:
+    return True
+
+
+ZIP_INSTALL_HINT = ""
+
+
+def to_zip(content: str, content_type: str = "markdown", title: str | None = None) -> bytes:
+    import posixpath
+    import zipfile
+
+    from hair_platform import repo_commit
+
+    files, skipped = repo_commit.extract_files(content or "")
+    if not files:
+        raise ValueError("no_files_with_paths: 코드 블록 첫 줄이나 바로 앞 줄에 파일 경로(예: # src/app.py)가 있어야 파일로 받을 수 있습니다")
+    buf = io.BytesIO()
+    used: set[str] = set()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for f in files:
+            path = posixpath.normpath(f["path"].replace("\\", "/")).lstrip("/")
+            if not path or path.startswith("..") or path in (".", ""):
+                skipped.append(f"(허용되지 않는 경로) {f['path']}"[:80])
+                continue
+            name, n = path, 2
+            while name in used:  # 같은 경로가 또 나오면 덮어쓰지 않고 이름을 바꾼다
+                root, ext = posixpath.splitext(path)
+                name, n = f"{root} ({n}){ext}", n + 1
+            used.add(name)
+            z.writestr(name, f["content"])
+        if skipped:
+            z.writestr(ZIP_SKIPPED_NOTE, "경로가 없어 파일로 담지 않은 코드 블록(첫 줄):\n\n" + "\n".join("- " + s for s in skipped) + "\n")
+    return buf.getvalue()

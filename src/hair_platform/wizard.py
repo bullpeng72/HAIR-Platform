@@ -21,6 +21,22 @@ import sqlite3
 _RECURRING_RE = re.compile(r"매주|매일|매월|매달|평일마다|정기(?:적으로)?|주간 ?보고|월간 ?보고|주마다|매 ?분기|반복")
 # 자료가 있어야 제대로 되는 일(2026-11-28) — 매출 자료를 요약해 달라면서 자료를 안 붙이는 경우가 많다.
 _NEEDS_INPUT_RE = re.compile(r"자료|데이터|매출|실적|파일|엑셀|첨부|문서|보고서|계약서|회의록|견적")
+# 개발 요청(2026-11-28, 개발 신입 관점) — 낱말 겹침만으로는 "로그인"→"로그", "비밀번호"→"비밀"처럼 엉뚱한 스킬이 걸렸다.
+# 의도별로 맞는 개발 Agent를 먼저 추천한다(그 역할의 Agent가 켜져 있을 때만).
+_DEV_INTENTS: tuple[tuple[re.Pattern, str, str], ...] = (
+    (re.compile(r"에러|오류|버그|예외|exception|traceback|error|bug|안 ?돼|안 ?됨|왜 .*(나|안)", re.I), "코드베이스 분석가", "오류 원인 찾기"),
+    (re.compile(r"리뷰|review|(?<![a-z])pr(?![a-z])|풀 ?리퀘|코드 ?검토", re.I), "코드 검증가", "코드 리뷰"),
+    (re.compile(r"(?<![a-z])api(?![a-z])|백엔드|서버|엔드포인트|backend", re.I), "백엔드 개발자", "백엔드·API 구현"),
+    (re.compile(r"프론트|화면|(?<![a-z])ui(?![a-z])|컴포넌트|react|vue|frontend|css", re.I), "프론트엔드 개발자", "화면 구현"),
+    (re.compile(r"테스트|test|커버리지", re.I), "테스트 계획 수립가", "테스트 계획·케이스"),
+    (re.compile(r"(?<![a-z])db(?![a-z])|sql|쿼리|스키마|마이그레이션|테이블|데이터베이스|배포|ci/?cd|인프라", re.I), "데이터/인프라 개발자", "DB·배포·인프라"),
+    (re.compile(r"아키텍처|설계|구조|모듈", re.I), "AA", "아키텍처 설계"),
+)
+# 개발 의도는 분명한 개발 신호가 있을 때만(일반 업무의 "화면·테스트·설계·구조"에 걸리지 않게)
+_DEV_SIGNAL_RE = re.compile(r"(?<![a-z])api(?![a-z])|코드|함수|메서드|클래스|버그|에러|exception|traceback|백엔드|프론트|(?<![a-z])sql(?![a-z])|(?<![a-z])db(?![a-z])|배포|리팩터|"
+                            r"(?<![a-z])pr(?![a-z])|풀 ?리퀘|(?<![a-z])git(?![a-z])|깃허브|github|서버|엔드포인트|컴포넌트|react|vue|python|파이썬|자바스크립트|"
+                            r"javascript|typescript|마이그레이션|ci/?cd|keyerror|typeerror|null ?pointer", re.I)
+_DEV_INPUT_RE = re.compile(r"함수|코드|에러|오류|버그|예외|exception|traceback|error|로그 ?파일|스택", re.I)
 _QUESTION_RE = re.compile(r"\?|알려 ?줘|뭐야|무엇|어떻게|왜 |차이|설명해|요약해 ?줘")
 
 # 템플릿 이름의 핵심어 → 그 영역을 가리키는 낱말. 이름에 핵심어가 든 템플릿에 점수를 준다(관리자가 같은 영역의
@@ -91,15 +107,56 @@ def recommend(conn: sqlite3.Connection, text: str, role: str) -> dict:
     needs_input = _NEEDS_INPUT_RE.search(text)
     tip = ("자료가 있어야 하는 일 같습니다 — 대화를 연 뒤 📎 자료로 파일(엑셀·PDF·워드 등)을 붙여 보내면 "
            "훨씬 정확합니다.") if needs_input else None
+    if _DEV_INPUT_RE.search(text):  # 코드·에러는 붙여 줘야 본다(2026-11-28)
+        tip = ("코드나 에러 메시지가 필요한 일 같습니다 — 대화에 관련 코드와 에러 전문(스택 트레이스)을 그대로 붙여 넣거나 "
+               "📎로 파일을 올리면 훨씬 정확합니다. 등록된 코드 저장소가 있으면 Agent가 직접 읽을 수도 있습니다.")
+    seen_roles: set[str] = set()
+    dev_signal = bool(_DEV_SIGNAL_RE.search(text))
+    dev_skill_names = {r[0] for r in conn.execute("SELECT name FROM skill_pool WHERE category = 'sw_dev'")}
+
+    def _is_dev_agent(tags: list[str]) -> bool:
+        return bool(tags) and sum(t in dev_skill_names for t in tags) * 2 > len(tags)
+
+    for n, (pattern, role_name, what) in enumerate(_DEV_INTENTS if dev_signal else ()):
+        hit = pattern.search(text)
+        if not hit or role_name in seen_roles:
+            continue
+        agent = conn.execute("SELECT id, goal, skill_tags FROM agent_pool WHERE role_name = ? AND status = 'active' ORDER BY id LIMIT 1",
+                             (role_name,)).fetchone()
+        if agent is None:
+            continue
+        seen_roles.add(role_name)
+        import json as _json
+
+        try:
+            tags = [t for t in _json.loads(agent["skill_tags"] or "[]") if isinstance(t, str)]
+        except ValueError:
+            tags = []
+        does = pool_catalog.agent_does(conn, agent["goal"], tags, role_name=role_name)
+        recs.append({
+            "kind": "agent", "score": 7.5 - n * 0.1 - len(seen_roles) * 0.5,
+            "title": f"@{role_name}에게 맡기기",
+            "why": f"개발 요청({what}) — '{hit.group(0)}'." + (f" 하는 일: {does}." if does else "") +
+                   " 대화에서 바로 결과를 받고, 필요하면 업무 요청으로 전환해 결재를 붙일 수 있습니다.",
+            "agent_id": agent["id"], "role_name": role_name, "allowed": True, "matched": [hit.group(0)], "does": does,
+        })
+        if len(seen_roles) >= 2:
+            break
     for i, s in enumerate(pool_catalog.suggest_roles_explained(conn, text, limit=3)):
         role_name = s["role_name"]
+        if role_name in seen_roles:  # 개발 의도로 이미 추천한 Agent
+            continue
+        # 개발 신호가 없는 요청에는 개발 Agent를 낱말 겹침만으로 추천하지 않는다(2026-11-28 — "시장 테스트 결과 요약"에
+        # 백엔드 개발자가 걸렸다). 누구에게 맡길까 목록과 같은 기준(스킬 절반 넘게 소프트웨어 개발).
+        if not dev_signal and _is_dev_agent(s["skills"]):
+            continue
         agent = conn.execute(
             "SELECT id FROM agent_pool WHERE role_name = ? AND status = 'active' ORDER BY id LIMIT 1", (role_name,)
         ).fetchone()
         if agent is None:
             continue
         hits = list(dict.fromkeys(s["role_hits"] + s["skill_hits"]))[:4]
-        does = pool_catalog.agent_does(conn, s["goal"], s["skills"])
+        does = pool_catalog.agent_does(conn, s["goal"], s["skills"], role_name=role_name)
         why = (f"요청과 맞는 낱말: {'·'.join(hits)}" + (" (역할 이름·목표)" if s["role_hits"] else " (스킬)") + "."
                if hits else "이 Agent의 역할·스킬이 요청과 맞습니다.")
         if does:

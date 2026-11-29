@@ -9,6 +9,7 @@ let _conversationPollTimer = null;
 // 다시 들어와도 유지되도록 모듈 스코프에 둔다(기본값 false — 개발업무
 // 스킬은 default-off, 체크박스로 켜면 그 세션 동안 유지).
 let _convShowDevSkills = false;
+let _convDevSkillsUserSet = false;  // 사용자가 직접 켜고 끄면 그 선택을 따른다(2026-11-28)
 
 function _stopConversationPolling() {
   if (_conversationPollTimer) {
@@ -302,7 +303,8 @@ async function _pollMyMentions() {
 let _inboxSeenKeys = null;
 function _inboxItemKey(i) {
   return i.type + ":" + (i.approval_id || i.job_id || i.run_id || i.deliverable_id || "") + ":" + (i.task_id || "") + ":" +
-    (i.completed_at || i.failed_at || i.assigned_at || (i.type === "due_soon" ? (i.overdue ? "late" : "soon") : ""));
+    (i.completed_at || i.failed_at || i.assigned_at || (i.type === "due_soon" ? (i.overdue ? "late" : "soon") : "") ||
+     (i.type === "pipeline_waiting" ? "stage" + i.stage_seq : ""));
 }
 function _inboxNotifyText(i) {
   if (i.type === "approval_pending") return ["🗳 결재 대기", (i.task_role_name || i.resource_name || "새 결재 요청")];
@@ -310,6 +312,8 @@ function _inboxNotifyText(i) {
   if (i.type === "pipeline_failed") return [i.interrupted ? "⏸ 파이프라인 중단(서버 재시작)" : "⚠ 파이프라인 실패", (i.template_name || "") + " · " + (i.role_name || "")];
   if (i.type === "low_gate_score") return ["🟡 품질 점검 미달", i.role_name || ""];
   if (i.type === "completed") return ["✅ 업무 완료", i.role_name || ""];
+  if (i.type === "pipeline_completed") return ["✅ 파이프라인 완료", (i.template_name || "") + " · " + (i.role_name || "")];
+  if (i.type === "pipeline_waiting") return ["⏸ 파이프라인 결재 대기", (i.template_name || "") + " · " + (i.approver ? i.approver + " 결재 차례" : "결재 대기")];
   if (i.type === "assigned_to_me") return ["📌 새로 맡은 일", (i.role_name || "") + (i.due_date ? " · 기한 " + i.due_date : "")];
   if (i.type === "due_soon") return [i.overdue ? "⏰ 기한 지남" : "⏰ 기한 임박", (i.role_name || "") + " · " + (i.due_date || "")];
   return ["HAIR 알림", i.role_name || ""];
@@ -361,6 +365,7 @@ function stopMentionNotificationPolling() {
     _mentionNotifyTimer = null;
   }
   _notifiedMentionIds = new Set(); // 다음 로그인(다른 계정일 수 있음)은 새로 시작
+  _meIsDeveloperCache = null; _convDevSkillsUserSet = false;  // 다른 계정은 다시 판단(2026-11-28)
 }
 
 async function renderConversations(content) {
@@ -741,7 +746,9 @@ function _renderConversationMessage(m, participants, conv) {
     (m.author_type === "agent" && m.content
       ? ' <button type="button" class="small" data-export-message="' + m.conversation_id + ':' + m.id + ':docx" title="이 답변을 Word 문서로 받기">Word로 받기</button>' +
         (/^\s*\|?\s*:?-{2,}:?\s*\|/m.test(m.content) || /<table[\s>]/i.test(m.content)
-          ? ' <button type="button" class="small" data-export-message="' + m.conversation_id + ':' + m.id + ':xlsx" title="이 답변의 표를 엑셀로 받기">표를 엑셀로</button>' : '')
+          ? ' <button type="button" class="small" data-export-message="' + m.conversation_id + ':' + m.id + ':xlsx" title="이 답변의 표를 엑셀로 받기">표를 엑셀로</button>' : '') +
+        (_hasPathedCode(m.content)
+          ? ' <button type="button" class="small" data-export-message="' + m.conversation_id + ':' + m.id + ':zip" title="경로가 적힌 코드 블록을 그 경로대로 zip으로">파일로 받기(zip)</button>' : '')
       : '') +
     // 메시지마다 버튼이 많아 본문보다 먼저 눈에 띄었다(2026-11-28) — 보내기·삭제는 "⋯" 안으로. 복사·다운로드는 본문 도구줄에 그대로.
     (saveBtn || knowledgeBtn || deleteBtn
@@ -765,6 +772,7 @@ async function renderConversationDetail(conversationId, containerId) {
     conv = await api("GET", "/api/conversations/" + conversationId);
     participants = await api("GET", "/api/conversations/" + conversationId + "/participants");
     messages = await api("GET", "/api/conversations/" + conversationId + "/messages");
+    if (!_convDevSkillsUserSet) _convShowDevSkills = await _meIsDeveloper();  // 개발자는 개발 스킬을 기본으로(2026-11-28)
     skillNames = await api(
       "GET",
       "/api/skill-pool/names?conversation=true" + (_convShowDevSkills ? "&include_dev=true" : "")
@@ -966,6 +974,7 @@ async function renderConversationDetail(conversationId, containerId) {
 
   document.getElementById("conv-show-dev-skills").addEventListener("change", (ev) => {
     _convShowDevSkills = ev.target.checked;
+    _convDevSkillsUserSet = true;
     renderConversationDetail(conversationId, containerId);
   });
 

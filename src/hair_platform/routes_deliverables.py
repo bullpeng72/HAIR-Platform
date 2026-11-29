@@ -254,14 +254,30 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         except edit_proposals.ProposalError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    # 결과물 → 코드 저장소 커밋(2026-11-24, P0-3 2단계 — `repo_commit.py`). 저장소 등록과 같은 admin
-    # 전용 — 미리보기(아무것도 쓰지 않음)와 커밋(점검 재실행 후 통과 시 main에 로컬 커밋, push 없음).
+    # 결과물 → 코드 저장소 커밋(2026-11-24, P0-3 2단계 — `repo_commit.py`) — 미리보기(아무것도 쓰지 않음)와 커밋(점검 재실행 후
+    # 통과 시). 누가(2026-11-28, 개발 신입 관점 Phase B-2): admin은 두 방식 모두. 그 할 일의 참가자(manager·member)는
+    # **PR 방식만** — 새 브랜치에 커밋해 push하고 PR을 연다(main은 그대로). 예전엔 admin 전용이라 승인된 자기 코드도
+    # admin에게 부탁해야 했다. 점검(결재 완료·깨끗한 작업 트리·명시 경로·비밀 파일·테스트 실패 거부)은 그대로.
+    def _commit_access(deliverable_id: int, user: sqlite3.Row, mode: str | None) -> None:
+        if user["role"] == Role.ADMIN.value:
+            return
+        row = conn.execute("SELECT task_id FROM deliverables WHERE id = ?", (deliverable_id,)).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="결과물을 찾을 수 없습니다")
+        if user["role"] == Role.VIEWER.value or (
+                deliverables.task_participant_relationship(conn, row["task_id"], user["id"]) is None
+                and user["role"] != Role.MANAGER.value):
+            raise HTTPException(status_code=403, detail="이 업무의 참가자만 저장소에 올릴 수 있습니다")
+        if mode is not None and mode != "pr":
+            raise HTTPException(status_code=403, detail="main에 바로 커밋은 admin만 할 수 있습니다 — 브랜치에 올려 PR을 만드세요")
+
     @app.post("/api/deliverables/{deliverable_id}/repo-commit/preview")
     def preview_deliverable_repo_commit(
-        deliverable_id: int, payload: RepoCommitRequest, user: sqlite3.Row = Depends(require_role(Role.ADMIN))
+        deliverable_id: int, payload: RepoCommitRequest, user: sqlite3.Row = Depends(get_current_user)
     ):
         from hair_platform import repo_commit
 
+        _commit_access(deliverable_id, user, None)
         try:
             return repo_commit.plan(conn, deliverable_id, payload.repository)
         except repo_commit.CommitError as exc:
@@ -269,10 +285,11 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
 
     @app.post("/api/deliverables/{deliverable_id}/repo-commit")
     def commit_deliverable_to_repository(
-        deliverable_id: int, payload: RepoCommitRequest, user: sqlite3.Row = Depends(require_role(Role.ADMIN))
+        deliverable_id: int, payload: RepoCommitRequest, user: sqlite3.Row = Depends(get_current_user)
     ):
         from hair_platform import repo_commit
 
+        _commit_access(deliverable_id, user, payload.mode)
         try:
             return repo_commit.commit(conn, deliverable_id, payload.repository, user, payload.message, payload.mode)
         except repo_commit.CommitError as exc:
@@ -280,9 +297,11 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
 
     @app.get("/api/deliverables/{deliverable_id}/repo-commits")
     def list_deliverable_repo_commits(
-        deliverable_id: int, user: sqlite3.Row = Depends(require_role(Role.ADMIN))
+        deliverable_id: int, user: sqlite3.Row = Depends(get_current_user)
     ):
         from hair_platform import repo_commit
+
+        _commit_access(deliverable_id, user, None)
 
         return repo_commit.history(conn, deliverable_id)
 
@@ -317,6 +336,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
         "pptx": ("to_pptx", "pptx_available", "PPTX_INSTALL_HINT",
                  "application/vnd.openxmlformats-officedocument.presentationml.presentation"),
+        "zip": ("to_zip", "zip_available", "ZIP_INSTALL_HINT", "application/zip"),  # 코드 파일(2026-11-28)
     }
 
     @app.get("/api/deliverables/{deliverable_id}/export.{fmt}")
@@ -328,12 +348,15 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         from hair_platform import exports
 
         if fmt not in _EXPORTERS:
-            raise HTTPException(status_code=404, detail="지원하지 않는 형식입니다(docx·xlsx·pptx)")
+            raise HTTPException(status_code=404, detail="지원하지 않는 형식입니다(docx·xlsx·pptx·zip)")
         row = _deliverable_viewable(deliverable_id, user)
         fn, check, hint, media = _EXPORTERS[fmt]
         if not getattr(exports, check)():
             raise HTTPException(status_code=400, detail=getattr(exports, hint))
-        data = getattr(exports, fn)(row["content"], row["content_type"], title=f"결과물 #{deliverable_id}")
+        try:
+            data = getattr(exports, fn)(row["content"], row["content_type"], title=f"결과물 #{deliverable_id}")
+        except ValueError as exc:  # zip — 경로가 적힌 코드 블록이 없다
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         return Response(
             content=data, media_type=media,
             headers={"Content-Disposition": f'attachment; filename="deliverable-{deliverable_id}.{fmt}"'},
