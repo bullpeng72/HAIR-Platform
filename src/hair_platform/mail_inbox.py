@@ -126,7 +126,7 @@ def update(conn: sqlite3.Connection, actor_id: int, inbox_id: int, *, is_active:
 
 # ------------------------------------------------------------------ 읽기
 
-def _accessible(conn: sqlite3.Connection, name: str | None, user_id: int | None) -> sqlite3.Row:
+def _accessible_unchecked(conn: sqlite3.Connection, name: str | None, user_id: int | None) -> sqlite3.Row:
     if user_id is None:
         raise MailError("요청한 사람을 확인할 수 없어 메일을 읽지 않았습니다")
     rank, teams = knowledge_access._viewer_profile(conn, user_id)
@@ -142,6 +142,14 @@ def _accessible(conn: sqlite3.Connection, name: str | None, user_id: int | None)
         if r["name"] == name:
             return r
     raise MailError(f"'{name}' 메일함이 없거나 읽을 권한이 없습니다")
+
+
+
+def _accessible(conn: sqlite3.Connection, name: str | None, user_id: int | None) -> sqlite3.Row:
+    """로컬 모델 전용(2026-11-29, `data_policy`) — 지금 모델이 클라우드면 이 자료를 넘기지 않는다."""
+    from hair_platform import data_policy
+
+    return data_policy.require(conn, "mailbox", _accessible_unchecked(conn, name, user_id), MailError)
 
 
 def _open(row) -> imaplib.IMAP4:

@@ -257,9 +257,10 @@ def run_triggers(conn: sqlite3.Connection, run_stages=None) -> list[int]:
                          trigger["id"], after={"event": ev["key"], "task_id": task_id, "run_id": run_id, "depth": depth})
             conn.commit()
             if run_stages is None:
-                from hair_platform import job_queue  # 작업 큐(2026-11-26, P1-6 2단계) — external이면 작업 프로세스가 실행
+                from hair_platform import pipeline_runtime as _pr
 
-                job_queue.enqueue(conn, "pipeline.stage", run_id, trigger["created_by"])
+                # 작업 큐(2026-11-26, P1-6 2단계) — external이면 작업 프로세스가 실행. 기본 엔진으로(2026-11-29).
+                _pr.enqueue_new_run(conn, run_id, trigger["created_by"])
             else:
                 run_stages(run_id, trigger["created_by"])
             started.append(run_id)

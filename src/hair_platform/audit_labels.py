@@ -51,6 +51,7 @@ WORDS: dict[str, str] = {
 }
 
 ACTION_OVERRIDES: dict[str, str] = {
+    "local_only_updated": "로컬 모델 전용 설정 수정",
     "tool_approval_updated": "도구 실행 방식(사람 확인) 수정",
     "pipeline_stage_awaiting_approval": "파이프라인 단계 결재 대기",
     "task_requires_human_judgment_updated": "할 일 사람 판단 필요 여부 수정",

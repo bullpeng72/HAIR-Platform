@@ -334,6 +334,24 @@ def _taint(conn: sqlite3.Connection, run_id: int, task_id: int, t: sqlite3.Row) 
          first["id"] if first else None, t["created_by"]))
 
 
+def _mark_local_only(conn: sqlite3.Connection, task_id: int, t: sqlite3.Row) -> None:
+    """로컬 모델 전용 메일함·캘린더에서 온 일은 처음부터 로컬 전용(2026-11-29, `data_policy`) — 요청 글에 메일 본문이 들어가므로
+    이 할 일의 모든 모델 호출을 로컬 모델로 한다."""
+    from hair_platform import data_policy
+
+    cfg = json.loads(t["config"] or "{}")
+    table, name = {"mail": ("mail_inboxes", cfg.get("mailbox")), "calendar": ("calendar_feeds", cfg.get("calendar"))}.get(
+        t["source"], (None, None))
+    if table is None:
+        return
+    try:
+        rows = conn.execute(f"SELECT name FROM {table} WHERE local_only = 1 AND (? IS NULL OR name = ?)", (name, name)).fetchall()  # noqa: S608
+    except sqlite3.OperationalError:
+        return
+    if rows:
+        data_policy.mark_task(conn, task_id, f"{SOURCES[t['source']]} '{rows[0]['name']}'")
+
+
 def fire(conn: sqlite3.Connection, run_stages=None, trigger_id: int | None = None) -> list[int]:
     """쌓인 일마다 파이프라인을 시작한다(시간당 상한 안에서). 시작한 run_id 목록."""
     from hair_platform import pipeline_runtime
@@ -364,6 +382,7 @@ def fire(conn: sqlite3.Connection, run_stages=None, trigger_id: int | None = Non
                 conn.commit()
                 run_id = pipeline_runtime.start_pipeline_run(conn, t["created_by"], t["action_template_id"], task_id)
                 _taint(conn, run_id, task_id, t)
+                _mark_local_only(conn, task_id, t)
             except Exception as exc:  # noqa: BLE001
                 conn.execute("UPDATE inbound_events SET status = 'failed', note = ? WHERE id = ?",
                              (f"시작 실패: {exc}"[:300], ev["id"]))
@@ -377,9 +396,7 @@ def fire(conn: sqlite3.Connection, run_stages=None, trigger_id: int | None = Non
                          after={"event": ev["event_key"], "task_id": task_id, "run_id": run_id})
             conn.commit()
             if run_stages is None:
-                from hair_platform import job_queue
-
-                job_queue.enqueue(conn, "pipeline.stage", run_id, t["created_by"])
+                pipeline_runtime.enqueue_new_run(conn, run_id, t["created_by"])  # 기본 엔진으로(2026-11-29)
             else:
                 run_stages(run_id, t["created_by"])
             started.append(run_id)

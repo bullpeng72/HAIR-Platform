@@ -385,6 +385,9 @@ def run_tool(tools_by_name: dict, name: str, arguments: dict) -> str:
                       external=bool(meta.get("external")))
     if meta.get("external") and not result.startswith(tool_audit.FAILURE_PREFIXES):
         result = tool_audit.wrap_external(result, label)
+    from hair_platform import data_policy  # 클라우드 모델로 돌아가는 도구 결과의 개인정보를 가린다(2026-11-29)
+
+    result = data_policy.mask_for(data_policy.current_model(), result)
     log = _CALL_LOG.get()
     if log is not None:
         log.append((name, result))

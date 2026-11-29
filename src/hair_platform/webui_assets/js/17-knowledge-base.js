@@ -72,7 +72,7 @@ function _kbVisibilitySelectHtml(d, teams) {
   if (!opts.some(o => o[0] === v)) opts.push([v, v]);
   return '<select data-kb-visibility="' + d.id + '"' + (locked ? " disabled" : "") + '>' +
     opts.map(o => '<option value="' + escAttr(o[0]) + '"' + (o[0] === v ? " selected" : "") + ">" + esc(o[1]) + "</option>").join("") +
-    "</select>";
+    "</select>" + localOnlyToggleHtml("document", d);  // 로컬 모델 전용(2026-11-29)
 }
 
 async function renderKnowledgeBase(content) {

@@ -227,6 +227,39 @@ def _summary(results: list[dict]) -> dict:
             "avg_tcr": round(sum(tcrs) / len(tcrs), 1) if tcrs else None}
 
 
+def latest(conn: sqlite3.Connection, agent_id: int) -> dict:
+    """온보딩 승인 화면용(2026-11-29, AI Agent 2차 Phase C) — 테스트 요청 수와 최근 테스트(상태·시각·요약)."""
+    try:
+        cases = conn.execute("SELECT COUNT(*) FROM agent_test_cases WHERE agent_id = ?", (agent_id,)).fetchone()[0]
+    except sqlite3.OperationalError:
+        return {"cases": 0, "run": None}
+    runs = list_runs(conn, agent_id, limit=1) if cases else []
+    run = runs[0] if runs else None
+    return {"cases": cases, "run": None if run is None else {"status": run["status"], "created_at": run["created_at"],
+                                                               "summary": run["summary"]}}
+
+
+def around(conn: sqlite3.Connection, agent_id: int, at: str, until: str | None) -> dict | None:
+    """변경 시각 전후의 테스트(2026-11-29, AI Agent 2차 Phase B) — 변경 직전 마지막 끝난 테스트와 변경 뒤(다음 변경 전) 첫 끝난 테스트의
+    요약. 테스트 요청이 없으면 None."""
+    try:
+        if not conn.execute("SELECT 1 FROM agent_test_cases WHERE agent_id = ? LIMIT 1", (agent_id,)).fetchone():
+            return None
+        before = conn.execute("SELECT id FROM agent_test_runs WHERE agent_id = ? AND status = 'succeeded' AND created_at < ? "
+                              "ORDER BY id DESC LIMIT 1", (agent_id, at)).fetchone()
+        after = conn.execute("SELECT id, status FROM agent_test_runs WHERE agent_id = ? AND created_at >= ? AND (? IS NULL OR "
+                             "created_at < ?) ORDER BY id LIMIT 1", (agent_id, at, until, until)).fetchone()
+    except sqlite3.OperationalError:
+        return None
+
+    def summary(run_id: int) -> dict:
+        return _summary([_result(x) for x in conn.execute("SELECT * FROM agent_test_results WHERE run_id = ?", (run_id,))])
+
+    return {"before": summary(before["id"]) if before else None,
+            "after": summary(after["id"]) if after and after["status"] == "succeeded" else None,
+            "after_running": bool(after and after["status"] == "running")}
+
+
 def purge_agent(conn: sqlite3.Connection, agent_id: int) -> None:
     d = "DE" "LETE FROM"
     try:

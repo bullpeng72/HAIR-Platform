@@ -165,6 +165,10 @@ def fallback_for(provider: str | None, model: str | None, exc: BaseException) ->
     target = model_options.fallback_model()
     if target is None or target == (provider, model) or _IN_FALLBACK.get() or not is_infra_error(exc):
         return None
+    from hair_platform import data_policy  # 로컬 전용 자료가 들어간 일은 백업으로도 클라우드에 보내지 않는다(2026-11-29)
+
+    if data_policy.is_cloud(target[0]) and data_policy.is_marked():
+        return None
     return target
 
 
@@ -325,7 +329,18 @@ def call_llm(
             return _call_llm_once(target[0], target[1], system, prompt, **kwargs)
 
 
-def _call_llm_once(
+def _call_llm_once(provider: str, model: str, system: str, prompt: str, **kwargs: Any) -> str:
+    """로컬 모델 전용·개인정보(2026-11-29, `data_policy`) — 로컬 전용 자료가 들어간 일이면 클라우드 대신 로컬 모델로, 클라우드로
+    보내는 글은 개인정보를 가린다. 이 호출의 모델을 데이터 판단 문맥으로 둔다."""
+    from hair_platform import data_policy
+
+    provider, model, note = data_policy.enforce(provider, model)
+    with data_policy.model_context(provider), data_policy.count_masked(), llm_usage.policy(note or llm_usage.current_policy()):
+        return _call_llm_raw(provider, model, data_policy.mask_for(provider, system), data_policy.mask_for(provider, prompt),
+                             **kwargs)
+
+
+def _call_llm_raw(
     provider: str,
     model: str,
     system: str,
@@ -480,6 +495,17 @@ def call_llm_with_tools(
 
 
 def _call_with_tools_once(provider: str, model: str, system: str, prompt: str, tools: list,
+                          timeout_seconds: float | None, max_iterations: int, extra: dict[str, Any]) -> str:
+    """도구 루프도 같은 규칙(2026-11-29) — 도구 결과의 개인정보는 `tool_calling.run_tool`이 이 문맥을 보고 가린다."""
+    from hair_platform import data_policy
+
+    provider, model, note = data_policy.enforce(provider, model)
+    with data_policy.model_context(provider), data_policy.count_masked(), llm_usage.policy(note or llm_usage.current_policy()):
+        return _call_with_tools_raw(provider, model, data_policy.mask_for(provider, system),
+                                    data_policy.mask_for(provider, prompt), tools, timeout_seconds, max_iterations, extra)
+
+
+def _call_with_tools_raw(provider: str, model: str, system: str, prompt: str, tools: list,
                           timeout_seconds: float | None, max_iterations: int, extra: dict[str, Any]) -> str:
     # 도구 호출 루프는 스트리밍이 아니다 — 끝날 때까지 경과 시간 표시(2026-11-26, 1-5 — 인사 실측: 도구가 붙은 검토
     # 단계가 34분 동안 진행 표시 없이 "응답 생성 중"에 멈춰 보였다).

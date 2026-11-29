@@ -865,7 +865,8 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
     const tokens = (u.prompt_tokens || 0) + (u.completion_tokens || 0);
     return ' <span class="muted" title="이 시도의 모델 호출 — 입력 ' + (u.prompt_tokens || 0).toLocaleString() + " · 출력 " +
       (u.completion_tokens || 0).toLocaleString() + " 토큰" + (u.untimed ? " (시간 없는 호출 " + u.untimed + "건)" : "") + '">· 모델 ' +
-      u.calls + "회 · " + _fmtTokens(tokens) + " 토큰" + (u.duration_ms ? " · " + _fmtMs(u.duration_ms) : "") + "</span>";
+      u.calls + "회 · " + _fmtTokens(tokens) + " 토큰" + (u.duration_ms ? " · " + _fmtMs(u.duration_ms) : "") +
+      (u.cost != null ? " · 금액 " + _fmtCost(u.cost) : "") + (u.unpriced ? " (단가 미입력 " + u.unpriced + "회 빠짐)" : "") + "</span>";
   };
   const pipelineTimelineHtml = (run) => {
     if (!run) return "";

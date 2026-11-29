@@ -163,7 +163,7 @@ def check_sql(sql: str) -> str:
     return body
 
 
-def _row(conn: sqlite3.Connection, name: str | None) -> sqlite3.Row:
+def _row_unchecked(conn: sqlite3.Connection, name: str | None) -> sqlite3.Row:
     rows = conn.execute("SELECT * FROM data_connections WHERE is_active = 1 ORDER BY name").fetchall()
     if not rows:
         raise ConnectorError("등록된 DB 연결이 없습니다 — admin이 '연동 설정'에서 등록해야 합니다")
@@ -175,6 +175,14 @@ def _row(conn: sqlite3.Connection, name: str | None) -> sqlite3.Row:
         if r["name"] == name:
             return r
     raise ConnectorError(f"'{name}' 연결이 없거나 꺼져 있습니다")
+
+
+
+def _row(conn: sqlite3.Connection, name: str | None) -> sqlite3.Row:
+    """로컬 모델 전용(2026-11-29, `data_policy`) — 지금 모델이 클라우드면 이 자료를 넘기지 않는다."""
+    from hair_platform import data_policy
+
+    return data_policy.require(conn, "database", _row_unchecked(conn, name), ConnectorError)
 
 
 def _open(row) -> Any:

@@ -424,7 +424,10 @@ async function renderPoolRegistry(content) {
         '<button class="small" type="button" id="skill-edit-cancel">취소</button></div>';
       btn.closest("tr").insertAdjacentHTML(
         "afterend",
-        '<tr><td colspan="8"><form id="skill-edit-form" style="padding:0.6rem 0">' + formHtml + "</form></td></tr>"
+        '<tr><td colspan="8"><form id="skill-edit-form" style="padding:0.6rem 0">' + formHtml + "</form>" +
+        // 스킬 변경 기록(2026-11-29, AI Agent 2차 Phase B) — 이 스킬을 가진 Agent들의 결과 전후·되돌리기·테스트 다시 실행.
+        '<details class="agent-changes" data-skill-changes="' + s.id + '"><summary>변경 기록 — 이 스킬을 가진 Agent들의 결과 전후·되돌리기</summary>' +
+        '<div class="agent-changes-body muted">펼치면 불러옵니다.</div></details></td></tr>'
       );
       const tr = btn.closest("tr").nextElementSibling;
       openSkillEditRow = tr;

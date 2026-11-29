@@ -141,8 +141,16 @@ def list_changes(conn: sqlite3.Connection, agent_id: int, limit: int = 30) -> li
             "reverted_by": r["reverted_by"],
             "revertible": r["reverted_by"] is None and r["kind"] != "revert",
             "before": before, "after": after, "verdict": verdict(before, after),
+            # 변경 전후 테스트(2026-11-29, Phase B) — 저장한 테스트 요청이 있으면 직전·직후 테스트 요약.
+            "tests": _tests_around(conn, agent_id, r["created_at"], next_at.get(r["id"])),
         })
     return out
+
+
+def _tests_around(conn: sqlite3.Connection, agent_id: int, at: str, until: datetime | None) -> dict | None:
+    from hair_platform import agent_tests
+
+    return agent_tests.around(conn, agent_id, at, _fmt(until) if until else None)
 
 
 def _current(conn: sqlite3.Connection, agent_id: int) -> dict:
@@ -207,3 +215,147 @@ def purge_agent(conn: sqlite3.Connection, agent_id: int) -> None:
         conn.execute("DE" "LETE FROM agent_changes WHERE agent_id = ?", (agent_id,))
     except sqlite3.OperationalError:
         pass
+
+
+# ------------------------------------------------------------------ 스킬 변경 기록(2026-11-29, AI Agent 2차 분석 Phase B)
+# 스킬의 설명·출력 형식·예시·제약사항·포함 스킬은 그 스킬을 가진 **모든** Agent의 지시문에 들어간다. 예전엔 바꾸면 활동 기록에
+# 이름·설명만 남아, 무엇이 바뀌었는지·그 뒤 결과가 나아졌는지·되돌리기가 없었다. Agent 변경 기록과 같은 방식 — 지표는 그 스킬을
+# 가진 Agent들이 쓴 결과물.
+SKILL_FIELD_LABELS = {"description": "설명", "default_tool_pool_ids": "기본 도구", "show_in_conversation": "대화 노출",
+                      "category": "분류", "output_format": "출력 형식", "examples": "예시", "constraints": "제약사항",
+                      "history_mode": "이전 대화 사용", "use_attachments": "첨부 사용", "includes": "포함 스킬"}
+_SKILL_JSON_FIELDS = ("default_tool_pool_ids", "includes")
+
+SKILL_SCHEMA = """
+CREATE TABLE IF NOT EXISTS skill_changes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    skill_id INTEGER NOT NULL,
+    summary TEXT NOT NULL,
+    before_value TEXT,
+    after_value TEXT,
+    actor_id INTEGER NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    reverted_by INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_skill_changes_skill ON skill_changes(skill_id, id);
+"""
+
+
+def ensure_skill_schema(conn: sqlite3.Connection) -> None:
+    conn.executescript(SKILL_SCHEMA)
+
+
+def _skill_value(key: str, raw):
+    """저장값 → 비교·화면·되돌리기용 값(JSON 열은 목록, 첨부 사용은 참/거짓)."""
+    if key in _SKILL_JSON_FIELDS:
+        try:
+            return json.loads(raw) if raw else []
+        except ValueError:
+            return raw
+    if key in ("use_attachments", "show_in_conversation") and raw is not None:
+        return bool(raw)
+    return raw
+
+
+def record_skill(conn: sqlite3.Connection, actor_id: int, before_row, after_row) -> int | None:
+    """스킬 저장 직후(커밋은 호출자) — 실제로 바뀐 항목만."""
+    keys = [k for k in SKILL_FIELD_LABELS if k in before_row.keys()]
+    before = {k: _skill_value(k, before_row[k]) for k in keys}
+    after = {k: _skill_value(k, after_row[k]) for k in keys}
+    changed = [k for k in keys if before[k] != after[k]]
+    if not changed:
+        return None
+    summary = f"스킬 '{after_row['name']}' — " + ", ".join(SKILL_FIELD_LABELS[k] for k in changed)
+    try:
+        cur = conn.execute(
+            "INSERT INTO skill_changes (skill_id, summary, before_value, after_value, actor_id) VALUES (?, ?, ?, ?, ?)",
+            (after_row["id"], summary, json.dumps({k: before[k] for k in changed}, ensure_ascii=False),
+             json.dumps({k: after[k] for k in changed}, ensure_ascii=False), actor_id))
+    except sqlite3.OperationalError:
+        return None
+    return cur.lastrowid
+
+
+def skill_agent_ids(conn: sqlite3.Connection, skill_name: str) -> list[int]:
+    out = []
+    for r in conn.execute("SELECT id, skill_tags FROM agent_pool"):
+        try:
+            if skill_name in json.loads(r["skill_tags"] or "[]"):
+                out.append(r["id"])
+        except ValueError:
+            continue
+    return out
+
+
+def _skill_window(conn: sqlite3.Connection, agent_ids: list[int], start: str, end: str) -> dict:
+    if not agent_ids:
+        return {"results": 0, "decided": 0, "approval_rate": None, "avg_tcr": None}
+    totals = {"results": 0, "decided": 0, "approved": 0, "tcr_sum": 0.0, "tcr_n": 0}
+    for aid in agent_ids:
+        w = window_summary(conn, aid, start, end)
+        totals["results"] += w["results"]
+        totals["decided"] += w["decided"]
+        if w["approval_rate"] is not None:
+            totals["approved"] += round(w["approval_rate"] * w["decided"])
+        if w["avg_tcr"] is not None:
+            n = w["results"]
+            totals["tcr_sum"] += w["avg_tcr"] * n
+            totals["tcr_n"] += n
+    return {"results": totals["results"], "decided": totals["decided"],
+            "approval_rate": round(totals["approved"] / totals["decided"], 3) if totals["decided"] else None,
+            "avg_tcr": round(totals["tcr_sum"] / totals["tcr_n"], 1) if totals["tcr_n"] else None}
+
+
+def list_skill_changes(conn: sqlite3.Connection, skill_id: int, limit: int = 30) -> list[dict]:
+    try:
+        rows = conn.execute(
+            "SELECT c.*, u.username AS actor_name FROM skill_changes c LEFT JOIN users u ON u.id = c.actor_id "
+            "WHERE c.skill_id = ? ORDER BY c.id DESC LIMIT ?", (skill_id, limit)).fetchall()
+    except sqlite3.OperationalError:
+        return []
+    skill = conn.execute("SELECT name FROM skill_pool WHERE id = ?", (skill_id,)).fetchone()
+    agents = skill_agent_ids(conn, skill["name"]) if skill else []
+    now = _now()
+    ordered = sorted(rows, key=lambda r: r["id"])
+    next_at = {r["id"]: _ts(ordered[i + 1]["created_at"]) for i, r in enumerate(ordered) if i + 1 < len(ordered)}
+    out = []
+    for r in rows:
+        at = _ts(r["created_at"]) or now
+        end = min(next_at.get(r["id"]) or now, at + timedelta(days=EFFECT_WINDOW_DAYS), now)
+        before = _skill_window(conn, agents, _fmt(at - timedelta(days=EFFECT_WINDOW_DAYS)), _fmt(at))
+        after = _skill_window(conn, agents, _fmt(at), _fmt(max(end, at)))
+        is_revert = r["summary"].startswith("되돌리기 — ")
+        out.append({
+            "id": r["id"], "kind": "revert" if is_revert else "skill", "kind_label": "되돌리기" if is_revert else "스킬",
+            "summary": r["summary"], "actor_name": r["actor_name"], "created_at": r["created_at"],
+            "before_value": json.loads(r["before_value"]) if r["before_value"] else None,
+            "after_value": json.loads(r["after_value"]) if r["after_value"] else None,
+            "reverted_by": r["reverted_by"], "revertible": r["reverted_by"] is None and not is_revert,
+            "agents": len(agents), "before": before, "after": after, "verdict": verdict(before, after),
+        })
+    return out
+
+
+def revert_skill(conn: sqlite3.Connection, actor_id: int, change_id: int) -> dict:
+    from hair_platform import pool_registry
+
+    ch = conn.execute("SELECT * FROM skill_changes WHERE id = ?", (change_id,)).fetchone()
+    if ch is None:
+        raise LookupError("change_not_found")
+    if ch["reverted_by"] is not None:
+        raise ValueError("change_already_reverted")
+    if ch["summary"].startswith("되돌리기 — "):
+        raise ValueError("change_not_revertible")
+    row = conn.execute("SELECT * FROM skill_pool WHERE id = ?", (ch["skill_id"],)).fetchone()
+    if row is None:
+        raise ValueError("change_superseded")
+    after = json.loads(ch["after_value"] or "{}")
+    if any(_skill_value(k, row[k]) != v for k, v in after.items()):
+        raise ValueError("change_superseded")
+    pool_registry.update_skill(conn, actor_id, ch["skill_id"], **json.loads(ch["before_value"] or "{}"))
+    new_id = conn.execute("SELECT MAX(id) FROM skill_changes WHERE skill_id = ?", (ch["skill_id"],)).fetchone()[0]
+    if new_id is not None and new_id != change_id:
+        conn.execute("UPDATE skill_changes SET summary = ? WHERE id = ?", ("되돌리기 — " + ch["summary"], new_id))
+        conn.execute("UPDATE skill_changes SET reverted_by = ? WHERE id = ?", (new_id, change_id))
+    conn.commit()
+    return {"reverted": change_id, "revert_change_id": new_id}

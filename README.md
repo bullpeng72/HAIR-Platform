@@ -330,7 +330,7 @@ hair check --db-path hair.db   # + 연동 설정에 등록된 비밀 환경변�
 | 서버 운영(작업 프로세스·시간대) | `HAIR_WORKER_MODE` | `embedded`(기본) 또는 `external` — 아래 "작업 프로세스로 실행 유지" 참고 |
 | | `HAIR_TIMEZONE` | 캘린더 일정을 보여 줄 시간대(IANA 이름, 예: `Asia/Seoul`, 비우면 서버 PC 시간대) |
 | | `HAIR_TLS_CA_FILE` | 사내 인증서(사내 CA·자체 서명) 파일 경로. 메일 수신함(IMAP)·메일 알림(SMTP)은 서버 인증서를 검증한다(2026-11-26부터 — 예전엔 검증하지 않았다). 사내 메일 서버 연결이 "인증서를 확인할 수 없습니다"로 실패할 때만 지정 |
-| 고급 옵션(기본값 권장) | 아래 표의 `HAIR_PIPELINE_ENGINE`~`HAIR_ALLOW_LOCAL_CODE_RUN` 15개 | `hair init`은 "고급 옵션을 설정하시겠습니까?"에 y일 때만 묻는다. `hair check`는 값이 정해진 범위(선택지·0/1·숫자) 밖이면 경고 |
+| 고급 옵션(기본값 권장) | 아래 표의 `HAIR_PIPELINE_ENGINE`~`HAIR_ALLOW_LOCAL_CODE_RUN` 18개 | `hair init`은 "고급 옵션을 설정하시겠습니까?"에 y일 때만 묻는다. `hair check`는 값이 정해진 범위(선택지·0/1·숫자) 밖이면 경고 |
 
 #### 작업 프로세스로 실행 유지 — `HAIR_WORKER_MODE`
 
@@ -377,6 +377,9 @@ hair check --db-path hair.db      # 작업 프로세스가 떠 있는지까지 �
 | `HAIR_OLLAMA_MAX_CONCURRENT` | `1` | Ollama 모델에 한 번에 보내는 호출 수의 기본값. Ollama는 한 모델에 요청을 하나씩 처리하므로 1이면 처리량은 그대로이고, 넘는 호출은 플랫폼에서 기다리며 **대화 응답이 파이프라인·Crew보다 먼저** 다음 자리를 받는다(실측: 긴 생성 3개가 줄 서 있을 때 대화 응답 107~121초 → 39~42초). `OLLAMA_NUM_PARALLEL`을 올린 Ollama면 그 값, `0`이면 상한 없음(예전 동작). 모델별 값은 모델 레지스트리 "동시 실행 상한" |
 | `HAIR_LANGUAGE_QA` | `1`(켬) | `0`이면 한국어 결과물 자동 언어 교정(한자·외국 문자 교정)을 끔 |
 | `HAIR_LEXICON_CHECK` | `1`(켬) | `0`이면 사전에 없는 한국어 낱말 탐지("낱말확인" 배지)를 끔(분석기가 메모리 약 360MB를 씀, `korean` extra 필요) |
+| `HAIR_OTEL_ENDPOINT` | (비움 — 끔) | 실행 추적을 OpenTelemetry 수집기로 보낼 OTLP/HTTP 주소(예: `http://collector:4318/v1/traces` — Grafana Tempo·Jaeger·Honeycomb·Datadog 등). 끝난 파이프라인 실행마다 한 번, 실행 → 단계·시도 → 모델·도구 호출 span(GenAI 속성: 모델·토큰, `hair.*`: 단계·시도·금액·외부 데이터·막힘·로컬 전용 자료)을 보낸다. **요청·결과물 본문은 보내지 않는다.** 켠 직후에는 최근 1일 안에 끝난 실행만. 상태는 `GET /api/admin/otel-status` |
+| `HAIR_OTEL_HEADERS` | (비움) | 수집기 인증 헤더 — `이름=값`을 쉼표로(예: `x-api-key=...`). 비밀값이라 상태 화면에도 보이지 않는다 |
+| `HAIR_CLOUD_PII_MASKING` | `1`(켬) | 클라우드 모델(OpenAI·Anthropic)로 보내는 글 — 요청·시스템 지시·도구 결과·Crew 메시지 — 에서 주민등록번호·카드번호·전화번호·이메일을 `[주민등록번호]`처럼 가림(로컬 Ollama에는 그대로). 가린 개수는 실행 추적에 보인다. 결과물에 실제 연락처가 필요하면 그 Agent를 로컬 모델로 쓰거나 `0`으로 끔. 기밀 자료 자체를 클라우드에 보내지 않으려면 연동 설정·지식 베이스의 "로컬 모델 전용"을 켠다 |
 | `HAIR_NUMERIC_CHECK` | `1`(켬) | `0`이면 결과물 퍼센트 수치가 근거 숫자로 재현되는지 검사("수치근거" 배지)를 끔 |
 | `HAIR_BACKUP_DIR` | (비어 있음 = DB 파일 옆 `backups/`) | 백업 저장 폴더 — `hair backup`·자동 백업·`hair reset-data` 전 백업이 여기에 `.tar.gz`로 쌓인다. 디스크 고장에 대비해 다른 디스크·NAS를 권장 |
 | `HAIR_BACKUP_KEEP` | `7` | `hair serve`가 하루 한 번 뜨는 자동 백업을 최근 몇 개 남길지. `0`이면 자동 백업 끔(수동 `hair backup`은 그대로) |

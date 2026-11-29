@@ -671,6 +671,8 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         보여준다")가 실제로는 어떤 API/화면에도 연결돼 있지 않아 테스트
         말고는 아무도 못 보고 있었다 — `auto_evaluation`으로 여기 얹어서
         `performance_score`(관리자 수동)와 나란히 노출한다."""
+        from hair_platform import agent_tests
+
         rows = conn.execute("SELECT * FROM agent_pool ORDER BY id DESC").fetchall()
         return [
             {
@@ -692,6 +694,8 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                 "auto_evaluation": agent_evaluation.aggregate_agent_score(
                     conn, row["id"]
                 ),
+                # 온보딩 전 테스트(2026-11-29, AI Agent 2차 Phase C) — 승인 버튼 옆에 최근 테스트 결과를 보여 준다.
+                "latest_test": agent_tests.latest(conn, row["id"]) if row["status"] == "pending_onboarding" else None,
                 "status": row["status"],
                 "llm_provider": row["llm_provider"],
                 "llm_model": row["llm_model"],
@@ -843,6 +847,46 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         if conn.execute("SELECT 1 FROM agent_pool WHERE id = ?", (agent_id,)).fetchone() is None:
             raise HTTPException(status_code=404, detail="Agent를 찾을 수 없습니다")
         return agent_changes.list_changes(conn, agent_id)
+
+    @app.get("/api/skill-pool/{skill_id}/changes")
+    def list_skill_changes_endpoint(skill_id: int, user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
+        """스킬 변경 기록(2026-11-29, AI Agent 2차 Phase B) — 변경마다 그 스킬을 가진 Agent들의 전·후 결과물 지표와 판정."""
+        from hair_platform import agent_changes
+
+        if conn.execute("SELECT 1 FROM skill_pool WHERE id = ?", (skill_id,)).fetchone() is None:
+            raise HTTPException(status_code=404, detail="스킬을 찾을 수 없습니다")
+        return agent_changes.list_skill_changes(conn, skill_id)
+
+    @app.post("/api/skill-pool/{skill_id}/rerun-tests", status_code=202)
+    def rerun_skill_agent_tests(skill_id: int, background_tasks: BackgroundTasks,
+                                user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
+        """스킬을 바꾼 뒤 — 그 스킬을 가진 Agent 중 테스트 요청이 있는 Agent의 테스트를 다시 돌린다(비용 발생, 2026-11-29)."""
+        from hair_platform import agent_changes, agent_tests
+
+        skill = conn.execute("SELECT name FROM skill_pool WHERE id = ?", (skill_id,)).fetchone()
+        if skill is None:
+            raise HTTPException(status_code=404, detail="스킬을 찾을 수 없습니다")
+        started, skipped = [], []
+        for agent_id in agent_changes.skill_agent_ids(conn, skill["name"]):
+            try:
+                started.append(agent_tests.start_run(conn, user["id"], agent_id, background_tasks=background_tasks))
+            except (ValueError, LookupError) as exc:
+                skipped.append({"agent_id": agent_id, "reason": str(exc)})
+        return {"started": started, "skipped": skipped}
+
+    @app.post("/api/skill-changes/{change_id}/revert")
+    def revert_skill_change_endpoint(change_id: int, user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
+        from hair_platform import agent_changes
+
+        try:
+            return agent_changes.revert_skill(conn, user["id"], change_id)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail="변경 기록을 찾을 수 없습니다") from exc
+        except ValueError as exc:
+            detail = {"change_superseded": "그 뒤에 같은 항목이 다시 바뀌어 되돌릴 수 없습니다 — 최신 변경부터 되돌리세요",
+                      "change_already_reverted": "이미 되돌린 변경입니다",
+                      "change_not_revertible": "되돌릴 수 없는 변경입니다"}.get(str(exc), str(exc))
+            raise HTTPException(status_code=409, detail=detail) from exc
 
     @app.post("/api/agent-changes/{change_id}/revert")
     def revert_agent_change_endpoint(change_id: int, user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
@@ -1081,6 +1125,26 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                 status_code=409, detail=f"이미 있는 이름입니다: {payload.name}"
             ) from exc
         return {"id": tool_id}
+
+    @app.get("/api/admin/otel-status")
+    def otel_status(user: sqlite3.Row = Depends(require_role(Role.ADMIN))):
+        """실행 추적 내보내기(OpenTelemetry) 상태 — 켜짐 여부·수집기 주소(호스트만)·최근 1일 보낸 수·최근 실패."""
+        from hair_platform import otel_export
+
+        return otel_export.status(conn)
+
+    @app.put("/api/data-sources/{kind}/{source_id}/local-only")
+    def set_data_source_local_only(kind: str, source_id: int, payload: dict = Body(...),
+                                   user: sqlite3.Row = Depends(require_role(Role.ADMIN))):
+        """로컬 모델 전용(2026-11-29, `data_policy`) — document·mailbox·database·calendar. 켜면 클라우드 모델에는 넘기지 않는다."""
+        from hair_platform import data_policy
+
+        try:
+            return data_policy.set_local_only(conn, user["id"], kind, source_id, bool(payload.get("local_only")))
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail="자료를 찾을 수 없습니다") from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="kind는 document·mailbox·database·calendar 중 하나여야 합니다") from exc
 
     @app.put("/api/tool-pool/{tool_id}/approval")
     def set_tool_approval(tool_id: int, payload: dict = Body(...), user: sqlite3.Row = Depends(require_role(Role.ADMIN))):
@@ -1931,6 +1995,11 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         )
         return {"job_ids": list(retry["job_by_agent_id"].values()), "status": "running"}
 
+    def _latest_test(agent_id: int) -> dict:
+        from hair_platform import agent_tests
+
+        return agent_tests.latest(conn, agent_id)
+
     @app.post("/api/agent-pool/{agent_id}/onboard")
     def onboard_agent(
         agent_id: int, user: sqlite3.Row = Depends(require_role(Role.ADMIN))
@@ -1951,7 +2020,8 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             "agent_pool",
             agent_id,
             before={"status": agent["status"]},
-            after={"status": "active"},
+            # 승인할 때의 최근 테스트(2026-11-29, AI Agent 2차 Phase C) — 무엇을 보고 승인했는지 남긴다.
+            after={"status": "active", "latest_test": _latest_test(agent_id)},
         )
         conn.commit()
         return {"id": agent_id, "status": "active"}

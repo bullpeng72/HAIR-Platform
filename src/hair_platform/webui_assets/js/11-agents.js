@@ -256,7 +256,8 @@ document.addEventListener("click", async (ev) => {
 });
 
 // 변경 기록(2026-11-29, Phase D) — 펼칠 때 불러오고, "되돌리기"는 확인 뒤 바꾸기 전 값으로.
-function _agentChangesHtml(rows) {
+function _agentChangesHtml(rows, opts) {
+  opts = opts || {};
   if (!rows.length) return '<p class="muted">아직 기록된 변경이 없습니다(이 기능 이후의 변경부터 남습니다).</p>';
   const fmtVal = (v) => {
     if (!v) return "";
@@ -267,29 +268,58 @@ function _agentChangesHtml(rows) {
   };
   const metric = (m) => m.results + "건" + (m.approval_rate != null ? " · 승인 " + Math.round(m.approval_rate * 100) + "%" : "") +
     (m.avg_tcr != null ? " · TCR " + m.avg_tcr : "");
+  // 변경 전후 테스트(2026-11-29, AI Agent 2차 Phase B) — 저장한 테스트 요청이 있는 Agent만.
+  const pct = (v) => v == null ? "—" : Math.round(v * 100) + "%";
+  const testLine = (t) => !t ? "" : '<div class="muted">테스트: 전 ' + (t.before ? "Gate " + pct(t.before.avg_gate_pass_ratio) : "없음") +
+    " → 후 " + (t.after ? "Gate " + pct(t.after.avg_gate_pass_ratio) + (t.after.errors ? " · 실패 " + t.after.errors : "") : (t.after_running ? "진행 중" : "아직 안 함")) + "</div>";
+  const newest = rows[0];
+  const rerun = opts.rerunHtml && newest && newest.kind !== "revert" && (!newest.tests || !newest.tests.after) ? opts.rerunHtml(newest) : "";
   return '<div class="table-wrap"><table><thead><tr><th>시각</th><th>변경</th><th>전 → 후</th><th>결과</th><th></th></tr></thead><tbody>' +
     rows.map(r => "<tr><td>" + esc(fmtTime(r.created_at)) + '<div class="muted">' + esc(r.actor_name || "") + "</div></td><td>" + esc(r.summary) +
       (r.reverted_by ? ' <span class="muted">(되돌림)</span>' : "") + '</td><td class="muted" style="white-space:normal">' +
       esc(fmtVal(r.before_value)) + " → " + esc(fmtVal(r.after_value)) + "</td><td>" +
       '<span class="' + (r.verdict.level === "ok" ? "gate-ok" : r.verdict.level === "warn" ? "gate-warn" : "muted") + '">' + esc(r.verdict.label) + "</span>" +
-      '<div class="muted">' + esc(r.verdict.note || "") + '</div><div class="muted">전 ' + esc(metric(r.before)) + " / 후 " + esc(metric(r.after)) + "</div></td><td>" +
-      (r.revertible ? '<button class="small" data-revert-agent-change="' + r.id + '">되돌리기</button>' : "") + "</td></tr>").join("") +
-    "</tbody></table></div>";
+      '<div class="muted">' + esc(r.verdict.note || "") + '</div><div class="muted">전 ' + esc(metric(r.before)) + " / 후 " + esc(metric(r.after)) + "</div>" +
+      testLine(r.tests) + "</td><td>" +
+      (r.revertible ? '<button class="small" data-revert-change="' + esc(opts.revertBase || "/api/agent-changes/") + r.id + '/revert">되돌리기</button>' : "") +
+      "</td></tr>").join("") +
+    "</tbody></table></div>" + rerun;
 }
 async function _loadAgentChanges(box) {
   const body = box.querySelector(".agent-changes-body");
   body.textContent = "불러오는 중…";
+  const isSkill = !!box.dataset.skillChanges;
+  const id = isSkill ? box.dataset.skillChanges : box.dataset.agentChanges;
   try {
-    body.innerHTML = _agentChangesHtml(await api("GET", "/api/agent-pool/" + box.dataset.agentChanges + "/changes"));
+    const rows = await api("GET", (isSkill ? "/api/skill-pool/" : "/api/agent-pool/") + id + "/changes");
+    body.innerHTML = _agentChangesHtml(rows, isSkill
+      ? { revertBase: "/api/skill-changes/",
+          rerunHtml: (r) => r.agents ? '<p><button class="small" data-rerun-tests="/api/skill-pool/' + id + '/rerun-tests">이 스킬을 가진 Agent ' + r.agents +
+            "개의 테스트 다시 실행(비용 발생 — 테스트 요청이 있는 Agent만)</button></p>" : "" }
+      : { revertBase: "/api/agent-changes/",
+          rerunHtml: (r) => r.tests ? '<p><button class="small" data-rerun-tests="/api/agent-pool/' + id + '/test-runs">바꾼 설정으로 테스트 다시 실행(비용 발생)</button> ' +
+            '<span class="muted">결과는 위 "테스트" 칸과 이 표에 보입니다.</span></p>' : "" });
     body.classList.remove("muted");
   } catch (e) { body.textContent = "불러오지 못했습니다: " + e.message; }
 }
 document.addEventListener("toggle", (ev) => {
   const d = ev.target;
-  if (d instanceof HTMLDetailsElement && d.dataset.agentChanges && d.open) _loadAgentChanges(d);
+  if (d instanceof HTMLDetailsElement && (d.dataset.agentChanges || d.dataset.skillChanges) && d.open) _loadAgentChanges(d);
 }, true);
 document.addEventListener("click", async (ev) => {
-  const btn = ev.target.closest && ev.target.closest("[data-revert-agent-change]");
+  const btn = ev.target.closest && ev.target.closest("[data-rerun-tests]");
+  if (!btn) return;
+  btn.disabled = true;
+  const msgBox = document.getElementById("agent-settings-msg") ? "agent-settings-msg" : "global-msg";
+  try {
+    const r = await api("POST", btn.dataset.rerunTests);
+    const n = r.started ? r.started.length : 1;
+    showMsg(msgBox, "테스트 " + n + "건을 시작했습니다 — 끝나면 변경 기록에 결과가 보입니다." +
+      (r.skipped && r.skipped.length ? " (테스트 요청이 없거나 진행 중이라 건너뛴 Agent " + r.skipped.length + "개)" : ""), "ok");
+  } catch (e) { btn.disabled = false; showMsg(msgBox, e.message, "error"); }
+});
+document.addEventListener("click", async (ev) => {
+  const btn = ev.target.closest && ev.target.closest("[data-revert-change]");
   if (!btn) return;
   if (btn.dataset.confirming !== "1") {  // 확인 단계(브라우저 confirm 대신 버튼을 한 번 더)
     btn.dataset.confirming = "1";
@@ -299,15 +329,32 @@ document.addEventListener("click", async (ev) => {
   }
   btn.disabled = true;
   try {
-    await api("POST", "/api/agent-changes/" + btn.dataset.revertAgentChange + "/revert");
-    showMsg("agent-settings-msg", "되돌렸습니다 — 설정 화면을 다시 열면 바뀐 값이 보입니다.", "ok");
-    const box = btn.closest("[data-agent-changes]");
+    await api("POST", btn.dataset.revertChange);
+    const msgBox = document.getElementById("agent-settings-msg") ? "agent-settings-msg" : "global-msg";
+    showMsg(msgBox, "되돌렸습니다 — 다시 열면 바뀐 값이 보입니다.", "ok");
+    const box = btn.closest("[data-agent-changes],[data-skill-changes]");
     if (box) _loadAgentChanges(box);
   } catch (e) {
     btn.disabled = false;
-    showMsg("agent-settings-msg", e.message, "error");
+    showMsg(document.getElementById("agent-settings-msg") ? "agent-settings-msg" : "global-msg", e.message, "error");
   }
 });
+
+// 온보딩 전 테스트(2026-11-29, AI Agent 2차 Phase C) — 승인 버튼 옆에 최근 테스트 결과(없으면 해 보라는 안내).
+function _onboardTestHtml(a) {
+  const t = a.latest_test;
+  if (!t) return "";
+  if (!t.cases) return ' <span class="muted" title="⚙ 설정 → 테스트에서 요청을 저장하고 실행하면 승인 전에 결과를 볼 수 있습니다">테스트 요청 없음</span>';
+  if (!t.run) return ' <span class="gate-warn" title="⚙ 설정 → 테스트에서 실행하세요">테스트 안 함</span>';
+  if (t.run.status === "running") return ' <span class="muted">테스트 진행 중</span>';
+  if (t.run.status !== "succeeded") return ' <span class="gate-warn">테스트 ' + esc(t.run.status === "interrupted" ? "중단됨" : "실패") + "</span>";
+  const sm = t.run.summary;
+  const pct = sm.avg_gate_pass_ratio == null ? "—" : Math.round(sm.avg_gate_pass_ratio * 100) + "%";
+  const bad = sm.errors || sm.words_ok < sm.cases || (sm.avg_gate_pass_ratio != null && sm.avg_gate_pass_ratio < 0.5);
+  return ' <span class="' + (bad ? "gate-warn" : "gate-ok") + '" title="' + escAttr("최근 테스트 " + fmtTime(t.run.created_at) + " — 요청 " + sm.cases +
+    "개, 낱말 모두 포함 " + sm.words_ok + "개" + (sm.errors ? ", 실행 실패 " + sm.errors + "개" : "")) + '">테스트 Gate ' + pct +
+    (sm.errors ? " · 실패 " + sm.errors : "") + "</span>";
+}
 
 function openAgentSettings(agentId, title) {
   closeAgentSettings();
@@ -415,7 +462,7 @@ async function renderAgentPool(content) {
       let actions = "";
       let danger = "";
       if (isAdmin) {
-        if (a.status === "pending_onboarding") actions += '<button class="small primary" data-onboard="' + a.id + '">온보딩 승인</button>';
+        if (a.status === "pending_onboarding") actions += '<button class="small primary" data-onboard="' + a.id + '">온보딩 승인</button>' + _onboardTestHtml(a);
         if (a.status === "active") danger += '<button class="small danger" data-deprecate="' + a.id + '">오프보딩(사용 중지)</button> ';
         danger += '<button class="small danger" data-delete-agent="' + a.id + '">완전히 삭제</button>';
       }

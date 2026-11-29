@@ -95,7 +95,14 @@ def can_see(visibility: str | None, rank: int, teams: set[int]) -> bool:
 
 
 def filter_rows(conn: sqlite3.Connection, rows: list, user_id: int | None = None) -> list:
-    """`knowledge_chunks` 행(`source_document_id` 포함) 중 요청한 사람이 볼 수 있는 것만. 문서 없는 청크(Agent 결과물)는 전체 공개."""
+    """`knowledge_chunks` 행(`source_document_id` 포함) 중 요청한 사람이 볼 수 있는 것만. 문서 없는 청크(Agent 결과물)는 전체 공개.
+    지금 모델이 클라우드면 로컬 모델 전용 문서도 뺀다(2026-11-29, `data_policy`)."""
+    from hair_platform import data_policy
+
+    return data_policy.filter_document_rows(conn, _filter_visible(conn, rows, user_id))
+
+
+def _filter_visible(conn: sqlite3.Connection, rows: list, user_id: int | None = None) -> list:
     doc_ids = sorted({r["source_document_id"] for r in rows if r["source_document_id"] is not None})
     if not doc_ids:
         return list(rows)

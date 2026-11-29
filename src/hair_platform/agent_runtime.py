@@ -317,225 +317,232 @@ def execute_agent(
     resolved_provider, resolved_model = llm.resolve_provider_and_model(
         effective_provider, effective_model
     )
-    # 스킬 활용·품질 개선(2026-11-21, `skill_prompting.py`) — 조회 결과와 실제로
-    # 호출 가능한 도구를 먼저 정한 뒤, 그 조건에 맞는 시스템 프롬프트를 만든다(예전엔
-    # 도구가 붙어 있어도 "도구를 호출할 수 없다"는 안내가 항상 들어갔다). 요청과
-    # 관련 있는 스킬을 앞에 두려고 요청 문장도 넘긴다.
-    from hair_platform import progress  # 실행 중 단계 표시(2026-11-23, P0-2)
+    # 로컬 모델 전용(2026-11-29, `data_policy`) — 로컬 전용 자료가 들어간 일이면 클라우드 대신 로컬 모델로(조회 판단도 그 모델 기준).
+    from hair_platform import data_policy
 
-    progress.report("자료 조회 중")
-    augmented_prompt, retrieved_context = augment_with_retrieval(
-        conn, skills, prompt, retrieval_query
-    )
-    callable_tools = tool_calling.resolve_callable_tools(
-        conn, skills, agent_id=agent_id
-    )
-    request_text = retrieval_query or prompt
-    system = llm.system_prompt_for_role(
-        conn,
-        agent["role_name"],
-        skills,
-        request=request_text,
-        callable_tools=callable_tools,
-        has_retrieval=retrieved_context is not None,
-    )
-    # 사용자 요청(2026-10-26, "프레젠테이션 자료 작성자의 최종 결과를
-    # HTML 형태로 생성되도록 개선해줘") — `agent_pool.expected_output`
-    # (`PATCH .../persona`로 admin이 저장한 Agent별 기본 산출물 형식
-    # 지시)은 지금까지 `crew_runtime.py`의 실제 Crew 실행(Task.
-    # expected_output)에서만 반영되고, 이 단발 실행 경로(대화창
-    # `@멘션`·"LLM으로 도와줘"급 호출 포함)에서는 완전히 무시됐다 —
-    # admin이 persona 화면에서 "HTML로 작성" 같은 지시를 저장해도
-    # @멘션으로 부르면 그 지시가 전혀 안 먹혀서 Crew 실행과 결과 형식이
-    # 달라지는 비일관이 있었다. 설정돼 있으면 여기서도 똑같이 반영한다.
-    # 역할/인격(2026-11-21, "직접 호출 경로에서 적용되도록 개선") — 기대
-    # 산출물과 같은 이유로 admin이 직접 적은 목표·배경도 넣는다. 비어 있으면
-    # 넣지 않는다(자동 생성 값은 역할명·스킬로 만든 것이라 위 시스템
-    # 프롬프트에 이미 들어 있다).
-    if agent["goal"]:
-        system = system + f"\n\n목표: {agent['goal']}"
-    if agent["backstory"]:
-        system = system + f"\n\n배경: {agent['backstory']}"
-    if agent["expected_output"]:
-        system = system + f"\n\n기대 산출물 형식: {agent['expected_output']}"
-    if retrieval_sink is not None:
-        retrieval_sink["retrieved_context"] = retrieved_context
-        # 사용자 요청(2026-10-13, "문서 내용에서 얻을 인사이트" → 재현
-        # 가능한 감사로그) — 실제로 LLM에 들어간 전체 프롬프트(시스템+
-        # 증강된 사용자 프롬프트)와 그 시점에 쓴 provider/model을 호출자
-        # (`run_agent_execution_job()`)가 `agent_execution_jobs.
-        # prompt_snapshot`에 영구 저장할 수 있게 같은 side-channel로
-        # 함께 넘긴다 — LLM 호출(실패할 수도 있는 지점) *전에* 채워서,
-        # 실패해도 "무엇을 시도했는지"는 남긴다.
-        retrieval_sink["system_prompt"] = system
-        retrieval_sink["augmented_prompt"] = augmented_prompt
-        retrieval_sink["llm_provider"] = resolved_provider
-        retrieval_sink["llm_model"] = resolved_model
-    # 사용자 보고(2026-10-28, "프레젠테이션 자료 작성자" 실패 — "AI 모델의
-    # 응답 생성이 시간 제한(15분)을 넘겨 중단됐습니다") — `llm.py`의
-    # `_CLOUD_LLM_TIMEOUT_SECONDS`(900초)는 tier와 무관하게 모든 Agent에
-    # 똑같이 적용돼, `reasoning=True`로 튜닝된(agent_optimizer.py의
-    # deep_reasoning tier) Agent — 긴 보고서/발표자료처럼 본래 느린
-    # 작업을 하는 Agent — 도 "표준" Agent와 같은 15분 한도에 걸렸다.
-    # tuning_config에 저장된 reasoning 플래그만 보고 이 호출에만 더 넉넉한
-    # 한도를 준다(크루 실행 경로의 `max_execution_time`과는 별개 — 그쪽은
-    # `crew_runtime.py`가 이미 따로 처리).
-    tuning = json.loads(agent["tuning_config"] or "{}")
-    if tuning.get("reasoning") is True:
-        timeout_seconds = (
-            _DEEP_REASONING_LLM_TIMEOUT_SECONDS_OLLAMA
-            if resolved_provider == "ollama"
-            else _DEEP_REASONING_LLM_TIMEOUT_SECONDS
+    resolved_provider, resolved_model, policy_note = data_policy.enforce(resolved_provider, resolved_model)
+    # 바꾼 사유를 이 실행의 모델 사용 기록에 남긴다(실행 추적에 "로컬 모델로 바꿈"이 보이게).
+    with llm_usage.policy(policy_note):
+        # 스킬 활용·품질 개선(2026-11-21, `skill_prompting.py`) — 조회 결과와 실제로
+        # 호출 가능한 도구를 먼저 정한 뒤, 그 조건에 맞는 시스템 프롬프트를 만든다(예전엔
+        # 도구가 붙어 있어도 "도구를 호출할 수 없다"는 안내가 항상 들어갔다). 요청과
+        # 관련 있는 스킬을 앞에 두려고 요청 문장도 넘긴다.
+        from hair_platform import progress  # 실행 중 단계 표시(2026-11-23, P0-2)
+
+        progress.report("자료 조회 중")
+        with data_policy.model_context(resolved_provider):  # 클라우드 모델이면 로컬 전용 문서는 조회 결과에서 뺀다
+            augmented_prompt, retrieved_context = augment_with_retrieval(
+                conn, skills, prompt, retrieval_query
+            )
+        callable_tools = tool_calling.resolve_callable_tools(
+            conn, skills, agent_id=agent_id
         )
-    else:
-        timeout_seconds = None
-    # 파인튜닝을 직접 호출에도 적용(2026-11-21) — 뜻이 같은 값만 옮긴다:
-    # temperature → 생성 옵션, max_execution_time → 호출 시간 제한,
-    # max_iter → 도구 호출 반복 상한. 나머지(max_rpm·max_retry_limit·
-    # 코드 실행·컨텍스트 자동 축소·max_reasoning_attempts)는 CrewAI 실행 루프
-    # 전용이라 Crew 실행에서만 쓰인다. 값이 없으면 호출 인자를 넘기지 않는다.
-    llm_extra: dict = {}
-    if tuning.get("temperature") is not None:
-        llm_extra["temperature"] = tuning["temperature"]
-    if tuning.get("max_execution_time"):
-        timeout_seconds = float(tuning["max_execution_time"])
-    tool_extra: dict = dict(llm_extra)
-    if tuning.get("max_iter"):
-        tool_extra["max_iterations"] = int(tuning["max_iter"])
-    # Tool 호출 제약 해소(2026-11-18, 개선축 A, 사용자 요청 "...Skill,
-    # tool 사용 제약을 없애고... 엔터프라이즈 환경 적용이 가능한 수준의
-    # 확실한 개선 방안을 도출해줘", 적용 범위 "Ollama 포함 전체 provider
-    # 적용") — 단일 Agent 멘션도 "기본 AI"(`conversations.
-    # run_default_ai_job()`)와 똑같이 CrewAI 루프 없이 provider 네이티브
-    # 함수 호출로 native/custom_python 도구를 실제로 호출할 수 있게
-    # 한다(`agent_id`를 넘겨 `agent_tool_links`로 명시 연결된 도구까지
-    # 포함 — skill 기반 매칭만 보는 "기본 AI"보다 범위가 넓다).
-    tool_calls: list[tuple[str, str]] = []
-    progress.report(f"응답 생성 중 — {resolved_model}")
-    # 추론(생각) 켜고 끄기(2026-11-26, 개선 계획 3-2 실측) — 파인튜닝의 "추론 모드"(tuning_config.reasoning)를 Ollama
-    # `think`로 그대로 전한다. 지정이 없으면 모델 기본값(지금까지와 같음).
-    think = tuning.get("reasoning") if isinstance(tuning.get("reasoning"), bool) else None
-    if callable_tools:
-        with tool_calling.record_calls() as tool_calls, llm.reasoning(think):
-            output = llm.call_llm_with_tools(
-                resolved_provider,
-                resolved_model,
-                system,
-                augmented_prompt,
-                callable_tools,
-                timeout_seconds=timeout_seconds,
-                **tool_extra,
-            )
-        # 차트 생성기 결과를 답에서 빼먹으면 붙인다(`tool_calling.ensure_charts_included()`).
-        output = tool_calling.ensure_charts_included(output, tool_calls)
-    else:
-        # 작성 중 미리보기(2026-11-24, P0-2) — 작업(대화·워크스페이스) 안에서만 스트리밍으로 받는다.
-        sink = progress.partial_sink()
-        # 미리보기가 없으면 `on_partial`을 아예 넘기지 않는다(기존 호출과 같은 모양). `dict` 타입으로 묶어
-        # 넘겨야 타입 검사기가 함수 값을 `temperature`·`max_output_tokens` 자리로 오해하지 않는다.
-        call_extra: dict = dict(llm_extra)
-        if sink:
-            call_extra["on_partial"] = sink
-        with llm.reasoning(think):
-            output = llm.call_llm(
-                resolved_provider,
-                resolved_model,
-                system,
-                augmented_prompt,
-                timeout_seconds=timeout_seconds,
-                **call_extra,
-            )
-    # 중간에 끊긴 것으로 보이면 이어서 완성시킨다(`_looks_truncated()`
-    # 모듈 docstring 참고) — 최대 `_MAX_CONTINUATION_ATTEMPTS`번까지만
-    # 시도해, 같은 이유로 매번 또 끊기는 드문 경우에도 무한히 돌지
-    # 않는다. 이전까지 쓴 내용은 절대 버리지 않고 이어 붙이기만 한다.
-    # 출력 정리(2026-11-24, P0-3 실측) — 단일 Agent 경로는 지금까지 `model_output.clean()`을 거치지
-    # 않아, 로컬 모델이 답을 다 쓴 뒤 본문에 텍스트로 적은 `<tool_call><function=…>` 블록이 그대로
-    # 남았고, 그 때문에 "끊긴 응답"으로 판정돼 이어쓰기까지 돌았다. CrewAI 경로와 같은 정리를 먼저 한다
-    # (정리 결과가 비면 원문 유지 — 결과물을 잃지 않는다).
-    cleaned = model_output.clean(output)
-    if cleaned:
-        output = cleaned
-    for _ in range(_MAX_CONTINUATION_ATTEMPTS):
-        if not _looks_truncated(output):
-            break
-        progress.report("끊긴 응답 이어 쓰는 중")
-        with llm.reasoning(think):
-            continuation = llm.call_llm(
-                resolved_provider,
-                resolved_model,
-                system,
-                "직전 응답이 끝까지 작성되지 못하고 중간에 멈췄습니다. 아래는 "
-                "지금까지 작성된 내용의 마지막 부분입니다 — 처음부터 다시 쓰지 "
-                "말고, 끊긴 지점 바로 다음부터 자연스럽게 이어서 문서를 "
-                "완성하세요(펜스나 닫는 태그가 빠졌다면 그것도 포함해서 "
-                f"마무리하세요):\n\n...(생략)...\n{output[-1500:]}",
-                timeout_seconds=timeout_seconds,
-                **llm_extra,
-            )
-        # 이어쓰기 결과 검사(2026-11-24 실측) — 추론형 로컬 모델이 이어쓰기 대신 "the user asked me
-        # to continue from the cut-off point…" 같은 영어 혼잣말 1만 자를 돌려줘 결과물 끝에 그대로
-        # 붙었다. 정리 후 비었거나, 한국어 본문에 영어 문단이 붙거나, 혼잣말 문단이 많으면 버리고 멈춘다.
-        if not _acceptable_continuation(output, continuation):
-            break
-        output = output + model_output.clean(continuation)
-
-    # 자체 검토(2026-11-21, 파인튜닝 "품질 검토(자체 개선)" 켜짐) — 초안을 요청·스킬
-    # 기준·결과 품질 기준으로 한 번 점검해 고친 최종본으로 바꾼다. 실패하거나 결과가
-    # 이상하면(비었음·크게 짧아짐·끊김) 초안을 그대로 쓴다 — 검토가 응답을 막지 않는다.
-    if tuning.get("self_review") is True and output.strip():
-        progress.report("자체 검토 중")
-        output, review_status = _self_review(
+        request_text = retrieval_query or prompt
+        system = llm.system_prompt_for_role(
             conn,
-            agent,
+            agent["role_name"],
             skills,
-            request_text,
-            output,
-            resolved_provider,
-            resolved_model,
-            timeout_seconds,
-            llm_extra,
-            evidence=_review_evidence(retrieved_context, tool_calls),
+            request=request_text,
+            callable_tools=callable_tools,
+            has_retrieval=retrieved_context is not None,
         )
+        # 사용자 요청(2026-10-26, "프레젠테이션 자료 작성자의 최종 결과를
+        # HTML 형태로 생성되도록 개선해줘") — `agent_pool.expected_output`
+        # (`PATCH .../persona`로 admin이 저장한 Agent별 기본 산출물 형식
+        # 지시)은 지금까지 `crew_runtime.py`의 실제 Crew 실행(Task.
+        # expected_output)에서만 반영되고, 이 단발 실행 경로(대화창
+        # `@멘션`·"LLM으로 도와줘"급 호출 포함)에서는 완전히 무시됐다 —
+        # admin이 persona 화면에서 "HTML로 작성" 같은 지시를 저장해도
+        # @멘션으로 부르면 그 지시가 전혀 안 먹혀서 Crew 실행과 결과 형식이
+        # 달라지는 비일관이 있었다. 설정돼 있으면 여기서도 똑같이 반영한다.
+        # 역할/인격(2026-11-21, "직접 호출 경로에서 적용되도록 개선") — 기대
+        # 산출물과 같은 이유로 admin이 직접 적은 목표·배경도 넣는다. 비어 있으면
+        # 넣지 않는다(자동 생성 값은 역할명·스킬로 만든 것이라 위 시스템
+        # 프롬프트에 이미 들어 있다).
+        if agent["goal"]:
+            system = system + f"\n\n목표: {agent['goal']}"
+        if agent["backstory"]:
+            system = system + f"\n\n배경: {agent['backstory']}"
+        if agent["expected_output"]:
+            system = system + f"\n\n기대 산출물 형식: {agent['expected_output']}"
         if retrieval_sink is not None:
-            retrieval_sink["self_review"] = review_status
+            retrieval_sink["retrieved_context"] = retrieved_context
+            # 사용자 요청(2026-10-13, "문서 내용에서 얻을 인사이트" → 재현
+            # 가능한 감사로그) — 실제로 LLM에 들어간 전체 프롬프트(시스템+
+            # 증강된 사용자 프롬프트)와 그 시점에 쓴 provider/model을 호출자
+            # (`run_agent_execution_job()`)가 `agent_execution_jobs.
+            # prompt_snapshot`에 영구 저장할 수 있게 같은 side-channel로
+            # 함께 넘긴다 — LLM 호출(실패할 수도 있는 지점) *전에* 채워서,
+            # 실패해도 "무엇을 시도했는지"는 남긴다.
+            retrieval_sink["system_prompt"] = system
+            retrieval_sink["augmented_prompt"] = augmented_prompt
+            retrieval_sink["llm_provider"] = resolved_provider
+            retrieval_sink["llm_model"] = resolved_model
+        # 사용자 보고(2026-10-28, "프레젠테이션 자료 작성자" 실패 — "AI 모델의
+        # 응답 생성이 시간 제한(15분)을 넘겨 중단됐습니다") — `llm.py`의
+        # `_CLOUD_LLM_TIMEOUT_SECONDS`(900초)는 tier와 무관하게 모든 Agent에
+        # 똑같이 적용돼, `reasoning=True`로 튜닝된(agent_optimizer.py의
+        # deep_reasoning tier) Agent — 긴 보고서/발표자료처럼 본래 느린
+        # 작업을 하는 Agent — 도 "표준" Agent와 같은 15분 한도에 걸렸다.
+        # tuning_config에 저장된 reasoning 플래그만 보고 이 호출에만 더 넉넉한
+        # 한도를 준다(크루 실행 경로의 `max_execution_time`과는 별개 — 그쪽은
+        # `crew_runtime.py`가 이미 따로 처리).
+        tuning = json.loads(agent["tuning_config"] or "{}")
+        if tuning.get("reasoning") is True:
+            timeout_seconds = (
+                _DEEP_REASONING_LLM_TIMEOUT_SECONDS_OLLAMA
+                if resolved_provider == "ollama"
+                else _DEEP_REASONING_LLM_TIMEOUT_SECONDS
+            )
+        else:
+            timeout_seconds = None
+        # 파인튜닝을 직접 호출에도 적용(2026-11-21) — 뜻이 같은 값만 옮긴다:
+        # temperature → 생성 옵션, max_execution_time → 호출 시간 제한,
+        # max_iter → 도구 호출 반복 상한. 나머지(max_rpm·max_retry_limit·
+        # 코드 실행·컨텍스트 자동 축소·max_reasoning_attempts)는 CrewAI 실행 루프
+        # 전용이라 Crew 실행에서만 쓰인다. 값이 없으면 호출 인자를 넘기지 않는다.
+        llm_extra: dict = {}
+        if tuning.get("temperature") is not None:
+            llm_extra["temperature"] = tuning["temperature"]
+        if tuning.get("max_execution_time"):
+            timeout_seconds = float(tuning["max_execution_time"])
+        tool_extra: dict = dict(llm_extra)
+        if tuning.get("max_iter"):
+            tool_extra["max_iterations"] = int(tuning["max_iter"])
+        # Tool 호출 제약 해소(2026-11-18, 개선축 A, 사용자 요청 "...Skill,
+        # tool 사용 제약을 없애고... 엔터프라이즈 환경 적용이 가능한 수준의
+        # 확실한 개선 방안을 도출해줘", 적용 범위 "Ollama 포함 전체 provider
+        # 적용") — 단일 Agent 멘션도 "기본 AI"(`conversations.
+        # run_default_ai_job()`)와 똑같이 CrewAI 루프 없이 provider 네이티브
+        # 함수 호출로 native/custom_python 도구를 실제로 호출할 수 있게
+        # 한다(`agent_id`를 넘겨 `agent_tool_links`로 명시 연결된 도구까지
+        # 포함 — skill 기반 매칭만 보는 "기본 AI"보다 범위가 넓다).
+        tool_calls: list[tuple[str, str]] = []
+        progress.report(f"응답 생성 중 — {resolved_model}")
+        # 추론(생각) 켜고 끄기(2026-11-26, 개선 계획 3-2 실측) — 파인튜닝의 "추론 모드"(tuning_config.reasoning)를 Ollama
+        # `think`로 그대로 전한다. 지정이 없으면 모델 기본값(지금까지와 같음).
+        think = tuning.get("reasoning") if isinstance(tuning.get("reasoning"), bool) else None
+        if callable_tools:
+            with tool_calling.record_calls() as tool_calls, llm.reasoning(think):
+                output = llm.call_llm_with_tools(
+                    resolved_provider,
+                    resolved_model,
+                    system,
+                    augmented_prompt,
+                    callable_tools,
+                    timeout_seconds=timeout_seconds,
+                    **tool_extra,
+                )
+            # 차트 생성기 결과를 답에서 빼먹으면 붙인다(`tool_calling.ensure_charts_included()`).
+            output = tool_calling.ensure_charts_included(output, tool_calls)
+        else:
+            # 작성 중 미리보기(2026-11-24, P0-2) — 작업(대화·워크스페이스) 안에서만 스트리밍으로 받는다.
+            sink = progress.partial_sink()
+            # 미리보기가 없으면 `on_partial`을 아예 넘기지 않는다(기존 호출과 같은 모양). `dict` 타입으로 묶어
+            # 넘겨야 타입 검사기가 함수 값을 `temperature`·`max_output_tokens` 자리로 오해하지 않는다.
+            call_extra: dict = dict(llm_extra)
+            if sink:
+                call_extra["on_partial"] = sink
+            with llm.reasoning(think):
+                output = llm.call_llm(
+                    resolved_provider,
+                    resolved_model,
+                    system,
+                    augmented_prompt,
+                    timeout_seconds=timeout_seconds,
+                    **call_extra,
+                )
+        # 중간에 끊긴 것으로 보이면 이어서 완성시킨다(`_looks_truncated()`
+        # 모듈 docstring 참고) — 최대 `_MAX_CONTINUATION_ATTEMPTS`번까지만
+        # 시도해, 같은 이유로 매번 또 끊기는 드문 경우에도 무한히 돌지
+        # 않는다. 이전까지 쓴 내용은 절대 버리지 않고 이어 붙이기만 한다.
+        # 출력 정리(2026-11-24, P0-3 실측) — 단일 Agent 경로는 지금까지 `model_output.clean()`을 거치지
+        # 않아, 로컬 모델이 답을 다 쓴 뒤 본문에 텍스트로 적은 `<tool_call><function=…>` 블록이 그대로
+        # 남았고, 그 때문에 "끊긴 응답"으로 판정돼 이어쓰기까지 돌았다. CrewAI 경로와 같은 정리를 먼저 한다
+        # (정리 결과가 비면 원문 유지 — 결과물을 잃지 않는다).
+        cleaned = model_output.clean(output)
+        if cleaned:
+            output = cleaned
+        for _ in range(_MAX_CONTINUATION_ATTEMPTS):
+            if not _looks_truncated(output):
+                break
+            progress.report("끊긴 응답 이어 쓰는 중")
+            with llm.reasoning(think):
+                continuation = llm.call_llm(
+                    resolved_provider,
+                    resolved_model,
+                    system,
+                    "직전 응답이 끝까지 작성되지 못하고 중간에 멈췄습니다. 아래는 "
+                    "지금까지 작성된 내용의 마지막 부분입니다 — 처음부터 다시 쓰지 "
+                    "말고, 끊긴 지점 바로 다음부터 자연스럽게 이어서 문서를 "
+                    "완성하세요(펜스나 닫는 태그가 빠졌다면 그것도 포함해서 "
+                    f"마무리하세요):\n\n...(생략)...\n{output[-1500:]}",
+                    timeout_seconds=timeout_seconds,
+                    **llm_extra,
+                )
+            # 이어쓰기 결과 검사(2026-11-24 실측) — 추론형 로컬 모델이 이어쓰기 대신 "the user asked me
+            # to continue from the cut-off point…" 같은 영어 혼잣말 1만 자를 돌려줘 결과물 끝에 그대로
+            # 붙었다. 정리 후 비었거나, 한국어 본문에 영어 문단이 붙거나, 혼잣말 문단이 많으면 버리고 멈춘다.
+            if not _acceptable_continuation(output, continuation):
+                break
+            output = output + model_output.clean(continuation)
 
-    # 수치 근거 검사(2026-11-23, P0-1 — `numeric_check.py`) — 퍼센트 수치가 요청·조회·도구
-    # 결과의 숫자로 재현되지 않으면 그 문장만 한 번 고친다(맞으면 계산식이 붙을 뿐).
-    from hair_platform import numeric_check
+        # 자체 검토(2026-11-21, 파인튜닝 "품질 검토(자체 개선)" 켜짐) — 초안을 요청·스킬
+        # 기준·결과 품질 기준으로 한 번 점검해 고친 최종본으로 바꾼다. 실패하거나 결과가
+        # 이상하면(비었음·크게 짧아짐·끊김) 초안을 그대로 쓴다 — 검토가 응답을 막지 않는다.
+        if tuning.get("self_review") is True and output.strip():
+            progress.report("자체 검토 중")
+            output, review_status = _self_review(
+                conn,
+                agent,
+                skills,
+                request_text,
+                output,
+                resolved_provider,
+                resolved_model,
+                timeout_seconds,
+                llm_extra,
+                evidence=_review_evidence(retrieved_context, tool_calls),
+            )
+            if retrieval_sink is not None:
+                retrieval_sink["self_review"] = review_status
 
-    numeric_evidence = "\n\n".join(
-        [augmented_prompt] + [result for _name, result in tool_calls]
-    )
-    repaired, numeric_report = numeric_check.repair_output(
-        conn, output, numeric_evidence, resolved_provider, resolved_model, actor_id,
-        "agent_execute",
-    )
-    # `repair_output()`은 입력이 None일 때만 None을 돌려준다 — 여기 `output`은 늘 문자열이라 그대로 유지된다.
-    if repaired is not None:
-        output = repaired
-    if retrieval_sink is not None and numeric_report is not None:
-        retrieval_sink["numeric_check"] = numeric_report
-    if retrieval_sink is not None and tool_calls:
-        # 도구 결과(2026-11-25, P1-7) — 파이프라인 직접 실행(`stage_runner`)이 단계 채점 근거로 쓴다.
-        retrieval_sink["tool_results"] = [result for _name, result in tool_calls]
+        # 수치 근거 검사(2026-11-23, P0-1 — `numeric_check.py`) — 퍼센트 수치가 요청·조회·도구
+        # 결과의 숫자로 재현되지 않으면 그 문장만 한 번 고친다(맞으면 계산식이 붙을 뿐).
+        from hair_platform import numeric_check
 
-    if not allow_inactive:
-        conn.execute(
-            "UPDATE agent_pool SET last_output = ?, llm_provider = ?, llm_model = ? WHERE id = ?",
-            (output, resolved_provider, resolved_model, agent_id),
+        numeric_evidence = "\n\n".join(
+            [augmented_prompt] + [result for _name, result in tool_calls]
         )
-    audit.record(
-        conn,
-        actor_id,
-        "agent_test_executed" if allow_inactive else "agent_executed",
-        "agent_pool",
-        agent_id,
-        before={"prompt": prompt},
-        after={"llm_provider": resolved_provider, "llm_model": resolved_model},
-    )
-    conn.commit()
-    return output
+        repaired, numeric_report = numeric_check.repair_output(
+            conn, output, numeric_evidence, resolved_provider, resolved_model, actor_id,
+            "agent_execute",
+        )
+        # `repair_output()`은 입력이 None일 때만 None을 돌려준다 — 여기 `output`은 늘 문자열이라 그대로 유지된다.
+        if repaired is not None:
+            output = repaired
+        if retrieval_sink is not None and numeric_report is not None:
+            retrieval_sink["numeric_check"] = numeric_report
+        if retrieval_sink is not None and tool_calls:
+            # 도구 결과(2026-11-25, P1-7) — 파이프라인 직접 실행(`stage_runner`)이 단계 채점 근거로 쓴다.
+            retrieval_sink["tool_results"] = [result for _name, result in tool_calls]
+
+        if not allow_inactive:
+            conn.execute(
+                "UPDATE agent_pool SET last_output = ?, llm_provider = ?, llm_model = ? WHERE id = ?",
+                (output, resolved_provider, resolved_model, agent_id),
+            )
+        audit.record(
+            conn,
+            actor_id,
+            "agent_test_executed" if allow_inactive else "agent_executed",
+            "agent_pool",
+            agent_id,
+            before={"prompt": prompt},
+            after={"llm_provider": resolved_provider, "llm_model": resolved_model},
+        )
+        conn.commit()
+        return output
 
 
 def _review_evidence(retrieved_context: str | None, tool_calls: list[tuple[str, str]]) -> str:

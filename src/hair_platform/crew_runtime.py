@@ -60,6 +60,7 @@ from hair_platform import (
     graphquery,
     knowledge_access,
     llm,
+    llm_usage,
     model_options,
     pool_registry,
     teams,
@@ -370,7 +371,9 @@ def _crewai_llm(provider: str, model: str, temperature: float | None = None):
     instance = LLM(model=llm_model, **kwargs)
     if getattr(instance, "is_litellm", False):
         instance = LLM(model=llm_model, **{**kwargs, "_skip_mcp_handler": True})
-    return instance
+    from hair_platform import data_policy  # 클라우드로 보내는 Crew 메시지의 개인정보를 가린다(2026-11-29)
+
+    return data_policy.guard_crew_llm(instance, provider)
 
 
 # 사용자 요청(2026-10-13, "위 1~2까지 반영") — Gate A-G는 산출물이 이미
@@ -672,7 +675,20 @@ def run_crew(conn: sqlite3.Connection, agent_ids: list[int], task_descriptions: 
     options = dict(_RUN_CREW_SIGNATURE.bind(conn, agent_ids, task_descriptions, actor_id, *args, **kwargs).arguments)
     for key in ("conn", "agent_ids", "task_descriptions", "actor_id"):
         options.pop(key, None)
+    # 로컬 모델 전용(2026-11-29, `data_policy`) — 이 일에 로컬 전용 자료가 들어갔으면 Crew 전체를 로컬 모델로, 그리고 Crew 실행
+    # 동안(정적 지식 주입·도구 포함) 이 모델을 데이터 판단 문맥으로 둔다.
+    from hair_platform import data_policy
+
+    resolved = llm.resolve_provider_and_model(options.get("provider"), options.get("model"))
+    enforced_p, enforced_m, policy_note = data_policy.enforce(*resolved)
+    if policy_note:
+        options["provider"], options["model"] = enforced_p, enforced_m
+        if data_policy.is_cloud(options.get("manager_provider")):
+            options["manager_provider"], options["manager_model"] = enforced_p, enforced_m
     provider, model = options.get("provider"), options.get("model")
+    policy_stack = ExitStack()
+    policy_stack.enter_context(data_policy.model_context(enforced_p))
+    policy_stack.enter_context(llm_usage.policy(policy_note))
     started: list[str] = []
     token = _CREW_TOOLS_STARTED.set(started)
     try:
@@ -681,10 +697,11 @@ def run_crew(conn: sqlite3.Connection, agent_ids: list[int], task_descriptions: 
         target = None if started else llm.fallback_for(provider, model, exc)
         if target is None:
             raise
-        with llm.using_fallback(provider, model, exc):
+        with llm.using_fallback(provider, model, exc), data_policy.model_context(target[0]):
             return _run_crew_once(conn, agent_ids, task_descriptions, actor_id, **{**options, "provider": target[0], "model": target[1]})
     finally:
         _CREW_TOOLS_STARTED.reset(token)
+        policy_stack.close()
 
 
 @knowledge_access.viewer_from_actor  # 지식 검색 공개 범위를 요청자 기준으로(2026-11-25, P1-5)

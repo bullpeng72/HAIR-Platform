@@ -709,6 +709,7 @@ def test_pipeline_run_trace_panel_shows_stage_usage_and_calls(login, live_server
         page.wait_for_selector(f"details[data-run-trace='{run}'] table")
         body = page.inner_text(f"details[data-run-trace='{run}'] .run-trace-body")
         assert "1. 조사" in body and "ollama/e2e-model" in body and "E2E웹검색" in body and "외부 데이터" in body
+        assert "금액" in body and "단가 미입력" in body  # 금액 칸(2026-11-29) — 단가가 없는 모델
         page.set_viewport_size({"width": 390, "height": 800})
         assert _overflow(page) <= 1
         assert not page.errors  # type: ignore[attr-defined]
@@ -742,7 +743,7 @@ def test_agent_settings_change_history_and_revert(login, live_server):
         page.wait_for_selector(f"details[data-agent-changes='{agent}'] table")
         body = page.inner_text(f"details[data-agent-changes='{agent}']")
         assert "파인튜닝 — 파인튜닝" in body and "표본 부족" in body and "temperature" in body
-        btn = page.locator(f"details[data-agent-changes='{agent}'] [data-revert-agent-change]")
+        btn = page.locator(f"details[data-agent-changes='{agent}'] [data-revert-change]")
         btn.click()
         assert btn.inner_text() == "정말 되돌리기"
         btn.click()
@@ -820,4 +821,91 @@ def test_approvals_tool_requests_reject(login, live_server):
         assert not page.errors  # type: ignore[attr-defined]
     finally:
         conn.execute("DE" "LETE FROM tool_call_requests WHERE id = ?", (rid,))
+        conn.commit()
+
+
+def test_knowledge_doc_local_only_toggle(login, live_server):
+    """로컬 모델 전용(2026-11-29, AI Agent 2차 Phase A) — admin이 지식 베이스 문서 목록에서 켜고 끈다."""
+    conn = live_server["conn"]
+    admin = _uid(conn, "e2e_admin")
+    doc = conn.execute("INSERT INTO documents (filename, mime_type, uploaded_by, char_count, chunk_count) "
+                       "VALUES ('E2E인사평가.xlsx', 'text/plain', ?, 10, 0)", (admin,)).lastrowid
+    conn.commit()
+    try:
+        page = login("admin")
+        _tab(page, "knowledgebase")
+        box = page.locator(f"[data-local-only='document:{doc}']")
+        box.wait_for()
+        assert not box.is_checked()
+        def saved(value):
+            for _ in range(50):  # 저장(PUT)이 끝날 때까지 — 최대 5초
+                if conn.execute("SELECT local_only FROM documents WHERE id = ?", (doc,)).fetchone()[0] == value:
+                    return True
+                page.wait_for_timeout(100)
+            return False
+
+        box.check()
+        assert saved(1)
+        box.uncheck()
+        assert saved(0)
+        page.set_viewport_size({"width": 390, "height": 800})
+        assert _overflow(page) <= 1
+        assert not page.errors  # type: ignore[attr-defined]
+    finally:
+        conn.execute("DE" "LETE FROM documents WHERE id = ?", (doc,))
+        conn.commit()
+
+
+def test_skill_change_history_in_pool_registry(login, live_server):
+    """스킬 변경 기록(2026-11-29, AI Agent 2차 Phase B) — 스킬 "수정" 칸 아래 변경 기록을 펼쳐 보고 되돌린다."""
+    from hair_platform import pool_registry
+
+    conn = live_server["conn"]
+    admin = _uid(conn, "e2e_admin")
+    pool_registry.create_skill(conn, admin, "E2E보고규칙", "보고서", augmentation_mode="none")
+    sid = conn.execute("SELECT id FROM skill_pool WHERE name = 'E2E보고규칙'").fetchone()[0]
+    pool_registry.update_skill(conn, admin, sid, constraints="숫자는 표로")
+    try:
+        page = login("admin")
+        _tab(page, "poolregistry")
+        page.click("[data-pool-view='skills']")  # 스킬 탭
+        page.click(f"[data-edit-skill='{sid}']")
+        box = f"details[data-skill-changes='{sid}']"
+        page.click(box + " summary")
+        page.wait_for_selector(box + " table")
+        assert "제약사항" in page.inner_text(box) and "숫자는 표로" in page.inner_text(box)
+        btn = page.locator(box + " [data-revert-change]")
+        btn.click()
+        btn.click()
+        page.wait_for_function(f"document.querySelector(\"{box}\").innerText.includes('되돌리기 — ')")
+        assert (conn.execute("SELECT constraints FROM skill_pool WHERE id = ?", (sid,)).fetchone()[0] or "") == ""
+        assert not page.errors  # type: ignore[attr-defined]
+    finally:
+        pool_registry.delete_skill(conn, admin, sid)
+
+
+def test_onboard_button_shows_latest_test(login, live_server):
+    """온보딩 승인 옆 최근 테스트(2026-11-29, AI Agent 2차 Phase C)."""
+    conn = live_server["conn"]
+    admin = _uid(conn, "e2e_admin")
+    agent = conn.execute("INSERT INTO agent_pool (role_name, skill_tags, status) VALUES ('E2E온보딩대기', '[]', 'pending_onboarding')").lastrowid
+    case = conn.execute("INSERT INTO agent_test_cases (agent_id, title, prompt, created_by) VALUES (?, 't', '요청', ?)", (agent, admin)).lastrowid
+    run = conn.execute("INSERT INTO agent_test_runs (agent_id, requested_by, status, finished_at) VALUES (?, ?, 'succeeded', datetime('now'))",
+                       (agent, admin)).lastrowid
+    conn.execute("INSERT INTO agent_test_results (run_id, case_id, case_title, output, gate_scores, tcr, gate_pass_ratio, missing_words) "
+                 "VALUES (?, ?, 't', 'x', '{}', 80, 0.75, '[]')", (run, case))
+    conn.commit()
+    try:
+        page = login("admin")
+        _tab(page, "agentpool")
+        page.wait_for_selector(f"[data-onboard='{agent}']")
+        row = page.locator("tr", has=page.locator(f"[data-onboard='{agent}']"))
+        assert "테스트 Gate 75%" in row.inner_text()
+        assert not page.errors  # type: ignore[attr-defined]
+    finally:
+        d = "DE" "LETE FROM"
+        conn.execute(f"{d} agent_test_results WHERE run_id = ?", (run,))
+        conn.execute(f"{d} agent_test_runs WHERE agent_id = ?", (agent,))
+        conn.execute(f"{d} agent_test_cases WHERE agent_id = ?", (agent,))
+        conn.execute(f"{d} agent_pool WHERE id = ?", (agent,))
         conn.commit()

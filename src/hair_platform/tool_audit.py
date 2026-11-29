@@ -90,7 +90,13 @@ def capture() -> dict:
 
     return {"scope": dict(llm_usage._SCOPE.get()), "stage": dict(_STAGE.get() or {}),
             "job": progress.current_job() or (None, None), "user_id": knowledge_access.current_viewer(),
-            "test": _TEST_MODE.get()}
+            "test": _TEST_MODE.get(), "model": _current_model()}
+
+
+def _current_model() -> str | None:
+    from hair_platform import data_policy  # 지금 모델(로컬 전용 자료 판단, 2026-11-29)
+
+    return data_policy.current_model()
 
 
 def guard(name: str, label: str, arguments: Any, ctx: dict | None = None) -> str | None:

@@ -1462,6 +1462,18 @@ def choose_graph_engine(conn: sqlite3.Connection, template_id: int, requested: b
     return True
 
 
+def enqueue_new_run(conn: sqlite3.Connection, run_id: int, actor_id: int, background_tasks: object = None) -> str:
+    """새로 만든 실행을 기본 엔진으로 돌린다(2026-11-29) — 정기 실행·이벤트 트리거·외부 입력 트리거가 쓴다. 예전엔 이 셋이
+    기본 엔진을 LangGraph로 바꾼 뒤에도 늘 기존 엔진(`pipeline.stage`)으로 돌았다. 반환: 'graph' 또는 'legacy'."""
+    from hair_platform import job_queue
+
+    run = conn.execute("SELECT pipeline_template_id FROM pipeline_runs WHERE id = ?", (run_id,)).fetchone()
+    use_graph = run is not None and choose_graph_engine(conn, run["pipeline_template_id"], None)
+    job_queue.enqueue(conn, "pipeline.graph" if use_graph else "pipeline.stage", run_id, actor_id,
+                      background_tasks=background_tasks)
+    return "graph" if use_graph else "legacy"
+
+
 def needs_human_for_gates(gate_scores: dict) -> bool:
     """Gate 결과 때문에 통과해도 사람 결재가 필요한가 — 두 실행 엔진 공통."""
     return bool(

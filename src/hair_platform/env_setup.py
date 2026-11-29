@@ -133,6 +133,12 @@ ENV_VARS: tuple[EnvVar, ...] = (
     EnvVar("HAIR_LANGUAGE_QA", GROUP_ADVANCED, "0이면 한국어 결과물 자동 언어 교정을 끔(기본 1)", default="1"),
     EnvVar("HAIR_LEXICON_CHECK", GROUP_ADVANCED,
            "0이면 사전에 없는 한국어 낱말 탐지('낱말확인')를 끔(기본 1, 분석기 메모리 약 360MB)", default="1"),
+    EnvVar("HAIR_OTEL_ENDPOINT", GROUP_ADVANCED,
+           "실행 추적을 OpenTelemetry 수집기로 보낼 주소(OTLP/HTTP, 예: http://collector:4318/v1/traces — 비우면 끔)"),
+    EnvVar("HAIR_OTEL_HEADERS", GROUP_ADVANCED, "수집기 인증 헤더(이름=값을 쉼표로, 예: x-api-key=...)", secret=True),
+    EnvVar("HAIR_CLOUD_PII_MASKING", GROUP_ADVANCED,
+           "클라우드 모델(OpenAI·Anthropic)로 보내기 전 주민등록번호·카드번호·전화번호·이메일을 [종류]로 가림(1=켬 기본, 0=끔)",
+           default="1"),
     EnvVar("HAIR_NUMERIC_CHECK", GROUP_ADVANCED,
            "0이면 결과물 퍼센트 수치 근거 검사('수치근거')를 끔(기본 1)", default="1"),
     EnvVar("HAIR_OLLAMA_AGENT_PLANNING", GROUP_ADVANCED,
@@ -304,7 +310,7 @@ def cross_check(values: dict[str, str]) -> list[tuple[str, str]]:
         if _v(key) and _v(key).lower() not in allowed:
             issues.append(("warn", f"{key}={_v(key)!r}는 쓸 수 없는 값입니다 — {'·'.join(allowed)} 중 하나(지금은 기본값 "
                                    f"{allowed[0]}로 동작)"))
-    for key in ("HAIR_EVAL_HTML_REPORT", "HAIR_LANGUAGE_QA", "HAIR_LEXICON_CHECK", "HAIR_NUMERIC_CHECK",
+    for key in ("HAIR_EVAL_HTML_REPORT", "HAIR_LANGUAGE_QA", "HAIR_LEXICON_CHECK", "HAIR_NUMERIC_CHECK", "HAIR_CLOUD_PII_MASKING",
                 "HAIR_OLLAMA_AGENT_PLANNING", "HAIR_ALLOW_LOCAL_CODE_RUN"):
         if _v(key) and _v(key) not in ("0", "1"):
             issues.append(("warn", f"{key}={_v(key)!r} — 0 또는 1로 적으세요"))

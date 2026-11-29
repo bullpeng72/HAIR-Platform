@@ -161,3 +161,24 @@ def test_deleting_agent_purges_tests(client_and_conn):
     for table in ("agent_test_cases", "agent_test_runs"):
         assert conn.execute(f"SELECT COUNT(*) FROM {table} WHERE agent_id = ?", (agent,)).fetchone()[0] == 0  # noqa: S608
     assert conn.execute("SELECT COUNT(*) FROM agent_test_results").fetchone()[0] == 0
+
+
+def test_onboarding_shows_and_records_latest_test(client_and_conn):
+    """온보딩 승인 화면(2026-11-29, AI Agent 2차 Phase C) — 승인 대기 Agent의 최근 테스트, 승인 기록에도 남는다."""
+    client, conn = client_and_conn
+    admin, agent = _setup(conn)
+    client.post("/login", json={"username": "admin1", "password": "adminpass"})
+    listed = {a["id"]: a for a in client.get("/api/agent-pool").json()}
+    assert listed[agent]["latest_test"] == {"cases": 2, "run": None}
+    with patch("hair_platform.llm.call_llm", return_value="3분기와 전 분기"), \
+         patch("hair_platform.agent_evaluation.run_and_score", side_effect=_score(3, 70.0)):
+        _start(conn, admin, agent)
+    latest = {a["id"]: a for a in client.get("/api/agent-pool").json()}[agent]["latest_test"]
+    assert latest["run"]["status"] == "succeeded" and latest["run"]["summary"]["avg_gate_pass_ratio"] == 0.75
+    assert client.post(f"/api/agent-pool/{agent}/onboard").status_code == 200
+    import json as _json
+
+    after = _json.loads(conn.execute("SELECT after_value FROM audit_log WHERE action = 'agent_onboarded' AND subject_id = ? "
+                                     "ORDER BY id DESC LIMIT 1", (agent,)).fetchone()[0])
+    assert after["latest_test"]["run"]["summary"]["cases"] == 2
+    assert {a["id"]: a for a in client.get("/api/agent-pool").json()}[agent]["latest_test"] is None  # 승인된 뒤에는 없음

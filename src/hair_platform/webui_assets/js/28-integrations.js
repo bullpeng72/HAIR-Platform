@@ -32,14 +32,14 @@ async function renderIntegrations(content) {
   const visLabel = v => ({ all: "모든 사람", manager: "manager 이상", admin: "admin만" })[v] || (String(v).startsWith("team:") ? "팀 #" + String(v).slice(5) : v);
   const mbRows = (mailBoxes || []).map(b =>
     "<tr><td>" + esc(b.name) + "</td><td>" + esc(b.username) + '<br><span class="muted">' + esc(b.host) + ":" + b.port + " · " + esc(b.folder) + "</span></td><td>" +
-    esc(visLabel(b.visibility)) + "</td><td>" + (b.password_set ? "✓ " : "⚠ 비어 있음 ") + "<code>" + esc(b.password_env) + "</code></td><td>" +
+    esc(visLabel(b.visibility)) + localOnlyToggleHtml("mailbox", b) + "</td><td>" + (b.password_set ? "✓ " : "⚠ 비어 있음 ") + "<code>" + esc(b.password_env) + "</code></td><td>" +
     (b.is_active ? "켜짐" : "꺼짐") + "</td><td>" + lastCheck("mail_inboxes", b.id) + "</td><td>" +
     '<button class="small" data-test-mb="' + b.id + '">연결 확인</button> ' +
     '<button class="small" data-toggle-mb="' + b.id + '" data-active="' + (b.is_active ? "0" : "1") + '">' + (b.is_active ? "끄기" : "켜기") + "</button></td></tr>"
   ).join("");
   const dcRows = (dataConns || []).map(d =>
     "<tr><td>" + esc(d.name) + "</td><td>" + esc(d.kind) + "</td><td><code>" + esc(d.target) + "</code>" +
-    (d.username ? " · " + esc(d.username) : "") + "</td><td>" + esc(String(d.row_limit)) + "행</td><td>" +
+    (d.username ? " · " + esc(d.username) : "") + localOnlyToggleHtml("database", d) + "</td><td>" + esc(String(d.row_limit)) + "행</td><td>" +
     (d.password_env ? (d.password_set ? "✓ " : "⚠ 비어 있음 ") + "<code>" + esc(d.password_env) + "</code>" : "-") + "</td><td>" +
     (d.is_active ? "켜짐" : "꺼짐") + "</td><td>" + lastCheck("data_connections", d.id) + "</td><td>" +
     '<button class="small" data-test-dc="' + d.id + '">연결 확인</button> ' +
@@ -47,7 +47,7 @@ async function renderIntegrations(content) {
   ).join("");
   const cfRows = (calFeeds || []).map(f =>
     "<tr><td>" + esc(f.name) + "</td><td>" + (f.source_kind === "url" ? "iCal 주소(환경변수)" : "ICS 파일") + "<br><code>" + esc(f.source) + "</code> " +
-    (f.source_ready ? "✓" : "⚠ 비어 있음") + "</td><td>" + esc(visLabel(f.visibility)) + "</td><td>" + (f.is_active ? "켜짐" : "꺼짐") + "</td><td>" + lastCheck("calendar_feeds", f.id) + "</td><td>" +
+    (f.source_ready ? "✓" : "⚠ 비어 있음") + "</td><td>" + esc(visLabel(f.visibility)) + localOnlyToggleHtml("calendar", f) + "</td><td>" + (f.is_active ? "켜짐" : "꺼짐") + "</td><td>" + lastCheck("calendar_feeds", f.id) + "</td><td>" +
     '<button class="small" data-test-cf="' + f.id + '">연결 확인</button> ' +
     '<button class="small" data-toggle-cf="' + f.id + '" data-active="' + (f.is_active ? "0" : "1") + '">' + (f.is_active ? "끄기" : "켜기") + "</button></td></tr>"
   ).join("");

@@ -142,8 +142,10 @@ def create_app(db_path: str | None = None) -> FastAPI:
     job_queue.configure_runtime(conn)
     # 자동화 루프(정기 실행·외부 알림, 2026-11-23 — `automation.py`) — `hair serve`(HAIR_AUTOMATION=1)
     # 에서만 띄운다. 프로세스당 한 번.
-    from hair_platform import automation
+    from hair_platform import automation, otel_export
 
+    # 실행 추적 내보내기(2026-11-29, AI Agent 2차 Phase D) — `HAIR_OTEL_ENDPOINT`가 있을 때만(자동화 루프와 별개).
+    otel_export.start_exporter(conn)
     if automation.start_loop(conn):
         # `hair serve`일 때만(자동화 루프와 같은 조건) — 낱말확인 분석기·어휘를 미리 만든다(2026-11-25).
         from hair_platform import korean_lexicon

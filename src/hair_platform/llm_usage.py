@@ -41,6 +41,23 @@ _TRACE_KEYS = ("stage_id", "stage_attempt", "duration_ms")
 _FALLBACK_NOTE: contextvars.ContextVar[str | None] = contextvars.ContextVar("llm_usage_fallback", default=None)
 
 
+_POLICY_NOTE: contextvars.ContextVar[str | None] = contextvars.ContextVar("llm_usage_policy", default=None)
+
+
+def current_policy() -> str | None:
+    return _POLICY_NOTE.get()
+
+
+@contextlib.contextmanager
+def policy(note: str | None):
+    """로컬 전용 자료 때문에 모델을 바꾼 호출(2026-11-29, `data_policy.enforce`) — 기록에 사유를 남긴다."""
+    token = _POLICY_NOTE.set(note[:300] if note else None)
+    try:
+        yield
+    finally:
+        _POLICY_NOTE.reset(token)
+
+
 @contextlib.contextmanager
 def fallback(note: str):
     token = _FALLBACK_NOTE.set(note[:300])
@@ -130,6 +147,12 @@ def current_pipeline_run_id() -> int | None:
     return _SCOPE.get().get("pipeline_run_id")
 
 
+def _masked() -> int | None:
+    from hair_platform import data_policy
+
+    return data_policy.masked_so_far()
+
+
 def elapsed_ms(started: float | None) -> int | None:
     import time
 
@@ -167,10 +190,14 @@ def record(provider: str, model: str, prompt_tokens: Any, completion_tokens: Any
                   # 단계·시도·걸린 시간(2026-11-29, 실행 추적 — 어느 단계·시도가 시간과 토큰을 썼나)
                   "stage_id": st.get("stage_id"), "stage_attempt": st.get("attempt"), "duration_ms": duration_ms,
                   # 백업 모델로 다시 부른 호출이면 원래 모델과 실패 이유(2026-11-29, Phase C)
-                  "fallback_from": note}
+                  "fallback_from": note,
+                  # 로컬 전용 자료로 모델을 바꾼 사유·클라우드로 보내기 전에 가린 개인정보 수(2026-11-29, `data_policy`)
+                  "policy_note": _POLICY_NOTE.get(), "masked": _masked()}
         with _LOCK:
             # 예전 스키마(마이그레이션 전 — 추적 열·user_id 열이 없음)면 있는 열만 쓴다.
-            for drop in ((), ("fallback_from",), ("fallback_from", *_TRACE_KEYS), ("fallback_from", *_TRACE_KEYS, "user_id")):
+            policy_cols = ("policy_note", "masked")
+            for drop in ((), policy_cols, (*policy_cols, "fallback_from"), (*policy_cols, "fallback_from", *_TRACE_KEYS),
+                         (*policy_cols, "fallback_from", *_TRACE_KEYS, "user_id")):
                 cols = [k for k in values if k not in drop]
                 try:
                     conn.execute(f"INSERT INTO llm_usage ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})",  # noqa: S608 — 열 이름은 내부 고정
@@ -323,6 +350,10 @@ def ensure_scope_columns(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE INDEX IF NOT EXISTS idx_llm_usage_task_id ON llm_usage(task_id)")
     if "fallback_from" not in existing:
         conn.execute("ALTER TABLE llm_usage ADD COLUMN fallback_from TEXT")
+    if "policy_note" not in existing:
+        conn.execute("ALTER TABLE llm_usage ADD COLUMN policy_note TEXT")
+    if "masked" not in existing:
+        conn.execute("ALTER TABLE llm_usage ADD COLUMN masked INTEGER")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_llm_usage_run ON llm_usage(pipeline_run_id, stage_id, stage_attempt)")
 
 
@@ -410,17 +441,22 @@ TRACE_LIMIT = 500
 def usage_by_stage_attempt(conn: sqlite3.Connection, run_id: int) -> dict[tuple[int, int], dict]:
     """(단계, 시도)별 모델 호출 수·토큰·시간 합계 — 진행 카드가 단계 줄마다 보여 준다(한 번의 묶음 조회)."""
     try:
+        # 금액(2026-11-29, AI Agent 2차 Phase C) — 모델 레지스트리 단가가 있는 호출만 더하고, 없는 호출 수를 따로 센다.
         rows = conn.execute(
-            "SELECT stage_id, stage_attempt, COUNT(*) AS calls, SUM(prompt_tokens) AS prompt_tokens, "
-            "SUM(completion_tokens) AS completion_tokens, SUM(duration_ms) AS duration_ms, "
-            "SUM(CASE WHEN duration_ms IS NULL THEN 1 ELSE 0 END) AS untimed "
-            "FROM llm_usage WHERE pipeline_run_id = ? AND stage_id IS NOT NULL GROUP BY stage_id, stage_attempt",
+            "SELECT u.stage_id, u.stage_attempt, COUNT(*) AS calls, SUM(u.prompt_tokens) AS prompt_tokens, "
+            "SUM(u.completion_tokens) AS completion_tokens, SUM(u.duration_ms) AS duration_ms, "
+            "SUM(CASE WHEN u.duration_ms IS NULL THEN 1 ELSE 0 END) AS untimed, "
+            "SUM(CASE WHEN m.price_input_per_1m IS NOT NULL AND m.price_output_per_1m IS NOT NULL THEN "
+            "u.prompt_tokens / 1000000.0 * m.price_input_per_1m + u.completion_tokens / 1000000.0 * m.price_output_per_1m END) AS cost, "
+            "SUM(CASE WHEN m.price_input_per_1m IS NULL OR m.price_output_per_1m IS NULL THEN 1 ELSE 0 END) AS unpriced "
+            "FROM llm_usage u LEFT JOIN model_registry m ON m.provider = u.provider AND m.name = u.model "
+            "WHERE u.pipeline_run_id = ? AND u.stage_id IS NOT NULL GROUP BY u.stage_id, u.stage_attempt",
             (run_id,),
         ).fetchall()
     except sqlite3.OperationalError:  # 추적 열이 생기기 전
         return {}
     return {(r["stage_id"], r["stage_attempt"]): {k: r[k] for k in ("calls", "prompt_tokens", "completion_tokens",
-                                                                    "duration_ms", "untimed")} for r in rows}
+                                                                    "duration_ms", "untimed", "cost", "unpriced")} for r in rows}
 
 
 def run_trace(conn: sqlite3.Connection, run_id: int) -> dict:
@@ -429,14 +465,25 @@ def run_trace(conn: sqlite3.Connection, run_id: int) -> dict:
         "SELECT ps.id, ps.seq_order, ps.name FROM pipeline_stages ps JOIN pipeline_runs pr "
         "ON pr.pipeline_template_id = ps.pipeline_template_id WHERE pr.id = ?", (run_id,))}
     events: list[dict] = []
+    # 금액(2026-11-29, Phase C) — 모델 레지스트리 단가(100만 토큰당). 단가가 없는 모델은 금액 없이 토큰만.
+    try:
+        prices = {(r[0], r[1]): (r[2], r[3]) for r in conn.execute(
+            "SELECT provider, name, price_input_per_1m, price_output_per_1m FROM model_registry "
+            "WHERE price_input_per_1m IS NOT NULL AND price_output_per_1m IS NOT NULL")}
+    except sqlite3.OperationalError:
+        prices = {}
     try:
         for r in conn.execute(
             "SELECT * FROM llm_usage WHERE pipeline_run_id = ? ORDER BY id LIMIT ?", (run_id, TRACE_LIMIT + 1)):
+            price = prices.get((r["provider"], r["model"]))
             events.append({"kind": "model", "created_at": r["created_at"], "label": r["provider"] + "/" + r["model"],
                            "stage_id": r["stage_id"], "attempt": r["stage_attempt"], "duration_ms": r["duration_ms"],
                            "prompt_tokens": r["prompt_tokens"], "completion_tokens": r["completion_tokens"],
                            "via": "CrewAI" if r["source"] == "crewai" else "직접 호출",
                            "fallback_from": r["fallback_from"] if "fallback_from" in r.keys() else None,
+                           "policy_note": r["policy_note"] if "policy_note" in r.keys() else None,
+                           "masked": r["masked"] if "masked" in r.keys() else None,
+                           "cost": (r["prompt_tokens"] / 1e6 * price[0] + r["completion_tokens"] / 1e6 * price[1]) if price else None,
                            "_order": (r["created_at"], 0, r["id"])})
     except sqlite3.OperationalError:
         pass
@@ -452,6 +499,12 @@ def run_trace(conn: sqlite3.Connection, run_id: int) -> dict:
         seq = stages.get(e["stage_id"], (10**9,))[0]
         return (created, seq, e["attempt"] or 0, kind, row_id)
 
+    from hair_platform import data_policy  # 로컬 전용 자료(2026-11-29)
+
+    for m in data_policy.run_marks(conn, run_id):
+        events.append({"kind": "data", "created_at": m["created_at"], "label": m["source"], "stage_id": m["stage_id"],
+                       "attempt": m["stage_attempt"], "duration_ms": None, "local_only": m["kind"],
+                       "model_provider": m["model_provider"], "_order": (m["created_at"], 2, m["id"])})
     events.sort(key=_key)
     truncated = len(events) > TRACE_LIMIT
     events = events[:TRACE_LIMIT]
@@ -459,11 +512,16 @@ def run_trace(conn: sqlite3.Connection, run_id: int) -> dict:
         seq_name = stages.get(e["stage_id"])
         e["stage"] = f"{seq_name[0]}. {seq_name[1]}" if seq_name else None
     models = [e for e in events if e["kind"] == "model"]
-    total = {"model_calls": len(models), "tool_calls": len(events) - len(models),
+    total = {"model_calls": len(models), "tool_calls": sum(1 for e in events if e["kind"] == "tool"),
              "prompt_tokens": sum(e["prompt_tokens"] or 0 for e in models),
              "completion_tokens": sum(e["completion_tokens"] or 0 for e in models),
              "model_ms": sum(e["duration_ms"] or 0 for e in models),
              "tool_ms": sum(e["duration_ms"] or 0 for e in events if e["kind"] == "tool"),
              "outside_stage_calls": sum(1 for e in models if e["stage_id"] is None),
-             "fallback_calls": sum(1 for e in models if e.get("fallback_from"))}
+             "fallback_calls": sum(1 for e in models if e.get("fallback_from")),
+             "masked": sum(e.get("masked") or 0 for e in models),
+             "cost": round(sum(e["cost"] for e in models if e.get("cost") is not None), 6),
+             "unpriced_calls": sum(1 for e in models if e.get("cost") is None),
+             "local_only_withheld": sum(1 for e in events if e.get("local_only") == "withheld"),
+             "local_model_switches": sum(1 for e in models if e.get("policy_note"))}
     return {"events": events, "total": total, "truncated": truncated}

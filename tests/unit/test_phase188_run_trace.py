@@ -54,7 +54,8 @@ def test_model_calls_carry_stage_attempt_and_duration(client_and_conn, engine):
 
     run = pr.list_pipeline_runs_for_task(conn, task)[0]
     usage = [sr["usage"] for sr in run["stage_results"]]
-    assert usage == [{"calls": 1, "prompt_tokens": 1200, "completion_tokens": 300, "duration_ms": 1500, "untimed": 0}] * 2
+    assert usage == [{"calls": 1, "prompt_tokens": 1200, "completion_tokens": 300, "duration_ms": 1500, "untimed": 0,
+                      "cost": None, "unpriced": 1}] * 2  # 단가 미입력 모델 — 금액 없이
 
 
 def test_trace_endpoint_orders_events_and_checks_access(client_and_conn):
@@ -74,7 +75,8 @@ def test_trace_endpoint_orders_events_and_checks_access(client_and_conn):
     kinds = [(e["kind"], e["stage"]) for e in body["events"]]
     assert kinds == [("model", "1. 조사"), ("tool", "1. 조사"), ("model", "2. 정리"), ("tool", "2. 정리"), ("model", None)]
     assert body["total"] == {"model_calls": 3, "tool_calls": 2, "prompt_tokens": 2410, "completion_tokens": 605,
-                             "model_ms": 3200, "tool_ms": 80, "outside_stage_calls": 1, "fallback_calls": 0}
+                             "model_ms": 3200, "tool_ms": 80, "outside_stage_calls": 1, "fallback_calls": 0,
+                             "masked": 0, "local_only_withheld": 0, "local_model_switches": 0, "cost": 0, "unpriced_calls": 3}
     assert body["truncated"] is False and body["events"][0]["via"] == "CrewAI"
 
 
@@ -114,3 +116,16 @@ def test_inline_js_has_trace_panel_and_no_html_comment_opener():
     js = Path(__file__).resolve().parents[2] / "src/hair_platform/webui_assets/js"
     core = (js / "00-core.js").read_text()
     assert "data-run-trace" in (js / "05-mywork.js").read_text() and "/trace\"" in core
+
+
+def test_cost_uses_registry_prices(client_and_conn):
+    """금액(2026-11-29, AI Agent 2차 Phase C) — 모델 레지스트리 단가(100만 토큰당)가 있는 모델만 더한다."""
+    _, conn = client_and_conn
+    conn.execute("INSERT INTO model_registry (provider, name, price_input_per_1m, price_output_per_1m) VALUES ('openai', 'priced', 2.0, 8.0)")
+    conn.commit()
+    with llm_usage.scope(pipeline_run_id=8801):
+        llm_usage.record("openai", "priced", 500_000, 100_000, duration_ms=10)   # 1.0 + 0.8 = 1.8
+        llm_usage.record("ollama", "free-local", 1000, 1000, duration_ms=10)  # 단가 없음
+    t = llm_usage.run_trace(conn, 8801)
+    assert t["total"]["cost"] == 1.8 and t["total"]["unpriced_calls"] == 1
+    assert [e["cost"] for e in t["events"]] == [1.8, None]

@@ -606,6 +606,7 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
     from hair_platform import agent_changes  # Agent 설정 변경 기록·되돌리기(2026-11-29, Phase D)
 
     agent_changes.ensure_schema(conn)
+    agent_changes.ensure_skill_schema(conn)  # 스킬 변경 기록(2026-11-29, AI Agent 2차 Phase B)
     from hair_platform import agent_tests  # Agent 테스트 요청·실행(2026-11-29, Phase D)
 
     agent_tests.ensure_schema(conn)
@@ -618,6 +619,13 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
     from hair_platform import calendar_feeds  # 캘린더 읽기(2026-11-26, P1-9 3단계)
 
     calendar_feeds.ensure_schema(conn)
+    # 로컬 모델 전용 자료(2026-11-29, AI Agent 2차 Phase A) — 문서·메일함·DB 연결·캘린더 표가 모두 생긴 뒤에.
+    from hair_platform import data_policy
+
+    data_policy.ensure_schema(conn)
+    from hair_platform import otel_export  # 실행 추적 내보내기 기록(2026-11-29, AI Agent 2차 Phase D)
+
+    otel_export.ensure_schema(conn)
     from hair_platform import job_queue  # 백그라운드 작업 큐·작업 프로세스(2026-11-26, P1-6 2단계)
 
     job_queue.ensure_schema(conn)

@@ -1315,22 +1315,57 @@ function _fmtMs(ms) {
   const s = ms / 1000;
   return s < 60 ? s.toFixed(1) + "초" : Math.floor(s / 60) + "분 " + Math.round(s % 60) + "초";
 }
+// 금액(2026-11-29, AI Agent 2차 Phase C) — 모델 레지스트리 단가(100만 토큰당) 기준, 단가 화면과 같은 표기.
+function _fmtCost(v) {
+  if (v == null) return "";
+  return v.toLocaleString(undefined, { maximumFractionDigits: v < 0.01 ? 6 : 4 });
+}
 function _runTraceHtml(t) {
   const tot = t.total;
   const head = '<p>모델 ' + tot.model_calls + "회 · " + _fmtTokens(tot.prompt_tokens + tot.completion_tokens) + " 토큰 · 모델 시간 " +
     (_fmtMs(tot.model_ms) || "0ms") + " · 도구 " + tot.tool_calls + "회(" + (_fmtMs(tot.tool_ms) || "0ms") + ")" +
     (tot.outside_stage_calls ? " · 단계 밖 모델 호출 " + tot.outside_stage_calls + "회(계획 검토·결재 도우미 등)" : "") +
-    (tot.fallback_calls ? ' · <span class="gate-warn">백업 모델로 다시 부른 호출 ' + tot.fallback_calls + "회</span>" : "") + "</p>";
+    (tot.fallback_calls ? ' · <span class="gate-warn">백업 모델로 다시 부른 호출 ' + tot.fallback_calls + "회</span>" : "") +
+    (tot.local_only_withheld ? ' · <span class="gate-warn">클라우드 모델에 넘기지 않은 로컬 전용 자료 ' + tot.local_only_withheld + "건</span>" : "") +
+    (tot.local_model_switches ? " · 로컬 전용 자료라 로컬 모델로 바꾼 호출 " + tot.local_model_switches + "회" : "") +
+    (tot.masked ? " · 클라우드로 보내기 전 가린 개인정보 " + tot.masked + "건" : "") +
+    (tot.model_calls ? " · 금액 " + (tot.cost ? _fmtCost(tot.cost) : "0") + (tot.unpriced_calls ? ' <span class="muted">(단가 미입력 모델 호출 ' + tot.unpriced_calls + "회는 빠짐)</span>" : "") : "") + "</p>";
   if (!t.events.length) return head + '<p class="muted">기록된 호출이 없습니다(이 기능 이전의 실행이거나 아직 시작 전).</p>';
   const rows = t.events.map(e => "<tr><td>" + esc(fmtTime(e.created_at)) + "</td><td>" + esc(e.stage ? e.stage + (e.attempt > 1 ? " (시도 " + e.attempt + ")" : "") : "단계 밖") +
-    "</td><td>" + (e.kind === "model" ? "🧠 " + esc(e.label) + ' <span class="muted">' + esc(e.via) + "</span>" +
+    "</td><td>" + (e.kind === "data" ? "🔒 " + esc(e.label) + (e.local_only === "withheld"
+        ? ' <span class="gate-warn">클라우드 모델(' + esc(e.model_provider || "") + ")이라 넘기지 않음</span>"
+        : ' <span class="muted">로컬 모델에 넘김 — 이 일은 이제 로컬 전용</span>') :
+      e.kind === "model" ? "🧠 " + esc(e.label) + ' <span class="muted">' + esc(e.via) + "</span>" +
+      (e.policy_note ? ' <span class="muted" title="' + escAttr(e.policy_note) + '">🔒 로컬 전용 — 로컬 모델로 바꿈</span>' : "") +
+      (e.masked ? ' <span class="muted">개인정보 ' + e.masked + "건 가림</span>" : "") +
       (e.fallback_from ? ' <span class="gate-warn" title="' + escAttr("원래 모델이 실패해 백업 모델로 다시 불렀습니다: " + e.fallback_from) + '">↪ 백업 모델(원래 ' + esc(e.fallback_from.split(" — ")[0]) + ")</span>" : "") :
       "🔧 " + esc(e.label) + (e.ok ? "" : ' <span class="gate-warn">실패</span>') + (e.external ? ' <span class="muted">외부 데이터</span>' : "") +
       (e.blocked ? ' <span class="gate-warn">막힘</span>' : "")) +
-    "</td><td>" + (e.kind === "model" ? _fmtTokens((e.prompt_tokens || 0) + (e.completion_tokens || 0)) : "") + "</td><td>" + esc(_fmtMs(e.duration_ms) || "—") + "</td></tr>").join("");
-  return head + '<div class="table-wrap"><table><thead><tr><th>시각</th><th>단계</th><th>호출</th><th>토큰</th><th>시간</th></tr></thead><tbody>' + rows +
+    "</td><td>" + (e.kind === "model" ? _fmtTokens((e.prompt_tokens || 0) + (e.completion_tokens || 0)) : "") + "</td><td>" + esc(_fmtMs(e.duration_ms) || "—") +
+    "</td><td>" + (e.kind === "model" ? (e.cost == null ? '<span class="muted">단가 미입력</span>' : esc(_fmtCost(e.cost))) : "") + "</td></tr>").join("");
+  return head + '<div class="table-wrap"><table><thead><tr><th>시각</th><th>단계</th><th>호출</th><th>토큰</th><th>시간</th><th>금액</th></tr></thead><tbody>' + rows +
     "</tbody></table></div>" + (t.truncated ? '<p class="muted">앞의 500건만 보여 줍니다.</p>' : "");
 }
+// 로컬 모델 전용(2026-11-29, AI Agent 2차 Phase A) — admin이 자료마다 켠다. 켜면 클라우드 모델에는 이 자료를 넘기지 않는다.
+function localOnlyToggleHtml(kind, row) {
+  if (ME.role !== "admin") return row.local_only ? ' <span class="gate-badge gate-warn" title="클라우드 모델에는 넘기지 않는 자료">로컬 전용</span>' : "";
+  return ' <label class="muted" title="켜면 이 자료는 로컬 모델(Ollama)에만 넘기고 클라우드 모델(OpenAI·Anthropic)에는 넘기지 않습니다. ' +
+    '이 자료가 들어간 일은 그 뒤에도 로컬 모델로만 실행됩니다.">' +
+    '<input type="checkbox" data-local-only="' + kind + ":" + row.id + '"' + (row.local_only ? " checked" : "") + "> 로컬 모델 전용</label>";
+}
+document.addEventListener("change", async (ev) => {
+  const box = ev.target;
+  if (!(box instanceof HTMLInputElement) || !box.dataset.localOnly) return;
+  const [kind, id] = box.dataset.localOnly.split(":");
+  try {
+    await api("PUT", "/api/data-sources/" + kind + "/" + id + "/local-only", { local_only: box.checked });
+    showMsg("global-msg", box.checked ? "로컬 모델 전용으로 바꿨습니다 — 클라우드 모델에는 넘기지 않습니다." : "로컬 모델 전용을 껐습니다.", "ok");
+  } catch (e) {
+    box.checked = !box.checked;
+    showMsg("global-msg", e.message, "error");
+  }
+});
+
 document.addEventListener("toggle", async (ev) => {
   const d = ev.target;
   if (!(d instanceof HTMLDetailsElement) || !d.dataset.runTrace || !d.open) return;

@@ -110,15 +110,18 @@ def guard_crewai_tools(tools: list) -> list:
             if held is not None:
                 return held
             started = time.monotonic()
+            from hair_platform import data_policy
+
             try:
-                result = str(_inner.run(**kwargs))
+                with data_policy.bind(ctx):  # Crew 스레드에서도 만들 때의 모델·실행 문맥으로 로컬 전용 자료를 판단(2026-11-29)
+                    result = str(_inner.run(**kwargs))
             except Exception as exc:  # noqa: BLE001 — 실패 사유를 모델에게 돌려준다(직접 호출 경로와 같다)
                 result = f"도구 실행 중 오류가 발생했습니다: {exc}"
             external = bool(TOOL_META.get(_name, {}).get("external"))
             tool_audit.record(_name, _label, kwargs, result, int((time.monotonic() - started) * 1000), external=external, ctx=ctx)
             if external and not result.startswith(tool_audit.FAILURE_PREFIXES):
                 result = tool_audit.wrap_external(result, _label)
-            return result
+            return data_policy.mask_for(ctx.get("model"), result)  # 클라우드 Crew면 개인정보를 가린다
 
         kwargs: dict[str, Any] = {"name": name, "description": getattr(inner, "description", "") or name, "func": run}
         schema = getattr(inner, "args_schema", None)
@@ -635,6 +638,9 @@ def update_skill(
         before={"name": row["name"], "description": row["description"]},
         after=fields,
     )
+    from hair_platform import agent_changes  # 스킬 변경 기록·되돌리기(2026-11-29)
+
+    agent_changes.record_skill(conn, actor_id, row, conn.execute("SELECT * FROM skill_pool WHERE id = ?", (skill_id,)).fetchone())
     conn.commit()
 
 
@@ -657,6 +663,10 @@ def delete_skill(conn: sqlite3.Connection, actor_id: int, skill_id: int) -> None
         before={"name": row["name"]},
         after=None,
     )
+    try:  # 변경 기록(2026-11-29)
+        conn.execute("DE" "LETE FROM skill_changes WHERE skill_id = ?", (skill_id,))
+    except sqlite3.OperationalError:
+        pass
     conn.commit()
 
 

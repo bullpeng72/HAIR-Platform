@@ -69,3 +69,23 @@ def test_env_var_is_registered_and_validated():
     warned = [m for _lvl, m in env_setup.cross_check({"HAIR_PIPELINE_ENGINE": "langgraph"})]
     assert any("HAIR_PIPELINE_ENGINE" in m for m in warned)
     assert not any("HAIR_PIPELINE_ENGINE" in m for _l, m in env_setup.cross_check({"HAIR_PIPELINE_ENGINE": "legacy"}))
+
+
+def test_scheduled_trigger_and_inbound_runs_use_default_engine(client_and_conn, monkeypatch):
+    """정기 실행·이벤트 트리거·외부 입력 트리거가 새로 만든 실행 — 예전엔 기본 엔진을 바꾼 뒤에도 늘 기존 엔진으로 돌았다."""
+    _, conn = client_and_conn
+    tid, task = _setup(conn)
+    admin = conn.execute("SELECT id FROM users WHERE username = 'admin1'").fetchone()[0]
+    kinds = []
+    monkeypatch.setattr("hair_platform.job_queue.enqueue", lambda conn_, kind, *a, **k: kinds.append(kind) or 1)
+    monkeypatch.delenv("HAIR_PIPELINE_ENGINE", raising=False)
+    run_id = pr.start_pipeline_run(conn, admin, tid, task)
+    assert pr.enqueue_new_run(conn, run_id, admin) == "graph"
+    monkeypatch.setenv("HAIR_PIPELINE_ENGINE", "legacy")
+    assert pr.enqueue_new_run(conn, run_id, admin) == "legacy"
+    assert kinds == ["pipeline.graph", "pipeline.stage"]
+    from pathlib import Path
+
+    src = Path(__file__).resolve().parents[2] / "src/hair_platform"
+    for name in ("automation.py", "triggers.py", "inbound.py"):
+        assert 'enqueue(conn, "pipeline.stage"' not in (src / name).read_text(), name  # 기존 엔진 고정이 남지 않게
