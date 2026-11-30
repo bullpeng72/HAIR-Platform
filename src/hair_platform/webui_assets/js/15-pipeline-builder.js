@@ -67,7 +67,7 @@ function _pipelineStageCollaborationBadge(stage) {
 // 다시 시도("필수 도구를 실제로 부르지 않았습니다"). 단계 Agent에 연결되지 않은 도구는 막지 않고 '측정 안 함'으로 알린다.
 let _pipelineToolNames = [];
 // 단계별 모델(2026-11-26, 개선 계획 3-2) — 비우면 대표 Agent의 모델. 요구사항 정리·형식 검토 같은 가벼운 단계를 작은
-// 모델로 보내 큰 로컬 모델 대기를 줄인다. 목록은 모델 레지스트리(provider → 모델명).
+// 모델로 보내 큰 로컬 모델 대기를 줄인다. 목록은 모델 목록(provider → 모델명).
 let _pipelineModels = { anthropic: [], openai: [], ollama: [] };
 function _stageModelHtml(stage) {
   const cur = stage.llm_provider ? stage.llm_provider + "|" + (stage.llm_model || "") : "";
@@ -111,7 +111,9 @@ function pipelineStageCardHtml(templateId, stage, index, total, stages) {
   const agentsText = stage.agents.map(a =>
     esc(a.role_name) + (a.role_name === stage.lead_role_name ? " (리드)" : "")
   ).join(", ");
-  return '<div class="card" style="margin-bottom:0.5rem" data-pipeline-stage-card="' + stage.id + '">' +
+  // 끌어서 순서 바꾸기(2026-11-30, 사용성 Phase D) — ↑↓ 버튼도 그대로 둔다(키보드·작은 화면)
+  return '<div class="card pl-stage-card" style="margin-bottom:0.5rem" draggable="true" data-pipeline-stage-card="' + stage.id + '" data-stage-index="' + index + '">' +
+    '<span class="pl-drag" title="끌어서 순서 바꾸기" aria-hidden="true">⠿</span>' +
     '<div class="inline" style="justify-content:space-between">' +
     '<b>' + stage.seq_order + ". " + esc(stage.name) + "</b>" +
     '<span class="muted">' + (PIPELINE_MODE_LABEL[stage.mode] || stage.mode) +
@@ -135,9 +137,15 @@ function pipelineStageCardHtml(templateId, stage, index, total, stages) {
         '<label>기한 <input type="number" data-hs-due min="1" max="720" value="' + (stage.human_due_hours || "") + '" style="width:5rem"> 시간</label>' +
         '<button class="small" data-hs-save="' + stage.id + '">저장</button></div>' +
         // 입력 칸(2026-11-30) — 한 줄에 하나: 라벨 | 종류(글·숫자·날짜·예/아니오·선택) | 필수 | 선택지(쉼표)
-        '<label style="display:block;margin-top:0.3rem">입력 칸(선택 — 한 줄에 하나: <code>라벨 | 종류 | 필수 | 선택지</code>, 종류는 글·숫자·날짜·예/아니오·선택)' +
-        '<textarea data-hs-form-spec rows="3" style="width:100%;box-sizing:border-box" placeholder="계약 금액 | 숫자 | 필수&#10;서명일 | 날짜 | 필수&#10;결과 | 선택 | 필수 | 승인, 보류, 거절">' +
-        esc(stage.human_form_text || "") + "</textarea></label>" +
+        // 줄마다 칸을 고르는 편집기(2026-11-30, 사용성 Phase D) — 예전엔 `라벨 | 종류 | 필수 | 선택지`를 글로 적어야 했다.
+        // 편집기가 같은 글을 아래 숨은 칸에 써 넣어 서버·저장 동작은 그대로다. "글로 편집"으로 예전 방식도 쓸 수 있다.
+        '<fieldset class="hs-form-editor" style="margin-top:0.3rem"><legend>입력 칸(선택 — 사람이 끝낼 때 적을 값)</legend>' +
+        '<div data-hs-form-rows>' + (stage.human_form || []).map(_hsFieldRowHtml).join("") + "</div>" +
+        '<button type="button" class="small" data-hs-form-add>+ 칸 추가</button> ' +
+        '<button type="button" class="small" data-hs-form-text-toggle>글로 편집</button> <span class="muted" data-hs-form-err role="alert"></span>' +
+        '<textarea data-hs-form-spec rows="3" hidden aria-label="입력 칸 — 한 줄에 하나: 라벨 | 종류 | 필수 | 선택지" style="width:100%;box-sizing:border-box" ' +
+        'placeholder="계약 금액 | 숫자 | 필수&#10;서명일 | 날짜 | 필수&#10;결과 | 선택 | 필수 | 승인, 보류, 거절">' +
+        esc(stage.human_form_text || "") + "</textarea></fieldset>" +
         '<p class="muted" style="margin:0.2rem 0 0">이미 열린 작업은 인박스의 \u201c다른 사람에게 맡기기\u201d로 바꿉니다.</p></details>'
       : "<p>참여 역할: " + agentsText + "</p>") +
     '<p class="muted">Gate 통과 기준 ' + Math.round(stage.min_gate_pass_ratio * 100) + "% · 최대 재시도 " +
@@ -381,6 +389,40 @@ async function renderPipelines(content) {
     });
   });
 
+  // 끌어서 놓기 — 옮길 칸 수만큼 위·아래 한 칸씩(기존 순서 바꾸기 API). 진행 중인 실행이 있으면 서버가 이유와 함께 막는다.
+  let dragFrom = null;
+  content.querySelectorAll(".pl-stage-card").forEach(card => {
+    card.addEventListener("dragstart", ev => {
+      if (ev.target.closest("input, textarea, select")) { ev.preventDefault(); return; }
+      dragFrom = card;
+      card.classList.add("pl-dragging");
+      ev.dataTransfer.effectAllowed = "move";
+      ev.dataTransfer.setData("text/plain", card.dataset.pipelineStageCard);
+    });
+    card.addEventListener("dragend", () => { card.classList.remove("pl-dragging"); content.querySelectorAll(".pl-drop-target").forEach(c => c.classList.remove("pl-drop-target")); });
+    card.addEventListener("dragover", ev => {
+      if (!dragFrom || dragFrom === card || dragFrom.closest("[data-pipeline-template-card]") !== card.closest("[data-pipeline-template-card]")) return;
+      ev.preventDefault();
+      card.classList.add("pl-drop-target");
+    });
+    card.addEventListener("dragleave", () => card.classList.remove("pl-drop-target"));
+    card.addEventListener("drop", async ev => {
+      ev.preventDefault();
+      card.classList.remove("pl-drop-target");
+      const from = dragFrom;
+      dragFrom = null;
+      if (!from || from === card) return;
+      const templateId = card.closest("[data-pipeline-template-card]").dataset.pipelineTemplateCard;
+      const steps = Number(card.dataset.stageIndex) - Number(from.dataset.stageIndex);
+      const direction = steps > 0 ? "down" : "up";
+      try {
+        for (let i = 0; i < Math.abs(steps); i++)
+          await api("POST", "/api/pipeline-templates/" + templateId + "/stages/" + from.dataset.pipelineStageCard + "/reorder", { direction });
+        showMsg("global-msg", "단계 순서를 바꿨습니다.", "ok");
+      } catch (e) { showMsg("global-msg", e.message, "error"); }
+      refresh();
+    });
+  });
   content.querySelectorAll("[data-reorder-stage]").forEach(btn => {
     btn.onclick = async () => {
       const [stageId, direction] = btn.dataset.reorderStage.split(":");
@@ -432,7 +474,10 @@ async function renderPipelines(content) {
       _plUserNames.filter(u => u.role !== "viewer").forEach(u => sel.insertAdjacentHTML("beforeend",
         '<option value="' + u.id + '"' + (String(u.id) === sel.dataset.current ? " selected" : "") + ">" + esc(u.username) + "</option>"));
     });
+    _hsBindFormEditor(box);
     box.querySelector("[data-hs-save]").onclick = async () => {
+      const formProblem = _hsFormProblem(box);
+      if (formProblem) { box.querySelector("[data-hs-form-err]").textContent = formProblem; return; }
       const templateId = box.closest("[data-pipeline-template-card]").dataset.pipelineTemplateCard;
       const u = box.querySelector("[data-hs-user]").value, due = box.querySelector("[data-hs-due]").value;
       const errs = { invalid_human_assignee: "맡길 수 없는 계정입니다(쓰는 중인 계정, 열람 전용 제외).", invalid_human_due_hours: "기한은 1~720시간입니다." };
@@ -443,7 +488,7 @@ async function renderPipelines(content) {
           human_due_hours: due ? Number(due) : null, human_form: box.querySelector("[data-hs-form-spec]").value });
         showMsg("global-msg", "맡을 사람·기한을 바꿨습니다 — 다음에 열리는 작업부터 적용됩니다.", "ok");
         refresh();
-      } catch (e) { showMsg("global-msg", errs[e.message] || formErr(e.message) || e.message, "error"); }
+      } catch (e) { showMsg("global-msg", errs[e.code] || formErr(e.code || "") || e.message, "error"); }
     };
   });
   content.querySelectorAll("[data-stage-model]").forEach(sel => {
@@ -669,3 +714,75 @@ document.addEventListener("click", e => {
   e.preventDefault();
   openProcessGuide(b.dataset.openGuide);
 });
+
+
+// ── 사람 작업 입력 칸 편집기(2026-11-30, 사용성 Phase D) ──
+const _HS_TYPES = [["text", "글"], ["number", "숫자"], ["date", "날짜"], ["yesno", "예/아니오"], ["choice", "선택"]];
+const _HS_TYPE_KO = Object.fromEntries(_HS_TYPES);
+function _hsFieldRowHtml(f) {
+  f = f || { label: "", type: "text", required: false, options: [] };
+  return '<div class="hs-field-row">' +
+    '<input data-hs-f-label value="' + escAttr(f.label || "") + '" placeholder="칸 이름(예: 계약 금액)" aria-label="칸 이름">' +
+    '<select data-hs-f-type aria-label="종류">' + _HS_TYPES.map(([v, l]) => '<option value="' + v + '"' + (v === f.type ? " selected" : "") + ">" + l + "</option>").join("") + "</select>" +
+    '<label class="inline" style="gap:0.2rem"><input type="checkbox" data-hs-f-req' + (f.required ? " checked" : "") + "> 필수</label>" +
+    '<input data-hs-f-opts value="' + escAttr((f.options || []).join(", ")) + '" placeholder="선택지(쉼표로 — 예: 승인, 보류)" aria-label="선택지"' + (f.type === "choice" ? "" : " hidden") + ">" +
+    '<button type="button" class="small" data-hs-f-del aria-label="이 칸 지우기" title="이 칸 지우기">✕</button></div>';
+}
+function _hsRowsToSpec(box) {
+  return Array.from(box.querySelectorAll(".hs-field-row")).map(r => {
+    const label = r.querySelector("[data-hs-f-label]").value.trim();
+    if (!label) return null;
+    const type = r.querySelector("[data-hs-f-type]").value;
+    const req = r.querySelector("[data-hs-f-req]").checked;
+    const opts = r.querySelector("[data-hs-f-opts]").value.split(",").map(x => x.trim()).filter(Boolean);
+    return [label, _HS_TYPE_KO[type]].concat(req ? ["필수"] : (type === "choice" ? [""] : [])).concat(type === "choice" ? [opts.join(", ")] : []).join(" | ");
+  }).filter(Boolean).join("\n");
+}
+function _hsFormProblem(box) {  // 저장 전에 화면에서 바로 알린다(서버도 다시 검사한다)
+  const ta = box.querySelector("[data-hs-form-spec]");
+  if (!ta || !ta.hidden) return "";  // 글로 편집 중이면 서버가 검사
+  const seen = new Set();
+  for (const r of box.querySelectorAll(".hs-field-row")) {
+    const label = r.querySelector("[data-hs-f-label]").value.trim();
+    if (!label) continue;
+    if (seen.has(label)) return "입력 칸: 같은 이름 “" + label + "”이 두 번 있습니다";
+    seen.add(label);
+    if (r.querySelector("[data-hs-f-type]").value === "choice" &&
+        r.querySelector("[data-hs-f-opts]").value.split(",").map(x => x.trim()).filter(Boolean).length < 2)
+      return "입력 칸: “" + label + "”은 선택지를 2개 이상 적으세요";
+  }
+  if (seen.size > 10) return "입력 칸은 10개까지입니다";
+  return "";
+}
+function _hsBindFormEditor(box) {
+  const rows = box.querySelector("[data-hs-form-rows]"), ta = box.querySelector("[data-hs-form-spec]");
+  if (!rows || !ta) return;
+  const sync = () => { if (ta.hidden) ta.value = _hsRowsToSpec(box); box.querySelector("[data-hs-form-err]").textContent = ""; };
+  rows.addEventListener("input", sync);
+  rows.addEventListener("change", ev => {
+    const sel = ev.target.closest("[data-hs-f-type]");
+    if (sel) sel.closest(".hs-field-row").querySelector("[data-hs-f-opts]").hidden = sel.value !== "choice";
+    sync();
+  });
+  rows.addEventListener("click", ev => {
+    const del = ev.target.closest("[data-hs-f-del]");
+    if (del) { del.closest(".hs-field-row").remove(); sync(); }
+  });
+  box.querySelector("[data-hs-form-add]").onclick = () => {
+    rows.insertAdjacentHTML("beforeend", _hsFieldRowHtml(null));
+    rows.lastElementChild.querySelector("input").focus();
+  };
+  box.querySelector("[data-hs-form-text-toggle]").onclick = ev => {
+    const toText = ta.hidden;
+    if (toText) { ta.value = _hsRowsToSpec(box); ta.hidden = false; rows.hidden = true; box.querySelector("[data-hs-form-add]").hidden = true; ev.target.textContent = "칸으로 편집"; }
+    else {
+      // 글 → 칸: 한 줄씩 나눠 칸으로(종류를 모르면 글)
+      const ko = Object.fromEntries(_HS_TYPES.map(([v, l]) => [l, v]));
+      rows.innerHTML = ta.value.split("\n").map(l => l.trim()).filter(Boolean).map(l => {
+        const [label, type, req, opts] = l.split("|").map(x => (x || "").trim());
+        return _hsFieldRowHtml({ label, type: ko[type] || "text", required: req === "필수", options: (opts || "").split(",").map(x => x.trim()).filter(Boolean) });
+      }).join("");
+      ta.hidden = true; rows.hidden = false; box.querySelector("[data-hs-form-add]").hidden = false; ev.target.textContent = "글로 편집";
+    }
+  };
+}

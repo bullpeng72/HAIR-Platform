@@ -124,7 +124,7 @@ function renderMatchResult(taskId, result, containerId = "match-result", onAssig
       (triedLlm
         ? ""
         : '<button class="small" id="' + containerId + '-llm-judge-btn">AI로 추천 받기(LLM 호출, 비용 발생 가능)</button>') +
-      '<p class="muted">또는 "AI 에이전트 생성" 탭에서 새 Agent를 만들거나, "사람 인력 관리" 탭에서 이 역할의 사람을 등록해보세요.</p>';
+      '<p class="muted">또는 "AI 에이전트 만들기" 탭에서 새 Agent를 만들거나, "사람 인력 관리" 탭에서 이 역할의 사람을 등록해보세요.</p>';
     const llmBtn = document.getElementById(containerId + "-llm-judge-btn");
     if (llmBtn) {
       llmBtn.onclick = async () => {

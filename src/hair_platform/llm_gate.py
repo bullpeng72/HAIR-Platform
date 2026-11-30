@@ -5,7 +5,7 @@
 같은 모델 호출을 상한만큼만 내보내고 나머지는 우선순위 순으로 기다리게 하면, 대화는 지금 돌고 있는 생성 하나만 기다린다
 (이미 Ollama에 들어간 생성을 끊지는 못한다).
 
-- **상한**: 모델 레지스트리의 "동시 실행 상한"(`model_registry.max_concurrent`). 비우면 Ollama는 1(Ollama 기본 처리 방식과
+- **상한**: 모델 목록의 "동시 실행 상한"(`model_registry.max_concurrent`). 비우면 Ollama는 1(Ollama 기본 처리 방식과
   같아 처리량은 그대로 — Ollama를 `OLLAMA_NUM_PARALLEL`로 여러 개 동시 처리하게 했다면 그 값으로 올린다. 기본값은
   `HAIR_OLLAMA_MAX_CONCURRENT`로 바꿀 수 있다), 클라우드는 상한 없음(바로 보냄).
 - **우선순위**: 작업 종류로 정한다(`job_queue`가 작업을 실행할 때 `priority()`로 설정) — 0 대화 응답, 1 Agent 단일 실행·
@@ -27,7 +27,7 @@ from typing import Any
 INTERACTIVE, NORMAL, BACKGROUND = 0, 1, 2
 _PRIORITY: contextvars.ContextVar[int] = contextvars.ContextVar("llm_gate_priority", default=NORMAL)
 
-_LIMITS: dict[tuple[str, str], int] = {}  # 모델 레지스트리에 적은 상한(모델 레지스트리 캐시 갱신 때 채움)
+_LIMITS: dict[tuple[str, str], int] = {}  # 모델 목록에 적은 상한(모델 목록 캐시 갱신 때 채움)
 _LOCK = threading.Condition()
 _ACTIVE: dict[tuple[str, str], int] = {}
 _WAITING: dict[tuple[str, str], list[tuple[int, int]]] = {}  # (우선순위, 순번) — 정렬 상태로 유지

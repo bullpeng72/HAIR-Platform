@@ -35,7 +35,7 @@ from hair_platform import audit, knowledge_access, vector_backends
 
 DEFAULT_EMBEDDING_MODELS = {
     "openai": "text-embedding-3-small",
-    # 사용자 결정(2026-10-26, "mxbai-embed-large:latest 모델 레지스트리에
+    # 사용자 결정(2026-10-26, "mxbai-embed-large:latest 모델 목록에
     # 등록했어... 맞춰줘") — 이 환경엔 `nomic-embed-text`가 안 받아져
     # 있고 `mxbai-embed-large:latest`가 이미 받아져 있어 그걸 기본값으로
     # 맞췄다. 아래 `_MAX_EMBED_CHARS_BY_MODEL`도 같이 봐야 한다 —
@@ -297,7 +297,7 @@ def max_embed_chars(model: str) -> int:
     글자수 한도. 색인 시점에 조용히 잘리는 대신(`index_text()`가 그대로 하듯),
     청크를 미리 이 한도 이내로 나눠서 내용이 안 버려지게 한다.
 
-    하드코딩 점검 3번(2026-11-21) — admin이 모델 레지스트리에 그 임베딩 모델의
+    하드코딩 점검 3번(2026-11-21) — admin이 모델 목록에 그 임베딩 모델의
     "컨텍스트 한도(토큰)"를 등록했으면 거기서 계산한다(우선). 위 표는 등록값이
     없을 때의 폴백이고, 표에도 없는 모델은 가장 짧은 쪽(350자)으로 가정한다 —
     예전엔 표에 없는 긴 문맥 모델(예: bge-m3, 8192토큰)도 350자로 잘려 검색 품질이

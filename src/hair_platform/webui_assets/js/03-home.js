@@ -41,7 +41,7 @@ async function renderHome(content) {
   (worker && worker.warnings || []).forEach(w => checks.push("⚠ " + esc(w)));
   (health && health.warnings || []).forEach(w => checks.push((w.startsWith("아직") ? "" : "⚠ ") + esc(w) + ' <button class="small" data-go="integrations">연동 설정</button>'));  // 작업 프로세스(2026-11-26, P1-6 2단계)
   if (codeRun && !codeRun.mode) checks.push("개발 결과물의 테스트를 실행하지 않습니다 — 격리 실행 환경(Docker)이 없어 테스트 결과가 늘 \"미평가\"입니다. 서버에 Docker를 설치하세요(위험을 알고 로컬 실행을 허용하려면 HAIR_ALLOW_LOCAL_CODE_RUN=1).");
-    if (usage && usage.unpriced_models) checks.push("단가가 없는 모델 " + usage.unpriced_models + '개 — 실제 비용을 보려면 <button class="small" data-go="modelregistry">모델 레지스트리</button>에서 단가 입력');
+    if (usage && usage.unpriced_models) checks.push("단가가 없는 모델 " + usage.unpriced_models + '개 — 실제 비용을 보려면 <button class="small" data-go="modelregistry">모델 목록</button>에서 단가 입력');
   // 할 일·결재가 있으면 "오늘 내 일"을 맨 위에, 없으면 "AI에게 일 맡기기" 다음에(2026-11-28)
   const hasToday = (myWork || []).some(w => w.task_status !== "done" && !w.has_final_result) || count("approval_pending") > 0;
   const firstDay = _homeFirstDayBlock(started);

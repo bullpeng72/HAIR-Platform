@@ -134,7 +134,7 @@ def _signals(r: dict, lanes: dict) -> list[dict]:
     sig = []
     if r["busy_fraction"] is not None and r["busy_fraction"] >= BUSY_WARN:
         sig.append({"level": "warn", "text": f"최근 {r['window_days']}일 중 {round(r['busy_fraction'] * 100)}% 동안 작업이 돌고 있었습니다 — "
-                    "일이 더 늘면 줄이 길어집니다. Ollama 동시 처리(OLLAMA_NUM_PARALLEL과 모델 레지스트리 동시 실행 상한)·"
+                    "일이 더 늘면 줄이 길어집니다. Ollama 동시 처리(OLLAMA_NUM_PARALLEL과 모델 목록 동시 실행 상한)·"
                     "가벼운 단계에 작은 모델·클라우드 모델 보조를 검토하세요."})
     bg_wait = _p90(lanes[llm_gate.BACKGROUND]["waits"])
     if bg_wait is not None and bg_wait >= PIPELINE_WAIT_WARN_SECONDS:

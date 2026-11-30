@@ -33,6 +33,27 @@ from hair_platform import (
 # (`documents.max_upload_bytes()` 참고) 고정 10MB 상수 대신 파일명
 # 기준으로 그때그때 조회한다. 세 업로드 경로(이 엔드포인트·대화
 # 첨부·Task 실행 참고자료) 전부 같은 헬퍼를 쓴다.
+async def read_folder_upload(files: list) -> tuple[str, str]:
+    """폴더 올리기(2026-11-30) — 브라우저가 파일마다 폴더 안 경로를 이름으로 보낸다. (묶음 이름, 뽑은 글). 크기는 압축과 같은 한도."""
+    if not files:
+        raise HTTPException(status_code=400, detail="폴더에 파일이 없습니다")
+    if len(files) > documents.BUNDLE_MAX_FILES * 10:
+        raise HTTPException(status_code=400, detail=f"파일이 너무 많습니다({len(files):,}개)")
+    entries, total = [], 0
+    for f in files:
+        data = await f.read(documents.BUNDLE_MAX_FILE_BYTES + 1)
+        total += len(data)
+        if total > documents.BUNDLE_MAX_TOTAL_BYTES:
+            raise HTTPException(status_code=400, detail=f"폴더 전체가 {documents.BUNDLE_MAX_TOTAL_BYTES // (1024 * 1024)}MB를 넘습니다")
+        name = (f.filename or "").replace("\\", "/").lstrip("/")
+        entries.append((name, len(data), (lambda d=data: d)))
+    top = entries[0][0].split("/", 1)[0] if "/" in entries[0][0] else "폴더"
+    try:
+        return top + "/", documents.extract_bundle(f"폴더 {top}/", entries)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 def _reject_if_too_large(filename: str, raw_bytes: bytes) -> None:
     limit = documents.max_upload_bytes(filename)
     if len(raw_bytes) > limit:

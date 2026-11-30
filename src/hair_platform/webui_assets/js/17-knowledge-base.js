@@ -108,7 +108,7 @@ async function renderKnowledgeBase(content) {
   content.innerHTML =
     _knowledgeSubmissionsSection(knowledgeSubmissions) +
     // 사용자 요청(2026-10-26, "embedding 모델 설정 기능을 구현해줘
-    // (하드코딩 하지않도록)") — 원래 "모델 레지스트리" 탭에 있었으나,
+    // (하드코딩 하지않도록)") — 원래 "모델 목록" 탭에 있었으나,
     // VectorDB/GraphDB 관리 기능이 이 탭으로 모이면서 함께 옮겼다
     // (코드는 그대로, 위치만 이동).
     '<section class="card"><h2>임베딩 모델 설정(VectorDB 검색용)</h2>' +

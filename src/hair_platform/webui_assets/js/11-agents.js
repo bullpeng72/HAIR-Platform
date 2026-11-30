@@ -9,7 +9,7 @@
 // respect_context_window 같은 값을 의도치 않게 false로 덮어쓸 위험이
 // 있다(실제로 설계 중 발견한 함정이라 기록해둔다).
 // 추천 후보 한 줄(2026-11-27 — 성능 테스트 결과 반영). 이 Agent에 쓸 수 없는 모델(도구 호출 불가 등)은 고를 수 없게,
-// 점검에서 문제가 나온 모델은 ⚠, 단계 1회 예상 시간을 함께 보인다. 두 추천 화면(Agent 설정·LLM 설정 최적화)이 같이 쓴다.
+// 점검에서 문제가 나온 모델은 ⚠, 단계 1회 예상 시간을 함께 보인다. 두 추천 화면(Agent 설정·모델 추천·최적화)이 같이 쓴다.
 function _optimizeCandidateOption(c, i, selected) {
   let label = (c.tier_mapped ? "★ " : "") + c.provider + " / " + c.model;
   if (typeof c.estimated_stage_s === "number") label += " · 단계 " + Math.round(c.estimated_stage_s) + "초";
@@ -58,7 +58,7 @@ function _renderOptimizeRecommendation(agentId, rec, source) {
     html += '<p class="muted">⚠ AI 보정 실패 — 규칙 기반 추천을 그대로 유지합니다(' +
       esc(rec.llm_error || "") + ")</p>";
   }
-  // 사용자 요청(2026-10-26, "모델 추천의 경우 모델 레지스트리에 등록된
+  // 사용자 요청(2026-10-26, "모델 추천의 경우 모델 목록에 등록된
   // 모델을 선택할 수 있도록 해줘") — 1위 추천만 고정해 채우지 않고,
   // `agent_optimizer.recommend_model()`이 함께 돌려준 "등록된 활성
   // 모델 전체(이 tier 기준 순위)" 후보 목록을 셀렉트로 보여줘 admin이
@@ -126,9 +126,9 @@ function tuningFormHtml(a) {
     _asRow("추론 시도 횟수", "max_reasoning_attempts", num("tune-maxreasonattempts-" + a.id, t.max_reasoning_attempts, "무제한", 'min="1"'), "추론 모드를 켰을 때만 의미가 있습니다.") +
     _asRow("코드 실행 허용", "allow_code_execution", _tuneTriStateHtml("tune-codeexec-" + a.id, t.allow_code_execution ?? null), "") +
     _asRow("컨텍스트 자동 축소", "respect_context_window", _tuneTriStateHtml("tune-respectctx-" + a.id, t.respect_context_window ?? null),
-      "실행 도중 모델 한도를 넘으면 앞부분을 요약해 계속합니다. 보내기 전에 자르는 기준은 모델 레지스트리의 ‘컨텍스트 한도’입니다.");
+      "실행 도중 모델 한도를 넘으면 앞부분을 요약해 계속합니다. 보내기 전에 자르는 기준은 모델 목록의 ‘컨텍스트 한도’입니다.");
   return _asSection("파인튜닝", "",
-    "LLM 가중치 재학습이 아니라 실행 동작 설정입니다. 비워 두면 기본값을 씁니다. 같은 항목을 모델 레지스트리에서도 정했다면 여기(에이전트) 값이 우선합니다.",
+    "LLM 가중치 재학습이 아니라 실행 동작 설정입니다. 비워 두면 기본값을 씁니다. 같은 항목을 모델 목록에서도 정했다면 여기(에이전트) 값이 우선합니다.",
     '<div class="as-sub">공통 설정' + _AS_SCOPE_ALL + '</div>' + common +
     '<div class="as-sub">Crew 실행 설정' + _AS_SCOPE_CREW + '</div>' + crewOnly +
     '<div class="as-save"><button class="small" data-set-tuning="' + a.id + '">파인튜닝 저장</button></div>');
@@ -321,12 +321,7 @@ document.addEventListener("click", async (ev) => {
 document.addEventListener("click", async (ev) => {
   const btn = ev.target.closest && ev.target.closest("[data-revert-change]");
   if (!btn) return;
-  if (btn.dataset.confirming !== "1") {  // 확인 단계(브라우저 confirm 대신 버튼을 한 번 더)
-    btn.dataset.confirming = "1";
-    btn.textContent = "정말 되돌리기";
-    btn.classList.add("danger");
-    return;
-  }
+  if (!(await confirmModal("이 변경을 되돌려 바꾸기 전 값으로 돌립니다. 계속할까요?", { danger: true }))) return;  // 같은 확인 창(2026-11-30)
   btn.disabled = true;
   try {
     await api("POST", btn.dataset.revertChange);
@@ -404,7 +399,7 @@ async function renderAgentPool(content) {
   const canExecute = ["admin", "manager"].includes(ME.role);
   const modelsByProvider = canExecute ? await fetchModelsByProvider() : {};
   // 사용자 보고(2026-10-13, "할일 ID를 사전에 모르면 사용 불가") — 같은
-  // 패턴: "Tool Pool ID" 숫자 입력도 "도구/스킬 Pool" 탭을 따로 열어
+  // 패턴: "Tool Pool ID" 숫자 입력도 "도구·스킬" 탭을 따로 열어
   // ID를 외워와야 했다. 도구 목록을 같이 받아 select로 바꾼다.
   const tools = canExecute ? await api("GET", "/api/tool-pool") : [];
   const toolNameById = {};
@@ -412,14 +407,14 @@ async function renderAgentPool(content) {
   content.innerHTML = '<section class="card"><h2>AI 에이전트 목록</h2>' +
     helpBox(
       '<ul class="muted help-list">' +
-      '<li>"생성방식" 열은 "AI 에이전트 생성" 탭에서 어떤 옵션(stub/simple_llm/crewai)으로 태어났는지를 보여줍니다 — crewai로 만든 Agent만 그 시점에 스킬 매칭 도구를 갖고 태어납니다.</li>' +
+      '<li>"생성방식" 열은 "AI 에이전트 만들기" 탭에서 어떤 옵션(stub/simple_llm/crewai)으로 태어났는지를 보여줍니다 — crewai로 만든 Agent만 그 시점에 스킬 매칭 도구를 갖고 태어납니다.</li>' +
     '<li>신규 Agent는 전부 pending_onboarding 상태로 생기고, <b>온보딩 승인</b>을 눌러야 active가 돼 "인력 검색"·매칭 후보로 노출됩니다.</li>' +
     '<li><b>오프보딩</b>(active→deprecated)은 이 화면에서 되돌릴 버튼이 없습니다 — 다시 쓰려면 관리자가 API/DB를 직접 손대야 합니다.</li>' +
     '<li><b>모델 설정</b>은 이 에이전트가 기본으로 쓸 LLM provider/model을 저장만 합니다(비용 없음).</li>' +
     '<li><b>실행</b>은 온보딩된(활성) 에이전트에게 실제로 업무를 맡깁니다 — 설정해둔 모델(없으면 전역 기본값)로 실제 API를 호출하므로 비용이 발생합니다. 스킬에 내부지식검색이 있으면 내부지식검색(RAG), 조직배정관계조회가 있으면 관계분석 방식으로 자동 동작합니다.</li>' +
     '<li>에이전트 결과물을 지식베이스에 남기려면 <b>대화 메시지</b>나 <b>승인된 산출물</b>(갤러리·업무 화면)에서 "지식베이스로 보내기"를 누르세요 — admin 결재 후 등록됩니다.</li>' +
     '<li><b>MCP 서버(JSON)</b>에 예: [{"url":"http://localhost:8000/mcp","transport":"streamable-http"}] 형태로 넣으면 "Crew 실행" 시 이 Agent에 실제 MCP 도구가 붙습니다 — 빈 칸으로 두고 저장하면 기존 설정을 그대로 둡니다.</li>' +
-    '<li><b>도구 연결</b>은 아래에서 "도구/스킬 Pool"에 등록된 도구를 골라 연결하면, 스킬 매칭과 무관하게 그 Agent에 도구가 하나 더 붙습니다.</li>' +
+    '<li><b>도구 연결</b>은 아래에서 "도구·스킬"에 등록된 도구를 골라 연결하면, 스킬 매칭과 무관하게 그 Agent에 도구가 하나 더 붙습니다.</li>' +
     // 사용자 요청(2026-10-13, "AI Agent에도 이름을 지정하고... AI
     // 에이전트 목록 포함 AI 에이전트 지정 항목이나 호출시(채팅 포함)에도
     // 활용될 수 있도록 개선") — "역할"(생성 당시 역할, 예: "백엔드
@@ -488,7 +483,7 @@ async function renderAgentPool(content) {
             providers.map(p => '<option value="' + p + '"' + (p === a.llm_provider ? " selected" : "") + ">" + p + "</option>").join("") +
             "</select>" + modelSelectHtml("model-" + a.id),
             "현재: " + (a.llm_provider ? esc(a.llm_provider) + " / " + esc(a.llm_model || "") : "전역 기본값") +
-            ". 생성 옵션(top_k·top_p·최대 출력)은 모델 레지스트리에서 모델별로 정합니다.") +
+            ". 생성 옵션(top_k·top_p·최대 출력)은 모델 목록에서 모델별로 정합니다.") +
           _asRow("MCP 서버", "JSON",
             '<input class="as-wide" placeholder="예: [{&quot;url&quot;:&quot;http://localhost:8000/mcp&quot;,&quot;transport&quot;:&quot;streamable-http&quot;}]" id="mcp-' + a.id + '" value="' +
             esc(a.mcp_servers && a.mcp_servers.length ? JSON.stringify(a.mcp_servers) : "").replace(/"/g, "&quot;") + '">',
@@ -550,7 +545,7 @@ async function renderAgentPool(content) {
       const output = a.last_output
         ? renderContent(a.last_output, _looksLikeFullHtmlDocument(a.last_output) ? "html" : undefined)
         : '<span class="muted">-</span>';
-      const llmInfo = a.llm_provider ? esc(a.llm_provider) + "/" + esc(a.llm_model || "") : '<span class="muted" title="Agent별 모델을 정하지 않아 플랫폼 기본 모델(모델 관리 → LLM 설정 최적화)을 씁니다">기본 모델</span>';
+      const llmInfo = a.llm_provider ? esc(a.llm_provider) + "/" + esc(a.llm_model || "") : '<span class="muted" title="Agent별 모델을 정하지 않아 플랫폼 기본 모델(모델 관리 → 모델 추천·최적화)을 씁니다">기본 모델</span>';
       // Phase 3 aggregate_agent_score() — 관리자 수동 점수와 별도로,
       // 이 Agent가 만든 산출물들의 실측 Gate A-G/TCR 평균을 보여준다
       // (사용자 요청, 2026-09-28, "Phase1~4까지... 분석하고 개선해줘"

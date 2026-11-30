@@ -666,6 +666,9 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
     from hair_platform import run_deadline  # 프로세스 목표 시간(2026-11-30)
 
     run_deadline.ensure_schema(conn)
+    from hair_platform import inbox as inbox_mod  # 인박스 확인(숨김) 기록(2026-11-30)
+
+    inbox_mod.ensure_schema(conn)
     from hair_platform import job_queue  # 백그라운드 작업 큐·작업 프로세스(2026-11-26, P1-6 2단계)
 
     job_queue.ensure_schema(conn)
@@ -898,7 +901,7 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
         "source_document_id",
         "INTEGER REFERENCES documents(id)",
     )
-    # 사용자 요청(2026-10-26, "모델 레지스트리에 llm 설정 최적화 각
+    # 사용자 요청(2026-10-26, "모델 목록에 llm 설정 최적화 각
     # tier에 적용되는 모델을 매핑") — 기존 DB(이 컬럼 없이 만들어진)에도
     # 추가. '[]'(기본값) = 이 tier엔 아직 명시적 매핑이 없음(패턴 추정
     # 폴백, 기존 동작 유지).

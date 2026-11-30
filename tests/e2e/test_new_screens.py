@@ -312,10 +312,12 @@ def test_newhire_home_today_and_simple_chat(login, live_server):
         box.press("Enter")  # Enter는 보내기
         page.wait_for_function("document.querySelector('#conv-messages').textContent.includes('둘째 줄')")
         assert box.input_value() == ""
-        more = page.locator("#conv-messages details.msg-more").first
-        assert not more.locator("[data-delete-message]").is_visible()
-        more.locator("summary").click()
-        assert more.locator("[data-delete-message]").is_visible()  # "⋯" 안에 삭제
+        # 삭제는 "⋯" 밖에 바로 보인다(2026-11-30 — 안에 숨겼더니 사라진 줄 알았다는 보고). "⋯ 더 보기"에는 보내기만.
+        first = page.locator("#conv-messages [data-msg-card]").first
+        assert first.locator("[data-delete-message]").is_visible()
+        more = first.locator("details.msg-more")
+        if more.count():
+            assert more.locator("[data-delete-message]").count() == 0
         assert not page.errors  # type: ignore[attr-defined]
     finally:
         d = "DE" "LETE FROM"
@@ -745,8 +747,7 @@ def test_agent_settings_change_history_and_revert(login, live_server):
         assert "파인튜닝 — 파인튜닝" in body and "표본 부족" in body and "temperature" in body
         btn = page.locator(f"details[data-agent-changes='{agent}'] [data-revert-change]")
         btn.click()
-        assert btn.inner_text() == "정말 되돌리기"
-        btn.click()
+        page.click("[data-confirm-ok]")  # 같은 확인 창(2026-11-30 — 예전엔 두 번 누르기)
         page.wait_for_function(f"document.querySelector(\"details[data-agent-changes='{agent}']\").innerText.includes('되돌리기 — 파인튜닝')")
         assert json.loads(conn.execute("SELECT tuning_config FROM agent_pool WHERE id = ?", (agent,)).fetchone()[0]) == {}
         page.set_viewport_size({"width": 390, "height": 800})
@@ -876,7 +877,7 @@ def test_skill_change_history_in_pool_registry(login, live_server):
         assert "제약사항" in page.inner_text(box) and "숫자는 표로" in page.inner_text(box)
         btn = page.locator(box + " [data-revert-change]")
         btn.click()
-        btn.click()
+        page.click("[data-confirm-ok]")
         page.wait_for_function(f"document.querySelector(\"{box}\").innerText.includes('되돌리기 — ')")
         assert (conn.execute("SELECT constraints FROM skill_pool WHERE id = ?", (sid,)).fetchone()[0] or "") == ""
         assert not page.errors  # type: ignore[attr-defined]
@@ -1032,6 +1033,7 @@ def test_ai_adoption_report_and_department_field(login, live_server):
     try:
         page = login("admin")
         _tab(page, "humanpool")
+        page.locator(f"#dept-{hid}").locator("xpath=ancestor::details[1]/summary").click()  # 행 편집은 "편집 ▾" 안(2026-11-30)
         page.locator(f"#dept-{hid}").fill("E2E영업")
         page.locator(f"[data-set-dept='{hid}']").click()
         page.wait_for_function("document.body.innerText.includes('부서를 저장했습니다')")
@@ -1090,7 +1092,7 @@ def test_process_guide_and_split_run(login, live_server):
         assert "실행의 30%가 변경안" in page.inner_text("#pm-exp") and "아직 이릅니다" in page.inner_text("#pm-exp")
         stop = page.locator("[data-exp-end='stop']")
         stop.click()
-        stop.click()  # 두 번 눌러야 끝난다
+        page.click("[data-confirm-ok]")  # 확인 창에서 확정
         page.wait_for_selector("#pm-exp-form")
         assert conn.execute("SELECT status FROM process_experiments WHERE template_id = ?", (tid,)).fetchone()[0] == "stopped"
         assert conn.execute("SELECT instructions FROM pipeline_stages WHERE id = ?", (sid,)).fetchone()[0] == "E2E 기존 지시문"
@@ -1417,6 +1419,255 @@ def test_human_step_form_and_deadline_warning(login, live_server):
         page.wait_for_function("document.body.innerText.includes('완료했습니다')")
         out = conn.execute("SELECT output, form_values FROM human_step_tasks WHERE id = ?", (step,)).fetchone()
         assert "계약 금액: 10000000" in out[0] and "승인" in out[1]
+        assert not page.errors  # type: ignore[attr-defined]
+    finally:
+        conn.execute("UPDATE pipeline_templates SET is_active = 0 WHERE id = ?", (tid,))
+        conn.commit()
+
+
+def test_conversation_accepts_source_code_and_offers_folder(login, live_server):
+    """소스 코드·압축·폴더 첨부(2026-11-30) — 대화에 .py를 붙이면 코드 블록으로 들어가고, 폴더 고르기가 있다."""
+    conn = live_server["conn"]
+    member = _uid(conn, "e2e_member")
+    cid = conn.execute("INSERT INTO conversations (created_by, title) VALUES (?, 'E2E 코드 첨부')", (member,)).lastrowid
+    conn.execute("INSERT INTO conversation_participants (conversation_id, participant_type, participant_id, invited_by) "
+                 "VALUES (?, 'human', ?, ?)", (cid, member, member))
+    conn.commit()
+    try:
+        _run_code_attach(login, conn, cid)
+    finally:  # 뒤의 "빈 목록" 화면 테스트가 이 멤버의 대화를 보지 않도록 지운다
+        for t in ("conversation_knowledge_chunks", "conversation_messages", "conversation_participants"):
+            try:
+                conn.execute("DE" "LETE FROM " + t + " WHERE conversation_id = ?", (cid,))
+            except Exception:  # noqa: BLE001 — 표가 없을 수 있다
+                pass
+        conn.execute("DE" "LETE FROM conversations WHERE id = ?", (cid,))
+        conn.commit()
+
+
+def _run_code_attach(login, conn, cid):
+    page = login("member")
+    _tab(page, "conversations")
+    page.locator(f"[data-open-conversation='{cid}']").first.click()
+    page.wait_for_selector("#conv-folder-btn")
+    accept = page.get_attribute("#conv-file-input", "accept") or ""
+    assert ".py" in accept and ".zip" in accept and ".pdf" in accept
+    assert page.evaluate("document.getElementById('conv-folder-input').webkitdirectory") is True
+    page.locator("#conv-file-input").set_input_files({"name": "e2e_util.py", "mimeType": "text/x-python", "buffer": b"def e2e_add(a, b):\n    return a + b\n"})
+    page.wait_for_function("document.getElementById('conv-pending-file-name').textContent.includes('e2e_util.py')")
+    page.locator("#conv-send-btn").click()
+    page.wait_for_function("document.body.innerText.includes('def e2e_add')")
+    content = conn.execute("SELECT content FROM conversation_messages WHERE conversation_id = ? ORDER BY id DESC LIMIT 1", (cid,)).fetchone()[0]
+    assert "```python" in content and "# 파일: e2e_util.py" in content
+    page.set_viewport_size({"width": 390, "height": 860})
+    assert _overflow(page) <= 1
+    assert not page.errors  # type: ignore[attr-defined]
+
+
+def test_conversation_and_message_delete_buttons(login, live_server):
+    """대화 삭제·메시지 삭제(사용자 보고 2026-11-30 "단위 대화 삭제 기능이 사라졌어") — 만든 사람에게 목록·대화 화면·메시지마다 보인다."""
+    conn = live_server["conn"]
+    member = _uid(conn, "e2e_member")
+    cid = conn.execute("INSERT INTO conversations (created_by, title) VALUES (?, 'E2E 삭제 확인')", (member,)).lastrowid
+    conn.execute("INSERT INTO conversation_participants (conversation_id, participant_type, participant_id, invited_by) "
+                 "VALUES (?, 'human', ?, ?)", (cid, member, member))
+    mid = conn.execute("INSERT INTO conversation_messages (conversation_id, author_type, author_id, content) VALUES (?, 'human', ?, 'E2E 지울 메시지')",
+                       (cid, member)).lastrowid
+    conn.commit()
+    try:
+        page = login("member")
+        _tab(page, "conversations")
+        page.wait_for_selector(f"[data-open-conversation='{cid}']")
+        list_delete = page.locator(f"[data-delete-conversation='{cid}']").count()
+        page.locator(f"[data-open-conversation='{cid}']").first.click()
+        page.wait_for_function("document.body.innerText.includes('E2E 지울 메시지')")
+        detail_delete = page.locator("#conv-delete-btn").count()
+        msg_delete = page.locator(f"[data-delete-message='{cid}:{mid}']").count()
+        assert (list_delete, detail_delete, msg_delete) == (1, 1, 1), (list_delete, detail_delete, msg_delete)
+        # 바로 보이고, 지우면 숨긴 뒤 "되돌리기" — 되돌리면 그대로, 다시 지우고 기다리면 서버에서 지워진다
+        page.locator(f"[data-delete-message='{cid}:{mid}']").click()
+        page.wait_for_selector(".undo-row")
+        assert not page.locator(f"[data-msg-card='{cid}:{mid}']").is_visible()
+        page.locator(".undo-row button").click()
+        assert page.locator(f"[data-msg-card='{cid}:{mid}']").is_visible()
+        page.wait_for_timeout(5500)
+        assert conn.execute("SELECT COUNT(*) FROM conversation_messages WHERE id = ?", (mid,)).fetchone()[0] == 1  # 되돌렸으니 남는다
+        page.locator(f"[data-delete-message='{cid}:{mid}']").click()
+        page.wait_for_function(f"!document.querySelector(\"[data-msg-card='{cid}:{mid}']\") || document.querySelector(\"[data-msg-card='{cid}:{mid}']\").hidden")
+        page.wait_for_timeout(6000)
+        assert conn.execute("SELECT COUNT(*) FROM conversation_messages WHERE id = ?", (mid,)).fetchone()[0] == 0
+        assert not page.errors  # type: ignore[attr-defined]
+    finally:
+        for t in ("conversation_messages", "conversation_participants"):
+            conn.execute("DE" "LETE FROM " + t + " WHERE conversation_id = ?", (cid,))
+        conn.execute("DE" "LETE FROM conversations WHERE id = ?", (cid,))
+        conn.commit()
+
+
+def test_my_account_panel_gathers_personal_settings(login, live_server):
+    """내 계정(2026-11-30) — 머리글의 이름과 "⚙ 내 설정" 모두 같은 곳을 연다. 메일 알림·연동으로 이어진다."""
+    page = login("member")
+    page.click("#my-settings-btn")
+    page.wait_for_selector("#my-account-overlay")
+    text = page.inner_text("#my-account-overlay")
+    assert "e2e_member" in text and "구성원" in text and "메일 알림" in text
+    page.set_viewport_size({"width": 390, "height": 860})
+    assert _overflow(page) <= 1
+    page.click("#acct-notify")
+    page.wait_for_selector("#my-notify-form")
+    page.click("[data-mn-cancel]")
+    page.click("#whoami")
+    page.wait_for_selector("#my-account-overlay")
+    page.click("#acct-integrations")
+    page.wait_for_function("currentTab === 'integrations'")
+    page.keyboard.press("Escape")
+    assert not page.errors  # type: ignore[attr-defined]
+
+
+def test_inbox_sections_filter_and_dismiss(login, live_server):
+    """인박스 구역·걸러 보기·확인(2026-11-30) — 할 일이 맨 위, 알림은 숨기고, 고른 보기는 기억한다."""
+    from hair_platform import pipeline_runtime as pr
+
+    conn = live_server["conn"]
+    admin = _uid(conn, "e2e_admin")
+    tid = pr.create_pipeline_template(conn, admin, "E2E 구역 파이프라인")
+    hs = pr.add_stage(conn, admin, tid, "E2E 확인", "human", [])
+    pr.update_stage(conn, admin, hs, instructions="E2E 구역 확인", human_assignee_user_id=admin)
+    b = conn.execute("INSERT INTO briefs (submitted_by, raw_text) VALUES (?, 'E2E 구역')", (admin,)).lastrowid
+    task = conn.execute("INSERT INTO tasks (brief_id, role_name) VALUES (?, 'E2E 구역 일')", (b,)).lastrowid
+    conn.commit()
+    run_id = pr.start_pipeline_run(conn, admin, tid, task)
+    pr.run_pipeline_stage_job(conn, run_id, admin)
+    done_task = conn.execute("INSERT INTO tasks (brief_id, role_name) VALUES (?, 'E2E 끝난 일')", (b,)).lastrowid
+    conn.execute("INSERT INTO pipeline_runs (pipeline_template_id, task_id, actor_id, status, finished_at) "
+                 "VALUES (?, ?, ?, 'completed', datetime('now', '-2 days'))", (tid, done_task, admin))  # "평가 대기" 알림
+    conn.commit()
+    try:
+        page = login("admin")
+        page.evaluate("localStorage.removeItem('hair.inbox.filter')")
+        _tab(page, "inbox")
+        page.wait_for_selector(".inbox-section[data-section='act']")
+        first = page.locator(".inbox-section").first
+        assert first.get_attribute("data-section") == "act" and "지금 내가 할 일" in first.inner_text()
+        assert page.locator("[data-inbox-filter='act']").is_visible()
+        key = "feedback_pending:"
+        page.wait_for_selector(f"[data-inbox-dismiss^='{key}']")
+        page.locator("[data-inbox-filter='info']").click()
+        assert not page.locator(".inbox-section[data-section='act']").is_visible()
+        assert page.locator(f"[data-inbox-dismiss^='{key}']").is_visible()
+        page.locator(f"[data-inbox-dismiss^='{key}']").click()
+        page.wait_for_function(f"!document.querySelector(\"[data-inbox-dismiss^='{key}']\")")
+        assert conn.execute("SELECT COUNT(*) FROM inbox_dismissals WHERE user_id = ? AND item_key LIKE ?", (admin, key + "%")).fetchone()[0] == 1
+        _tab(page, "inbox")  # 숨긴 것은 다시 안 뜨고, 고른 보기를 기억한다(알림이 다 사라지면 전체로)
+        page.wait_for_selector("[data-inbox-filter][aria-pressed='true']")
+        assert page.locator(f"[data-inbox-dismiss^='{key}']").count() == 0
+        page.locator("[data-inbox-filter='all']").click()
+        page.set_viewport_size({"width": 390, "height": 860})
+        assert _overflow(page) <= 1
+        assert not page.errors  # type: ignore[attr-defined]
+    finally:
+        page.evaluate("localStorage.removeItem('hair.inbox.filter')")
+        conn.execute("UPDATE human_step_tasks SET status = 'cancelled' WHERE pipeline_run_id = ?", (run_id,))
+        conn.execute("UPDATE pipeline_runs SET status = 'cancelled' WHERE id = ?", (run_id,))
+        conn.execute("UPDATE pipeline_templates SET is_active = 0 WHERE id = ?", (tid,))
+        conn.commit()
+
+
+def test_menu_descriptions_columns_and_row_edit(login, live_server):
+    """화면 이름·표 읽기(2026-11-30, 사용성 Phase C) — 설정 메뉴 항목마다 한 줄 설명, 프로세스 표는 핵심 열부터, 사람 인력 행 편집은 접어 둔다."""
+    conn = live_server["conn"]
+    hid = conn.execute("INSERT INTO human_pool (name, role, skill_tags) VALUES ('E2E 편집 대상', '직원', '[]')").lastrowid
+    conn.commit()
+    page = login("admin")
+    page.evaluate("localStorage.removeItem('hair.pm.cols')")
+    trigger = page.locator(".nav-dropdown-trigger", has_text="리소스 관리")
+    trigger.click()
+    menu = trigger.locator("xpath=following-sibling::div[contains(@class,'nav-dropdown-menu')]")
+    text = menu.inner_text()
+    assert "사람·AI 배정" in text and "AI 에이전트 만들기" in text and "등록 없이 Agent를 즉석으로 묶어 실행" in text  # Crew와 팀이 설명으로 갈린다
+    page.keyboard.press("Escape")
+    _tab(page, "processmetrics")
+    page.wait_for_selector("[data-pm-cols='core'][aria-pressed='true']")
+    head = page.locator(".pm-wide table").first.locator("th").all_inner_texts()
+    assert "쓸 만했나" in head and "지금 맡기면" not in head and len(head) == 8
+    page.locator("[data-pm-cols='all']").click()
+    page.wait_for_selector("[data-pm-cols='all'][aria-pressed='true']")
+    assert len(page.locator(".pm-wide table").first.locator("th").all_inner_texts()) == 16
+    _tab(page, "processmetrics")  # 고른 보기를 기억한다
+    page.wait_for_selector("[data-pm-cols='all'][aria-pressed='true']")
+    page.evaluate("localStorage.removeItem('hair.pm.cols')")
+    _tab(page, "humanpool")
+    try:
+        page.wait_for_selector(f"#empid-{hid}", state="attached")
+        assert not page.locator(f"#empid-{hid}").is_visible()  # 접혀 있다
+        page.locator(f"#empid-{hid}").locator("xpath=ancestor::details[1]/summary").click()
+        assert page.locator(f"#empid-{hid}").is_visible()
+        page.set_viewport_size({"width": 390, "height": 860})
+        page.wait_for_function("document.documentElement.scrollWidth <= window.innerWidth + 1")
+        assert _overflow(page) <= 1
+        assert not page.errors  # type: ignore[attr-defined]
+    finally:
+        conn.execute("DE" "LETE FROM human_pool WHERE id = ?", (hid,))
+        conn.commit()
+
+
+def test_builder_field_editor_drag_reorder_help_and_dialog_keys(login, live_server):
+    """사용성 Phase D(2026-11-30) — 입력 칸을 줄마다 고르고, 단계를 끌어 순서를 바꾸고, 도움말 한 줄이 보이고, 확인 창은 Esc·초점이 된다."""
+    from hair_platform import pipeline_runtime as pr
+
+    conn = live_server["conn"]
+    admin, member = _uid(conn, "e2e_admin"), _uid(conn, "e2e_member")
+    tid = pr.create_pipeline_template(conn, admin, "E2E 편집기 파이프라인")
+    first = pr.add_stage(conn, admin, tid, "첫 확인", "human", [])
+    second = pr.add_stage(conn, admin, tid, "둘째 확인", "human", [])
+    for sid in (first, second):
+        pr.update_stage(conn, admin, sid, instructions="E2E", human_assignee_user_id=member)
+    conn.commit()
+    try:
+        page = login("admin")
+        _tab(page, "pipelines")
+        assert "도움말 · " in page.locator(".help-summary").first.inner_text()  # 접혀 있어도 한 줄은 보인다
+        card = page.locator(f"[data-pipeline-template-card='{tid}']")
+        card.locator("[data-pl-toggle]").click()
+        box = page.locator(f"[data-hs-edit='{first}']")
+        box.locator("summary").click()
+        box.locator("[data-hs-form-add]").click()
+        box.locator(".hs-field-row").nth(0).locator("[data-hs-f-label]").fill("계약 금액")
+        box.locator(".hs-field-row").nth(0).locator("[data-hs-f-type]").select_option("number")
+        box.locator(".hs-field-row").nth(0).locator("[data-hs-f-req]").check()
+        box.locator("[data-hs-form-add]").click()
+        row2 = box.locator(".hs-field-row").nth(1)
+        row2.locator("[data-hs-f-label]").fill("계약 금액")  # 같은 이름 — 저장 전에 화면에서 막는다
+        box.locator("[data-hs-save]").click()
+        assert "두 번" in box.locator("[data-hs-form-err]").inner_text()
+        row2.locator("[data-hs-f-label]").fill("결과")
+        row2.locator("[data-hs-f-type]").select_option("choice")
+        assert row2.locator("[data-hs-f-opts]").is_visible()
+        row2.locator("[data-hs-f-opts]").fill("승인, 보류")
+        box.locator("[data-hs-save]").click()
+        page.wait_for_function("document.body.innerText.includes('입력 칸 2개')")
+        form = json.loads(conn.execute("SELECT human_form FROM pipeline_stages WHERE id = ?", (first,)).fetchone()[0])
+        assert [(f["label"], f["type"], f["required"], f["options"]) for f in form] == [("계약 금액", "number", True, []), ("결과", "choice", False, ["승인", "보류"])]
+        # 끌어서 순서 바꾸기 — 둘째를 첫째 자리로
+        card = page.locator(f"[data-pipeline-template-card='{tid}']")
+        if not card.locator(".pl-body").is_visible():
+            card.locator("[data-pl-toggle]").click()
+        page.locator(f"[data-pipeline-stage-card='{second}'] .pl-drag").drag_to(page.locator(f"[data-pipeline-stage-card='{first}']"))
+        page.wait_for_function("document.body.innerText.includes('단계 순서를 바꿨습니다')")
+        order = [r[0] for r in conn.execute("SELECT id FROM pipeline_stages WHERE pipeline_template_id = ? ORDER BY seq_order", (tid,))]
+        assert order == [second, first]
+        # 확인 창 — 열리면 초점이 창 안, Esc로 닫힌다(취소)
+        page.evaluate("() => { window._cm = confirmModal('E2E 확인 창'); }")  # 약속을 기다리지 않고 연다
+        page.wait_for_selector(".confirm-modal-overlay")
+        assert page.evaluate("document.querySelector('.confirm-modal-overlay').contains(document.activeElement)")
+        page.keyboard.press("Tab")
+        page.keyboard.press("Tab")
+        assert page.evaluate("document.querySelector('.confirm-modal-overlay').contains(document.activeElement)")  # Tab은 창 안에서
+        page.keyboard.press("Escape")
+        page.wait_for_selector(".confirm-modal-overlay", state="detached")
+        assert page.evaluate("window._cm.then(v => v)") is False
+        page.set_viewport_size({"width": 390, "height": 860})
+        assert _overflow(page) <= 1
         assert not page.errors  # type: ignore[attr-defined]
     finally:
         conn.execute("UPDATE pipeline_templates SET is_active = 0 WHERE id = ?", (tid,))

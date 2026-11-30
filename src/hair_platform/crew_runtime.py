@@ -346,11 +346,11 @@ def _crewai_llm(provider: str, model: str, temperature: float | None = None):
     # unexpected keyword argument '_skip_mcp_handler'`로 **모든 호출이 실패**했다(Ollama 파이프라인·
     # Crew 실행 전부). 아래에서 실제로 litellm 경로가 된 경우에만 붙여 다시 만든다.
     kwargs: dict[str, Any] = {"timeout": timeout_seconds}
-    # 모델별 생성 옵션(2026-11-21, `model_options.py`) — 모델 레지스트리에 admin이
+    # 모델별 생성 옵션(2026-11-21, `model_options.py`) — 모델 목록에 admin이
     # 등록한 값만 보낸다(특정 모델용 하드코딩 없음). provider가 받지 않는 키는
     # `for_model`이 이미 걸러 낸다(예: OpenAI는 top_k 없음). top_p는 crewai LLM의
     # 정식 인자, top_k는 추가 인자로 litellm에 그대로 전달된다.
-    # 우선순위: 모델 레지스트리(모델 공통) < 에이전트 튜닝(에이전트별) — 같은 키가
+    # 우선순위: 모델 목록(모델 공통) < 에이전트 튜닝(에이전트별) — 같은 키가
     # 생기더라도 에이전트 값이 이기도록 에이전트 값을 나중에 넣는다.
     kwargs.update(model_options.for_model(provider, model))
     if temperature is not None:

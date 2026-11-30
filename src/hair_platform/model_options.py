@@ -1,10 +1,10 @@
-"""모델별 생성 옵션(샘플링) — 모델 레지스트리 값을 provider 호출 인자로 바꾼다.
+"""모델별 생성 옵션(샘플링) — 모델 목록 값을 provider 호출 인자로 바꾼다.
 
-사용자 요청(2026-11-21, "모델 레지스트리에서 ollama, openai, anthropic 등 다양한
+사용자 요청(2026-11-21, "모델 목록에서 ollama, openai, anthropic 등 다양한
 provider의 모델을 상황에 따라 바꿔 사용하도록 되어 있어. 특정 모델만을 위한
 하드코딩은 없도록 해줘") — 직전 개선에서 Qwen 계열 권장값(top_k=20,
 top_p=0.8)을 **모든 Ollama 모델**에 기본으로 걸었던 것을 걷어 내고, 모델마다
-admin이 모델 레지스트리(`model_registry.sampling_options`)에 적는 값으로 바꾼다.
+admin이 모델 목록(`model_registry.sampling_options`)에 적는 값으로 바꾼다.
 비어 있으면 아무것도 보내지 않는다(각 모델의 기본값).
 
 provider별 변환:
@@ -181,7 +181,7 @@ def first_active_model() -> tuple[str, str] | None:
 
 
 def context_window_for(model: str) -> int | None:
-    """admin이 모델 레지스트리에 등록한 컨텍스트 한도(토큰). 없으면 None."""
+    """admin이 모델 목록에 등록한 컨텍스트 한도(토큰). 없으면 None."""
     return _CONTEXT_WINDOWS.get(model)
 
 
@@ -222,7 +222,7 @@ def max_output_tokens(provider: str, model: str) -> int | None:
 
 
 def ollama_context_length(provider: str, model: str) -> int | None:
-    """Ollama 컨텍스트 창(`num_ctx`) — admin이 모델 레지스트리에 적은 컨텍스트 한도(2026-11-22,
+    """Ollama 컨텍스트 창(`num_ctx`) — admin이 모델 목록에 적은 컨텍스트 한도(2026-11-22,
     컨텍스트 창 A안). 예전엔 이 값을 프롬프트 자르기에만 쓰고 Ollama에는 보내지 않아, Ollama가
     자기 기본값(이 환경 32,768)으로 돌았다 — 모델은 262,144까지 지원하는데 릴레이 마지막 Agent가
     앞 산출물 + 사고로 창을 다 채워 덱이 잘렸다(사업/기획 실측). 등록값이 없으면 보내지 않는다."""
@@ -250,7 +250,7 @@ _TEMPERATURE_MAX = {"anthropic": 1.0, "openai": 2.0, "ollama": 2.0}
 
 def request_options(provider: str, model: str, temperature: float | None = None,
                     max_output_tokens: int | None = None) -> dict:
-    """실제 호출에 실을 생성 옵션 — 모델 레지스트리 값(모델 공통) 위에 에이전트
+    """실제 호출에 실을 생성 옵션 — 모델 목록 값(모델 공통) 위에 에이전트
     튜닝 값(에이전트별, 현재 temperature)을 덮는다. 우선순위: 에이전트 > 모델 >
     provider 기본값(아무것도 안 보냄)."""
     options = {k: v for k, v in _registered(provider, model).items() if k != "max_output_tokens"}

@@ -1,4 +1,4 @@
-"""모델·설정 API(모델 레지스트리·임베딩·지식 검색 설정·기본/보조 모델·실제 사용량·조직 정책) — `create_app()` 분리(2026-11-25, 기술 부채 정리).
+"""모델·설정 API(모델 목록·임베딩·지식 검색 설정·기본/보조 모델·실제 사용량·조직 정책) — `create_app()` 분리(2026-11-25, 기술 부채 정리).
 
 본문은 옮기기 전 `create_app()` 안의 라우트 그대로다(경로·권한·응답·묶음 안 등록 순서 동일). 새 라우트도 이 모듈의
 `register()` 안에 둔다."""
@@ -64,7 +64,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         "모델 관리 메뉴 영역은 관리자 전용으로 변경"으로 manager도
         제외됐다), `webui.py`의 `fetchModelsByProvider()`가 이걸로
         조회하고 403을 조용히 빈 목록으로 폴백한다(`catch (e) { return
-        byProvider; }`) — "AI 에이전트 생성"·"AI 에이전트 관리(모델
+        byProvider; }`) — "AI 에이전트 만들기"·"AI 에이전트 관리(모델
         설정)"·"Crew 실행"·대화 워크스페이스 4곳 전부 admin이 아닌
         역할도 쓰는 화면인데 모델 드롭다운만 "기본값 사용"/"직접
         입력..."으로 비어 보였다. `model_registry`엔 provider/모델명뿐
@@ -143,7 +143,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         payload: ModelOptimizationTiersUpdate,
         user: sqlite3.Row = Depends(require_role(Role.ADMIN)),
     ):
-        """사용자 요청(2026-10-26, "모델 레지스트리에 llm 설정 최적화
+        """사용자 요청(2026-10-26, "모델 목록에 llm 설정 최적화
         각 tier에 적용되는 모델을 매핑하는 기능을 제공") — `agent_
         optimizer.py`가 이름 패턴 추정 대신 이 모델을 어떤 tier
         (deep_reasoning/precision_fast/standard)의 최우선 후보로 쓸지

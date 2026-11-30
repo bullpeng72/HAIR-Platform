@@ -394,7 +394,7 @@ def set_tool_active(
 def update_tool(
     conn: sqlite3.Connection, actor_id: int, tool_id: int, **fields
 ) -> None:
-    """사용자 요청(2026-10-20, "도구/스킬 Pool에 수정 기능을 추가해줘")
+    """사용자 요청(2026-10-20, "도구·스킬에 수정 기능을 추가해줘")
     — 지금까지 Tool Pool은 등록·활성화 토글·삭제만 있고, 설명이나
     config를 고치려면 지우고 다시 만들어야 했다. `kind`는 바꿀 수
     없다(`config`의 구조 자체가 종류마다 다르다 — 바꾸려면 삭제 후
@@ -573,7 +573,7 @@ def list_skills(conn: sqlite3.Connection, category: str | None = None) -> list[d
 def update_skill(
     conn: sqlite3.Connection, actor_id: int, skill_id: int, **fields
 ) -> None:
-    """사용자 요청(2026-10-20, "도구/스킬 Pool에 수정 기능을 추가해줘")
+    """사용자 요청(2026-10-20, "도구·스킬에 수정 기능을 추가해줘")
     — `create_skill()`과 같은 검증(augmentation_mode 허용값)을 다시
     돌린다. `name`은 바꿀 수 없다(`update_tool()` 참고 — Agent의
     `skill_tags`가 이 이름 문자열과 정확히 일치해야 매칭되므로, 바꾸면

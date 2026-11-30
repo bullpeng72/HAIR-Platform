@@ -27,7 +27,7 @@ async function renderBriefs(content) {
   html += "</section><section class=\"card\"><h2>업무 요청 목록</h2>" +
     helpBox(
       '<ul class="muted help-list">' +
-      '<li>"할 일로 나누기"로 만든 할 일(Task)이 "리소스 매칭/배정"·"AI 에이전트 생성" 탭에서 쓸 단위입니다.</li>' +
+      '<li>"할 일로 나누기"로 만든 할 일(Task)이 "사람·AI 배정"·"AI 에이전트 만들기" 탭에서 쓸 단위입니다.</li>' +
       '<li><b>삭제</b>(관리자 전용)는 이 업무 요청과 그 아래 할 일·배정·이력까지 전부 되돌릴 수 없게 지웁니다 — 확정된(confirmed) 배정이 하나라도 있으면 막힙니다. 이땐 "할 일 보기 → 상세"에서 그 배정을 먼저 <b>"배정 취소"</b>하세요.</li>' +
       '</ul>'
     );
@@ -228,7 +228,7 @@ async function renderDecomposeForm(briefId, stubRoles) {
 }
 
 // 업무 한 건의 흐름 한눈에(2026-11-27, 사용성 평가 8번) — 요청 → 할 일 → 배정 → 결과물 → 결재 단계를 한 줄로 보이고,
-// 할 일마다 "다음에 할 일" 버튼을 둔다. 예전엔 진행을 보려면 업무 요청·리소스 매칭/배정·내 업무·결재 화면을 오가야 했다.
+// 할 일마다 "다음에 할 일" 버튼을 둔다. 예전엔 진행을 보려면 업무 요청·사람·AI 배정·내 업무·결재 화면을 오가야 했다.
 function _briefStepperHtml(tasks) {
   const n = tasks.length;
   const assigned = tasks.filter(t => t.assigned_count > 0).length;
@@ -293,7 +293,7 @@ async function renderTaskList(briefId) {
     helpBox(
       '<ul class="muted help-list">' +
       '<li>"상세"에서 배정 현황을 바로 확인할 수 있습니다.</li>' +
-      '<li>"리소스 매칭/배정"·"결재"는 여러 할 일을 한꺼번에 처리할 때, "AI 에이전트 생성"은 새 Agent가 필요할 때 씁니다.</li>' +
+      '<li>"사람·AI 배정"·"결재"는 여러 할 일을 한꺼번에 처리할 때, "AI 에이전트 만들기"은 새 Agent가 필요할 때 씁니다.</li>' +
       '</ul>'
     ) +
     '<div id="task-detail"></div>';

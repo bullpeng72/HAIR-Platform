@@ -1,4 +1,4 @@
-"""리소스 API(AI 에이전트·사람 인력·도구/스킬 Pool·팀·Crew 실행·파이프라인 템플릿) — `create_app()` 분리(2026-11-25, 기술 부채 정리).
+"""리소스 API(AI 에이전트·사람 인력·도구·스킬·팀·Crew 실행·파이프라인 템플릿) — `create_app()` 분리(2026-11-25, 기술 부채 정리).
 
 본문은 옮기기 전 `create_app()` 안의 라우트 그대로다(경로·권한·응답·묶음 안 등록 순서 동일). 새 라우트도 이 모듈의
 `register()` 안에 둔다."""
@@ -630,7 +630,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         """사용자 요청(2026-10-21, "Agent 직접 생성" — CrewAI Studio UI
         참조) — Brief/Task 분해 없이 역할명·goal·backstory·
         expected_output·skill_tags를 한 번에 입력해 즉시 Agent를
-        등록한다("AI 에이전트 생성" 탭의 두 번째 모드). 기존 Task 기반
+        등록한다("AI 에이전트 만들기" 탭의 두 번째 모드). 기존 Task 기반
         생성과 동일하게 `pending_onboarding`으로 시작 — 온보딩 승인
         (`POST /api/agent-pool/{id}/onboard`)은 그대로 admin 전용."""
         try:
@@ -1073,14 +1073,14 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
     def list_agent_optimize_recommendations(
         user: sqlite3.Row = Depends(require_role(Role.ADMIN)),
     ):
-        """ "LLM 설정 최적화" 일괄 화면용 — 전체 Agent(deprecated 제외)의
+        """ "모델 추천·최적화" 일괄 화면용 — 전체 Agent(deprecated 제외)의
         규칙 기반 추천을 한 번에 반환한다(비용 없음).
 
         사용자 요청(2026-11-02, "모델 관리 메뉴 영역은 관리자(admin)
         전용으로 변경") — "AI 에이전트 관리" 화면의 Agent별 "⚡ 최적화
         추천"(`GET /api/agent-pool/{id}/optimize-recommendation`)은
         manager도 그대로 쓸 수 있다(다른 엔드포인트, 영향 없음) — 이
-        엔드포인트는 "LLM 설정 최적화" 일괄 화면 전용이라 그 화면만
+        엔드포인트는 "모델 추천·최적화" 일괄 화면 전용이라 그 화면만
         admin 전용으로 좁힌다."""
         return agent_optimizer.recommend_all(conn)
 
@@ -1207,7 +1207,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         payload: ToolPoolUpdate,
         user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER)),
     ):
-        """사용자 요청(2026-10-20, "도구/스킬 Pool에 수정 기능을
+        """사용자 요청(2026-10-20, "도구·스킬에 수정 기능을
         추가해줘") — 지금까지 등록 뒤엔 삭제·재등록만 가능했다. `kind`·
         `name`은 바꿀 수 없다(`pool_registry.update_tool()` 참고 — name은
         Agent/Skill 연결이 참조하는 문자열이라 바꾸면 그 연결이 조용히
@@ -1365,7 +1365,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         payload: SkillPoolUpdate,
         user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER)),
     ):
-        """사용자 요청(2026-10-20, "도구/스킬 Pool에 수정 기능을
+        """사용자 요청(2026-10-20, "도구·스킬에 수정 기능을
         추가해줘") — `name`은 바꿀 수 없다(`pool_registry.update_skill()`
         참고)."""
         try:

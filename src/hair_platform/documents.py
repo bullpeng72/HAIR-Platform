@@ -37,6 +37,32 @@ SUPPORTED_EXTENSIONS = {
     ".md", ".markdown", ".txt", ".html", ".htm", ".pdf",
     ".csv", ".xlsx", ".docx", ".pptx",
 }
+DOCUMENT_EXTENSIONS = frozenset(SUPPORTED_EXTENSIONS)
+
+# 소스 코드·압축·폴더(2026-11-30, "개발업무·일반업무 첨부 가능한 파일 종류 확인" → 개선) — 개발자가 `app.py`·프로젝트 압축·폴더를
+# 대화나 Agent 실행에 붙일 수 없었다(지원 목록에 없어 `unsupported_extension`). 코드는 글로 읽어 언어를 붙인 코드 블록으로 넘기고,
+# 압축(.zip)·폴더는 안의 코드·글·문서 파일만 골라 한 묶음으로 넘긴다 — 비밀 파일(`.env`·`*.key` 등, 코드 저장소 연동과 같은 기준)·
+# 바이너리·`node_modules`·`.git` 같은 폴더는 건너뛰고, 압축 폭탄을 막으려 개수·크기를 제한한다.
+CODE_LANGUAGES = {
+    ".py": "python", ".pyi": "python", ".js": "javascript", ".mjs": "javascript", ".cjs": "javascript", ".jsx": "jsx",
+    ".ts": "typescript", ".tsx": "tsx", ".java": "java", ".kt": "kotlin", ".kts": "kotlin", ".go": "go", ".rs": "rust",
+    ".rb": "ruby", ".php": "php", ".c": "c", ".h": "c", ".cc": "cpp", ".cpp": "cpp", ".hpp": "cpp", ".cs": "csharp",
+    ".swift": "swift", ".scala": "scala", ".dart": "dart", ".lua": "lua", ".r": "r", ".m": "objectivec",
+    ".sql": "sql", ".sh": "bash", ".bash": "bash", ".zsh": "bash", ".ps1": "powershell", ".bat": "bat",
+    ".yaml": "yaml", ".yml": "yaml", ".json": "json", ".toml": "toml", ".ini": "ini", ".cfg": "ini", ".conf": "ini",
+    ".xml": "xml", ".css": "css", ".scss": "scss", ".less": "less", ".vue": "vue", ".svelte": "svelte",
+    ".gradle": "groovy", ".properties": "properties", ".proto": "protobuf", ".graphql": "graphql", ".tf": "hcl",
+}
+CODE_FILENAMES = {"dockerfile": "dockerfile", "makefile": "makefile", "jenkinsfile": "groovy", "procfile": "text",
+                  "gemfile": "ruby", "requirements.txt": "text", ".gitignore": "text", ".dockerignore": "text"}
+SUPPORTED_EXTENSIONS |= set(CODE_LANGUAGES) | {".zip"}
+BUNDLE_MAX_FILES = 300
+BUNDLE_MAX_FILE_BYTES = 2 * 1024 * 1024       # 묶음 안 파일 하나
+BUNDLE_MAX_TOTAL_BYTES = 60 * 1024 * 1024     # 압축을 푼 전체(압축 폭탄 방지)
+BUNDLE_MAX_CHARS = 400_000                    # 넘기는 글 전체(대화는 큰 첨부를 대화 메모리에 색인한다)
+BUNDLE_FILE_CHARS = 60_000
+BUNDLE_SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", "dist", "build", ".next", ".idea", ".vscode",
+                    "__MACOSX", ".mypy_cache", ".pytest_cache", "target", ".gradle", "coverage", ".tox", ".ruff_cache"}
 
 # 사용자 요청(2026-11-18, "자료 업로드 형식으로 csv, excel, word,
 # powerpoint를 포함하도록 개선 방안을 제안해줘" → "구현 시작") —
@@ -47,6 +73,7 @@ SUPPORTED_EXTENSIONS = {
 DEFAULT_MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 MAX_UPLOAD_BYTES_BY_EXTENSION = {
     ".pptx": 25 * 1024 * 1024,
+    ".zip": 25 * 1024 * 1024,  # 프로젝트 압축(2026-11-30)
 }
 
 # XLSX는 파일 바이트 크기와 추출된 텍스트 분량이 비례하지 않는다 —
@@ -71,6 +98,11 @@ def extract_text(filename: str, raw_bytes: bytes) -> str:
     사람이 읽는 텍스트라 추가 파싱 없이 그대로 디코드한다. 지원하지 않는
     확장자거나 추출 결과가 비어 있으면 `ValueError`."""
     ext = _extension(filename)
+    base = filename.replace("\\", "/").rsplit("/", 1)[-1].lower()
+    if base in CODE_FILENAMES or ext in CODE_LANGUAGES:  # 소스 코드(2026-11-30)
+        return code_block(filename, raw_bytes)
+    if ext == ".zip":
+        return extract_zip_text(filename, raw_bytes)
     if ext not in SUPPORTED_EXTENSIONS:
         raise ValueError(
             f"unsupported_extension: {ext or '(없음)'} "
@@ -97,6 +129,111 @@ def extract_text(filename: str, raw_bytes: bytes) -> str:
     if not text:
         raise ValueError("empty_document: 파일에서 텍스트를 추출하지 못했습니다")
     return text
+
+
+def _decode_text(raw: bytes) -> str | None:
+    """글 파일이면 디코드한 글, 바이너리로 보이면 None(NUL 바이트·깨진 비율)."""
+    if b"\x00" in raw[:8192]:
+        return None
+    for enc in ("utf-8", "cp949"):
+        try:
+            return raw.decode(enc)
+        except UnicodeDecodeError:
+            continue
+    text = raw.decode("utf-8", errors="replace")
+    return None if text.count("\ufffd") > max(20, len(text) // 50) else text
+
+
+def code_block(filename: str, raw_bytes: bytes) -> str:
+    """소스 코드 — 언어를 붙인 코드 블록(파일 경로를 첫 줄에 — 결과를 zip으로 받을 때와 같은 모양)."""
+    from hair_platform import code_repos
+
+    if code_repos._is_secret(filename):
+        raise ValueError("secret_file: 비밀 정보가 든 파일(.env·키·인증서 등)은 올릴 수 없습니다")
+    text = _decode_text(raw_bytes)
+    if text is None:
+        raise ValueError("binary_file: 글로 읽을 수 없는 파일입니다(바이너리)")
+    if not text.strip():
+        raise ValueError("empty_document: 빈 파일입니다")
+    base = filename.replace("\\", "/").rsplit("/", 1)[-1].lower()
+    lang = CODE_LANGUAGES.get(_extension(filename)) or CODE_FILENAMES.get(base, "")
+    cut = len(text) > BUNDLE_FILE_CHARS
+    return f"```{lang}\n# 파일: {filename}\n{text[:BUNDLE_FILE_CHARS].rstrip()}\n```" + ("\n(이 파일은 앞부분만 — 이하 생략)" if cut else "")
+
+
+def _bundle_skip_reason(path: str, size: int) -> str | None:
+    from hair_platform import code_repos
+
+    parts = [p for p in path.replace("\\", "/").split("/") if p]
+    if any(p in BUNDLE_SKIP_DIRS for p in parts[:-1]):
+        return "제외 폴더"
+    name = parts[-1] if parts else path
+    if name.startswith("._") or name == ".DS_Store":
+        return "시스템 파일"
+    if code_repos._is_secret(name):
+        return "비밀 파일"
+    if size > BUNDLE_MAX_FILE_BYTES:
+        return "너무 큼"
+    ext = _extension(name)
+    if not (ext in CODE_LANGUAGES or ext in DOCUMENT_EXTENSIONS or name.lower() in CODE_FILENAMES):
+        return "지원하지 않는 형식"
+    return None
+
+
+def extract_bundle(label: str, entries: list[tuple[str, int, object]]) -> str:
+    """압축·폴더 — `entries`는 (경로, 크기, 바이트를 돌려주는 함수). 코드·글·문서만 골라 한 묶음 글로."""
+    if len(entries) > BUNDLE_MAX_FILES * 10:
+        raise ValueError(f"too_many_files: 파일이 너무 많습니다({len(entries):,}개 — {BUNDLE_MAX_FILES}개 안쪽으로 골라 올리세요)")
+    if sum(size for _, size, _ in entries) > BUNDLE_MAX_TOTAL_BYTES:
+        raise ValueError(f"bundle_too_large: 풀었을 때 전체가 {BUNDLE_MAX_TOTAL_BYTES // (1024 * 1024)}MB를 넘습니다")
+    taken: list[str] = []
+    skipped: dict[str, int] = {}
+    blocks: list[str] = []
+    total = 0
+    for path, size, read in sorted(entries, key=lambda e: e[0]):
+        why = _bundle_skip_reason(path, size)
+        if why is None and len(taken) >= BUNDLE_MAX_FILES:
+            why = "개수 제한"
+        if why is None and total >= BUNDLE_MAX_CHARS:
+            why = "글자 수 제한"
+        if why is None:
+            raw = read()  # type: ignore[operator]
+            try:
+                if _extension(path) in DOCUMENT_EXTENSIONS and _extension(path) not in CODE_LANGUAGES:
+                    body = f"### 파일: {path}\n{extract_text(path, raw)[:BUNDLE_FILE_CHARS]}"
+                else:
+                    body = code_block(path, raw)
+            except ValueError:
+                why = "읽을 수 없음"
+            else:
+                blocks.append(body)
+                taken.append(path)
+                total += len(body)
+        if why:
+            skipped[why] = skipped.get(why, 0) + 1
+    if not taken:
+        raise ValueError("empty_document: 읽을 수 있는 코드·문서 파일이 없습니다" + (f"(건너뜀: {_skipped_text(skipped)})" if skipped else ""))
+    head = [f"# {label} — 파일 {len(taken)}개" + (f", 건너뜀 {sum(skipped.values())}개({_skipped_text(skipped)})" if skipped else ""),
+            "## 파일 목록", *[f"- {p}" for p in taken[:BUNDLE_MAX_FILES]], ""]
+    return "\n".join(head) + "\n\n".join(blocks)
+
+
+def _skipped_text(skipped: dict[str, int]) -> str:
+    return ", ".join(f"{k} {v}" for k, v in sorted(skipped.items(), key=lambda kv: -kv[1]))
+
+
+def extract_zip_text(filename: str, raw_bytes: bytes) -> str:
+    import io
+    import zipfile
+
+    try:
+        z = zipfile.ZipFile(io.BytesIO(raw_bytes))
+    except zipfile.BadZipFile as exc:
+        raise ValueError("bad_zip: 압축 파일을 열 수 없습니다(.zip만)") from exc
+    infos = [i for i in z.infolist() if not i.is_dir()]
+    if any(i.flag_bits & 0x1 for i in infos):
+        raise ValueError("encrypted_zip: 암호가 걸린 압축 파일은 열 수 없습니다")
+    return extract_bundle(f"압축 파일 {filename}", [(i.filename, i.file_size, (lambda i=i: z.read(i))) for i in infos])
 
 
 def _extension(filename: str) -> str:

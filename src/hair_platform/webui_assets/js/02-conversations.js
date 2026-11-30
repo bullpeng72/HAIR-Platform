@@ -1,3 +1,12 @@
+// 첨부할 수 있는 형식(2026-11-30) — 문서 + 소스 코드 + 압축(.zip). 폴더는 따로("📁 폴더" — 안의 코드·글·문서만 묶어 올림).
+const ATTACH_ACCEPT = ".md,.markdown,.txt,.html,.htm,.pdf,.csv,.xlsx,.docx,.pptx,.zip," +
+  ".py,.js,.mjs,.jsx,.ts,.tsx,.java,.kt,.go,.rs,.rb,.php,.c,.h,.cc,.cpp,.hpp,.cs,.swift,.scala,.dart,.lua,.r,.sql,.sh,.bash,.ps1,.bat," +
+  ".yaml,.yml,.json,.toml,.ini,.cfg,.conf,.xml,.css,.scss,.less,.vue,.svelte,.gradle,.properties,.proto,.graphql,.tf";
+function folderFormData(fileList, field) {  // 파일마다 폴더 안 경로를 이름으로 — 서버가 묶음으로 읽는다
+  const fd = new FormData();
+  Array.from(fileList).forEach(f => fd.append(field, f, f.webkitRelativePath || f.name));
+  return fd;
+}
 /* ---------- 대화 중심 작업공간(Conversational Workspace,
    2026-10-08, 사용자 요청 "로그인하면 기본적으로 대화창이 주어지고...
    사람이나 에이전트(에이전트 그룹)를 호출하거나 skill을 사용하여
@@ -402,14 +411,18 @@ async function renderConversations(content) {
     '</form>' +
     '<div id="agent-dir-slot"></div>' +
     // 번호 칸은 빼고(사용자에게 의미 없음) 날짜는 짧게 — 휴대폰에서 제목이 한 글자씩 세로로 쪼개졌다(2026-11-28)
-    table(["제목", "시작일", "동작"], list.map(c => [
+    // 여러 대화 지우기(2026-11-30) — 내가 만든 대화만 고를 수 있다
+    (list.some(c => c.created_by === ME.id) ? '<div class="inline conv-bulk"><button type="button" class="small danger" id="conv-bulk-delete" disabled>선택한 대화 삭제</button>' +
+      ' <span class="muted" id="conv-bulk-count"></span></div>' : "") +
+    table(["", "제목", "시작일", "동작"], list.map(c => [
+      c.created_by === ME.id ? '<input type="checkbox" class="conv-pick" value="' + c.id + '" aria-label="' + escAttr((c.title || "(제목 없음)") + " 선택") + '">' : "",
       esc(c.title || "(제목 없음)") + (c.linked_task_id ? ' <span class="muted">(업무 #' + c.linked_task_id + ')</span>' : ''),
       esc((c.created_at || "").slice(0, 10)),
       '<button class="small" data-open-conversation="' + c.id + '">열기</button> ' +
-      '<button class="small danger" data-leave-conversation="' + c.id + '">나가기</button> ' +
+      '<button class="small danger" data-leave-conversation="' + c.id + '" title="내 목록에서 빼기(대화는 남음)">나가기</button> ' +
       (c.created_by === ME.id
-        ? '<button class="small danger" data-delete-conversation="' + c.id + '">삭제</button>'
-        : ''),
+        ? '<button class="small danger" data-delete-conversation="' + c.id + '" title="메시지·참가자까지 전부 지움">삭제</button>'
+        : '<span class="muted" title="대화는 만든 사람만 지울 수 있습니다 — 나가기로 내 목록에서 뺄 수 있습니다">만든 사람만 삭제</span>'),
     ]), { empty: "아직 대화가 없습니다. 위에 제목(선택)을 적고 <b>새 대화 시작</b>을 누른 뒤 <b>@이름</b>으로 Agent·사람을 부르세요. " + _homeWizardLink() + "" }) +
     '<div id="conversation-detail"></div>' +
     '</section>';
@@ -433,6 +446,23 @@ async function renderConversations(content) {
   content.querySelectorAll("[data-open-conversation]").forEach(btn => {
     btn.onclick = () => renderConversationDetail(Number(btn.dataset.openConversation), "conversation-detail");
   });
+  const bulkBtn = content.querySelector("#conv-bulk-delete");
+  if (bulkBtn) {
+    const picks = () => Array.from(content.querySelectorAll(".conv-pick:checked")).map(c => c.value);
+    content.querySelectorAll(".conv-pick").forEach(cb => cb.onchange = () => {
+      const n = picks().length;
+      bulkBtn.disabled = !n;
+      content.querySelector("#conv-bulk-count").textContent = n ? n + "개 선택" : "";
+    });
+    bulkBtn.onclick = async () => {
+      const ids = picks();
+      if (!ids.length || !(await confirmModal("선택한 대화 " + ids.length + "개를 메시지·참가자까지 전부 지웁니다(되돌릴 수 없음). 계속할까요?", { danger: true }))) return;
+      let failed = 0;
+      for (const id of ids) { try { await api("DELETE", "/api/conversations/" + id); } catch (e) { failed += 1; } }
+      showMsg("global-msg", failed ? (ids.length - failed) + "개를 지웠고 " + failed + "개는 지우지 못했습니다." : ids.length + "개 대화를 지웠습니다.", failed ? "error" : "ok");
+      refresh();
+    };
+  }
   content.querySelectorAll("[data-delete-conversation]").forEach(btn => {
     btn.onclick = async () => {
       if (!(await confirmModal("이 대화를 메시지·참가자까지 전부 지웁니다(되돌릴 수 없음). 계속할까요?"))) return;
@@ -710,9 +740,10 @@ function _renderConversationMessage(m, participants, conv) {
   const canDelete = conv && ME && (
     (m.author_type === "human" && m.author_id === ME.id) || conv.created_by === ME.id
   );
+  // 삭제는 "⋯" 안에 숨기지 않는다(2026-11-30, 사용자 보고 "단위 대화 삭제 기능이 사라졌어") — 지운 뒤 5초 동안 되돌릴 수 있다
   const deleteBtn = canDelete
-    ? ' <button type="button" class="small danger" data-delete-message="' +
-      m.conversation_id + ':' + m.id + '">삭제</button>'
+    ? ' <button type="button" class="small msg-del" data-delete-message="' +
+      m.conversation_id + ':' + m.id + '" aria-label="이 메시지 삭제" title="이 메시지 삭제(5초 동안 되돌리기 가능)">🗑 삭제</button>'
     : '';
   // 사용자 요청(2026-11-10, "대화... 등에서 생성한 최종결과물(필요시
   // 지정한 결과물)이 갤러리에 가도록") — 대화의 모든 메시지가 자동으로
@@ -751,7 +782,8 @@ function _renderConversationMessage(m, participants, conv) {
   const editTarget = canDelete
     ? { kind: "message", id: m.id, conversationId: m.conversation_id }
     : undefined;
-  return '<div class="deliverable-card ' + side + '">' +
+  if (isPendingDelete("msg:" + m.id)) return "";  // 되돌리기를 기다리는 중 — 새로 그려도 다시 보이지 않게
+  return '<div class="deliverable-card ' + side + '" data-msg-card="' + m.conversation_id + ':' + m.id + '">' +
     '<div class="muted"><span class="msg-avatar ' + avatarClass + '">' +
     esc(_conversationAuthorInitial(who)) + '</span>' +
     '<strong class="' + whoClass + '">' + who + '</strong>' + skillBadge +
@@ -766,10 +798,12 @@ function _renderConversationMessage(m, participants, conv) {
         (_hasPathedCode(m.content)
           ? ' <button type="button" class="small" data-export-message="' + m.conversation_id + ':' + m.id + ':zip" title="경로가 적힌 코드 블록을 그 경로대로 zip으로">파일로 받기(zip)</button>' : '')
       : '') +
-    // 메시지마다 버튼이 많아 본문보다 먼저 눈에 띄었다(2026-11-28) — 보내기·삭제는 "⋯" 안으로. 복사·다운로드는 본문 도구줄에 그대로.
-    (saveBtn || knowledgeBtn || deleteBtn
-      ? ' <details class="msg-more"><summary title="더 보기 — 갤러리·지식베이스로 보내기, 삭제">⋯</summary><span class="msg-more-menu">' +
-        saveBtn + knowledgeBtn + deleteBtn + '</span></details>'
+    // 메시지마다 버튼이 많아 본문보다 먼저 눈에 띄었다(2026-11-28) — 갤러리·지식베이스로 보내기는 "⋯ 더 보기" 안으로.
+    // 삭제는 밖에 둔다(2026-11-30 — "⋯" 안에 넣었더니 삭제가 사라진 줄 알았다는 보고).
+    deleteBtn +
+    (saveBtn || knowledgeBtn
+      ? ' <details class="msg-more"><summary aria-label="더 보기 — 갤러리·지식베이스로 보내기">⋯ 더 보기</summary><span class="msg-more-menu">' +
+        saveBtn + knowledgeBtn + '</span></details>'
       : '') + '</div>' +
     '<div>' + renderContent(bodyContent, contentType, editTarget, m.content) + '</div>' +
     '</div>';
@@ -829,10 +863,10 @@ async function renderConversationDetail(conversationId, containerId) {
     // 남아 있어도 "그냥 빠지기"를 못 하고 삭제(전체 파괴)만 고를 수
     // 있는 게 됐다(Playwright로 실제 클릭해보며 발견) — 만든 사람도
     // `leave_conversation()`을 쓸 수 있으므로 버튼도 둘 다 보여준다.
-    ' <button class="small danger" id="conv-leave-btn">나가기</button>' +
+    ' <button class="small danger" id="conv-leave-btn" title="내 목록에서 빼기(대화는 남음)">나가기</button>' +
     (conv.created_by === ME.id
-      ? ' <button class="small danger" id="conv-delete-btn">대화 삭제</button>'
-      : '') +
+      ? ' <button class="small danger" id="conv-delete-btn" title="메시지·참가자까지 전부 지움">대화 삭제</button>'
+      : ' <span class="muted conv-delete-hint" title="대화는 만든 사람만 지울 수 있습니다">(대화 삭제는 만든 사람만 — 내 메시지는 🗑로 지울 수 있습니다)</span>') +
     '</h3>' +
     // 신입·일반 사용자 관점 개선(2026-11-28, Phase A-1) — 대화를 열면 모델 고르기·자동응답·비용 안내·모델 규칙 설명이
     // 메시지보다 먼저 보여 "개발 도구"처럼 보였다. 접힌 "대화 설정"으로 옮긴다(기능은 그대로, 필요한 사람만 연다).
@@ -949,8 +983,10 @@ async function renderConversationDetail(conversationId, containerId) {
     // 둘 다 한 번의 "전송" 클릭으로 올라간다. 멘션 감지는 여전히
     // 입력창 텍스트에만 걸린다(첨부 파일 내용은 별도 메시지라 전과
     // 동일하게 멘션 오탐 걱정이 없다).
-    '<input type="file" id="conv-file-input" accept=".md,.markdown,.txt,.html,.htm,.pdf,.csv,.xlsx,.docx,.pptx" style="display:none">' +
-    '<button type="button" class="small" id="conv-file-btn" title="자료 첨부(.md/.txt/.html/.pdf) — 전송 시 함께 올라갑니다">📎 자료</button>' +
+    '<input type="file" id="conv-file-input" accept="' + ATTACH_ACCEPT + '" style="display:none">' +
+    '<input type="file" id="conv-folder-input" webkitdirectory multiple style="display:none">' +
+    '<button type="button" class="small" id="conv-file-btn" title="자료 첨부 — 문서·소스 코드·압축(.zip). 전송 시 함께 올라갑니다">📎 자료</button>' +
+    '<button type="button" class="small" id="conv-folder-btn" title="폴더 첨부 — 안의 코드·글·문서만 묶어 올립니다(.env·키 같은 비밀 파일, node_modules·.git 등은 건너뜀)">📁 폴더</button>' +
     '<span class="muted" id="conv-pending-file-name" style="font-size:0.85rem"></span>' +
     '<button type="button" class="small danger" id="conv-pending-file-remove" style="display:none">자료 제거</button>' +
     '<button class="primary" type="submit" id="conv-send-btn">전송</button>' +
@@ -1079,10 +1115,13 @@ async function renderConversationDetail(conversationId, containerId) {
   // 들고만 있는다(아래 change 핸들러는 업로드하지 않는다 — 실제
   // 업로드는 "전송" 클릭 시에만 일어난다).
   let pendingAttachmentFile = null;
+  let pendingAttachmentFolder = null;  // 폴더(2026-11-30) — FileList
   const pendingFileNameEl = document.getElementById("conv-pending-file-name");
   const pendingFileRemoveBtn = document.getElementById("conv-pending-file-remove");
   function _clearPendingAttachment() {
     pendingAttachmentFile = null;
+    pendingAttachmentFolder = null;
+    document.getElementById("conv-folder-input").value = "";
     pendingFileNameEl.textContent = "";
     pendingFileRemoveBtn.style.display = "none";
     document.getElementById("conv-file-input").value = "";
@@ -1109,7 +1148,7 @@ async function renderConversationDetail(conversationId, containerId) {
     if (isSubmittingConvMessage) return;
     const input = document.getElementById("conv-message-input");
     const content = input.value.trim();
-    if (!content && !pendingAttachmentFile) return;
+    if (!content && !pendingAttachmentFile && !pendingAttachmentFolder) return;
     const skill = document.getElementById("conv-skill-select").value || undefined;
     isSubmittingConvMessage = true;
     const sendBtn = document.getElementById("conv-send-btn");
@@ -1124,6 +1163,10 @@ async function renderConversationDetail(conversationId, containerId) {
         const formData = new FormData();
         formData.append("file", pendingAttachmentFile);
         await apiUpload("/api/conversations/" + conversationId + "/attachments", formData);
+        _clearPendingAttachment();
+      }
+      if (pendingAttachmentFolder) {
+        await apiUpload("/api/conversations/" + conversationId + "/attachments/folder", folderFormData(pendingAttachmentFolder, "files"));
         _clearPendingAttachment();
       }
       let result = null;
@@ -1163,10 +1206,21 @@ async function renderConversationDetail(conversationId, containerId) {
   document.getElementById("conv-file-btn").addEventListener("click", () => {
     document.getElementById("conv-file-input").click();
   });
+  document.getElementById("conv-folder-btn").addEventListener("click", () => document.getElementById("conv-folder-input").click());
+  document.getElementById("conv-folder-input").addEventListener("change", ev => {
+    const files = ev.target.files;
+    if (!files || !files.length) return;
+    pendingAttachmentFile = null;
+    pendingAttachmentFolder = files;
+    const top = (files[0].webkitRelativePath || "").split("/")[0] || "폴더";
+    pendingFileNameEl.textContent = "📁 " + top + "/ — 파일 " + files.length + "개(전송 시 코드·글·문서만 묶어 올라갑니다)";
+    pendingFileRemoveBtn.style.display = "";
+  });
   document.getElementById("conv-file-input").addEventListener("change", (ev) => {
     const file = ev.target.files && ev.target.files[0];
     if (!file) return;
     pendingAttachmentFile = file;
+    pendingAttachmentFolder = null;
     pendingFileNameEl.textContent = "📎 " + file.name + "(전송 시 함께 올라갑니다)";
     pendingFileRemoveBtn.style.display = "";
     ev.target.value = "";

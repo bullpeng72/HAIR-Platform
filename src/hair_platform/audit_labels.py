@@ -97,7 +97,7 @@ SUBJECT_LABELS: dict[str, str] = {
     "deliverable_comments": "결과물 댓글", "documents": "문서", "embedding_config": "임베딩 설정",
     "evaluation_config": "평가 기준", "human_pool": "사람", "inbound_triggers": "외부 입력 트리거", "job": "작업",
     "job_item": "작업 항목", "knowledge_chunks": "지식 조각", "knowledge_submissions": "지식 제출",
-    "language_qa": "언어 검수", "mail_inboxes": "메일 수신함", "model_registry": "모델 레지스트리",
+    "language_qa": "언어 검수", "mail_inboxes": "메일 수신함", "model_registry": "모델 목록",
     "numeric_check": "숫자 점검", "org_policy": "조직 정책", "pipeline_run": "파이프라인 실행",
     "pipeline_runs": "파이프라인 실행", "pipeline_run_stage": "파이프라인 단계 실행",
     "pipeline_schedules": "정기 실행", "pipeline_stage": "파이프라인 단계", "pipeline_stages": "파이프라인 단계",

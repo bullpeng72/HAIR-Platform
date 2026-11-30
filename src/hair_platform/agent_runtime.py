@@ -12,7 +12,7 @@
 Agent"의 실제 동작이다. 관계분석 쪽은 경계를 지키기 위해 `graphquery.py`
 자체가 성과 데이터를 절대 SELECT하지 않는다.
 
-사용자 요청(2026-09-29, "도구/스킬 Pool에 외부 자료 검색이 가능한
+사용자 요청(2026-09-29, "도구·스킬에 외부 자료 검색이 가능한
 API(가능한 무료)를... 추가해줘")로 "외부검색" skill_tags도
 같은 방식으로 지원했다 — `websearch.context_for_prompt()`(Wikipedia
 검색, API 키 불필요·무료)로 VectorDB/GraphDB가 못 다루는 "조직 밖
@@ -607,7 +607,7 @@ def set_model_config(
     없음 — 설정만 한다).
 
     `model`을 안 주면 `llm.resolve_provider_and_model()`이 고른 기본 모델(플랫폼 기본 LLM →
-    모델 레지스트리 활성 모델 → 레지스트리가 비었을 때만 `llm.DEFAULT_MODELS`)로 채운다.
+    모델 목록 활성 모델 → 레지스트리가 비었을 때만 `llm.DEFAULT_MODELS`)로 채운다.
     `mcp_servers`는 `None`이면 기존 설정을 그대로 두고(부분 갱신), 리스트를
     주면(빈 리스트 포함) 그 값으로 덮어쓴다(2026-09-27).
     """

@@ -1076,11 +1076,15 @@ document.addEventListener("click", async (ev) => {
   }
   const deleteMsgBtn = ev.target.closest("[data-delete-message]");
   if (deleteMsgBtn) {
+    // 메시지 삭제(2026-11-30, 사용성 Phase A) — 확인 창 대신 바로 숨기고 5초 동안 "되돌리기". 그 뒤(또는 화면을 떠날 때) 실제로 지운다.
     const [convId, msgId] = deleteMsgBtn.dataset.deleteMessage.split(":");
-    if (!(await confirmModal("이 메시지를 지웁니다(되돌릴 수 없음). 계속할까요?"))) return;
-    api("DELETE", "/api/conversations/" + convId + "/messages/" + msgId)
-      .then(() => _reloadConversationMessagesInPlace(convId))
-      .catch((e) => showMsg("global-msg", e.message, "error"));
+    const card = deleteMsgBtn.closest("[data-msg-card]");
+    if (card) card.hidden = true;
+    deferDelete("/api/conversations/" + convId + "/messages/" + msgId, "메시지를 지웠습니다.", {
+      key: "msg:" + msgId,
+      undo: () => { if (card) card.hidden = false; },
+      done: () => _reloadConversationMessagesInPlace(convId),
+    });
     return;
   }
   const saveDeliverableBtn = ev.target.closest("[data-save-deliverable]");
@@ -1111,7 +1115,7 @@ document.addEventListener("click", async (ev) => {
   if (sortTh) {
     _sortTableByColumn(sortTh);
   }
-  // LLM 설정 최적화 추천(2026-10-18) — "AI 에이전트 관리" 화면의 버튼은
+  // 모델 추천·최적화 추천(2026-10-18) — "AI 에이전트 관리" 화면의 버튼은
   // 클릭 시점에 비동기로 결과 패널을 새로 주입하므로(최초 렌더 때는
   // 존재하지 않음), 복사/삭제 버튼과 같은 전역 위임으로 처리한다.
   const recommendOptBtn = ev.target.closest("[data-recommend-optimize]");
@@ -1315,7 +1319,7 @@ function _fmtMs(ms) {
   const s = ms / 1000;
   return s < 60 ? s.toFixed(1) + "초" : Math.floor(s / 60) + "분 " + Math.round(s % 60) + "초";
 }
-// 금액(2026-11-29, AI Agent 2차 Phase C) — 모델 레지스트리 단가(100만 토큰당) 기준, 단가 화면과 같은 표기.
+// 금액(2026-11-29, AI Agent 2차 Phase C) — 모델 목록 단가(100만 토큰당) 기준, 단가 화면과 같은 표기.
 function _fmtCost(v) {
   if (v == null) return "";
   return v.toLocaleString(undefined, { maximumFractionDigits: v < 0.01 ? 6 : 4 });
@@ -1380,6 +1384,126 @@ document.addEventListener("toggle", async (ev) => {
   }
 }, true);
 
+// ── 서버 오류 코드 → 사람이 읽는 말(2026-11-30, 사용성 Phase A — 예전엔 `invalid_human_assignee` 같은 코드가 그대로 보였다) ──
+// 1) 직접 적은 문장 2) 코드 모양(…_not_found·…_out_of_range·empty_…·invalid_…) 규칙 + 낱말 사전 3) 그래도 모르면 일반 안내.
+// 원래 코드는 끝에 작게 붙인다(문의할 때). 이미 한국어 문장이면 그대로 둔다. `tests/unit/test_phase214_friendly_errors.py`가
+// 서버가 낼 수 있는 모든 코드가 사람 말로 바뀌는지 확인한다.
+const ERROR_TEXT = {
+  agent_already_running: "이미 실행 중인 작업이 있습니다 — 끝날 때까지 기다려 주세요",
+  pipeline_already_running_for_task: "이 할 일에 이미 진행 중인 파이프라인 실행이 있습니다",
+  pipeline_stage_has_run_history: "이미 실행 기록이 있는 단계라 지울 수 없습니다 — 끄거나 새 파이프라인을 만드세요",
+  pipeline_template_has_run_history: "실행 기록이 있는 파이프라인이라 지울 수 없습니다 — 비활성화하세요",
+  pipeline_template_has_no_stages: "단계가 없는 파이프라인입니다 — 먼저 단계를 추가하세요",
+  pipeline_template_inactive: "꺼진 파이프라인입니다 — 파이프라인 관리에서 켜 주세요",
+  stage_needs_at_least_one_agent: "이 단계에 맡을 AI 에이전트를 하나 이상 고르세요",
+  single_mode_requires_exactly_one_agent: "'단독' 단계는 AI 에이전트가 정확히 한 명이어야 합니다",
+  lead_role_name_must_be_in_agents: "리드는 이 단계에 참여하는 에이전트 중에서 골라야 합니다",
+  invalid_human_assignee: "맡길 수 없는 계정입니다(쓰는 중인 계정, 열람 전용 제외)",
+  invalid_human_due_hours: "기한은 1~720시간입니다",
+  not_a_participant: "이 대화의 참가자가 아닙니다",
+  not_a_task_participant: "이 업무에 참여하지 않아 할 수 없습니다",
+  not_allowed_to_delete_this_message: "내가 보낸 메시지이거나 대화를 만든 사람만 지울 수 있습니다",
+  not_allowed_to_edit_this_message: "내가 보낸 메시지이거나 대화를 만든 사람만 고칠 수 있습니다",
+  not_creator: "만든 사람만 할 수 있습니다", not_owner: "책임자만 할 수 있습니다", not_requester: "맡긴 사람만 할 수 있습니다",
+  not_the_author: "작성한 사람만 할 수 있습니다", not_the_submitter: "제출한 사람만 할 수 있습니다",
+  viewer_cannot_submit: "열람 전용 계정은 제출할 수 없습니다", viewer_cannot_log_time: "열람 전용 계정은 작업 시간을 적을 수 없습니다",
+  no_consent: "본인 동의가 없어 볼 수 없습니다", rate_limited: "요청이 너무 잦습니다 — 잠시 뒤 다시 해 보세요",
+  cycle_detected: "서로를 기다리는 순환이 생깁니다 — 선행 관계를 다시 확인하세요", self_dependency: "자기 자신을 선행 작업으로 둘 수 없습니다",
+  cannot_delegate_to_self: "자기 자신에게 위임할 수 없습니다", to_user_must_differ: "다른 사람을 고르세요", same_assignee: "지금 맡은 사람과 같습니다",
+  same_as_current: "지금 설정과 같습니다", nothing_to_retry: "다시 할 것이 없습니다", no_suggestion: "제안할 값이 아직 없습니다",
+  code_requires_confirmation: "코드 실행이 필요한 내용입니다 — 확인한 뒤 다시 실행하세요",
+  documents_extra_not_installed: "문서 읽기 기능이 서버에 설치되지 않았습니다 — 관리자에게 알려 주세요",
+  git_not_installed: "서버에 git이 없습니다 — 관리자에게 알려 주세요", git_timeout: "저장소 응답이 너무 늦습니다 — 잠시 뒤 다시 해 보세요",
+  not_a_git_repository: "Git 저장소가 아닌 경로입니다", path_must_be_relative_inside_repository: "저장소 안의 상대 경로만 쓸 수 있습니다",
+  file_not_tracked: "저장소에 커밋된 파일이 아닙니다", cloud_embedding: "로컬 임베딩 모델(Ollama)일 때만 켤 수 있습니다",
+  experiment_running: "이미 진행 중인 비교 실행이 있습니다", human_stage: "사람 작업 단계에서는 할 수 없습니다",
+  use_graph_engine_requires_pipeline_template: "그래프 엔진은 파이프라인으로만 실행할 수 있습니다",
+  unsupported_stage_mode_for_graph_engine: "이 단계 방식은 그래프 엔진에서 지원하지 않습니다",
+  hierarchical_mode_blocked_for_new_teams: "새 팀에는 '계층' 방식을 쓸 수 없습니다", manager_role_label_blocked_for_new_teams: "새 팀에는 그 역할 이름을 쓸 수 없습니다",
+  team_leader_only_changeable_while_requested: "팀 리더는 요청 상태일 때만 바꿀 수 있습니다",
+  pipeline_stages_migration_unexpected_sql: "데이터베이스 갱신 중 문제가 생겼습니다 — 관리자에게 알려 주세요",
+  include_self: "자기 자신을 포함할 수 없습니다", tasks_not_a_list: "할 일 목록 형식이 아닙니다", member_row_ids_mismatch: "팀원 목록이 바뀌었습니다 — 새로고침해 주세요",
+  replaces_assignment_task_mismatch: "다른 할 일의 배정은 바꿀 수 없습니다", confirmed_assignment_exists: "이미 확정된 배정이 있습니다",
+  function_source_must_define_tool_fn: "도구 코드에 tool_fn 함수가 있어야 합니다", function_source_syntax_error: "도구 코드에 문법 오류가 있습니다",
+  missing_frontmatter: "파일 맨 앞의 설정(---) 부분이 없습니다", no_files_with_paths: "코드 블록 첫 줄에 파일 경로(예: # src/app.py)가 있어야 파일로 받을 수 있습니다",
+  work_date_must_be_yyyy_mm_dd: "날짜는 YYYY-MM-DD로 적으세요", ends_before_starts: "끝나는 날이 시작하는 날보다 빠릅니다",
+  description_too_short: "설명을 조금 더 자세히 적어 주세요", lesson_text_too_short: "배운 점을 조금 더 자세히 적어 주세요",
+  absence_longer_than_a_year: "부재 기간은 1년을 넘을 수 없습니다", payload_too_large: "보낸 내용이 너무 큽니다",
+  binary_file: "글로 읽을 수 없는 파일입니다", secret_file: "비밀 정보가 든 파일(.env·키·인증서 등)은 올릴 수 없습니다",
+  bad_zip: "압축 파일을 열 수 없습니다(.zip만)", encrypted_zip: "암호가 걸린 압축 파일은 열 수 없습니다", bundle_too_large: "풀었을 때 전체가 너무 큽니다",
+  empty_document: "파일에서 글을 찾지 못했습니다", empty_after_preprocessing: "정리하고 나니 남은 내용이 없습니다",
+  unsupported_extension: "올릴 수 없는 파일 형식입니다", unsupported_file_type: "올릴 수 없는 파일 형식입니다",
+  run_not_completed: "끝난 실행에만 할 수 있습니다", run_not_failed: "실패한 실행에만 할 수 있습니다",
+  pipeline_run_already_finished: "이미 끝난 실행입니다", pipeline_run_stage_not_awaiting_decision: "지금 결정을 기다리는 단계가 아닙니다",
+  human_step_not_pending: "이미 끝났거나 더 기다리지 않는 작업입니다", human_step_not_done: "아직 끝나지 않은 작업입니다",
+  request_not_pending: "이미 처리된 요청입니다", submission_not_pending: "이미 처리된 제출입니다", not_in_draft_status: "초안 상태일 때만 할 수 있습니다",
+  only_failed_items_can_be_retried: "실패한 항목만 다시 할 수 있습니다", assignment_not_cancellable: "이 배정은 취소할 수 없습니다",
+  auto_approval_not_eligible: "자동 승인 조건을 아직 채우지 못했습니다", deliverable_not_approved: "승인된 결과물이 아닙니다",
+  team_has_no_active_agents: "팀에 쓸 수 있는 AI 에이전트가 없습니다", no_confirmed_agent_assignment: "확정된 AI 에이전트 배정이 없습니다",
+  stage_role_not_active_or_missing: "단계에 지정한 역할의 에이전트가 없거나 꺼져 있습니다", some_agents_not_active: "꺼진 에이전트가 섞여 있습니다",
+  no_agents_selected: "에이전트를 하나 이상 고르세요", no_categories: "받을 일을 하나 이상 고르세요", email_required: "메일 주소가 필요합니다",
+  test_running: "시험이 이미 진행 중입니다", no_messages: "메시지가 없습니다", no_cases: "사례가 없습니다", no_json: "JSON 형식이 아닙니다",
+  no_json_block: "JSON 블록을 찾지 못했습니다", no_next_run: "다음 실행 시각이 없습니다", query_required: "검색어를 적어 주세요",
+  path_required: "경로를 적어 주세요", weekday_required: "요일을 고르세요", hours_must_be_number: "시간은 숫자로 적으세요",
+  change_already_reverted: "이미 되돌린 변경입니다", change_not_revertible: "이 변경은 되돌릴 수 없습니다",
+  change_superseded: "그 뒤에 다른 변경이 있어 되돌릴 수 없습니다 — 최근 변경부터 되돌리세요",
+  experiment_not_running: "이미 끝난 비교 실행입니다", file_too_large: "파일이 너무 큽니다",
+  human_not_assigned_to_task: "이 할 일에 배정된 사람이 아닙니다", lesson_not_candidate: "이미 결정한 개선 제안입니다",
+  manager_agent_not_in_agent_ids: "매니저 에이전트는 참여 에이전트 중에서 골라야 합니다", manager_agent_not_in_team: "매니저 에이전트가 이 팀에 없습니다",
+  model_not_registered: "모델 목록에 등록되지 않은 모델입니다", negative_price: "가격은 0 이상이어야 합니다",
+  pattern_too_long: "패턴이 너무 깁니다", period_days_invalid: "기간 값이 올바르지 않습니다",
+  skill_not_in_resource_tags: "이 자원에 없는 스킬입니다", team_not_confirmed_for_task: "이 할 일에 확정된 팀이 아닙니다",
+};
+// 받침에 맞는 조사(을/를, 이/가) — "사례을(를)" 대신 "사례를"
+function _josa(word, withBatchim, without) {
+  const ch = word.charCodeAt(word.length - 1);
+  if (ch < 0xac00 || ch > 0xd7a3) return word + withBatchim + "(" + without + ")";
+  return word + ((ch - 0xac00) % 28 ? withBatchim : without);
+}
+const _ERR_NOUN = {
+  agent: "AI 에이전트", task: "할 일", brief: "업무 요청", pipeline: "파이프라인", template: "파이프라인", stage: "단계", run: "실행",
+  conversation: "대화", message: "메시지", model: "모델", team: "팀", user: "사용자", human: "사람", lesson: "배운 점", approval: "결재",
+  file: "파일", document: "문서", deliverable: "결과물", assignment: "배정", skill: "스킬", tool: "도구", repository: "저장소", schedule: "정기 실행",
+  trigger: "트리거", calendar: "캘린더", example: "예시", change: "변경 기록", experiment: "비교 실행", feedback: "평가", proposal: "제안",
+  submission: "제출", request: "요청", delegation: "위임", absence: "부재", entry: "기록", chunk: "자료 조각", case: "사례", member: "팀원",
+  dependency: "선행 작업", source: "출처", resource: "자원", job: "작업", item: "항목", key: "키", name: "이름", text: "글", content: "내용",
+  output: "결과", prompt: "지시문", value: "값", role: "역할", email: "메일 주소", emails: "메일 주소", mode: "방식", status: "상태", token: "토큰",
+  interval: "간격", time: "시각", sort: "정렬", pattern: "패턴", field: "칸", share: "비율", verdict: "답", direction: "방향", owner: "책임자",
+  hours: "시간", minutes: "분", days: "일수", budget: "예산", capacity: "용량", rate: "단가", cost: "비용", price: "가격", score: "점수",
+  date: "날짜", period: "기간", level: "단계", counts: "개수", url: "주소", webhook: "웹훅", provider: "제공자", tier: "단계", option: "옵션",
+  category: "분류", kind: "종류", extension: "확장자", language: "언어", process: "프로세스", files: "파일", cases: "사례", keys: "키",
+  baseline: "기준 시간", target: "목표 시간", escalation: "넘기기 시간", weekly: "주당", estimate: "예상", concurrent: "동시 처리 수",
+  inbound: "외부 입력", action: "실행 동작", step: "작업", native: "기본 제공", tokens: "토큰", output_tokens: "출력 토큰",
+};
+function _errNoun(words) {
+  for (let i = words.length - 1; i >= 0; i--) { if (_ERR_NOUN[words[i]]) return _ERR_NOUN[words[i]]; }
+  return "항목";
+}
+function friendlyError(raw) {
+  const text = String(raw || "").trim();
+  if (!text) return "요청을 처리하지 못했습니다";
+  const m = text.match(/^([a-z][a-z0-9_]{2,})(?::\s*(.*))?$/s);
+  if (!m) return text;  // 이미 사람 말(한국어 문장 등)
+  const code = m[1], extra = (m[2] || "").trim();
+  const extraKo = /[가-힣]/.test(extra) ? " — " + extra.replace(/^[a-z_]+:\s*/, "") : "";
+  const tail = ' (오류 코드 ' + code + ')';
+  if (ERROR_TEXT[code]) return (extraKo ? extraKo.slice(3) : ERROR_TEXT[code]) + tail;  // 서버가 붙인 한국어 설명이 있으면 그쪽이 더 구체적
+  const w = code.split("_");
+  let msg = null;
+  if (code.endsWith("_not_found") || code.endsWith("_not_found_or_inactive")) msg = _josa(_errNoun(w.slice(0, w.indexOf("not"))), "을", "를") + " 찾을 수 없습니다 — 이미 지워졌을 수 있습니다. 새로고침해 보세요";
+  else if (code.endsWith("_out_of_range") || /_\d+(_\d+)*$/.test(code)) msg = _errNoun(w.filter(x => !/^\d+$/.test(x) && x !== "out" && x !== "of" && x !== "range")) + " 값이 허용 범위를 벗어났습니다";
+  else if (w[0] === "empty" || w[0] === "missing") msg = _josa(_errNoun(w.slice(1)), "을", "를") + " 적어 주세요";
+  else if (w[0] === "invalid") msg = _errNoun(w.slice(1)) + " 값이 올바르지 않습니다";
+  else if (w[0] === "unsupported" || w[0] === "unknown") msg = "지원하지 않는 " + _errNoun(w.slice(1)) + "입니다";
+  else if (w[0] === "too" && w[1] === "many") msg = _josa(_errNoun(w.slice(2)), "이", "가") + " 너무 많습니다";
+  else if (w[0] === "too" && w[1] === "few") msg = _josa(_errNoun(w.slice(2)), "이", "가") + " 너무 적습니다";
+  else if (w[0] === "already" || code.endsWith("_already_exists") || code.endsWith("_already_active")) msg = "이미 있거나 이미 처리된 " + _errNoun(w) + "입니다";
+  else if (w[0] === "not" || w[0] === "only" || code.includes("_must_")) msg = "이 작업을 할 수 있는 조건이 아닙니다(권한·상태를 확인하세요)";
+  else if (code.endsWith("_inactive") || code.endsWith("_not_active") || code.endsWith("_deprecated")) msg = "꺼져 있거나 더 쓰지 않는 " + _errNoun(w) + "입니다";
+  else if (code.endsWith("_failed") || code.endsWith("_error")) msg = _errNoun(w) + " 처리 중 문제가 생겼습니다 — 잠시 뒤 다시 해 보세요";
+  return (msg || "요청을 처리하지 못했습니다") + extraKo + tail;
+}
+
 async function api(method, path, body) {
   const opts = { method, headers: {}, credentials: "same-origin" };
   if (body !== undefined) {
@@ -1398,7 +1522,9 @@ async function api(method, path, body) {
   if (!resp.ok) {
     const detail = (data && data.detail) ? data.detail : (resp.status + " " + resp.statusText);
     // 구조가 있는 오류(2026-11-30 — 예: 사람 작업 입력 칸별 이유 {message, fields})는 message를 보여 주고 detail을 그대로 붙인다
-    const err = new Error(typeof detail === "object" ? (detail.message || JSON.stringify(detail)) : detail);
+    const raw = typeof detail === "object" ? (detail.message || JSON.stringify(detail)) : String(detail);
+    const err = new Error(friendlyError(raw));  // 서버 오류 코드 → 사람이 읽는 말(2026-11-30, 사용성 Phase A)
+    err.code = raw;
     err.detail = detail;
     throw err;
   }
@@ -1420,7 +1546,9 @@ async function apiUpload(path, formData) {
   if (!resp.ok) {
     const detail = (data && data.detail) ? data.detail : (resp.status + " " + resp.statusText);
     // 구조가 있는 오류(2026-11-30 — 예: 사람 작업 입력 칸별 이유 {message, fields})는 message를 보여 주고 detail을 그대로 붙인다
-    const err = new Error(typeof detail === "object" ? (detail.message || JSON.stringify(detail)) : detail);
+    const raw = typeof detail === "object" ? (detail.message || JSON.stringify(detail)) : String(detail);
+    const err = new Error(friendlyError(raw));  // 서버 오류 코드 → 사람이 읽는 말(2026-11-30, 사용성 Phase A)
+    err.code = raw;
     err.detail = detail;
     throw err;
   }
@@ -1442,6 +1570,101 @@ function qs(path, params) {
 // 뒤 자동으로 지운다 — 호출부(274곳)는 아무것도 안 바꿔도 된다. "login-msg"
 // (로그인 폼 전용, 뷰포트 고정 아님)는 기존처럼 자동 소멸 없이 그대로 둔다.
 let _globalMsgTimer = null;
+// ── 접근성 기본(2026-11-30, 사용성 Phase D) ──
+// 1) 창(.confirm-modal-overlay)이 열리면 그 안으로 초점을 옮기고, Tab은 창 안에서만 돌며, Esc는 맨 위 창의 "취소/닫기"를 누른다
+//    (창마다 따로 만들다 보니 Esc가 되는 창·안 되는 창이 섞여 있었다).
+// 2) 글자 없이 아이콘만 있는 버튼(예: ⋯, 🗑)에는 title을 읽어 주는 이름(aria-label)으로 붙인다.
+const _FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
+function _topOverlay() {
+  const all = document.querySelectorAll(".confirm-modal-overlay");
+  return all.length ? all[all.length - 1] : null;
+}
+document.addEventListener("keydown", ev => {
+  const top = _topOverlay();
+  if (!top) return;
+  if (ev.key === "Escape") {
+    const btn = Array.from(top.querySelectorAll("button")).find(b => /^(취소|닫기)$/.test(b.textContent.trim()));
+    if (btn) { ev.preventDefault(); btn.click(); }
+    return;
+  }
+  if (ev.key !== "Tab") return;
+  const items = Array.from(top.querySelectorAll(_FOCUSABLE)).filter(el => el.offsetParent !== null);
+  if (!items.length) return;
+  const first = items[0], last = items[items.length - 1];
+  if (!top.contains(document.activeElement)) { ev.preventDefault(); first.focus(); }
+  else if (ev.shiftKey && document.activeElement === first) { ev.preventDefault(); last.focus(); }
+  else if (!ev.shiftKey && document.activeElement === last) { ev.preventDefault(); first.focus(); }
+});
+function _a11yLabelIconButtons(root) {
+  (root.querySelectorAll ? root.querySelectorAll("button[title]:not([aria-label]), summary[title]:not([aria-label])") : []).forEach(b => {
+    if (!/[A-Za-z0-9가-힣]/.test(b.textContent || "")) b.setAttribute("aria-label", b.getAttribute("title"));
+  });
+}
+new MutationObserver(muts => {
+  for (const m of muts) for (const n of m.addedNodes) {
+    if (n.nodeType !== 1) continue;
+    _a11yLabelIconButtons(n);
+    if (n.classList && n.classList.contains("confirm-modal-overlay") && !n.contains(document.activeElement)) {
+      setTimeout(() => {  // 창이 스스로 초점을 정하지 않았으면 첫 칸으로
+        if (n.isConnected && !n.contains(document.activeElement)) {
+          const f = n.querySelector(_FOCUSABLE);
+          if (f) f.focus();
+        }
+      }, 0);
+    }
+  }
+}).observe(document.documentElement, { childList: true, subtree: true });
+
+// ── 되돌릴 수 있는 삭제(2026-11-30, 사용성 Phase A) ──
+// 지우는 즉시 화면에서 숨기고 아래쪽에 "되돌리기"를 몇 초 보여 준 뒤 서버에 지운다. 화면을 옮기거나 창을 닫으면 그 자리에서 지운다.
+const _pendingDeletes = new Map();  // key → {url, timer, done}
+function isPendingDelete(key) { return _pendingDeletes.has(key); }
+function _undoBar() {
+  let bar = document.getElementById("undo-bar");
+  if (!bar) {
+    bar = document.createElement("div");
+    bar.id = "undo-bar";
+    bar.className = "undo-bar";
+    bar.setAttribute("role", "status");
+    bar.setAttribute("aria-live", "polite");
+    document.body.appendChild(bar);
+  }
+  return bar;
+}
+function _commitDelete(key, { keepalive = false } = {}) {
+  const p = _pendingDeletes.get(key);
+  if (!p) return;
+  clearTimeout(p.timer);
+  _pendingDeletes.delete(key);
+  if (p.row) p.row.remove();
+  if (!_pendingDeletes.size) _undoBar().hidden = true;
+  const token = sessionStorage.getItem("hair_token");
+  const opts = { method: "DELETE", credentials: "same-origin", keepalive, headers: token ? { Authorization: "Bearer " + token } : {} };
+  fetch(p.url, opts).then(r => { if (!r.ok) throw new Error("삭제하지 못했습니다(" + r.status + ")"); if (p.done) p.done(); })
+    .catch(e => { if (p.undo) p.undo(); if (!keepalive) showMsg("global-msg", e.message, "error"); });
+}
+function flushPendingDeletes(keepalive) { Array.from(_pendingDeletes.keys()).forEach(k => _commitDelete(k, { keepalive })); }
+function deferDelete(url, text, { key, undo, done, ms = 5000 } = {}) {
+  key = key || url;
+  const bar = _undoBar();
+  bar.hidden = false;
+  const row = document.createElement("div");
+  row.className = "undo-row";
+  row.innerHTML = '<span>' + esc(text) + '</span> <button type="button" class="small">되돌리기</button>';
+  bar.appendChild(row);
+  row.querySelector("button").onclick = () => {
+    const p = _pendingDeletes.get(key);
+    if (!p) return;
+    clearTimeout(p.timer);
+    _pendingDeletes.delete(key);
+    row.remove();
+    if (!_pendingDeletes.size) bar.hidden = true;
+    if (undo) undo();
+  };
+  _pendingDeletes.set(key, { url, undo, done, row, timer: setTimeout(() => _commitDelete(key), ms) });
+}
+window.addEventListener("pagehide", () => flushPendingDeletes(true));
+
 function showMsg(elId, text, kind) {
   const el = document.getElementById(elId);
   if (elId === "global-msg" && _globalMsgTimer) {
@@ -1485,6 +1708,41 @@ async function withBusy(btn, busyLabel, fn) {
 // 함 — 호출부별로 직접 확인함).
 // 내 비밀번호 바꾸기(2026-11-27, 사용성 평가 13번) — 헤더의 내 계정 이름을 누르면 연다. 바꾸면 다른 브라우저·탭의
 // 로그인은 끊기고 이 탭은 새 토큰으로 이어진다.
+// ── 내 계정(2026-11-30, 사용성 Phase A) — 예전엔 비밀번호(이름 누르기)·메일 알림(인박스 버튼)·내 설정(연동 설정 화면)이 세 곳에
+// 흩어져 "내 설정은 어디서?"의 답이 셋이었다. 머리글의 이름과 "⚙ 내 설정" 모두 여기로 — 각 항목은 원래 화면·창을 그대로 연다.
+async function openMyAccount() {
+  let p = null;
+  try { p = await api("GET", "/api/me/notifications"); } catch (e) { p = null; }
+  const modeText = { instant: "바로", daily: "하루 한 번", off: "받지 않음" };
+  const canIntegrations = TABS.some(t => t.id === "integrations" && t.roles.includes(ME.role));
+  const overlay = document.createElement("div");
+  overlay.className = "confirm-modal-overlay";
+  overlay.id = "my-account-overlay";
+  overlay.innerHTML =
+    '<div class="confirm-modal-box acct-box" role="dialog" aria-modal="true" aria-labelledby="acct-title">' +
+    '<h3 id="acct-title" style="margin-top:0">내 계정</h3>' +
+    '<dl class="acct-info"><dt>계정</dt><dd>' + esc(ME.username) + "</dd><dt>역할</dt><dd>" + esc(ROLE_NAMES[ME.role] || ME.role) + "</dd>" +
+      "<dt>메일</dt><dd>" + (p && p.email ? esc(p.email) : '<span class="muted">없음</span>') + "</dd>" +
+      "<dt>메일 알림</dt><dd>" + (p ? esc(modeText[p.mode] || p.mode) : "—") + "</dd></dl>" +
+    '<div class="acct-actions">' +
+      '<button type="button" class="small" id="acct-notify">📧 메일 주소·알림 받기</button>' +
+      '<button type="button" class="small" id="acct-password">🔑 비밀번호 바꾸기</button>' +
+      (canIntegrations ? '<button type="button" class="small" id="acct-integrations">🔌 개인 API 키·정기 실행·연동</button>' : "") +
+    "</div>" +
+    '<div class="confirm-modal-actions"><button type="button" class="small" id="acct-close">닫기</button></div></div>';
+  document.body.appendChild(overlay);
+  const close = () => { overlay.remove(); document.removeEventListener("keydown", onKey); };
+  const onKey = e => { if (e.key === "Escape") close(); };
+  document.addEventListener("keydown", onKey);
+  overlay.onclick = ev => { if (ev.target === overlay) close(); };
+  overlay.querySelector("#acct-close").onclick = close;
+  overlay.querySelector("#acct-notify").onclick = () => { close(); openMyNotifyDialog(); };
+  overlay.querySelector("#acct-password").onclick = () => { close(); openMyPasswordDialog(); };
+  const integ = overlay.querySelector("#acct-integrations");
+  if (integ) integ.onclick = () => { close(); selectTab("integrations"); };
+  overlay.querySelector("#acct-notify").focus();
+}
+
 function openMyPasswordDialog() {
   const overlay = document.createElement("div");
   overlay.className = "confirm-modal-overlay";

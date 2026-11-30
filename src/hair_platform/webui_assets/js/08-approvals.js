@@ -25,7 +25,7 @@ async function renderApprovals(content) {
     helpBox(
       '<ul class="muted help-list">' +
       '<li><b>승인</b>하면 배정 상태가 confirmed(확정)로 바뀌어 조직도·비용·성과 리뷰에 실제로 반영됩니다.</li>' +
-      '<li><b>반려</b>하면 그 배정 요청은 거기서 끝나고(재사용 불가), 다시 배정하려면 "리소스 매칭/배정"에서 새로 요청해야 합니다.</li>' +
+      '<li><b>반려</b>하면 그 배정 요청은 거기서 끝나고(재사용 불가), 다시 배정하려면 "사람·AI 배정"에서 새로 요청해야 합니다.</li>' +
       '</ul>'
     ) +
     approvalTable(_groupApprovalChains(mine), false, "approver") +
@@ -162,7 +162,7 @@ document.addEventListener("click", async (ev) => {
   const btn = ev.target.closest && ev.target.closest("[data-tool-request]");
   if (!btn) return;
   const execute = btn.dataset.toolDecision === "execute";
-  if (execute && btn.dataset.confirming !== "1") { btn.dataset.confirming = "1"; btn.textContent = "정말 실행"; return; }
+  if (execute && !(await confirmModal("이 도구를 지금 실제로 실행합니다(되돌릴 수 없음). 계속할까요?", { danger: true }))) return;  // 같은 확인 창(2026-11-30)
   btn.disabled = true;
   try {
     const r = await api("POST", "/api/tool-requests/" + btn.dataset.toolRequest + "/" + btn.dataset.toolDecision);
@@ -175,7 +175,7 @@ document.addEventListener("click", async (ev) => {
 document.addEventListener("click", async (ev) => {
   const btn = ev.target.closest && ev.target.closest("[data-approve-run]");
   if (!btn) return;
-  if (btn.dataset.confirming !== "1") { btn.dataset.confirming = "1"; btn.textContent = "정말 보내기"; return; }
+  if (!(await confirmModal("승인하고 실행 동작(메일·메시지·웹훅)을 실제로 보냅니다 — 보낸 뒤에는 되돌릴 수 없습니다. 계속할까요?", { danger: true }))) return;
   btn.disabled = true;
   const reasonEl = document.getElementById("ab-run-reason");
   try {

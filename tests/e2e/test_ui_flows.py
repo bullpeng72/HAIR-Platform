@@ -381,7 +381,10 @@ def test_change_my_password_from_header(login, live_server, browser):
         page.click("#login-form button[type=submit]")
         page.wait_for_selector("#app-view", state="visible")
         assert "(구성원)" in page.locator("#whoami").inner_text()  # 역할도 한국어로
-        page.click("#whoami")
+        page.click("#whoami")  # 내 계정(2026-11-30) — 비밀번호·메일 알림·연동이 한 곳에
+        page.wait_for_selector("#my-account-overlay")
+        assert "메일 알림" in page.inner_text("#my-account-overlay") and "e2e_pw_user" in page.inner_text("#my-account-overlay")
+        page.click("#acct-password")
         page.fill("#mp-current", "old-pass-123")
         page.fill("#mp-new", "new-pass-456")
         page.fill("#mp-new2", "new-pass-45X")

@@ -101,8 +101,9 @@ def test_extract_text_pdf_reads_real_pdf_bytes():
 
 
 def test_extract_text_rejects_unsupported_extension():
+    # .zip은 2026-11-30부터 받는다(안의 코드·문서만 — test_phase213) — 여전히 안 받는 형식으로 확인
     with pytest.raises(ValueError, match="unsupported_extension"):
-        documents.extract_text("archive.zip", b"PK\x03\x04")
+        documents.extract_text("setup.exe", b"MZ\x90\x00")
 
 
 def test_extract_text_rejects_empty_result():

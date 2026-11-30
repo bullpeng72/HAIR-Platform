@@ -246,8 +246,8 @@ def _provider_available(provider: str) -> bool:
     return True  # ollama — API 키 개념 없음
 
 
-# ---- 성능 테스트 결과 반영(2026-11-27, "LLM 설정 최적화에 개선된 모델 추천 결과를 반영 — 도구 호출 안 되는 모델 등") ----
-# 모델 레지스트리의 성능 테스트(`model_benchmark.py`)가 모델마다 능력(도구 호출·수치 보존·한국어·생각 끄기)과 단계 1회 예상
+# ---- 성능 테스트 결과 반영(2026-11-27, "모델 추천·최적화에 개선된 모델 추천 결과를 반영 — 도구 호출 안 되는 모델 등") ----
+# 모델 목록의 성능 테스트(`model_benchmark.py`)가 모델마다 능력(도구 호출·수치 보존·한국어·생각 끄기)과 단계 1회 예상
 # 시간을 남긴다. 추천할 때 Agent에게 필요한 것과 맞춰 본다.
 # - **제외(hard)**: Agent가 도구를 쓰는데(스킬 연결 도구·직접 연결 도구·파이프라인 단계의 필수 도구) 모델이 도구 호출을
 #   못 한다(능력 점검 실패, 또는 Ollama 모델 정보에 tools 없음). 그 모델로는 단계가 매번 실패한다(필수 도구 미호출).
@@ -319,14 +319,14 @@ def recommend_model(
             "provider": current_provider,
             "model": current_model,
             "changed": False,
-            "note": "모델 레지스트리에 등록된 활성 모델이 없어 추천할 수 없습니다 — "
-            "먼저 '모델 레지스트리'에서 사용할 모델을 등록하세요.",
+            "note": "모델 목록에 등록된 활성 모델이 없어 추천할 수 없습니다 — "
+            "먼저 '모델 목록'에서 사용할 모델을 등록하세요.",
             "candidates": [],
         }
 
     preference = _TIER_MODEL_PREFERENCE[tier]
 
-    # 사용자 요청(2026-10-26, "모델 레지스트리에 llm 설정 최적화 각
+    # 사용자 요청(2026-10-26, "모델 목록에 llm 설정 최적화 각
     # tier에 적용되는 모델을 매핑하는 기능을 제공") — admin이 이 tier에
     # 직접 매핑해둔 모델이 있으면(`optimization_tiers`에 이 tier가
     # 포함) 이름 패턴 추정을 거치지 않고 항상 최우선 후보가 된다. 매핑된
@@ -348,7 +348,7 @@ def recommend_model(
         return (1 if fit["excluded"] else 0, is_unmapped, len(fit["issues"]), benchmark_mismatch,
                 pattern_primary, pattern_secondary)
 
-    # 사용자 요청(2026-10-26, "모델 추천의 경우 모델 레지스트리에 등록된
+    # 사용자 요청(2026-10-26, "모델 추천의 경우 모델 목록에 등록된
     # 모델을 선택할 수 있도록 해줘") — "가장 적합한 모델 1개"만이 아니라
     # API 키가 있는 provider의 활성 레지스트리 모델 전체를 이 tier
     # 기준으로 순위 매겨 후보 목록으로 같이 반환한다 — admin이 1위를
@@ -386,7 +386,7 @@ def recommend_model(
             "model": current_model,
             "changed": False,
             "note": "등록된 활성 모델이 모두 이 Agent에 맞지 않습니다(" + candidate_list[0]["excluded_reason"] +
-            ") — 도구 호출이 되는 모델을 모델 레지스트리에 등록하고 전체 점검을 돌리세요.",
+            ") — 도구 호출이 되는 모델을 모델 목록에 등록하고 전체 점검을 돌리세요.",
             "candidates": candidate_list,
             "current_fitness": current_fit,
         }
@@ -547,7 +547,7 @@ def refine_with_llm(conn: sqlite3.Connection, agent_id: int) -> dict:
             active_by_provider.setdefault(m["provider"], []).append(m["name"])
 
     system = (
-        "당신은 AI 에이전트 플랫폼의 LLM 설정 최적화 보좌관입니다. 규칙 기반 "
+        "당신은 AI 에이전트 플랫폼의 모델 추천·최적화 보좌관입니다. 규칙 기반 "
         "1차 추천을 검토해 필요하면 보정하세요. 반드시 JSON 객체 하나만 "
         '출력하세요: {"provider": ..., "model": ..., "tuning_config": '
         '{...}, "rationale": "..."}. provider/model은 아래 \'사용 가능한 '

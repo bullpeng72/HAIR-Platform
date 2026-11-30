@@ -241,7 +241,7 @@ def enforce(provider: _P, model: _M) -> tuple[_P, _M, str | None]:
     target = local_model()
     if target is None:
         raise LocalOnlyError("로컬 모델 전용 자료가 들어간 작업이라 클라우드 모델로 보낼 수 없는데, 쓸 수 있는 로컬 모델이 없습니다 — "
-                             "모델 레지스트리에 Ollama 모델을 등록·활성화하세요")
+                             "모델 목록에 Ollama 모델을 등록·활성화하세요")
     return cast(_P, target[0]), cast(_M, target[1]), f"로컬 전용 자료 — {provider}/{model} 대신 로컬 모델"
 
 

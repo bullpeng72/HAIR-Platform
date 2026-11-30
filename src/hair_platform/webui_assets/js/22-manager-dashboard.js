@@ -239,6 +239,17 @@ function _pmTile(label, value, sub) {
     "</div>" + (sub ? '<div class="pm-tile-sub muted">' + sub + "</div>" : "") + "</div>";
 }
 
+// 보이는 열(2026-11-30, 사용성 Phase C) — 16열 표가 한 화면에 안 들어왔다. 기본은 핵심 8열, "모든 열"은 이 브라우저에 기억.
+const _PM_CORE_COLS = ["파이프라인", "책임자", "완료까지", "한 번에 완료", "쓸 만했나", "먼저 손볼 곳", "개선 제안", "동작"];
+function _pmColsMode() {
+  try { return localStorage.getItem("hair.pm.cols") === "all" ? "all" : "core"; } catch (e) { return "core"; }
+}
+function _pmPickCols(headers, rows, opts) {
+  if (_pmColsMode() === "all") return table(headers, rows, opts);
+  const keep = headers.map((h, i) => _PM_CORE_COLS.includes(h) ? i : -1).filter(i => i >= 0);
+  return table(keep.map(i => headers[i]), rows.map(r => keep.map(i => r[i])), opts);
+}
+
 function _pmTiles(s, withBaseline) {
   return '<div class="pm-tiles">' +
     _pmTile("완료", String(s.completed), "실행 " + s.runs + "건 · 실패 " + s.failed + "건") +
@@ -305,8 +316,10 @@ async function renderProcessMetrics(content) {
       "기준 시간과 곱해 건당 가치·순절감을 계산합니다(AI 비용과 같은 USD).</span></p>" : "") +
     _pmTiles(t, true) +
     '<div class="pm-legend muted"><span class="pm-seg pm-ai"></span> AI 작업 <span class="pm-seg pm-human"></span> 사람 작업 <span class="pm-seg pm-wait"></span> 사람 대기(결재) <span class="pm-seg pm-other"></span> 그 밖</div>' +
-    "<h3>파이프라인별</h3>" +
-    '<div class="pm-wide">' + table(["파이프라인", "책임자", "실행", "완료율", "완료까지", "시간 구성", "한 번에 완료", "재작업/건", "자동 처리율", "쓸 만했나", "건당 비용", "기준 시간", "지금 맡기면", "먼저 손볼 곳", "개선 제안", "동작"],
+    '<div class="pm-head"><h3 style="margin:0">파이프라인별</h3><div class="pm-period" role="group" aria-label="보이는 열">' +
+      [["core", "핵심만"], ["all", "모든 열"]].map(([k, l]) => '<button class="small' + (k === _pmColsMode() ? " active" : "") + '" data-pm-cols="' + k +
+        '" aria-pressed="' + (k === _pmColsMode()) + '">' + l + "</button>").join("") + "</div></div>" +
+    '<div class="pm-wide' + (_pmColsMode() === "core" ? " pm-core" : "") + '">' + _pmPickCols(["파이프라인", "책임자", "실행", "완료율", "완료까지", "시간 구성", "한 번에 완료", "재작업/건", "자동 처리율", "쓸 만했나", "건당 비용", "기준 시간", "지금 맡기면", "먼저 손볼 곳", "개선 제안", "동작"],
       d.templates.map(p => [
         esc(p.name) + (p.is_active ? "" : ' <span class="muted">(비활성)</span>'),
         (p.owner_name ? esc(p.owner_name) : '<span class="muted">없음</span>') + (p.review_due ? ' <span class="gate-badge gate-warn">검토할 때</span>' : ""),
@@ -442,7 +455,7 @@ function _pmBindCandidates(content) {
       window._plDraftPrefill = rows[Number(draft.dataset.pmCandDraft)].draft_description;  // 파이프라인 관리의 초안 칸에 채운다
       selectTab("pipelines");
     } else if (dismiss) {
-      if (dismiss.dataset.confirming !== "1") { dismiss.dataset.confirming = "1"; dismiss.textContent = "정말 숨기기"; return; }
+      if (!(await confirmModal("이 묶음을 자동화 후보에서 뺍니다 — 같은 종류의 새 요청이 쌓이면 다시 나옵니다. 계속할까요?"))) return;
       try {
         await api("POST", "/api/process-metrics/automation-candidates/dismiss", { items: rows[Number(dismiss.dataset.pmCandDismiss)].items });
         showMsg("global-msg", "이 묶음을 후보에서 뺐습니다 — 같은 종류의 새 요청이 쌓이면 다시 나옵니다.", "ok");
@@ -477,6 +490,10 @@ function _pmCapacityHtml(c) {
 
 function _pmBindCommon(content) {
   content.querySelectorAll("[data-pm-days]").forEach(b => b.onclick = () => { _pmDays = Number(b.dataset.pmDays); refresh(); });
+  content.querySelectorAll("[data-pm-cols]").forEach(b => b.onclick = () => {
+    try { localStorage.setItem("hair.pm.cols", b.dataset.pmCols); } catch (e) { /* 이번에만 */ }
+    refresh();
+  });
 }
 
 async function renderProcessMetricsDetail(content, templateId) {
@@ -701,13 +718,9 @@ function _pmBindLearning(content) {
     act(() => api("POST", "/api/process-lessons/" + b.dataset.lessonDismiss + "/dismiss"), b.closest(".pm-lesson").querySelector(".pm-lesson-msg")));
   content.querySelectorAll("[data-lesson-retire]").forEach(b => b.onclick = () =>
     act(() => api("POST", "/api/process-lessons/" + b.dataset.lessonRetire + "/retire"), null));
-  // 되돌리기는 두 번 눌러 확정(브라우저 confirm 창 대신 — 화면 안에서 확인).
-  content.querySelectorAll("[data-change-revert]").forEach(b => b.onclick = () => {
-    if (b.dataset.confirming !== "1") {
-      b.dataset.confirming = "1";
-      b.textContent = "정말 되돌리기";
-      return;
-    }
+  // 되돌리기 확인(2026-11-30 — 예전엔 두 번 누르기, 이제 모든 화면이 같은 확인 창)
+  content.querySelectorAll("[data-change-revert]").forEach(b => b.onclick = async () => {
+    if (!(await confirmModal("이 변경을 되돌려 바꾸기 전 값으로 돌립니다. 계속할까요?", { danger: true }))) return;
     act(() => api("POST", "/api/process-changes/" + b.dataset.changeRevert + "/revert"), b.parentElement);
   });
   const add = document.getElementById("pm-lesson-add-btn");
@@ -836,10 +849,10 @@ async function _pmLoadExperiments(slot, templateId) {
   slot.innerHTML = html;
   const msg = t => { const m = slot.querySelector("#pm-exp-msg"); if (m) m.textContent = t; };
   slot.querySelectorAll("[data-exp-end]").forEach(b => {
-    let armed = false;
     b.onclick = async () => {
       const adopt = b.dataset.expEnd === "adopt";
-      if (!armed) { armed = true; b.textContent = adopt ? "한 번 더 누르면 채택" : "한 번 더 누르면 중단"; return; }
+      if (!(await confirmModal(adopt ? "변경안을 이 단계 설정에 저장하고 모든 실행에 쓰며 비교를 끝냅니다(변경 기록에 남아 되돌릴 수 있음). 계속할까요?"
+        : "비교를 끝냅니다 — 단계 설정은 그대로입니다. 계속할까요?", { danger: !adopt }))) return;  // 같은 확인 창(2026-11-30)
       try { await api("POST", "/api/process-metrics/experiments/" + a.id + "/end", { adopt }); _pmLoadExperiments(slot, templateId); }
       catch (e) { msg(e.message); }
     };

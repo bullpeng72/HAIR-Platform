@@ -13,7 +13,7 @@ URL 경로가 그대로 쓰고 있어 바꾸지 않는다(사용자 확인, 2026
 그대로 재사용한다(새 분류 체계를 억지로 만들지 않는다):
 
 - **Agent**(`AGT-`): `reference_pipeline_seeds.AGENT_SPECS`에 있는
-  22종은 `REF`, 그 외(관리자가 "AI 에이전트 생성"으로 만들었거나
+  22종은 `REF`, 그 외(관리자가 "AI 에이전트 만들기"으로 만들었거나
   데모 시드로 만든 것)는 `CUSTOM`.
 - **Tool**(`TUL-`): `tool_pool.kind` 그대로(`NATIVE`/`MCPSTDIO`/
   `MCPRMT`/`PYEXEC`).

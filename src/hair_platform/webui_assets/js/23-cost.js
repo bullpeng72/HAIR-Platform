@@ -16,7 +16,7 @@ function _aiBudgetCardHtml(b) {
   const editable = ME.role === "admin";
   const inp = (id, v, ph) => '<input type="number" min="0" step="0.01" id="' + id + '" value="' + (v === null || v === undefined ? "" : v) + '" placeholder="' + ph + '" style="width:8rem"' + (editable ? "" : " disabled") + ">";
   return '<section class="card"><h2>AI 사용 한도(이번 달)</h2>' +
-    '<p class="muted">이번 달(UTC 1일부터) 실제 AI 호출 비용 = 토큰 × "모델 레지스트리" 단가입니다. 단가를 등록하지 않은 모델(로컬 Ollama 등)은 0으로 셉니다. 한도에 도달하면 그 사람(또는 조직 전체)의 AI 호출을 하지 않고 이유를 보여 줍니다. admin은 사용자별 한도에서 빠지고 조직 전체 한도만 적용됩니다.</p>' +
+    '<p class="muted">이번 달(UTC 1일부터) 실제 AI 호출 비용 = 토큰 × "모델 목록" 단가입니다. 단가를 등록하지 않은 모델(로컬 Ollama 등)은 0으로 셉니다. 한도에 도달하면 그 사람(또는 조직 전체)의 AI 호출을 하지 않고 이유를 보여 줍니다. admin은 사용자별 한도에서 빠지고 조직 전체 한도만 적용됩니다.</p>' +
     "<p><b>조직 전체</b> $" + Number(b.org_cost).toFixed(4) + " / " + money(c.org_monthly_usd) + warn + bar(b.org_ratio) + "</p>" +
     '<form id="aib-form" class="inline" style="flex-wrap:wrap;gap:0.6rem">' +
     "<label>사용자별 한 달 한도(USD) " + inp("aib-user", c.user_monthly_usd, "제한 없음") + "</label>" +
@@ -62,7 +62,7 @@ async function renderCost(content) {
       helpBox(
         '<ul class="muted help-list">' +
         "<li>실제 LLM 호출 기록을 그 호출이 일어난 업무(할 일)·Agent에 붙여 셉니다 — 위 표의 수동 단가 추정과 다른, 실제 사용량입니다.</li>" +
-        '<li>금액은 "모델 레지스트리"에 단가(100만 토큰당)를 입력한 모델만 계산합니다 — 단가가 없는 모델이 섞이면 "단가 미입력분"으로 표시합니다(금액을 지어내지 않습니다).</li>' +
+        '<li>금액은 "모델 목록"에 단가(100만 토큰당)를 입력한 모델만 계산합니다 — 단가가 없는 모델이 섞이면 "단가 미입력분"으로 표시합니다(금액을 지어내지 않습니다).</li>' +
         "<li>사람 결재는 이 업무의 결과물·파이프라인 단계 결재 중 실제로 승인/반려된 건수입니다 — 많을수록 사람 손이 많이 간 업무입니다.</li>" +
         "<li>이 기능이 생기기 전(2026-11-23 이전)의 사용량과, 업무 밖에서 쓴 호출(대화의 기본 AI 등)은 아래 '업무에 연결되지 않은 사용량'으로 따로 셉니다.</li>" +
         "</ul>"

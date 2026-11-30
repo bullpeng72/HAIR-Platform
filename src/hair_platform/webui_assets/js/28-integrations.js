@@ -576,7 +576,7 @@ async function _renderExternalFlow(slot, isAdmin, templates) {
     catch (e) { showMsg("global-msg", e.message, "error"); }
   });
   slot.querySelectorAll("[data-inb-del]").forEach(b => b.onclick = async () => {
-    if (b.dataset.confirming !== "1") { b.dataset.confirming = "1"; b.textContent = "정말 삭제"; return; }
+    if (!(await confirmModal("이 외부 입력 트리거를 지웁니다(받은 기록 포함). 계속할까요?", { danger: true }))) return;  // 같은 확인 창(2026-11-30)
     try { await api("DELETE", "/api/inbound-triggers/" + b.dataset.inbDel); _renderExternalFlow(slot, isAdmin, templates); }
     catch (e) { showMsg("global-msg", e.message, "error"); }
   });
@@ -609,7 +609,7 @@ async function _renderExternalFlow(slot, isAdmin, templates) {
     } catch (e) { $("act-msg").textContent = e.message || String(e); }
   });
   slot.querySelectorAll("[data-act-del]").forEach(b => b.onclick = async () => {
-    if (b.dataset.confirming !== "1") { b.dataset.confirming = "1"; b.textContent = "정말 삭제"; return; }
+    if (!(await confirmModal("이 결재 후 실행 동작을 지웁니다. 계속할까요?", { danger: true }))) return;
     try { await api("DELETE", "/api/pipeline-stages/" + b.dataset.actDel + "/action"); _renderExternalFlow(slot, isAdmin, templates); }
     catch (e) { showMsg("global-msg", e.message, "error"); }
   });

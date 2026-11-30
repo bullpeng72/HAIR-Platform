@@ -315,7 +315,7 @@ CREATE TABLE IF NOT EXISTS skill_pool (
 -- (ollama의 기본값 "llama3.1"이 로컬에 없어 404가 난 사고가 실제
 -- 선례). skill_pool/tool_pool과 같은 패턴으로 "등록→드롭다운에서
 -- 선택" 구조를 모델명에도 적용한다.
--- `optimization_tiers`(사용자 요청, 2026-10-26, "모델 레지스트리에
+-- `optimization_tiers`(사용자 요청, 2026-10-26, "모델 목록에
 -- llm 설정 최적화 각 tier에 적용되는 모델을 매핑하는 기능을 제공" —
 -- 1차로 premium/balanced/economy "등급" 간접 매핑을 만들었다가, 사용자가
 -- "tier 직접 매핑으로 변경"을 선택해 다시 설계) — `agent_optimizer.py`의
@@ -333,7 +333,7 @@ CREATE TABLE IF NOT EXISTS skill_pool (
 -- 실제로 받아들이는 토큰 한도. NULL(기본값)이면 `token_budget.
 -- DEFAULT_CONTEXT_WINDOW_BY_PROVIDER`의 provider별 보수적 기본값으로
 -- 폴백한다 — Ollama는 로컬 서버 실행 플래그(`-c 32768` 등)로 결정되는
--- 값이라 DB가 자동으로 알 수 없으므로 admin이 "모델 레지스트리"
+-- 값이라 DB가 자동으로 알 수 없으므로 admin이 "모델 목록"
 -- 화면에서 직접 등록해야 정확해진다.
 CREATE TABLE IF NOT EXISTS model_registry (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

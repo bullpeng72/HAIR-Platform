@@ -215,7 +215,7 @@ def _build_parser() -> argparse.ArgumentParser:
             "  HAIR_OLLAMA_AGENT_PLANNING=1  로컬(Ollama) 모델에서도 Agent 작업 전 계획 켜기"
             "(기본 꺼짐)\n"
             "  HAIR_OLLAMA_MAX_CONCURRENT=1  Ollama 모델에 한 번에 보내는 호출 수(기본 1 — 넘으면 대화 응답이 먼저,\n"
-            "                                0이면 상한 없음, 모델별 값은 모델 레지스트리 '동시 실행 상한')\n"
+            "                                0이면 상한 없음, 모델별 값은 모델 목록 '동시 실행 상한')\n"
             "  HAIR_WORKER_MODE=external        AI 실행을 별도 작업 프로세스(hair worker)로 — 웹 서버를\n"
             "                                   재시작해도 실행 유지. hair worker를 같은 --db-path로 함께 띄운다\n"
             "  HAIR_TIMEZONE=Asia/Seoul         캘린더 일정을 보여 줄 시간대(기본: 서버 PC 시간대)\n"
@@ -329,9 +329,9 @@ def _build_parser() -> argparse.ArgumentParser:
             "  - 사용자 계정·개인 API 키, 사람 인력(human_pool)\n"
             "  - 업무 요청·할 일·배정(이력)·결재·결과물(댓글·버전·부분 수정 제안·저장소 커밋 기록)\n"
             "  - 대화·업로드 문서·지식 조각(VectorDB)·지식 등록 요청\n"
-            "  - AI 에이전트 생성 Job·Crew/파이프라인 실행 이력·실행 작업\n"
+            "  - AI 에이전트 만들기 Job·Crew/파이프라인 실행 이력·실행 작업\n"
             "  - Gate 평가 기록·평가 HTML 리포트·LLM 사용량 기록\n"
-            "  - 모델 레지스트리(단가·생성 옵션)·모델 성능 테스트 기록·임베딩 설정\n"
+            "  - 모델 목록(단가·생성 옵션)·모델 성능 테스트 기록·임베딩 설정\n"
             "  - 코드 저장소 등록·Tool-Agent 연결·정기 실행·이벤트 트리거·알림 기록\n"
             "  - 활동 기록(audit_log), 팀/팀원('초기화 시 보호'를 켠 팀은 남김)\n"
             "\n"
@@ -406,7 +406,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "eval",
         help="Gate A/B/D/E/G 측정 1회 + HTML 리포트 생성(results/에 저장, 비용 없음)",
         description=(
-            "Agent-Evaluator SDK로 AI 에이전트 생성 경로(결정론적 스텁)를 측정한다.\n"
+            "Agent-Evaluator SDK로 AI 에이전트 만들기 경로(결정론적 스텁)를 측정한다.\n"
             "LLM을 호출하지 않아 비용이 없다. 현재 폴더의 results/에 저장한다:\n"
             "  results/agent_generation_eval.json   측정 결과(agent-eval gate 입력)\n"
             "  results/agent_generation_eval.html   Gate A-G 종합 리포트(지표·원인 진단·개선 제안)\n"
@@ -600,7 +600,7 @@ def _cmd_reset_data(args: argparse.Namespace) -> int:
         answer = input(
             f"'{args.db_path}'의 운영 데이터를 전부 지웁니다 — 되돌릴 수 없습니다.\n"
             "  지움: 사용자·업무·결재·대화·결과물·실행 이력·평가 기록/리포트·지식 베이스·정기 실행·트리거·API 키·"
-            "모델 레지스트리·활동 기록·AI 사용량, 팀('초기화 시 보호' 팀 제외)\n"
+            "모델 목록·활동 기록·AI 사용량, 팀('초기화 시 보호' 팀 제외)\n"
             "  남김: Agent·스킬·도구·파이프라인 템플릿, 조직 정책(사번 형식·결과물 언어·알림 설정), "
             "플랫폼 기본·보조 모델 설정, 평가 기준 설정, 보호 팀\n"
             "  Agent는 모델 지정·비용·성과점수가 비워지고, 기본 Agent는 활성으로 돌아갑니다"

@@ -170,7 +170,7 @@ function headerColClass(h) {
   // 안 정해주면 짧은 열(ID/권한 등)과 균등하게 나눠 가져가 버려, 그 안의
   // select/input/button이 셀 폭을 넘기고(overflow: visible 기본값) 옆
   // 칸 위로 그대로 흘러나온다. "동작"과 같은 폭(col-actions)을 준다.
-  // 사용자 보고(2026-10-27, 스크린샷 — "LLM 설정 최적화" 일괄 화면의
+  // 사용자 보고(2026-10-27, 스크린샷 — "모델 추천·최적화" 일괄 화면의
   // "추천 Provider/Model" 열(모델 선택 <select>)이 "tuning 변경 필드"
   // 열과 겹쳐 보임) — 바로 위 두 사례와 원인이 같다.
   if (h === "동작" || h === "추천 Provider/Model") return "col-actions";
@@ -211,7 +211,11 @@ let _tableSeq = 0;
 // 네이티브 <details>로 감싼다(기본 닫힘은 `open` 속성을 안 붙이는
 // 것만으로 충분 — 별도 JS 상태 관리 불필요).
 function helpBox(innerHtml) {
-  return '<details class="help-box"><summary class="help-summary">도움말</summary>' + innerHtml + '</details>';
+  // 한 줄 미리 보기(2026-11-30, 사용성 Phase D) — 접힌 "도움말"만 보여서 무엇을 하는 화면인지 펼쳐야 알았다. 첫 항목을 짧게 보인다.
+  const m = String(innerHtml).match(/<li[^>]*>([\s\S]*?)<\/li>/) || String(innerHtml).match(/<p[^>]*>([\s\S]*?)<\/p>/);
+  const plain = m ? m[1].replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim() : "";
+  const preview = plain ? '<span class="help-preview"> · ' + esc(plain.length > 70 ? plain.slice(0, 68) + "…" : plain) + "</span>" : "";
+  return '<details class="help-box"><summary class="help-summary">도움말' + preview + "</summary>" + innerHtml + "</details>";
 }
 
 // `opts.empty`(2026-11-27, 사용성 평가 3번) — 빈 목록일 때 보여 줄 안내(HTML). 공통 문구 "데이터가 없습니다"는 처음 쓰는
@@ -431,7 +435,7 @@ async function skillDatalistHtml() {
    쪽을 선택했다. 레지스트리가 비어 있거나 원하는 모델이 아직 없는
    경우를 위해 "직접 입력..." 옵션을 두고, 고르면 그 옆에 텍스트
    입력이 나타난다 — 등록을 강제하지 않으면서도 평소엔 드롭다운으로
-   오타/오입력을 막는다. "AI 에이전트 생성"·"AI 에이전트 관리(모델
+   오타/오입력을 막는다. "AI 에이전트 만들기"·"AI 에이전트 관리(모델
    설정)"·"Crew 실행"·협업 워크스페이스 4곳이 전부 이 셋을 공유한다. */
 async function fetchModelsByProvider() {
   const byProvider = { anthropic: [], openai: [], ollama: [] };
@@ -615,8 +619,8 @@ function empIdInputAttrs(optional) {
 
    사용자 요청(2026-10-13, "상단 메뉴 버튼의 순서도 검토해줘" →
    "humanpool/agentpool 순서만 바꿔줘")로 한 번 더 조정 — 프로세스 맵
-   16단계가 "AI 에이전트 생성 → AI 에이전트 관리"를 화살표로 이은 한
-   묶음으로, 18단계가 "도구/스킬 Pool"과 "사람 인력 관리"를 같은 단계로
+   16단계가 "AI 에이전트 만들기 → AI 에이전트 관리"를 화살표로 이은 한
+   묶음으로, 18단계가 "도구·스킬"과 "사람 인력 관리"를 같은 단계로
    나란히 묶어뒀는데, 기존 순서(jobs → humanpool → agentpool →
    poolregistry)는 humanpool이 그 사이에 끼어 두 묶음을 모두 깨고
    있었다. humanpool과 agentpool 자리를 바꿔 jobs→agentpool(16단계),
@@ -652,15 +656,15 @@ const TABS = [
   { id: "cost", label: "비용", group: "admin", roles: ["admin", "manager"], render: renderCost },
   { id: "fairness", label: "공정성 지표", group: "admin", roles: ["admin", "manager"], render: renderFairness },
   { id: "audit", label: "활동 기록", group: "admin", roles: ["admin", "manager"], render: renderAudit },
-  { id: "match", label: "리소스 매칭/배정", group: "admin", roles: ["admin", "manager"], render: renderMatch },
-  { id: "jobs", label: "AI 에이전트 생성", group: "admin", roles: ["admin", "manager"], render: renderJobs },
+  { id: "match", label: "사람·AI 배정", group: "admin", roles: ["admin", "manager"], render: renderMatch },
+  { id: "jobs", label: "AI 에이전트 만들기", group: "admin", roles: ["admin", "manager"], render: renderJobs },
   { id: "agentpool", label: "AI 에이전트 관리", group: "admin", roles: ["admin", "manager"], render: renderAgentPool },
-  { id: "agentoptimize", label: "LLM 설정 최적화", group: "admin", roles: ["admin"], adminOnly: true, render: renderAgentOptimization },
+  { id: "agentoptimize", label: "모델 추천·최적화", group: "admin", roles: ["admin"], adminOnly: true, render: renderAgentOptimization },
   { id: "humanpool", label: "사람 인력 관리", group: "admin", roles: ["admin", "manager"], render: renderHumanPool },
-  { id: "poolregistry", label: "도구/스킬 Pool", group: "admin", roles: ["admin", "manager"], render: renderPoolRegistry },
+  { id: "poolregistry", label: "도구·스킬", group: "admin", roles: ["admin", "manager"], render: renderPoolRegistry },
   { id: "teams", label: "팀 관리", group: "admin", roles: ["admin", "manager"], render: renderTeams },
   { id: "pipelines", label: "파이프라인 관리", group: "admin", roles: ["admin", "manager"], render: renderPipelines },
-  { id: "modelregistry", label: "모델 레지스트리", group: "admin", roles: ["admin"], adminOnly: true, render: renderModelRegistry },
+  { id: "modelregistry", label: "모델 목록", group: "admin", roles: ["admin"], adminOnly: true, render: renderModelRegistry },
   { id: "knowledgebase", label: "지식 베이스", group: "admin", roles: ["admin", "manager"], render: renderKnowledgeBase },
   { id: "crew", label: "Crew 빌더", group: "admin", roles: ["admin", "manager"], render: renderCrewBuilder },
   { id: "admin", label: "사용자 관리", group: "admin", roles: ["admin"], adminOnly: true, render: renderAdmin },
@@ -677,7 +681,7 @@ async function boot() {
     document.getElementById("login-view").style.display = "none";
     document.getElementById("app-view").style.display = "block";
     document.getElementById("whoami").textContent = ME.username + " (" + (ROLE_NAMES[ME.role] || ME.role) + ")";
-    document.getElementById("whoami").onclick = openMyPasswordDialog;
+    document.getElementById("whoami").onclick = openMyAccount;  // 내 계정(2026-11-30) — 비밀번호·메일 알림·연동을 한 곳에
     buildNav();
     // 첫 화면은 홈(2026-11-27, 사용성 평가 1번) — 이용 가이드·홈 안내가 "홈 → AI에게 일 맡기기"부터 시작하라고 하는데
     // 예전엔 메뉴 첫 탭(빈 "대화" 표)에 떨어졌다.
@@ -725,14 +729,14 @@ async function boot() {
 // `collapsible: true`인 그룹만 `<details>`+`<summary>`로, 아니면 기존
 // 그대로 `<div>`+평범한 `<span>` 라벨로 렌더링한다(`buildNav()` 참고).
 //
-// 사용자 요청(2026-11-02, "'인력 매칭/배정'을 '리소스 매칭/배정'으로
+// 사용자 요청(2026-11-02, "'인력 매칭/배정'을 '사람·AI 배정'으로
 // 변경, 가장 먼저 위치 및 구분선 추가, agent 관리 문구 삭제") — 가장
 // 자주 누르는 동작이라 그룹 맨 앞으로 옮기고 구분선(`"__divider__"`
 // 토큰 — `buildNav()`가 라벨 없는 `.nav-divider`만 그린다)으로
 // 나머지와 시각적으로 나눈다. "Agent 관리" 하위 소제목은 더 이상
-// 안 쓴다 — 나머지(사람 인력 관리/AI 에이전트 생성·관리/Crew 빌더/팀
+// 안 쓴다 — 나머지(사람 인력 관리/AI 에이전트 만들기·관리/Crew 빌더/팀
 // 관리)는 전부 같은 레벨의 평범한 버튼으로 나열한다. 라벨 텍스트
-// 자체("리소스 매칭/배정")는 `TABS`의 `match` 항목에서 바뀐다.
+// 자체("사람·AI 배정")는 `TABS`의 `match` 항목에서 바뀐다.
 const SETTINGS_GROUPS = [
   {
     label: "리소스 관리",
@@ -843,6 +847,15 @@ function buildNav() {
         const btn = makeButton(item);
         const go = btn.onclick;
         btn.onclick = () => { _closeNavDropdowns(); go(); };
+        // 한 줄 설명(2026-11-30, 사용성 Phase C) — 팀 관리·Crew 빌더처럼 이름만으로 갈리지 않는 화면을 메뉴에서 바로 구분한다
+        const desc = (typeof MENU_HINTS !== "undefined" && MENU_HINTS[item.id || item] && MENU_HINTS[item.id || item].desc) || "";
+        if (desc) {
+          const d = document.createElement("span");
+          d.className = "nav-item-desc";
+          d.textContent = desc;
+          btn.appendChild(d);
+          btn.classList.add("nav-item-with-desc");
+        }
         menu.appendChild(btn);
       }
     }
@@ -897,7 +910,7 @@ function buildNav() {
   if (mySettings) {
     const t = byId["integrations"];
     mySettings.hidden = !(t && t.roles.includes(ME.role));
-    mySettings.onclick = () => selectTab("integrations");
+    mySettings.onclick = openMyAccount;
   }
 
   // 설정 메뉴 한 줄(2026-11-25, 사용자 요청 "admin 메뉴가 아래로 넓게 펼쳐져 화면을 많이 차지" → A안) —
@@ -955,6 +968,7 @@ document.addEventListener("keydown", (ev) => {
 let currentTab = null;
 
 async function selectTab(id, opts) {
+  flushPendingDeletes(false);  // 되돌리기를 기다리던 삭제는 화면을 옮길 때 바로(2026-11-30)
   // "경량 폴링" — 대화 화면을 벗어나면
   // 어느 쪽에서 열었든(독립 "대화" 탭/Task 워크스페이스 임베드) 반드시
   // 멈춘다(단일 전역 타이머라 여기 한 곳에서만 끊어도 충분하다).
@@ -979,7 +993,7 @@ async function selectTab(id, opts) {
   if (mySettings) mySettings.classList.toggle("active", id === "integrations");
   _syncNavDropdowns();  // 설정 그룹 버튼에 지금 화면 표시(2026-11-25)
   // 다른 화면으로 옮길 때만 지운다(2026-11-27) — 저장 직후 `refresh()`가 "저장했습니다" 안내를 바로 지워 결과를 볼 수
-  // 없었다(모델 레지스트리 화면 테스트에서 발견). 안내는 몇 초 뒤 스스로 사라진다(`showMsg`).
+  // 없었다(모델 목록 화면 테스트에서 발견). 안내는 몇 초 뒤 스스로 사라진다(`showMsg`).
   if (isTabSwitch) showMsg("global-msg", "", "ok");
   const tab = TABS.find(t => t.id === id);
   let content = document.getElementById("content");

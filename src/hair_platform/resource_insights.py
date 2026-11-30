@@ -164,7 +164,7 @@ def unmet_demand(conn: sqlite3.Connection, days: int = 30) -> list[dict]:
                 continue
         out.append({"role": r["role_name"], "misses": r["misses"], "tasks": r["tasks"], "last_at": r["last_at"],
                     "skills": sorted(skills, key=lambda k: -skills[k])[:6],
-                    "suggestion": "Agent 만들기(AI 에이전트 생성) 또는 사람 등록·채용"})
+                    "suggestion": "Agent 만들기(AI 에이전트 만들기) 또는 사람 등록·채용"})
     return out
 
 

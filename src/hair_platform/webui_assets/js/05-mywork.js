@@ -742,8 +742,10 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
   // 자리로 옮겼다. 선택 사항이라 안 붙여도 기존처럼 그냥 실행된다.
   const executeBtnHtml =
     agentPickerHtml +
-    '<input type="file" id="ws-execute-attachment" accept=".md,.markdown,.txt,.html,.htm,.pdf,.csv,.xlsx,.docx,.pptx" style="display:none">' +
-    '<button type="button" class="small" id="ws-execute-attach-btn" title="이번 실행에만 쓸 참고자료 첨부(선택, 저장 안 됨)">📎 참고자료</button>' +
+    '<input type="file" id="ws-execute-attachment" accept="' + ATTACH_ACCEPT + '" style="display:none">' +
+    '<input type="file" id="ws-execute-folder" webkitdirectory multiple style="display:none">' +
+    '<button type="button" class="small" id="ws-execute-attach-btn" title="이번 실행에만 쓸 참고자료 — 문서·소스 코드·압축(.zip)(선택, 저장 안 됨)">📎 참고자료</button>' +
+    '<button type="button" class="small" id="ws-execute-folder-btn" title="폴더를 참고자료로 — 안의 코드·글·문서만(비밀 파일·node_modules·.git 등 건너뜀)">📁 폴더</button>' +
     '<span class="muted" id="ws-execute-attachment-name"></span> ' +
     '<button class="small" id="ws-execute-agent-btn"' + (executeDisabled ? " disabled" : "") + '>' +
     esc(executeBtnLabel) + '</button>' +
@@ -1679,7 +1681,16 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
     attachBtn.onclick = () => attachInput.click();
     attachInput.addEventListener("change", () => {
       const f = attachInput.files && attachInput.files[0];
+      if (f) document.getElementById("ws-execute-folder").value = "";
       attachNameEl.textContent = f ? ("첨부됨: " + f.name) : "";
+    });
+    const folderInput = document.getElementById("ws-execute-folder");
+    document.getElementById("ws-execute-folder-btn").onclick = () => folderInput.click();
+    folderInput.addEventListener("change", () => {  // 폴더(2026-11-30)
+      const fs = folderInput.files;
+      if (!fs || !fs.length) return;
+      attachInput.value = "";
+      attachNameEl.textContent = "첨부됨: 📁 " + ((fs[0].webkitRelativePath || "").split("/")[0] || "폴더") + "/ — 파일 " + fs.length + "개";
     });
   }
 
@@ -1698,6 +1709,9 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
     }
     const attachedFile = attachInput && attachInput.files && attachInput.files[0];
     if (attachedFile) formData.append("attachment", attachedFile);
+    const folderEl = document.getElementById("ws-execute-folder");
+    if (!attachedFile && folderEl && folderEl.files && folderEl.files.length)
+      Array.from(folderEl.files).forEach(f => formData.append("folder", f, f.webkitRelativePath || f.name));
     try {
       const queued = await apiUpload("/api/tasks/" + taskId + "/execute-agent", formData);
       // 202 응답 직후 즉시 새로고침해 "생성 중…" 카드를 먼저 보여준다

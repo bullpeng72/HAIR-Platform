@@ -1021,7 +1021,7 @@ class SkillMarkdownImport(BaseModel):
 class ModelRegistryCreate(BaseModel):
     """사용자 요청(2026-10-06, "운영 관리에 사용 가능한 ollama 모델 및
     openai, anthropic 모델 등록하는 메뉴를 두고 등록된 모델을 불러오는
-    방식으로 UI/UX를 개선") — "AI 에이전트 생성"·"모델 설정"·"Crew 실행"의
+    방식으로 UI/UX를 개선") — "AI 에이전트 만들기"·"모델 설정"·"Crew 실행"의
     자유 텍스트 모델명 입력을 등록된 목록에서 고르는 방식으로 바꾸기
     위한 레지스트리 항목. `GET /api/model-registry/fetch`로 provider가
     실제로 제공하는 모델 후보를 먼저 조회한 뒤, 고른 것만 여기로 등록
@@ -1036,7 +1036,7 @@ class ModelActiveUpdate(BaseModel):
 
 
 class ModelOptimizationTiersUpdate(BaseModel):
-    """사용자 요청(2026-10-26, "모델 레지스트리에 llm 설정 최적화 각
+    """사용자 요청(2026-10-26, "모델 목록에 llm 설정 최적화 각
     tier에 적용되는 모델을 매핑하는 기능을 제공... 일단 설정된 후
     변경할 수 있는 기능이 제공되지 않아. 모델 선택후 재설정도 가능
     하도록 개선") — 이 모델을 `agent_optimizer.py`의 어떤 tier

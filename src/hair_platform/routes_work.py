@@ -1200,6 +1200,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         agent_id: int | None = Form(None),
         content_type: str = Form("text"),
         attachment: UploadFile | None = File(None),
+        folder: list[UploadFile] | None = File(None),  # 폴더 참고자료(2026-11-30) — 파일마다 폴더 안 경로가 이름
         user: sqlite3.Row = Depends(get_current_user),
     ):
         """Phase 4로 비동기화 — task에 배정된 Agent 실행을 큐에
@@ -1232,6 +1233,10 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                 attachment_text = documents.extract_text(attachment_filename, raw_bytes)
             except ValueError as exc:
                 raise HTTPException(status_code=400, detail=str(exc)) from exc
+        elif folder:
+            from hair_platform.routes_common import read_folder_upload
+
+            attachment_filename, attachment_text = await read_folder_upload([f for f in folder if f.filename])
 
         try:
             job = deliverables.start_agent_execution(
@@ -1630,6 +1635,19 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         if not human_steps.can_complete(user, t):
             raise HTTPException(status_code=403, detail="맡은 사람이나 admin·manager만 볼 수 있습니다")
         return {**t, "files": human_steps.list_files(conn, step_id)}
+
+    # 인박스 알림 확인(숨김)(2026-11-30, 사용성 Phase B) — 상태가 바뀌면(키가 바뀌면) 다시 뜬다
+    @app.post("/api/inbox/dismiss")
+    def dismiss_inbox_item(payload: dict = Body(...), user: sqlite3.Row = Depends(get_current_user)):
+        from hair_platform import inbox as inbox_mod
+
+        key = str(payload.get("key") or "").strip()
+        if not key:
+            raise HTTPException(status_code=400, detail="key가 필요합니다")
+        if key.split(":", 1)[0] not in inbox_mod.DISMISSABLE:
+            raise HTTPException(status_code=400, detail="이 항목은 확인으로 숨길 수 없습니다 — 처리하면 사라집니다")
+        inbox_mod.dismiss(conn, user["id"], key)
+        return {"ok": True}
 
     # 결과가 쓸 만했나(2026-11-30, `run_outcomes`) — 실행을 시작한 사람·업무를 요청한 사람만, 끝난 실행에
     @app.post("/api/pipeline-runs/{run_id}/feedback")

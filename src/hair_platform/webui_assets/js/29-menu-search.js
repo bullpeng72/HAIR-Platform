@@ -36,7 +36,7 @@ const MENU_HINTS = {
   poolregistry: { help: "Skill 관리", desc: "도구·스킬 등록과 지침 관리, MCP 도구", words: "도구 스킬 MCP 지침 등록 Tool Skill" },
   teams: { help: "방법 A — 팀(Team) 등록", desc: "사람·Agent로 팀을 만들고 매니저·실행 방식을 정한다", words: "팀 구성 매니저 위임 초기화 시 보호" },
   pipelines: { help: "새 파이프라인 만들기", desc: "단계별 파이프라인 템플릿을 만들고 고친다", words: "파이프라인 단계 템플릿 Gate 판정 되돌림 승인 단계 초안 업무 설명 자동 설계 AI 설계" },
-  modelregistry: { help: "모델 레지스트리", desc: "모델 등록·단가·성능 테스트·실제 사용량", words: "모델 등록 Ollama 단가 성능 테스트 사용량" },
+  modelregistry: { help: "모델 목록", desc: "모델 등록·단가·성능 테스트·실제 사용량", words: "모델 등록 Ollama 단가 성능 테스트 사용량" },
   knowledgebase: { help: "지식 베이스 운영", desc: "지식 베이스 자료 등록·검색·공개 범위", words: "지식 문서 RAG 벡터 검색 공개 범위 업로드" },
   crew: { help: "방법 B — Crew 빌더", desc: "등록 없이 Agent를 즉석으로 묶어 실행", words: "Crew 즉석 협업 조합" },
   admin: { help: "사용자·보안 관리", desc: "사용자 계정·유형·조직 정책·기본 구성 점검", words: "사용자 계정 권한 역할 비밀번호 조직 정책 사번 결과물 언어 기본 구성 점검" },

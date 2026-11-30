@@ -1,4 +1,4 @@
-"""모델 레지스트리의 provider/모델별 실측 성능 테스트(사용자 요청 2026-11-12, 정교화 2026-11-27).
+"""모델 목록의 provider/모델별 실측 성능 테스트(사용자 요청 2026-11-12, 정교화 2026-11-27).
 
 2026-11-27 분석("성능 테스트 로직을 분석하고 정교화 방안을 제안해줘" → "A → C → B 순서로 진행해줘")에서 확인한
 예전 방식(짧은 질문 1회, 답변 글자 수 ÷ 벽시계 시간, 그 숫자 하나로 tier)의 문제:
@@ -242,7 +242,7 @@ def _check_long_doc(provider: str, name: str) -> dict:
     truncated = bool(r["input_tokens"]) and r["input_tokens"] < 4000
     reason = f"{r['input_tokens'] or '?'}토큰 읽기 {r['wall_s']:.1f}초"
     if truncated:
-        reason += " — 입력이 잘림(컨텍스트 한도가 작음: 모델 레지스트리의 컨텍스트 한도를 늘리세요)"
+        reason += " — 입력이 잘림(컨텍스트 한도가 작음: 모델 목록의 컨텍스트 한도를 늘리세요)"
     if not answer_ok:
         reason += " — 문서 내용(계약 기간)을 답하지 못함"
     return {"passed": answer_ok and not truncated, "prefill_tps": round(prefill, 1) if prefill else None,

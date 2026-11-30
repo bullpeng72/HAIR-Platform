@@ -144,7 +144,7 @@ ENV_VARS: tuple[EnvVar, ...] = (
     EnvVar("HAIR_OLLAMA_AGENT_PLANNING", GROUP_ADVANCED,
            "1이면 로컬(Ollama) 모델에서도 Agent 작업 전 계획을 켬(기본 0 — 속도 우선)", default="0"),
     EnvVar("HAIR_OLLAMA_MAX_OUTPUT_TOKENS", GROUP_ADVANCED,
-           "Ollama 모델의 최대 출력 토큰 재정의(비우면 모델 레지스트리 설정값)"),
+           "Ollama 모델의 최대 출력 토큰 재정의(비우면 모델 목록 설정값)"),
     EnvVar("HAIR_OLLAMA_MAX_CONCURRENT", GROUP_ADVANCED,
            "Ollama 모델에 한 번에 보내는 호출 수 기본값(기본 1 — Ollama는 하나씩 처리. OLLAMA_NUM_PARALLEL을 올렸다면 "
            "그 값, 0이면 상한 없음). 넘는 호출은 기다리고 대화 응답이 파이프라인보다 먼저 들어간다. 모델별 값은 모델 "

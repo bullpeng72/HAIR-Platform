@@ -14,7 +14,7 @@
 설정되지 않았으면(CLI·테스트 등) 아무것도 하지 않는다. 기록 실패가 LLM 호출을 깨뜨리면 안 되므로
 모든 기록은 예외를 삼킨다.
 
-금액은 지어내지 않는다 — 모델 레지스트리에 admin이 입력한 단가(100만 토큰당 입력/출력)가 있는
+금액은 지어내지 않는다 — 모델 목록에 admin이 입력한 단가(100만 토큰당 입력/출력)가 있는
 모델만 금액을 계산하고, 없으면 토큰 수만 보여 준다(`report`).
 """
 
@@ -263,7 +263,7 @@ def _litellm_success(kwargs, completion_response, start_time, end_time) -> None:
     try:
         # litellm은 콜백의 `model`에서 provider 접두사를 떼어 넘기므로(`ollama_chat/hf.co/a/b` →
         # `hf.co/a/b`) 첫 `/`로 나누면 `hf.co`가 provider가 된다(2026-11-24 실측). provider는
-        # `custom_llm_provider`를 먼저 보고, Ollama의 `ollama_chat` 경로는 모델 레지스트리와
+        # `custom_llm_provider`를 먼저 보고, Ollama의 `ollama_chat` 경로는 모델 목록와
         # 같은 `ollama`로 맞춘다.
         full = str(kwargs.get("model") or "")
         provider = str((kwargs.get("litellm_params") or {}).get("custom_llm_provider") or "")
@@ -441,7 +441,7 @@ TRACE_LIMIT = 500
 def usage_by_stage_attempt(conn: sqlite3.Connection, run_id: int) -> dict[tuple[int, int], dict]:
     """(단계, 시도)별 모델 호출 수·토큰·시간 합계 — 진행 카드가 단계 줄마다 보여 준다(한 번의 묶음 조회)."""
     try:
-        # 금액(2026-11-29, AI Agent 2차 Phase C) — 모델 레지스트리 단가가 있는 호출만 더하고, 없는 호출 수를 따로 센다.
+        # 금액(2026-11-29, AI Agent 2차 Phase C) — 모델 목록 단가가 있는 호출만 더하고, 없는 호출 수를 따로 센다.
         rows = conn.execute(
             "SELECT u.stage_id, u.stage_attempt, COUNT(*) AS calls, SUM(u.prompt_tokens) AS prompt_tokens, "
             "SUM(u.completion_tokens) AS completion_tokens, SUM(u.duration_ms) AS duration_ms, "
@@ -465,7 +465,7 @@ def run_trace(conn: sqlite3.Connection, run_id: int) -> dict:
         "SELECT ps.id, ps.seq_order, ps.name FROM pipeline_stages ps JOIN pipeline_runs pr "
         "ON pr.pipeline_template_id = ps.pipeline_template_id WHERE pr.id = ?", (run_id,))}
     events: list[dict] = []
-    # 금액(2026-11-29, Phase C) — 모델 레지스트리 단가(100만 토큰당). 단가가 없는 모델은 금액 없이 토큰만.
+    # 금액(2026-11-29, Phase C) — 모델 목록 단가(100만 토큰당). 단가가 없는 모델은 금액 없이 토큰만.
     try:
         prices = {(r[0], r[1]): (r[2], r[3]) for r in conn.execute(
             "SELECT provider, name, price_input_per_1m, price_output_per_1m FROM model_registry "

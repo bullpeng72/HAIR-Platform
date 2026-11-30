@@ -1,4 +1,4 @@
-/* ---------- 모델 레지스트리(사용자 요청, 2026-10-06, "운영 관리에 사용
+/* ---------- 모델 목록(사용자 요청, 2026-10-06, "운영 관리에 사용
    가능한 ollama 모델 및 openai, anthropic 모델 등록하는 메뉴를 두고
    등록된 모델을 불러오는 방식으로 UI/UX를 개선") ---------- */
 
@@ -24,7 +24,7 @@ async function renderModelRegistry(content) {
   const providerLabel = { anthropic: "Anthropic", openai: "OpenAI", ollama: "Ollama(로컬)" };
   const providerOptionsHtml = Object.keys(providerLabel)
     .map(p => '<option value="' + p + '">' + providerLabel[p] + "</option>").join("");
-  // 사용자 요청(2026-10-26, "모델 레지스트리에 llm 설정 최적화 각
+  // 사용자 요청(2026-10-26, "모델 목록에 llm 설정 최적화 각
   // tier에 적용되는 모델을 매핑하는 기능을 제공... 향후 새로운 모델
   // 출시되거나 모델 프로바이더 변경시에도 각 Tier별 모델 맵핑 변경
   // 하여 관리, 일단 설정된 후 변경할 수 있는 기능이 제공되지 않아") —
@@ -206,10 +206,10 @@ async function renderModelRegistry(content) {
   };
 
   content.innerHTML =
-    '<section class="card"><h2>모델 레지스트리</h2>' +
+    '<section class="card"><h2>모델 목록</h2>' +
     helpBox(
       '<ul class="muted help-list">' +
-      '<li>여기 등록한 모델이 "AI 에이전트 생성"·"AI 에이전트 관리(모델 설정)"·"Crew 실행"·협업 워크스페이스의 "모델명" 입력창 자동완성에 뜹니다 — 목록에 없는 이름도 그대로 입력할 수 있습니다(참고용 자동완성).</li>' +
+      '<li>여기 등록한 모델이 "AI 에이전트 만들기"·"AI 에이전트 관리(모델 설정)"·"Crew 실행"·협업 워크스페이스의 "모델명" 입력창 자동완성에 뜹니다 — 목록에 없는 이름도 그대로 입력할 수 있습니다(참고용 자동완성).</li>' +
       '<li><b>목록 불러오기</b>는 Ollama면 로컬 서버(OLLAMA_BASE_URL)에서, OpenAI/Anthropic이면 그 계정의 API 키로 실제 보유 중인 모델 목록을 조회합니다(과금 없음) — 고른 뒤 "선택한 모델 등록"을 눌러야 저장됩니다.</li>' +
       '<li>모델마다 <b>설정 ▾</b>을 누르면 최적화 Tier·컨텍스트 한도·최대 출력·샘플링·단가를 한 화면에서 고치고 <b>저장</b> 한 번으로 바뀐 항목만 저장합니다. 저장하지 않은 변경이 있으면 표시됩니다. <b>추천값 채우기</b>는 모델 정보로 칸을 채웁니다(저장은 직접).</li>' +
       '<li><b>최적화 Tier</b>는 "⚡ 최적화 추천"이 심층추론/정밀·신속/표준 역할에 이 모델을 먼저 고를지 정합니다(여러 개 가능). 모두 끄면 모델 이름으로 추정합니다.</li>' +

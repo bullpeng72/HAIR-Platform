@@ -61,22 +61,26 @@ async function renderHumanPool(content) {
     // 바꾸고(미입력이면 Agent/Tool/Skill과 같은 "#id" 폴백), 기존
     // 레코드에도 "사번 저장" 인라인 입력을 둔다(점수입력과 같은 패턴).
     table(["사번", "이름", "역할", "부서", "스킬", "가용성", "비용", "동의", "성과점수", "연결된 계정", "동작"], people.map(p => {
+      // 행마다 입력칸 4개가 늘어서 11열 표가 화면을 넘었다(2026-11-30, 사용성 Phase C) — 고치는 칸은 "편집 ▾" 안으로.
+      // 칸 id·data-* 속성은 그대로라 저장 동작은 바뀌지 않는다.
+      const editors = p.availability === "offboarded" ? "" :
+        '<details class="hp-edit"><summary class="small">편집 ▾</summary><div class="hp-edit-body">' +
+        '<label>부서 <span class="pair"><input id="dept-' + p.id + '" value="' + escAttr(p.department || "") + '" placeholder="예: 영업본부/영업1팀" aria-label="부서">' +
+          '<button class="small" data-set-dept="' + p.id + '">저장</button></span></label>' +
+        '<label>사번 <span class="pair"><input' + empIdInputAttrs(false) + ' id="empid-' + p.id + '" value="' + escAttr(p.employee_id || "") + '" aria-label="사번">' +
+          '<button class="small" data-set-employee-id="' + p.id + '">저장</button></span></label>' +
+        '<label>성과점수(0~1) <span class="pair"><input type="number" step="0.01" min="0" max="1" placeholder="점수" id="score-' + p.id + '" aria-label="성과점수">' +
+          '<button class="small" data-set-score="' + p.id + '">입력</button></span></label>' +
+        '<label>연결된 계정 <span class="pair"><select id="linkuser-' + p.id + '" aria-label="연결할 계정">' + linkableOptionsHtml(p.user_id) + '</select>' +
+          '<button class="small" data-link-user="' + p.id + '">연결</button></span></label></div></details>';
       const middleActions = p.availability === "offboarded" ? "" :
         '<button class="small" data-toggle-consent="' + p.id + '" data-consent="' + (p.performance_consent ? "0" : "1") + '">' +
-          (p.performance_consent ? "동의 철회" : "동의") + "</button>" +
-        '<span class="pair"><input type="number" step="0.01" min="0" max="1" placeholder="점수" id="score-' + p.id + '">' +
-        '<button class="small" data-set-score="' + p.id + '">점수입력</button></span>' +
-        '<span class="pair"><input' + empIdInputAttrs(false) + ' id="empid-' + p.id + '" value="' + escAttr(p.employee_id || "") + '" style="width:150px">' +
-        '<button class="small" data-set-employee-id="' + p.id + '">사번 저장</button></span>' +
-        '<span class="pair"><select id="linkuser-' + p.id + '">' + linkableOptionsHtml(p.user_id) + '</select>' +
-        '<button class="small" data-link-user="' + p.id + '">계정 연결</button></span>' +
+          (p.performance_consent ? "동의 철회" : "동의") + "</button>" + editors +
         '<button class="small danger" data-offboard="' + p.id + '">오프보딩</button>';
       const deleteAction = isAdmin ? '<button class="small danger" data-delete-human="' + p.id + '">삭제</button>' : "";
       const linkedAccount = p.user_id === null ? "-" :
         (usersById[p.user_id] ? esc(usersById[p.user_id].username) : "#" + p.user_id);
-      const deptCell = p.availability === "offboarded" ? esc(p.department || "-") :
-        '<span class="pair"><input id="dept-' + p.id + '" value="' + escAttr(p.department || "") + '" placeholder="부서" aria-label="부서" style="width:7rem">' +
-        '<button class="small" data-set-dept="' + p.id + '">저장</button></span>';
+      const deptCell = esc(p.department ? p.department.split("/").join(" › ") : "-");
       return [esc(p.employee_id || ("#" + p.id)), esc(p.name), esc(p.role), deptCell, esc(p.skill_tags.join(", ")), esc(label(p.availability)), p.cost_estimate,
         p.performance_consent ? "동의함" : "미동의",
         p.performance_score === null ? "-" : p.performance_score,
@@ -342,7 +346,7 @@ async function _renderResourceCosts(slot) {
   const st = { over: '<span class="gate-badge gate-warn sys-error">초과</span>', warn: '<span class="gate-badge gate-warn">주의</span>', ok: '<span class="gate-badge gate-ok">여유</span>' };
   const money = v => "$" + (v >= 100 ? Math.round(v).toLocaleString() : v.toFixed(2));
   slot.innerHTML = "<h3>비용·예산</h3>" +
-    '<p class="muted">업무 요청마다 <b>인건비(기록)</b> = 할 일에 기록한 작업 시간 × 시간당 단가, <b>인건비(추정)</b> = 시간을 기록하지 않은 사람의 시간당 단가 × 그 사람 몫의 예상 시간(할 일 예상 시간 ÷ 배정 인원), <b>AI(실측)</b> = 그 할 일들로 쓴 실제 AI 사용 금액(모델 레지스트리 단가). 예산을 넣으면 ' +
+    '<p class="muted">업무 요청마다 <b>인건비(기록)</b> = 할 일에 기록한 작업 시간 × 시간당 단가, <b>인건비(추정)</b> = 시간을 기록하지 않은 사람의 시간당 단가 × 그 사람 몫의 예상 시간(할 일 예상 시간 ÷ 배정 인원), <b>AI(실측)</b> = 그 할 일들로 쓴 실제 AI 사용 금액(모델 목록 단가). 예산을 넣으면 ' +
     Math.round(c.budget_warn * 100) + "% 이상 주의, 넘으면 초과로 표시합니다." +
     (c.people_missing_rate ? " 시간당 단가가 없는 사람 " + c.people_missing_rate + "명 — '사람 인력 관리'에서 admin이 넣으면 인건비에 들어갑니다." : "") + "</p>" +
     '<div class="pm-wide">' + table(["업무 요청", "할 일", "인건비(기록)", "인건비(추정)", "AI(실측)", "합계", "예산", "상태", "설정"], c.briefs.map(b => [

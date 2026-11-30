@@ -361,7 +361,7 @@ def _run_agent_mention_job(
             names = ", ".join(f'"{n}"' for n in unsupported)
             output = (
                 f"> ⚠ {names} 스킬에 연결된 도구 서버(MCP)에 연결하지 못해 그 도구를 실행하지 않고 "
-                "답변했습니다 — admin은 '도구/스킬 Pool' 탭에서 그 도구의 서버 주소·실행 명령을 확인하세요.\n\n"
+                "답변했습니다 — admin은 '도구·스킬' 탭에서 그 도구의 서버 주소·실행 명령을 확인하세요.\n\n"
                 + output
             )
         output = language_qa.repair_output(
@@ -1249,7 +1249,7 @@ def _run_default_ai_job(
                 names = ", ".join(f'"{n}"' for n in unsupported)
                 output = (
                     f"> ⚠ {names} 스킬에 연결된 도구 서버(MCP)에 연결하지 못해 그 도구를 실행하지 않고 "
-                "답변했습니다 — admin은 '도구/스킬 Pool' 탭에서 그 도구의 서버 주소·실행 명령을 확인하세요.\n\n"
+                "답변했습니다 — admin은 '도구·스킬' 탭에서 그 도구의 서버 주소·실행 명령을 확인하세요.\n\n"
                 + output
                 )
         if last_human is not None:

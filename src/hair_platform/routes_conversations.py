@@ -12,6 +12,7 @@ from fastapi import (
     Body,
     Depends,
     FastAPI,
+    File,
     HTTPException,
     Request,
     UploadFile,
@@ -688,6 +689,21 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             "filename": filename,
             "char_count": len(text),
         }
+
+    # 폴더 첨부(2026-11-30) — 안의 코드·글·문서만 한 묶음으로(비밀 파일·node_modules 등 건너뜀)
+    @app.post("/api/conversations/{conversation_id}/attachments/folder", status_code=201)
+    async def upload_conversation_folder(conversation_id: int, files: list[UploadFile] = File(...),
+                                         user: sqlite3.Row = Depends(get_current_user)):
+        from hair_platform.routes_common import read_folder_upload
+
+        if not conversations.is_participant(conn, conversation_id, user["id"]):
+            raise HTTPException(status_code=403, detail="이 대화의 참가자만 파일을 올릴 수 있습니다")
+        label, text = await read_folder_upload(files)
+        try:
+            message_id = conversations.create_attachment_message(conn, conversation_id, user["id"], label, text)
+        except ValueError as exc:
+            raise HTTPException(status_code=404, detail="대화를 찾을 수 없습니다") from exc
+        return {"conversation_message_id": message_id, "filename": label, "char_count": len(text)}
 
     @app.get("/api/documents")
     def list_documents_endpoint(

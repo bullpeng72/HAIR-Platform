@@ -371,7 +371,7 @@ def _call(provider: str, model: str, system: str, prompt: str) -> str:
     # 과정이 꺼지고, 추론 기능이 없는 모델(exaone3.5)은 오류 없이 무시한다(오류는
     # think=true를 지원하지 않는 모델에 보낼 때만 난다). `think` 필드를 모르는
     # 옛 Ollama가 400을 주면 그 필드 없이 한 번 다시 보낸다. 샘플링은 교정 작업에
-    # 맞춰 temperature 0만 쓰고, 모델별 옵션은 모델 레지스트리 값을 따른다.
+    # 맞춰 temperature 0만 쓰고, 모델별 옵션은 모델 목록 값을 따른다.
     base_url = os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434")
     from hair_platform import model_options
 

@@ -1,7 +1,7 @@
-/* ---------- LLM 설정 최적화(일괄) ---------- */
+/* ---------- 모델 추천·최적화(일괄) ---------- */
 
 async function renderAgentOptimization(content) {
-  content.innerHTML = '<section class="card"><h2>LLM 설정 최적화 추천</h2><p class="muted">불러오는 중…</p></section>';
+  content.innerHTML = '<section class="card"><h2>모델 추천·최적화 추천</h2><p class="muted">불러오는 중…</p></section>';
   let recs, platformLlm;
   let registry, auxLlm, fbLlm;
   try {
@@ -25,9 +25,9 @@ async function renderAgentOptimization(content) {
   // 없는 공통 동작에서 환경변수보다 먼저 적용된다(Agent 실행 자체의
   // provider/model 해석은 그대로 — 범위 밖).
   //
-  // 사용자 요청(2026-11-02, "모델 레지스트리에 등록된 모델에 한해
+  // 사용자 요청(2026-11-02, "모델 목록에 등록된 모델에 한해
   // 선택할 수 있도록 개선") — 자유 텍스트 provider/모델명 입력을
-  // "모델 레지스트리" 탭에 등록+활성화된 모델 중에서 고르는 셀렉트로
+  // "모델 목록" 탭에 등록+활성화된 모델 중에서 고르는 셀렉트로
   // 바꾼다(백엔드 `llm.set_platform_default_llm()`도 같은 조건으로
   // 다시 검증한다 — 여기 목록에 없는 값은 선택 자체가 안 되지만,
   // API를 직접 호출해도 막힌다).
@@ -43,13 +43,13 @@ async function renderAgentOptimization(content) {
       '</select>' +
       '<button type="submit" class="small primary">저장</button>' +
       '</form>'
-    : '<p class="msg error">등록·활성화된 모델이 없습니다 — "모델 레지스트리" 탭에서 먼저 모델을 등록하세요.</p>';
+    : '<p class="msg error">등록·활성화된 모델이 없습니다 — "모델 목록" 탭에서 먼저 모델을 등록하세요.</p>';
   const platformLlmHtml =
     '<section class="card"><h2>플랫폼 공통 기본 LLM</h2>' +
     helpBox(
       '<ul class="muted help-list">' +
-      '<li>Agent별 설정이 없는 공통 동작(LLM 설정 최적화 추천 보정, 대화창 "기본 AI"/요약 등)이 쓰는 기본값입니다 — 설정하면 환경변수보다 먼저 적용됩니다. 각 Agent 자체의 모델 설정과는 별개입니다.</li>' +
-      '<li>"모델 레지스트리" 탭에 등록되고 활성화된 모델만 고를 수 있습니다.</li>' +
+      '<li>Agent별 설정이 없는 공통 동작(모델 추천·최적화 추천 보정, 대화창 "기본 AI"/요약 등)이 쓰는 기본값입니다 — 설정하면 환경변수보다 먼저 적용됩니다. 각 Agent 자체의 모델 설정과는 별개입니다.</li>' +
+      '<li>"모델 목록" 탭에 등록되고 활성화된 모델만 고를 수 있습니다.</li>' +
       '</ul>'
     ) +
     '<p>' + (platformLlm.is_explicit ? '<b>설정됨</b>' : '<span class="muted">자동판별 중(아직 명시적으로 설정 안 함)</span>') +
@@ -66,7 +66,7 @@ async function renderAgentOptimization(content) {
       '<li>결과물의 한자·외국 문자 교정과 근거 없는 수치 문장 교정처럼 <b>짧고 기계적인 보조 호출</b>만 이 모델로 보냅니다. 결과물 작성 자체는 각 Agent의 모델을 그대로 씁니다.</li>' +
       '<li>로컬 대형 모델 하나를 모든 작업이 순서대로 기다리면 짧은 교정도 앞 작업이 끝날 때까지 밀립니다. <b>대기가 실제로 줄어드는 경우는 보조 모델이 본 작업 모델과 동시에 돌 수 있을 때뿐</b>입니다 — 클라우드 모델(예: OpenAI의 소형 모델)이거나, 메모리가 두 로컬 모델을 함께 올릴 만큼 넉넉할 때.</li>' +
       '<li>⚠️ 메모리가 부족한 PC에서 로컬 모델 두 개를 쓰면 Ollama가 모델을 번갈아 내렸다 올리며 하나씩 처리해 오히려 느려질 수 있습니다(실측: 32GB Mac에서 35B 본 모델 + 7.8B 보조 모델 → 교정 대기 시간 변화 없음).</li>' +
-      '<li>비워 두면 예전처럼 본 작업과 같은 모델을 씁니다. "모델 레지스트리"에 등록·활성화된 모델만 고를 수 있습니다.</li>' +
+      '<li>비워 두면 예전처럼 본 작업과 같은 모델을 씁니다. "모델 목록"에 등록·활성화된 모델만 고를 수 있습니다.</li>' +
       '</ul>'
     ) +
     '<p>' + (auxConfigured
@@ -118,10 +118,10 @@ async function renderAgentOptimization(content) {
     "</section>";
 
   const changedCount = recs.filter(r => r.changed).length;
-  content.innerHTML = platformLlmHtml + auxLlmHtml + fbLlmHtml + '<section class="card"><h2>LLM 설정 최적화 추천</h2>' +
+  content.innerHTML = platformLlmHtml + auxLlmHtml + fbLlmHtml + '<section class="card"><h2>모델 추천·최적화 추천</h2>' +
     helpBox(
       '<ul class="muted help-list">' +
-      '<li>모델 순위: ① 이 Agent에 <b>쓸 수 없는 모델은 제외</b>(✗ — Agent가 도구를 쓰는데 성능 테스트에서 도구 호출을 못 한 모델) → ② 관리자가 "모델 레지스트리"에서 그 tier에 매핑한 모델(★) → ③ 성능 테스트 점검에서 문제가 적은 모델(⚠ 수치 변형·한국어 혼입·추론 끔 무시) → ④ 성능 테스트가 그 tier를 추천한 모델 → ⑤ 모델 이름 추정. 성능 테스트(전체 점검)를 하지 않은 모델은 능력을 판단하지 않습니다.</li>' +
+      '<li>모델 순위: ① 이 Agent에 <b>쓸 수 없는 모델은 제외</b>(✗ — Agent가 도구를 쓰는데 성능 테스트에서 도구 호출을 못 한 모델) → ② 관리자가 "모델 목록"에서 그 tier에 매핑한 모델(★) → ③ 성능 테스트 점검에서 문제가 적은 모델(⚠ 수치 변형·한국어 혼입·추론 끔 무시) → ④ 성능 테스트가 그 tier를 추천한 모델 → ⑤ 모델 이름 추정. 성능 테스트(전체 점검)를 하지 않은 모델은 능력을 판단하지 않습니다.</li>' +
     '<li>이 화면은 <b>일괄 적용</b> 화면입니다 — 체크한 Agent는 "선택 적용"을 누르면 미리보기 없이 바로 모델/파인튜닝 설정이 저장됩니다. 하나씩 검토하려면 "AI 에이전트 관리" 화면의 "⚡ 최적화 추천" 버튼을 쓰세요(그쪽은 입력란에 채우기만 하고 저장은 admin이 직접 합니다).</li>' +
     // 사용자 요청(2026-10-26, "llm 설정 최적화에는 에이전트를 추천
     // 설정된 에이전트도 재선택하고 다시 추천 모델을 적용할 수 있도록
@@ -138,7 +138,7 @@ async function renderAgentOptimization(content) {
     '<button id="apply-selected-optimize" class="small primary">선택 적용</button> ' +
     '<span class="muted">변경 필요 ' + changedCount + "/" + recs.length + "건</span>" +
     table(["적용", "역할", "분류", "현재 Provider/Model", "추천 Provider/Model", "tuning 변경 필드", "근거"], recs.map(r => {
-      // 사용자 요청(2026-10-26, "모델 추천의 경우 모델 레지스트리에
+      // 사용자 요청(2026-10-26, "모델 추천의 경우 모델 목록에
       // 등록된 모델을 선택할 수 있도록 해줘") — 일괄 적용 화면에서도
       // 1위 추천 고정이 아니라, 레지스트리 활성 모델 후보 중 다른 걸
       // 골라 적용할 수 있게 셀렉트로 보여준다(`r.changed` 여부와

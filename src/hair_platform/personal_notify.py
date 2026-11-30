@@ -81,6 +81,12 @@ def item_key(i: dict) -> str:
         return f"{t}:{i.get('experiment_id')}:{i.get('verdict_state')}"
     if t == "run_deadline_risk":
         return f"{t}:{i.get('run_id')}:{'over' if i.get('overdue') else 'risk'}"
+    if t == "low_gate_score":  # 인박스 "확인"으로 숨기는 키이기도 하다(2026-11-30) — 결과물마다
+        return f"{t}:{i.get('task_id')}:{i.get('deliverable_id')}"
+    if t == "completed":
+        return f"{t}:{i.get('task_id')}:{i.get('completed_at')}"
+    if t == "feedback_pending":  # 기다리는 실행 묶음이 바뀌면 다시
+        return f"{t}:" + ",".join(str(r.get("run_id")) for r in i.get("runs") or [])
     if t == "process_weekly":
         return f"{t}:{i.get('week')}"
     if t == "guide_changed":

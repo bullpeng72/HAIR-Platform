@@ -59,7 +59,7 @@ def set_platform_default_llm(
     동작을 위한 LLM을 지정할 수 있게") — `vectorstore.set_embedding_
     config()`와 같은 `id=1` 싱글턴 upsert + 감사로그 패턴.
 
-    사용자 요청(2026-11-02, "모델 레지스트리에 등록된 모델에 한해
+    사용자 요청(2026-11-02, "모델 목록에 등록된 모델에 한해
     선택할 수 있도록 개선") — 자유 텍스트 모델명을 더는 안 받는다.
     `model_registry`에 등록+활성화된 (provider, model) 조합만 허용한다
     (`agent_optimizer.refine_with_llm()`이 LLM 응답을 활성 레지스트리와
@@ -203,7 +203,7 @@ def set_auxiliary_llm(
     conn: sqlite3.Connection, actor_id: int, provider: str | None, model: str | None
 ) -> None:
     """보조 작업 모델 지정 — provider·model이 비면 해제(본 작업 모델로 돌아감). 플랫폼 기본 LLM과
-    같은 조건으로 모델 레지스트리에 등록·활성화된 모델만 받는다."""
+    같은 조건으로 모델 목록에 등록·활성화된 모델만 받는다."""
     before = get_auxiliary_llm(conn)
     model = (model or "").strip()
     if not provider or not model:
@@ -280,7 +280,7 @@ def resolve_provider_and_model(
             f"({', '.join(DEFAULT_MODELS)} 중 하나만 가능)"
         )
     # 모델명이 비었을 때(2026-11-21, 하드코딩 점검 1번): 환경변수 → 플랫폼 기본 LLM
-    # (같은 provider) → 모델 레지스트리 활성 모델 → 마지막으로 `DEFAULT_MODELS` 고정값
+    # (같은 provider) → 모델 목록 활성 모델 → 마지막으로 `DEFAULT_MODELS` 고정값
     # (그 provider 모델이 레지스트리에 하나도 없을 때만 — 예: 레지스트리를 아직 안 채운
     # 새 설치). 예전엔 바로 고정값이 들어가 설치되지 않은 'llama3.1'로 404가 났다.
     model = (

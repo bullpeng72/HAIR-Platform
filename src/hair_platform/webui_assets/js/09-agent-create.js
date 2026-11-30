@@ -1,4 +1,4 @@
-/* ---------- AI 에이전트 생성 ---------- */
+/* ---------- AI 에이전트 만들기 ---------- */
 
 async function renderJobs(content) {
   // 사용자 보고(2026-10-06, "업무 요청 ID 등 불러올 수 있는 정보들을
@@ -16,7 +16,7 @@ async function renderJobs(content) {
     ? briefs.map(b => '<option value="' + b.id + '">' + esc(briefLabel(b)) + '</option>').join("")
     : '<option value="">(등록된 업무 요청이 없습니다)</option>';
   const modelsByProvider = await fetchModelsByProvider();
-  // 사용자 보고(2026-10-27, "Agent 직접 생성 스킬이 도구/스킬 Pool의
+  // 사용자 보고(2026-10-27, "Agent 직접 생성 스킬이 도구·스킬의
   // 스킬인지 확인" → "skill pool에 등록된 스킬명을 보여주고 선택할 수
   // 있도록 개선") — `skillPickerHtml()`의 입력창이 `list="skill-
   // datalist"`를 참조하는데, 이 화면(renderJobs)은 지금까지 그
@@ -27,7 +27,7 @@ async function renderJobs(content) {
   const skillDatalist = await skillDatalistHtml();
 
   content.innerHTML =
-    '<section class="card"><h2>AI 에이전트 생성</h2>' +
+    '<section class="card"><h2>AI 에이전트 만들기</h2>' +
     '<form class="inline" id="job-form">' +
     '<select id="job-brief-id" required style="width:220px">' + briefOptionsHtml + '</select>' +
     // 기본 선택(2026-11-21, 하드코딩 점검 5번) — 예전엔 첫 항목인 stub(자리표시자만
@@ -178,7 +178,7 @@ function renderJobResult(result) {
   }
 
   // 사용자 요청(2026-10-07, "현재 UI가 복수의 에이전트 그룹 생성 및
-  // HAIR 관점의 연동에 적합한 경우는 아님... AI 에이전트 생성과 통합
+  // HAIR 관점의 연동에 적합한 경우는 아님... AI 에이전트 만들기과 통합
   // 검토") — 한 브리프의 여러 할 일을 한 번에 골라 역할별 Agent를
   // 동시에 만드는 기능이 이미 있었으므로(CrewAI의 "역할 기반 그룹"
   // 장점이 여기서 나온다), 생성 직후 그 Agent들을 바로 "팀"으로

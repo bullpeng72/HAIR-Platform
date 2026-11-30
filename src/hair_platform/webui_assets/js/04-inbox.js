@@ -21,7 +21,7 @@ async function renderInbox(content) {
     run_deadline_risk: "⏳ 기한 안에 못 끝날 수 있음",
     feedback_pending: "🗳 결과 평가를 기다리는 실행",
   };
-  const cards = items.map(item => {
+  const cardOf = item => {
     if (item.type === "approval_pending") {
       // 사용자 보고(2026-10-13, "에이전트 ID만 노출되고 사람이름이나
       // 에이전트명이 표시되지 않는 경우도 있어") — "결재 대기 · 배정
@@ -149,7 +149,23 @@ async function renderInbox(content) {
     }
     return '<div class="deliverable-card"><div class="muted">' + labelOf[item.type] + " · " + esc(item.role_name) + '</div>' +
       '<button class="small" data-goto-task="' + item.task_id + '">업무 열기</button></div>';
-  }).join("");
+  };
+  // 구역·걸러 보기·확인(2026-11-30, 사용성 Phase B) — 서버가 붙인 구역(section)·순서(priority)대로. 할 일이 알림에 묻히지 않게.
+  const SECTION_LABEL = { act: "지금 내가 할 일", wait: "기다리는 중", info: "알림·요약" };
+  const counts = { act: 0, wait: 0, info: 0 };
+  items.forEach(i => { counts[i.section || "info"] = (counts[i.section || "info"] || 0) + 1; });
+  let filter = "all";
+  try { filter = localStorage.getItem("hair.inbox.filter") || "all"; } catch (e) { /* 저장 못 하면 전체 */ }
+  if (filter !== "all" && !counts[filter]) filter = "all";
+  const wrap = item => '<div class="inbox-item" data-inbox-section="' + (item.section || "info") + '">' + cardOf(item) +
+    (item.dismissable ? '<button type="button" class="small inbox-dismiss" data-inbox-dismiss="' + escAttr(item.key) + '" title="이 알림을 숨깁니다 — 상태가 바뀌면 다시 뜹니다">확인 · 숨기기</button>' : "") + "</div>";
+  const cards = ["act", "wait", "info"].filter(sec => counts[sec]).map(sec =>
+    '<div class="inbox-section" data-section="' + sec + '"' + (filter !== "all" && filter !== sec ? " hidden" : "") + '><h3 class="inbox-section-title">' +
+    SECTION_LABEL[sec] + ' <span class="muted">' + counts[sec] + "</span></h3>" + items.filter(i => (i.section || "info") === sec).map(wrap).join("") + "</div>").join("");
+  const chips = items.length ? '<div class="inbox-chips" role="group" aria-label="인박스 걸러 보기">' +
+    [["all", "전체", items.length], ["act", "지금 내가 할 일", counts.act], ["wait", "기다리는 중", counts.wait], ["info", "알림·요약", counts.info]]
+      .map(([k, l, n]) => '<button type="button" class="small' + (filter === k ? " active" : "") + '" data-inbox-filter="' + k + '" aria-pressed="' + (filter === k) + '"' +
+        (n || k === "all" ? "" : " disabled") + ">" + l + " " + n + "</button>").join("") + "</div>" : "";
 
   content.innerHTML =
     '<section class="card"><div class="inline" style="justify-content:space-between;flex-wrap:wrap"><h2>내게 필요한 조치</h2>' +
@@ -164,6 +180,7 @@ async function renderInbox(content) {
       '<li>완전한 시간순 통합은 아니고 종류별로 묶여 있습니다 — 처리는 각 항목의 원래 화면(결재/내 업무)에서 합니다.</li>' +
       '</ul>'
     ) +
+    chips +
     (items.length ? cards : '<p class="muted">지금 조치가 필요한 항목이 없습니다 — 아직 업무를 만들어본 적이 없다면 "이용 가이드" 탭에서 가장 빠른 시작 방법을 확인하세요.</p>') +
     '</section>';
 
@@ -195,6 +212,19 @@ async function renderInbox(content) {
     };
   });
   content.querySelectorAll("[data-hs-files]").forEach(box => _hsBindFiles(box, box.dataset.hsFiles));
+  content.querySelectorAll("[data-inbox-filter]").forEach(b => b.onclick = () => {
+    const f = b.dataset.inboxFilter;
+    try { localStorage.setItem("hair.inbox.filter", f); } catch (e) { /* 이번에만 */ }
+    content.querySelectorAll(".inbox-section").forEach(sec => { sec.hidden = f !== "all" && sec.dataset.section !== f; });
+    content.querySelectorAll("[data-inbox-filter]").forEach(x => { x.classList.toggle("active", x === b); x.setAttribute("aria-pressed", String(x === b)); });
+  });
+  content.querySelectorAll("[data-inbox-dismiss]").forEach(b => b.onclick = async () => {
+    try {
+      await api("POST", "/api/inbox/dismiss", { key: b.dataset.inboxDismiss });
+      const box = b.closest(".inbox-item");
+      if (box) box.remove();
+    } catch (e) { showMsg("global-msg", e.message, "error"); }
+  });
   const notifyBtn = content.querySelector("#my-notify-open");
   if (notifyBtn) notifyBtn.onclick = openMyNotifyDialog;
   content.querySelectorAll("[data-notice-ack]").forEach(btn => {  // 프로세스 알림 확인(2026-11-29)

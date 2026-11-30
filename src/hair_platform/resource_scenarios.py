@@ -95,7 +95,7 @@ def what_if(conn: sqlite3.Connection, add_people: list[dict] | None = None, extr
             q["note"] = "기본 모델이 클라우드라 동시 처리 상한이 없습니다 — 슬롯을 늘려도 대기는 줄지 않습니다."
         elif cur["pipeline_queue_wait_seconds"] is not None:
             q["wait_after"] = cur["pipeline_queue_wait_seconds"] * cur["slots"] / (cur["slots"] + q["extra_slots"])
-            q["note"] = ("Ollama 동시 처리를 늘리려면 서버 환경변수 OLLAMA_NUM_PARALLEL과 모델 레지스트리의 '동시 실행 상한'을 함께 "
+            q["note"] = ("Ollama 동시 처리를 늘리려면 서버 환경변수 OLLAMA_NUM_PARALLEL과 모델 목록의 '동시 실행 상한'을 함께 "
                          "올려야 합니다(메모리가 더 듭니다).")
         else:
             q["note"] = "최근 긴 작업 실행 기록이 없어 대기를 계산할 수 없습니다."

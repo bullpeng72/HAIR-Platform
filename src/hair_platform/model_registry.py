@@ -1,8 +1,8 @@
-"""모델 레지스트리 — 사용자 요청(2026-10-06, "운영 관리에 사용 가능한
+"""모델 목록 — 사용자 요청(2026-10-06, "운영 관리에 사용 가능한
 ollama 모델 및 openai, anthropic 모델 등록하는 메뉴를 두고 등록된 모델을
 불러오는 방식으로 UI/UX를 개선").
 
-지금까지 "AI 에이전트 생성"·"AI 에이전트 관리(모델 설정)"·"Crew 실행"의
+지금까지 "AI 에이전트 만들기"·"AI 에이전트 관리(모델 설정)"·"Crew 실행"의
 "모델명" 입력란이 전부 자유 텍스트였다 — 실제로 쓸 수 있는 모델이 뭔지
 모른 채 타이핑해야 했고, 실제로 ollama 기본값("llama3.1")이 로컬에
 설치돼 있지 않아 404가 난 사고가 있었다. `skill_pool`/
@@ -30,7 +30,7 @@ from hair_platform import audit, model_benchmark
 
 PROVIDERS = ("anthropic", "openai", "ollama")
 
-# 사용자 요청(2026-10-26, "모델 레지스트리에 llm 설정 최적화 각 tier에
+# 사용자 요청(2026-10-26, "모델 목록에 llm 설정 최적화 각 tier에
 # 적용되는 모델을 매핑하는 기능을 제공... 향후 새로운 모델 출시되거나
 # 모델 프로바이더 변경시에도 각 Tier별 모델 맵핑 변경하여 관리") —
 # `agent_optimizer.py`의 역할 분류 tier 3종과 반드시 같은 문자열이어야
@@ -127,7 +127,7 @@ def set_optimization_tiers(
     model_id: int,
     optimization_tiers: Sequence[str],
 ) -> None:
-    """이 모델이 "LLM 설정 최적화"의 어떤 tier(deep_reasoning/
+    """이 모델이 "모델 추천·최적화"의 어떤 tier(deep_reasoning/
     precision_fast/standard)에 직접 적용되는지 admin이 지정·변경·
     초기화(`[]`)한다 — 지정하면 `agent_optimizer.recommend_model()`이
     그 tier를 추천할 때 이름 패턴 추정보다 이 모델을 항상 먼저 후보로

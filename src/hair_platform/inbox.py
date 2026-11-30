@@ -58,7 +58,7 @@ def _human_step_brief(conn: sqlite3.Connection, run_id: int) -> dict | None:
     return {"assignee": who[0] if who else None, "stage_name": stage[0] if stage else None, "due_at": t["due_at"]}
 
 
-def get_inbox(conn: sqlite3.Connection, user_id: int, role: str) -> list[dict]:
+def _collect(conn: sqlite3.Connection, user_id: int, role: str) -> list[dict]:
     """`GET /api/inbox` — 로그인한 사용자 기준으로 조치가 필요한 항목을
     모아 반환한다. Admin/매니저는 결재 대기함도 함께 보고, 그 외 role은
     자신이 참가자인 "내 업무" 기반 항목만 본다(둘 다 해당하는 계정은
@@ -232,3 +232,59 @@ def get_inbox(conn: sqlite3.Connection, user_id: int, role: str) -> list[dict]:
     from hair_platform import human_steps
 
     return human_steps.for_user(conn, user_id, role) + items
+
+
+# ================================================================== 구역·순서·확인(2026-11-30, 사용성 Phase B)
+# 인박스가 25가지 카드를 한 줄로 늘어놓아 "지금 내가 할 일"이 알림·요약에 묻혔다. 항목마다 구역(할 일·기다리는 중·알림)과
+# 순서를 붙이고, 알림성 카드는 "확인"으로 숨긴다 — 숨김은 항목 키(브라우저·메일 알림과 같은 기준)로 남겨, 상태가 바뀌면
+# (예: 실행이 다시 실패, 기한 지남) 키가 바뀌어 다시 뜬다. 숨긴 항목은 개인 메일 알림에도 가지 않는다(같은 `get_inbox`).
+SECTIONS = ("act", "wait", "info")
+_ORDER = {
+    "human_step_escalated": ("act", 0), "human_step": ("act", 1), "approval_pending": ("act", 2), "experiment_ready": ("act", 3),
+    "run_deadline_risk": ("act", 4), "pipeline_failed": ("act", 5), "execution_failed": ("act", 6), "due_soon": ("act", 7),
+    "assigned_to_me": ("act", 8), "low_gate_score": ("act", 9),
+    "pipeline_waiting": ("wait", 20),
+    "feedback_pending": ("info", 30), "pipeline_completed": ("info", 31), "completed": ("info", 32),
+    "process_attention": ("info", 33), "process_weekly": ("info", 34), "guide_changed": ("info", 35),
+}
+# "확인"으로 숨길 수 있는 것 — 결재·사람 작업·판정처럼 해야 할 일은 숨기지 않는다(주간 요약·안내서 바뀜은 원래 확인 버튼이 있다)
+DISMISSABLE = {"pipeline_completed", "completed", "process_attention", "low_gate_score", "run_deadline_risk", "pipeline_waiting",
+               "feedback_pending"}
+_DISMISS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS inbox_dismissals (
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    item_key TEXT NOT NULL,
+    dismissed_at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (user_id, item_key)
+);
+"""
+
+
+def ensure_schema(conn: sqlite3.Connection) -> None:
+    conn.executescript(_DISMISS_SCHEMA)
+
+
+def dismiss(conn: sqlite3.Connection, user_id: int, key: str) -> None:
+    conn.execute("INSERT OR IGNORE INTO inbox_dismissals (user_id, item_key) VALUES (?, ?)", (user_id, key[:300]))
+    conn.commit()
+
+
+def get_inbox(conn: sqlite3.Connection, user_id: int, role: str) -> list[dict]:
+    from hair_platform import personal_notify
+
+    items = _collect(conn, user_id, role)
+    try:
+        hidden = {r[0] for r in conn.execute("SELECT item_key FROM inbox_dismissals WHERE user_id = ?", (user_id,))}
+    except sqlite3.OperationalError:
+        hidden = set()
+    out = []
+    for i in items:
+        key = personal_notify.item_key(i)
+        t = i.get("type", "")
+        if t in DISMISSABLE and key in hidden:
+            continue
+        section, rank = _ORDER.get(t, ("info", 50))
+        late = bool(i.get("overdue"))
+        out.append({**i, "key": key, "section": section, "priority": rank - (0.5 if late else 0), "dismissable": t in DISMISSABLE})
+    out.sort(key=lambda x: (SECTIONS.index(x["section"]), x["priority"]))  # 같은 순위 안에서는 원래 순서(안정 정렬)
+    return out

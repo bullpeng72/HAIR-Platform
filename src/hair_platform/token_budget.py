@@ -58,7 +58,7 @@ _OLLAMA_SAFETY_MULTIPLIER = 1.6
 # provider별 보수적 기본값 — `model_registry.context_window`가
 # NULL(admin이 아직 등록 안 함)일 때만 쓰인다. 실제보다 작게 잡는 쪽이
 # 안전하므로, 확실히 아는 하한값(클라우드는 공개된 최소 사양, Ollama는
-# 가장 작은 흔한 설정)으로 보수적으로 둔다 — 관리자가 "모델 레지스트리"
+# 가장 작은 흔한 설정)으로 보수적으로 둔다 — 관리자가 "모델 목록"
 # 화면에서 실제 값을 등록하면 그 값이 항상 우선한다.
 DEFAULT_CONTEXT_WINDOW_BY_PROVIDER: dict[str, int] = {
     "anthropic": 200_000,
@@ -91,7 +91,7 @@ def count_tokens(text: str, provider: str) -> int:
 def resolve_context_window(
     conn: sqlite3.Connection, provider: str, model: str
 ) -> int:
-    """admin이 "모델 레지스트리"에 등록한 실제 값(`model_registry.
+    """admin이 "모델 목록"에 등록한 실제 값(`model_registry.
     context_window`)을 우선 쓰고, 없으면 provider별 보수적 기본값으로
     폴백한다."""
     row = conn.execute(
