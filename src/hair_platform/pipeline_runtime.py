@@ -125,7 +125,15 @@ def _human_stage_fields(conn: sqlite3.Connection, stage_row) -> dict:
     name = conn.execute("SELECT username FROM users WHERE id = ?", (user_id,)).fetchone() if user_id else None
     return {"human_assignee_user_id": user_id, "human_assignee_name": name[0] if name else None,
             "human_assignee_role": stage_row["human_assignee_role"] if "human_assignee_role" in keys else None,
-            "human_due_hours": stage_row["human_due_hours"] if "human_due_hours" in keys else None}
+            "human_due_hours": stage_row["human_due_hours"] if "human_due_hours" in keys else None,
+            **_human_form_fields(stage_row, keys)}
+
+
+def _human_form_fields(stage_row, keys) -> dict:
+    from hair_platform import human_steps
+
+    fields = human_steps.form_fields(stage_row["human_form"]) if "human_form" in keys else []
+    return {"human_form": fields, "human_form_text": human_steps.form_spec_text(fields)}
 
 
 def _stage_to_dict(conn: sqlite3.Connection, stage_row: sqlite3.Row) -> dict:
@@ -191,6 +199,9 @@ def get_pipeline_template(conn: sqlite3.Connection, template_id: int) -> dict | 
         "is_active": bool(row["is_active"]),
         "created_at": row["created_at"],
         "stages": [_stage_to_dict(conn, s) for s in stages],
+        # 진행 중인 실행 수(2026-11-30, `run_versions`) — 있으면 단계 추가·순서 바꾸기를 받지 않는다(화면이 미리 알린다)
+        "active_runs": conn.execute("SELECT COUNT(*) FROM pipeline_runs WHERE pipeline_template_id = ? "
+                                    "AND status IN ('running', 'paused_for_approval')", (template_id,)).fetchone()[0],
     }
 
 
@@ -416,6 +427,7 @@ def update_stage(
         "human_assignee_user_id",
         "human_assignee_role",
         "human_due_hours",
+        "human_form",  # 사람 작업 입력 칸(2026-11-30) — `라벨 | 종류 | 필수 | 선택지` 줄들
     }
     unknown = set(fields) - allowed
     if unknown:
@@ -470,6 +482,11 @@ def update_stage(
             value = None
         if key == "human_assignee_role":
             value = (str(value).strip() or None) if value else None
+        if key == "human_form":
+            from hair_platform import human_steps
+
+            form = human_steps.parse_form_spec(str(value) if value else None)  # `fields`(이 함수 인자)와 다른 이름
+            value = json.dumps(form, ensure_ascii=False) if form else None
         if key == "human_due_hours":
             if value in (None, "", 0):
                 value = None
@@ -1075,8 +1092,9 @@ def run_pipeline_stage_job(
         (run["pipeline_template_id"], run["current_stage_seq"]),
     ).fetchone()
     # 비교 실행(2026-11-29, AI Native 프로세스 혁신 Phase D — `process_experiments`) — 이 실행이 변경안 쪽이면 바뀐 값으로
-    from hair_platform import process_experiments
+    from hair_platform import process_experiments, run_versions
 
+    stage = run_versions.pin(conn, run_id, stage)  # 시작할 때 설정으로(2026-11-30) — 바꾼 설정은 다음 실행부터
     stage = process_experiments.apply(conn, run_id, stage)
     if stage is None:
         conn.execute(
@@ -2061,6 +2079,31 @@ def resolve_stage_decision(
     return run_id
 
 
+def _deadline(conn: sqlite3.Connection, run_id: int) -> dict | None:
+    from hair_platform import run_deadline
+
+    return run_deadline.assess(conn, run_id)
+
+
+def _feedback_fields(conn: sqlite3.Connection, run_id: int) -> dict:
+    from hair_platform import run_outcomes
+
+    actor, requester, _status = run_outcomes.raters(conn, run_id)
+    return {"feedback_rater_ids": [u for u in (actor, requester) if u], "feedback": run_outcomes.feedback_for_run(conn, run_id)}
+
+
+def _settings_changed(conn: sqlite3.Connection, run_id: int) -> list[str]:
+    from hair_platform import run_versions
+
+    return run_versions.changed_since_start(conn, run_id)
+
+
+def _human_files(conn: sqlite3.Connection, run_id: int) -> list[dict]:
+    from hair_platform import human_steps
+
+    return human_steps.files_for_run(conn, run_id)
+
+
 def _pending_human_step(conn: sqlite3.Connection, run_id: int) -> dict | None:
     from hair_platform import inbox
 
@@ -2129,6 +2172,13 @@ def list_pipeline_runs_for_task(conn: sqlite3.Connection, task_id: int) -> list[
                 **_run_progress_fields(conn, run),
                 # 사람 작업 단계에서 기다리는 중이면(2026-11-29, `human_steps`) — 누가·무슨 단계·기한
                 "human_step": _pending_human_step(conn, run["id"]) if run["status"] == "paused_for_approval" else None,
+                "human_files": _human_files(conn, run["id"]),  # 사람 작업 단계에 올린 파일(2026-11-29)
+                # 쓸 만했나(2026-11-30, `run_outcomes`) — 답할 수 있는 사람(시작한 사람·요청한 사람)과 답
+                **_feedback_fields(conn, run["id"]),
+                # 기한 안에 끝날까(2026-11-30, `run_deadline`) — 진행 중일 때만
+                "deadline": _deadline(conn, run["id"]) if run["status"] in ("running", "paused_for_approval") else None,
+                # 이 실행이 시작한 뒤 설정이 바뀐 단계(2026-11-30) — 이 실행은 시작할 때 설정으로 끝까지 돈다
+                "settings_changed": _settings_changed(conn, run["id"]) if run["status"] in ("running", "paused_for_approval") else [],
                 "stage_results": [
                     {
                         "id": sr["id"],

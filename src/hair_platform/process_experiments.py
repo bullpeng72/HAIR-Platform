@@ -149,7 +149,14 @@ def _arm_summary(conn: sqlite3.Connection, template_id: int, stage_id: int, run_
             "first_pass_rate": s["first_pass_rate"], "lead_median_seconds": s["lead_median_seconds"],
             "rework_per_run": s["rework_per_run"], "cost_per_run": s.get("cost_per_run"),
             "stage_rework_rate": pm._rate(sum(1 for x in rows if x["status"] in pm._REWORK_STATUSES), len(rows)),
-            "stage_rejections": sum(1 for x in rows if x["status"] == "rejected")}
+            "stage_rejections": sum(1 for x in rows if x["status"] == "rejected"),
+            "usable_rate": _usable(conn, [r["id"] for r in runs])}  # 맡긴 사람이 쓸 만했다고 한 비율(2026-11-30)
+
+
+def _usable(conn: sqlite3.Connection, run_ids: list[int]) -> float | None:
+    from hair_platform import run_outcomes
+
+    return run_outcomes.summarize(conn, run_ids)["usable_rate"]
 
 
 def _verdict(cur: dict, var: dict) -> dict:
@@ -228,6 +235,9 @@ def end(conn: sqlite3.Connection, actor_id: int, experiment_id: int, adopt: bool
             pr.update_stage(conn, actor_id, e["stage_id"], llm_provider=provider, llm_model=model)
         else:
             pr.update_stage(conn, actor_id, e["stage_id"], **{e["field"]: e["variant_value"]})
+    from hair_platform import process_notices
+
+    process_notices.clear_cache()  # 판정 알림이 바로 사라지게
     conn.execute("UPDATE process_experiments SET status = ?, ended_at = datetime('now'), ended_by = ? WHERE id = ?",
                  ("adopted" if adopt else "stopped", actor_id, experiment_id))
     audit.record(conn, actor_id, "process_experiment_adopted" if adopt else "process_experiment_stopped", "pipeline_templates",

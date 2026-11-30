@@ -287,6 +287,18 @@ def _delete_pipeline_runs_for_tasks(
         conn.execute(f"UPDATE inbound_events SET payload = NULL, run_id = NULL WHERE run_id IN ({r_placeholders})", run_ids)
     except sqlite3.OperationalError:
         pass
+    # 실행에 딸린 2026-11-29~30 기록 — 사람 작업(올린 파일 포함)·비교 실행 배정·시작할 때 설정. 파일은 결과물 근거라 실행과 함께 지운다.
+    for _sql in (
+        f"DELETE FROM human_step_files WHERE human_step_id IN (SELECT id FROM human_step_tasks WHERE pipeline_run_id IN ({r_placeholders}))",
+        f"DELETE FROM human_step_tasks WHERE pipeline_run_id IN ({r_placeholders})",
+        f"DELETE FROM experiment_runs WHERE pipeline_run_id IN ({r_placeholders})",
+        f"DELETE FROM pipeline_run_versions WHERE pipeline_run_id IN ({r_placeholders})",
+        f"DELETE FROM run_feedback WHERE pipeline_run_id IN ({r_placeholders})",  # 쓸 만했나(2026-11-30)
+    ):
+        try:
+            conn.execute(_sql, run_ids)
+        except sqlite3.OperationalError:  # 마이그레이션 전
+            pass
     conn.execute(f"DELETE FROM pipeline_runs WHERE id IN ({r_placeholders})", run_ids)
     return len(run_ids)
 
@@ -580,6 +592,16 @@ _FACTORY_RESET_WIPE_TABLES: tuple[str, ...] = (
     "calendar_feeds",  # 캘린더(2026-11-26, P1-9 3단계)
     "mail_inboxes",  # 메일 수신함(2026-11-26, P1-9 2단계)
     "data_connections",  # 사내 DB 연결(2026-11-26, P1-9) — 코드 저장소 등록과 같이 지운다
+    # AI Native 프로세스 혁신(2026-11-29~30) — 실행·요청에 딸린 기록. 파이프라인 템플릿(책임자·기준 시간 포함)은 남긴다.
+    "human_step_files",
+    "human_step_tasks",
+    "experiment_runs",
+    "process_experiments",
+    "pipeline_run_versions",
+    "run_feedback",
+    "process_notice_acks",
+    "automation_candidate_dismissals",
+    "automation_candidate_vectors",
     "pipeline_run_stages",
     "pipeline_runs",
     "crew_runs",

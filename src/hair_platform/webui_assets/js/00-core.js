@@ -1397,7 +1397,10 @@ async function api(method, path, body) {
   try { data = await resp.json(); } catch (e) { /* no body */ }
   if (!resp.ok) {
     const detail = (data && data.detail) ? data.detail : (resp.status + " " + resp.statusText);
-    throw new Error(detail);
+    // 구조가 있는 오류(2026-11-30 — 예: 사람 작업 입력 칸별 이유 {message, fields})는 message를 보여 주고 detail을 그대로 붙인다
+    const err = new Error(typeof detail === "object" ? (detail.message || JSON.stringify(detail)) : detail);
+    err.detail = detail;
+    throw err;
   }
   return data;
 }
@@ -1416,7 +1419,10 @@ async function apiUpload(path, formData) {
   try { data = await resp.json(); } catch (e) { /* no body */ }
   if (!resp.ok) {
     const detail = (data && data.detail) ? data.detail : (resp.status + " " + resp.statusText);
-    throw new Error(detail);
+    // 구조가 있는 오류(2026-11-30 — 예: 사람 작업 입력 칸별 이유 {message, fields})는 message를 보여 주고 detail을 그대로 붙인다
+    const err = new Error(typeof detail === "object" ? (detail.message || JSON.stringify(detail)) : detail);
+    err.detail = detail;
+    throw err;
   }
   return data;
 }

@@ -651,6 +651,21 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
     from hair_platform import process_experiments  # 비교 실행(2026-11-29, AI Native 프로세스 혁신 Phase D)
 
     process_experiments.ensure_schema(conn)
+    from hair_platform import process_notices  # 프로세스 알림 확인 표시(2026-11-29)
+
+    process_notices.ensure_schema(conn)
+    from hair_platform import run_versions  # 실행마다 시작할 때 설정 고정(2026-11-30)
+
+    run_versions.ensure_schema(conn)
+    from hair_platform import personal_notify  # 개인 알림 — 계정 메일·받는 방식(2026-11-30)
+
+    personal_notify.ensure_schema(conn)
+    from hair_platform import run_outcomes  # 쓸 만했나·기준 시간 출처(2026-11-30)
+
+    run_outcomes.ensure_schema(conn)
+    from hair_platform import run_deadline  # 프로세스 목표 시간(2026-11-30)
+
+    run_deadline.ensure_schema(conn)
     from hair_platform import job_queue  # 백그라운드 작업 큐·작업 프로세스(2026-11-26, P1-6 2단계)
 
     job_queue.ensure_schema(conn)

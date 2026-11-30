@@ -21,6 +21,7 @@ from fastapi.responses import PlainTextResponse
 from hair_platform import job_queue  # 백그라운드 작업 큐(2026-11-26, P1-6 2단계)
 from hair_platform import (
     agent_evaluation,
+    ai_adoption,
     agent_optimizer,
     agent_runtime,
     audit,
@@ -114,7 +115,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                     payload.manager_id,
                     payload.user_id,
                     payload.employee_id,
-                    (payload.department or "").strip()[:100] or None,  # 부서(2026-11-29)
+                    ai_adoption.normalize_department(payload.department),  # 부서(2026-11-29) — `본부/팀` 경로(2026-11-30)
                 ),
             )
         except sqlite3.IntegrityError as exc:
@@ -184,7 +185,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         if payload.role is not None:
             updates["role"] = payload.role
         if payload.department is not None:  # 부서(2026-11-29) — 빈 문자열이면 지움
-            updates["department"] = payload.department.strip()[:100] or None
+            updates["department"] = ai_adoption.normalize_department(payload.department)
         if payload.skill_tags is not None:
             updates["skill_tags"] = json.dumps(payload.skill_tags, ensure_ascii=False)
         if payload.availability is not None:
@@ -344,11 +345,12 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
     @app.get("/api/approval-delegations")
     def get_approval_delegations(user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
         """오늘 이후 결재 위임 — admin은 전체, manager는 자기가 맡기거나 맡은 것. 에스컬레이션 설정도 함께."""
-        from hair_platform import resource_lifecycle
+        from hair_platform import human_steps, resource_lifecycle
 
         mine = None if user["role"] == Role.ADMIN.value else user["id"]
         return {"delegations": resource_lifecycle.list_delegations(conn, mine),
                 "escalation_days": resource_lifecycle.escalation_days(conn),
+                "human_step_escalation_hours": human_steps.escalation_hours(conn),  # 사람 작업 넘김(2026-11-29)
                 "candidates": [dict(r) for r in conn.execute(
                     "SELECT id, username, role FROM users WHERE is_active = 1 AND role IN ('admin', 'manager') ORDER BY username")]}
 
@@ -387,6 +389,19 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         if d is not None and (isinstance(d, bool) or not isinstance(d, int)):
             raise HTTPException(status_code=400, detail="days_must_be_integer")
         return _rl_call(resource_lifecycle.set_escalation_days, conn, user["id"], d)
+
+    @app.put("/api/human-step-escalation")
+    def put_human_step_escalation(payload: dict = Body(...), user: sqlite3.Row = Depends(require_role(Role.ADMIN))):
+        """`{"hours": 24}` — 사람 작업 기한이 지나고 그만큼 더 지나면 상사·책임자에게 넘긴다. null이면 끔(2026-11-29)."""
+        from hair_platform import human_steps
+
+        h = payload.get("hours")
+        if h is not None and (isinstance(h, bool) or not isinstance(h, int)):
+            raise HTTPException(status_code=400, detail="hours_must_be_integer")
+        try:
+            return human_steps.set_escalation_hours(conn, user["id"], h)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="1~336시간 사이로 정하세요(비우면 끔)") from exc
 
     @app.put("/api/human-pool/{human_id}/hourly-rate")
     def put_hourly_rate(human_id: int, payload: dict = Body(...), user: sqlite3.Row = Depends(require_role(Role.ADMIN))):
@@ -1667,6 +1682,9 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         guide = process_guide.build(conn, template_id, user["id"])
         if guide is None:
             raise HTTPException(status_code=404, detail="파이프라인을 찾을 수 없습니다")
+        from hair_platform import process_notices  # 열어 봤으면 "안내서 바뀜" 알림을 지운다(2026-11-29)
+
+        process_notices.ack(conn, user["id"], "guide", str(template_id))
         return guide
 
     @app.get("/api/pipeline-templates")
@@ -1767,12 +1785,23 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             raise HTTPException(status_code=status_code, detail=detail) from exc
         return {"id": template_id, "deleted": True}
 
+    def _reject_structure_change_while_running(template_id: int) -> None:
+        """진행 중인 실행이 있으면 단계 추가·순서 바꾸기를 받지 않는다(2026-11-30, `run_versions`) — 두 엔진이 단계를 다르게 따라가
+        도중에 구조가 바뀌면 단계를 건너뛰거나 두 번 했다. 설정(지시문·모델 등) 변경은 다음 실행부터 적용되니 그대로 받는다."""
+        from hair_platform import run_versions
+
+        n = run_versions.active_runs(conn, template_id)
+        if n:
+            raise HTTPException(status_code=409, detail=f"진행 중인 실행 {n}건(실행 중·결재/사람 작업 대기)이 있어 단계를 더하거나 순서를 바꿀 수 "
+                                "없습니다 — 끝나거나 중단된 뒤에 바꾸세요. 지시문·모델 같은 설정은 지금 바꿔도 다음 실행부터 적용됩니다.")
+
     @app.post("/api/pipeline-templates/{template_id}/stages", status_code=201)
     def add_pipeline_stage_endpoint(
         template_id: int,
         payload: PipelineStageCreate,
         user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER)),
     ):
+        _reject_structure_change_while_running(template_id)
         try:
             stage_id = pipeline_runtime.add_stage(
                 conn,
@@ -1797,7 +1826,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             if payload.mode == "human":  # 사람 작업 단계 설정(2026-11-29)
                 pipeline_runtime.update_stage(conn, user["id"], stage_id, human_assignee_user_id=payload.human_assignee_user_id,
                                               human_assignee_role=payload.human_assignee_role,
-                                              human_due_hours=payload.human_due_hours)
+                                              human_due_hours=payload.human_due_hours, human_form=payload.human_form)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return {"id": stage_id}
@@ -1842,6 +1871,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         payload: PipelineStageReorder,
         user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER)),
     ):
+        _reject_structure_change_while_running(template_id)
         try:
             pipeline_runtime.reorder_stage(
                 conn, user["id"], stage_id, payload.direction

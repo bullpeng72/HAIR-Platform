@@ -9,18 +9,33 @@
 - 개인정보: 예시 글은 **업무 요청**에서만 보여 준다(admin·manager가 이미 보는 것). 대화 요청은 건수에만 들어가고 글은 보이지
   않는다 — 묶음 이름은 여러 요청에 공통으로 나온 낱말로 만든다.
 - "자동화 안 함"을 누르면 그 묶음의 요청들을 다시 후보로 세지 않는다(같은 종류의 새 요청이 쌓이면 다시 나온다).
+
+**뜻으로 묶기**(2026-11-30, 진행 점검 다음 개선 4 — admin이 켬, 기본 끔) — 글자 겹침은 "견적서 써 줘"와 "단가 비교표 만들어
+줘"처럼 같은 일을 다르게 쓴 요청을 따로 묶었다. 켜면 자동화 루프가 요청마다 임베딩을 한 번 만들어 두고(`automation_candidate_
+vectors`, 차례마다 20건까지 — 글이 바뀌면 다시), 모든 요청에 임베딩이 생긴 뒤부터 코사인 유사도로 묶는다(그 전까지는 글자 겹침
+그대로 — 화면에 어느 방식인지 나온다). **로컬 임베딩 모델(Ollama)일 때만 켤 수 있다** — 대화 요청 글이 외부(클라우드)로 나가지
+않게 한다.
 """
 
 from __future__ import annotations
 
+import hashlib
+import json
+import logging
+import math
 import re
 import sqlite3
 from collections import Counter
+
+log = logging.getLogger(__name__)
 
 WINDOW_DAYS = 90
 MIN_SIZE = 3
 MIN_SIZE_ONE_PERSON = 5
 SIMILARITY = 0.3
+SEMANTIC_SETTING = "automation_semantic_grouping"
+SEMANTIC_SIMILARITY = 0.8  # 코사인 유사도 — 같은 종류의 일이라고 볼 하한
+EMBED_PER_TICK = 20
 MAX_ITEMS = 1500
 _PARTICLES = ("에서", "으로", "에게", "까지", "부터", "처럼", "이랑", "하고", "을", "를", "이", "가", "은", "는", "에", "의", "로",
               "와", "과", "도", "만", "랑")
@@ -33,6 +48,16 @@ CREATE TABLE IF NOT EXISTS automation_candidate_dismissals (
     item_id INTEGER NOT NULL,
     dismissed_by INTEGER NOT NULL,
     dismissed_at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (item_kind, item_id)
+);
+CREATE TABLE IF NOT EXISTS automation_candidate_vectors (
+    item_kind TEXT NOT NULL,
+    item_id INTEGER NOT NULL,
+    text_hash TEXT NOT NULL,
+    provider TEXT NOT NULL,
+    model TEXT NOT NULL,
+    vector TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
     PRIMARY KEY (item_kind, item_id)
 );
 """
@@ -108,17 +133,25 @@ def _jaccard(a: frozenset[str], b: frozenset[str]) -> float:
     return len(a & b) / len(a | b) if a and b else 0.0
 
 
-def _cluster(items: list[dict]) -> list[list[dict]]:
-    """오래된 요청부터 — 가장 비슷한 묶음(그 묶음 앞쪽 10건과의 평균 겹침)에 넣고, 기준 미만이면 새 묶음."""
+def _cosine(a: list[float], b: list[float]) -> float:
+    na, nb = math.sqrt(sum(x * x for x in a)), math.sqrt(sum(x * x for x in b))
+    return sum(x * y for x, y in zip(a, b, strict=False)) / (na * nb) if na and nb else 0.0
+
+
+def _cluster(items: list[dict], semantic: bool = False) -> list[list[dict]]:
+    """오래된 요청부터 — 가장 비슷한 묶음(그 묶음 앞쪽 10건과의 평균 유사도)에 넣고, 기준 미만이면 새 묶음.
+    `semantic`이면 임베딩 코사인 유사도(기준 0.8), 아니면 글자 겹침(기준 0.3)."""
+    sim = (lambda a, b: _cosine(a["vector"], b["vector"])) if semantic else (lambda a, b: _jaccard(a["grams"], b["grams"]))
+    threshold = SEMANTIC_SIMILARITY if semantic else SIMILARITY
     clusters: list[list[dict]] = []
     for it in sorted(items, key=lambda x: x["created_at"] or ""):
         best, best_score = None, 0.0
         for c in clusters:
             sample = c[:10]
-            score = sum(_jaccard(it["grams"], m["grams"]) for m in sample) / len(sample)
+            score = sum(sim(it, m) for m in sample) / len(sample)
             if score > best_score:
                 best, best_score = c, score
-        if best is not None and best_score >= SIMILARITY:
+        if best is not None and best_score >= threshold:
             best.append(it)
         else:
             clusters.append([it])
@@ -131,8 +164,9 @@ def candidates(conn: sqlite3.Connection, limit: int = 20) -> list[dict]:
         items = _items(conn)
     except sqlite3.OperationalError:
         return []
+    semantic = _attach_vectors(conn, items)
     out = []
-    for c in _cluster(items):
+    for c in _cluster(items, semantic):
         people = {m["user_id"] for m in c if m["user_id"] is not None}
         if len(c) < MIN_SIZE or (len(people) < 2 and len(c) < MIN_SIZE_ONE_PERSON):
             continue
@@ -162,6 +196,7 @@ def candidates(conn: sqlite3.Connection, limit: int = 20) -> list[dict]:
             "hours_logged": round(float(hours), 1), "chat_tokens": int(tokens),
             "examples": [m["text"][:200] for m in examples],
             "items": [{"kind": m["kind"], "id": m["id"]} for m in c],
+            "grouping": "meaning" if semantic else "wording",
         })
     out.sort(key=lambda x: (-x["count"], -x["people"]))
     return out[:limit]
@@ -191,3 +226,110 @@ def dismiss(conn: sqlite3.Connection, actor_id: int, items: list[dict]) -> int:
     audit.record(conn, actor_id, "automation_candidate_dismissed", "automation_candidate", None, after={"items": n})
     conn.commit()
     return n
+
+
+# ================================================================== 뜻으로 묶기(2026-11-30)
+
+
+def _hash(text: str) -> str:
+    return hashlib.sha256((text or "")[:4000].encode()).hexdigest()[:32]
+
+
+def semantic_enabled(conn: sqlite3.Connection) -> bool:
+    from hair_platform import resource_lifecycle
+
+    return resource_lifecycle.get_setting(conn, SEMANTIC_SETTING) == "1"
+
+
+def _embedding_model(conn: sqlite3.Connection) -> tuple[str, str]:
+    from hair_platform import vectorstore
+
+    return vectorstore.resolve_default_provider_and_model(conn)
+
+
+def grouping_status(conn: sqlite3.Connection) -> dict:
+    from hair_platform import data_policy
+
+    provider, model = _embedding_model(conn)
+    try:
+        items = _items(conn)
+    except sqlite3.OperationalError:
+        items = []
+    have = _vectors(conn, provider, model)
+    embedded = sum(1 for it in items if have.get((it["kind"], it["id"]), (None,))[0] == _hash(it["text"]))
+    on = semantic_enabled(conn)
+    return {"enabled": on, "provider": provider, "model": model, "local": not data_policy.is_cloud(provider),
+            "embedded": embedded, "total": len(items), "active": on and bool(items) and embedded == len(items)}
+
+
+def set_semantic(conn: sqlite3.Connection, actor_id: int, on: bool) -> dict:
+    from hair_platform import audit, data_policy
+
+    provider, model = _embedding_model(conn)
+    if on and data_policy.is_cloud(provider):
+        raise ValueError("cloud_embedding")
+    conn.execute("INSERT INTO resource_settings (key, value, updated_by) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET "
+                 "value = excluded.value, updated_by = excluded.updated_by, updated_at = datetime('now')",
+                 (SEMANTIC_SETTING, "1" if on else "0", actor_id))
+    audit.record(conn, actor_id, "automation_semantic_grouping_set", "resource_settings", None,
+                 after={"on": on, "provider": provider, "model": model})
+    conn.commit()
+    return grouping_status(conn)
+
+
+def _vectors(conn: sqlite3.Connection, provider: str, model: str) -> dict[tuple[str, int], tuple[str, str]]:
+    try:
+        rows = conn.execute("SELECT item_kind, item_id, text_hash, vector FROM automation_candidate_vectors WHERE provider = ? AND model = ?",
+                            (provider, model)).fetchall()
+    except sqlite3.OperationalError:
+        return {}
+    return {(r[0], r[1]): (r[2], r[3]) for r in rows}
+
+
+def _attach_vectors(conn: sqlite3.Connection, items: list[dict]) -> bool:
+    """켜져 있고 모든 요청에 지금 글·지금 모델의 임베딩이 있으면 붙이고 True(뜻으로 묶기). 아니면 False(글자 겹침)."""
+    if not items or not semantic_enabled(conn):
+        return False
+    from hair_platform import data_policy
+
+    provider, model = _embedding_model(conn)
+    if data_policy.is_cloud(provider):  # 켠 뒤 임베딩 설정이 클라우드로 바뀌었으면 쓰지 않는다
+        return False
+    have = _vectors(conn, provider, model)
+    vecs = []
+    for it in items:
+        got = have.get((it["kind"], it["id"]))
+        if got is None or got[0] != _hash(it["text"]):
+            return False
+        vecs.append(json.loads(got[1]))
+    for it, v in zip(items, vecs, strict=True):
+        it["vector"] = v
+    return True
+
+
+def embed_pending(conn: sqlite3.Connection) -> int:
+    """자동화 루프 — 켜져 있고 로컬 임베딩이면 아직 없는(또는 글이 바뀐) 요청을 차례마다 20건까지 임베딩한다. 만든 수."""
+    if not semantic_enabled(conn):
+        return 0
+    from hair_platform import data_policy, vectorstore
+
+    provider, model = _embedding_model(conn)
+    if data_policy.is_cloud(provider):
+        return 0
+    have = _vectors(conn, provider, model)
+    todo = [it for it in _items(conn) if have.get((it["kind"], it["id"]), (None,))[0] != _hash(it["text"])][:EMBED_PER_TICK]
+    made = 0
+    for it in todo:
+        try:
+            _p, _m, vec = vectorstore.embed_text(it["text"][:4000], provider=provider, model=model)
+        except Exception:  # noqa: BLE001 — 임베딩 서버가 꺼져 있으면 다음 차례에
+            log.warning("automation candidate embedding failed", exc_info=True)
+            break
+        conn.execute("INSERT INTO automation_candidate_vectors (item_kind, item_id, text_hash, provider, model, vector) VALUES (?, ?, ?, ?, ?, ?) "
+                     "ON CONFLICT(item_kind, item_id) DO UPDATE SET text_hash = excluded.text_hash, provider = excluded.provider, "
+                     "model = excluded.model, vector = excluded.vector, created_at = datetime('now')",
+                     (it["kind"], it["id"], _hash(it["text"]), provider, model, json.dumps(vec)))
+        made += 1
+    if made:
+        conn.commit()
+    return made

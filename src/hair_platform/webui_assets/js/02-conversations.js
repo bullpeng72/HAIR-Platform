@@ -303,6 +303,12 @@ async function _pollMyMentions() {
 let _inboxSeenKeys = null;
 function _inboxItemKey(i) {
   if (i.type === "human_step") return i.type + ":" + i.human_step_id + ":" + (i.overdue ? "late" : "");
+  if (i.type === "human_step_escalated") return i.type + ":" + i.human_step_id + ":" + (i.escalated_at || "");
+  if (i.type === "experiment_ready") return i.type + ":" + i.experiment_id + ":" + i.verdict_state;
+  if (i.type === "process_weekly") return i.type + ":" + i.week;
+  if (i.type === "guide_changed") return i.type + ":" + i.template_id + ":" + i.changed_at;
+  if (i.type === "run_deadline_risk") return i.type + ":" + i.run_id + ":" + (i.overdue ? "over" : "risk");
+  if (i.type === "feedback_pending") return i.type + ":" + (i.runs || []).map(r => r.run_id).join(",");
   if (i.type === "process_attention") return i.type + ":" + i.template_id + ":" + (i.signals || []).length + ":" + (i.review_due ? "r" : "");
   return i.type + ":" + (i.approval_id || i.job_id || i.run_id || i.deliverable_id || "") + ":" + (i.task_id || "") + ":" +
     (i.completed_at || i.failed_at || i.assigned_at || (i.type === "due_soon" ? (i.overdue ? "late" : "soon") : "") ||
@@ -318,6 +324,12 @@ function _inboxNotifyText(i) {
   if (i.type === "pipeline_waiting") return ["⏸ 파이프라인 결재 대기", (i.template_name || "") + " · " + (i.approver ? i.approver + " 결재 차례" : "결재 대기")];
   if (i.type === "assigned_to_me") return ["📌 새로 맡은 일", (i.role_name || "") + (i.due_date ? " · 기한 " + i.due_date : "")];
   if (i.type === "due_soon") return [i.overdue ? "⏰ 기한 지남" : "⏰ 기한 임박", (i.role_name || "") + " · " + (i.due_date || "")];
+  if (i.type === "experiment_ready") return ["🧪 비교 실행 판정", (i.template_name || "") + " — " + (i.verdict || "")];
+  if (i.type === "process_weekly") return ["📊 이번 주 프로세스 요약", "맡은 프로세스 " + (i.processes || []).length + "개의 지난 7일"];
+  if (i.type === "feedback_pending") return ["🗳 결과 평가를 기다리는 실행", (i.runs || []).length + "건 — 쓸 만했는지 알려 주세요"];
+  if (i.type === "run_deadline_risk") return [i.overdue ? "⏳ 기한 지남" : "⏳ 기한 안에 못 끝날 수 있음", (i.template_name || "") + " · " + (i.role_name || "")];
+  if (i.type === "guide_changed") return ["📘 업무 안내서 바뀜", (i.template_name || "") + " — " + ((i.changes || [])[0] || "")];
+  if (i.type === "human_step_escalated") return ["⏰ 기한 지난 사람 작업", (i.template_name || "") + " · " + (i.stage_name || "") + " — " + (i.assignee_name || "") + "님 작업이 멈춰 있습니다"];
   if (i.type === "human_step") return ["👤 내가 할 단계", (i.template_name || "") + " · " + (i.stage_name || "") + (i.overdue ? " — 기한 지남" : "")];
   if (i.type === "process_attention") return ["🧭 내가 맡은 프로세스", (i.template_name || "") + (i.review_due ? " — 검토할 때" : "")];
   return ["HAIR 알림", i.role_name || ""];

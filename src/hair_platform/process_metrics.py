@@ -499,8 +499,9 @@ def template_detail(conn: sqlite3.Connection, template_id: int, days: int | None
     }
 
 
-def set_baseline(conn: sqlite3.Connection, actor_id: int, template_id: int, minutes: int | None) -> dict:
-    """예전 방식으로 이 업무 한 건에 걸리던 시간(분). None이면 지운다. 감사 기록을 남긴다."""
+def set_baseline(conn: sqlite3.Connection, actor_id: int, template_id: int, minutes: int | None, source: str = "manual") -> dict:
+    """예전 방식으로 이 업무 한 건에 걸리던 시간(분). None이면 지운다. 감사 기록을 남긴다.
+    `source`(2026-11-30, `run_outcomes`) — 직접 넣은 값(`manual`)인지 기록된 작업 시간에서 제안한 값(`measured`)인지."""
     if minutes is not None:
         minutes = int(minutes)
         if minutes <= 0 or minutes > MAX_BASELINE_MINUTES:
@@ -511,8 +512,12 @@ def set_baseline(conn: sqlite3.Connection, actor_id: int, template_id: int, minu
     if row is None:
         raise LookupError("pipeline_template_not_found")
     conn.execute("UPDATE pipeline_templates SET baseline_minutes = ? WHERE id = ?", (minutes, template_id))
+    try:
+        conn.execute("UPDATE pipeline_templates SET baseline_source = ? WHERE id = ?", (source if minutes else None, template_id))
+    except sqlite3.OperationalError:  # 마이그레이션 전
+        pass
     audit.record(conn, actor_id, "pipeline_baseline_set", "pipeline_template", template_id,
-                 before={"baseline_minutes": row["baseline_minutes"]}, after={"baseline_minutes": minutes})
+                 before={"baseline_minutes": row["baseline_minutes"]}, after={"baseline_minutes": minutes, "source": source})
     conn.commit()
     return {"template_id": template_id, "baseline_minutes": minutes}
 

@@ -816,6 +816,7 @@ class PipelineStageCreate(BaseModel):
     human_assignee_user_id: int | None = None
     human_assignee_role: str | None = None
     human_due_hours: int | None = None
+    human_form: str | None = None  # 입력 칸(2026-11-30) — `라벨 | 종류 | 필수 | 선택지` 줄들
 
 class PipelineStageUpdate(BaseModel):
     """부분 갱신 — 보낸 필드만 반영한다(`exclude_unset=True`로 읽는다).
@@ -843,6 +844,7 @@ class PipelineStageUpdate(BaseModel):
     human_assignee_user_id: int | None = None
     human_assignee_role: str | None = None
     human_due_hours: int | None = None
+    human_form: str | None = None  # 입력 칸(2026-11-30) — `라벨 | 종류 | 필수 | 선택지` 줄들
 
 
 class PipelineStageReorder(BaseModel):

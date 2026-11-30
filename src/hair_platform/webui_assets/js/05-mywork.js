@@ -938,6 +938,21 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
       '<ul class="job-progress-list">' + rows + "</ul>" +
       '<details class="run-trace" data-run-trace="' + run.id + '"><summary>실행 추적 — 모델·도구 호출 순서와 걸린 시간</summary>' +
       '<div class="run-trace-body muted">펼치면 불러옵니다.</div></details>' +
+      // 기한 안에 끝날까(2026-11-30) — 진행 중인 실행
+      (run.deadline && (run.deadline.deadline || run.deadline.expected_finish) ? '<p class="' + (run.deadline.at_risk ? "run-deadline-risk" : "muted") + '">' +
+        (run.deadline.overdue ? "⏳ 기한이 지났습니다 — " : run.deadline.at_risk ? "⏳ 기한 안에 못 끝날 수 있습니다 — " : "🕐 ") +
+        (run.deadline.deadline ? esc(run.deadline.deadline_kind) + " " + esc(fmtTime(run.deadline.deadline)) : "") +
+        (run.deadline.expected_finish ? (run.deadline.deadline ? " · " : "") + "예상 완료 " + esc(fmtTime(run.deadline.expected_finish)) : "") +
+        (run.deadline.slower_than_usual ? " · 보통보다 오래 걸리는 중" : "") + "</p>" : "") +
+      // 쓸 만했나(2026-11-30) — 끝난 실행을 맡긴 사람에게만
+      (run.status === "completed" && (run.feedback_rater_ids || []).includes(ME.id)
+        ? runFeedbackHtml(run.id, ((run.feedback || []).find(f => f.user_id === ME.id) || {}).verdict || null) : "") +
+      // 시작한 뒤 설정이 바뀐 단계(2026-11-30) — 이 실행은 시작할 때 설정으로 끝까지 돈다
+      (run.settings_changed && run.settings_changed.length ? '<p class="muted">ℹ️ 이 실행은 시작할 때의 설정으로 돕니다 — 그 뒤 설정이 바뀐 단계(' +
+        run.settings_changed.map(esc).join(", ") + ")는 다음 실행부터 새 설정을 씁니다.</p>" : "") +
+      // 사람 작업 단계에 올린 파일(2026-11-29) — 내려받기
+      (run.human_files && run.human_files.length ? '<p class="hs-run-files">📎 ' + run.human_files.map(f =>
+        '<a href="/api/human-step-files/' + f.id + '">' + esc(f.filename) + '</a> <span class="muted">(' + esc(f.stage_name) + ")</span>").join(" · ") + "</p>" : "") +
       (run.status === "paused_for_approval" && run.human_step
         ? '<p class="muted">👤 사람 작업 단계 — <b>' + esc(run.human_step.stage_name || "") + "</b>: " + esc(run.human_step.assignee || "맡은 사람") +
           "님이 인박스에서 결과를 적어 완료하면 다음 단계가 이어집니다" + (run.human_step.due_at ? "(기한 " + esc(fmtTime(run.human_step.due_at)) + ")" : "") + ".</p>"

@@ -224,12 +224,15 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         est = capacity.estimates(conn, [t["template_id"] for t in active], cap,
                                  {t["template_id"]: t.get("run_seconds_median") for t in active})
         from hair_platform import process_owners  # 책임자·검토할 때(2026-11-29, AI Native 프로세스 혁신 Phase A)
+        from hair_platform import run_outcomes
 
+        usable = run_outcomes.usable_by_template(conn, days or None)
         for t in result["templates"]:
             t["lesson_candidates"] = counts.get(t["template_id"], 0)
             t["estimate"] = est.get(t["template_id"])
             review = process_owners.review_state(conn, t["template_id"])
             t["owner_name"], t["review_due"] = review["owner_name"], review["review_due"]
+            t["feedback"] = usable.get(t["template_id"])  # 쓸 만했나(2026-11-30, `run_outcomes`)
         result["capacity"] = cap
         return result
 
@@ -269,6 +272,17 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         if user["role"] != "admin" and state["owner_id"] != user["id"]:
             raise HTTPException(status_code=403, detail="그 프로세스의 책임자나 admin만 검토 완료로 표시할 수 있습니다")
         return process_owners.mark_reviewed(conn, user["id"], template_id, str((payload or {}).get("note") or ""))
+
+    # 프로세스 알림 확인(2026-11-29 — `process_notices`) — 주간 요약은 그 주, 안내서 바뀜은 그 파이프라인
+    @app.post("/api/process-notices/ack")
+    def ack_process_notice(payload: dict = Body(...), user: sqlite3.Row = Depends(get_current_user)):
+        from hair_platform import process_notices
+
+        kind, key = str(payload.get("kind") or ""), str(payload.get("key") or "")
+        if kind not in ("weekly", "guide") or not key:
+            raise HTTPException(status_code=400, detail="kind(weekly·guide)와 key가 필요합니다")
+        process_notices.ack(conn, user["id"], kind, key)
+        return {"ok": True}
 
     # 비교 실행(2026-11-29, AI Native 프로세스 혁신 Phase D — `process_experiments`)
     _EXP_ERRORS = {
@@ -317,12 +331,15 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
 
     # 회사 전체 AI 활용 현황(2026-11-29, AI Native 프로세스 혁신 Phase C — `ai_adoption`)
     @app.get("/api/reports/ai-adoption")
-    def get_ai_adoption(days: int = 30, user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
+    def get_ai_adoption(days: int = 30, level: int | None = None,
+                        user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
         from hair_platform import ai_adoption
 
         if days not in ai_adoption.PERIOD_CHOICES:
             raise HTTPException(status_code=400, detail="days는 7·30·90 중 하나입니다")
-        return ai_adoption.report(conn, days)
+        if level is not None and not 1 <= level <= 5:
+            raise HTTPException(status_code=400, detail="level은 1~5입니다(비우면 적은 그대로)")
+        return ai_adoption.report(conn, days, level)
 
     # 자동화 후보(2026-11-29, AI Native 프로세스 혁신 Phase A — `automation_candidates`)
     @app.get("/api/process-metrics/automation-candidates")
@@ -333,6 +350,23 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         for r in rows:
             r["draft_description"] = automation_candidates.draft_description(r)
         return rows
+
+    # 뜻으로 묶기(2026-11-30) — 상태는 admin·manager, 켜고 끄기는 admin(로컬 임베딩 모델일 때만 켤 수 있다)
+    @app.get("/api/process-metrics/automation-candidates/grouping")
+    def get_candidate_grouping(user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
+        from hair_platform import automation_candidates
+
+        return automation_candidates.grouping_status(conn)
+
+    @app.put("/api/process-metrics/automation-candidates/grouping")
+    def put_candidate_grouping(payload: dict = Body(...), user: sqlite3.Row = Depends(require_role(Role.ADMIN))):
+        from hair_platform import automation_candidates
+
+        try:
+            return automation_candidates.set_semantic(conn, user["id"], bool(payload.get("semantic")))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="뜻으로 묶기는 로컬 임베딩 모델(Ollama)일 때만 켤 수 있습니다 — 대화 요청 글이 "
+                                "외부로 나가지 않게 합니다. 임베딩 설정을 로컬 모델로 바꾼 뒤 켜세요.") from exc
 
     @app.post("/api/process-metrics/automation-candidates/dismiss")
     def dismiss_automation_candidate(payload: dict = Body(...), user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
@@ -353,6 +387,60 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             return process_metrics.set_hourly_cost(conn, user["id"], v)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    # 결과가 쓸 만했나·잰 시간으로 본 가치(2026-11-30, AI Native 재분석 Phase C — `run_outcomes`)
+    @app.get("/api/process-metrics/templates/{template_id}/outcomes")
+    def get_process_outcomes(template_id: int, days: int = process_metrics.DEFAULT_PERIOD_DAYS,
+                             user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
+        from hair_platform import run_deadline, run_outcomes
+
+        t = conn.execute("SELECT baseline_minutes, baseline_source FROM pipeline_templates WHERE id = ?", (template_id,)).fetchone()
+        if t is None:
+            raise HTTPException(status_code=404, detail="파이프라인을 찾을 수 없습니다")
+        return {"feedback": run_outcomes.template_feedback(conn, template_id, days or None),
+                "logged": run_outcomes.logged_hours(conn, template_id, days or None),
+                "suggestion": run_outcomes.baseline_suggestion(conn, template_id),
+                "baseline_minutes": t["baseline_minutes"], "baseline_source": t["baseline_source"],
+                "target": run_deadline.target_hit_rate(conn, template_id, days or None),  # 목표 시간(2026-11-30)
+                "typical_seconds": run_deadline.typical_seconds(conn, template_id),
+                "stages": [dict(r) for r in conn.execute("SELECT id, seq_order, name FROM pipeline_stages WHERE pipeline_template_id = ? "
+                                                          "AND mode != 'human' ORDER BY seq_order", (template_id,))]}
+
+    @app.put("/api/process-metrics/templates/{template_id}/target")
+    def put_process_target(template_id: int, payload: dict = Body(...), user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
+        """`{"minutes": 240}` — 이 프로세스가 한 건을 끝내야 하는 목표 시간. null이면 지움(2026-11-30, `run_deadline`)."""
+        from hair_platform import run_deadline
+
+        m = payload.get("minutes")
+        if m is not None and (isinstance(m, bool) or not isinstance(m, int)):
+            raise HTTPException(status_code=400, detail="minutes는 정수입니다")
+        try:
+            return run_deadline.set_target(conn, user["id"], template_id, m)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail="파이프라인을 찾을 수 없습니다") from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="목표 시간은 1분~60일입니다") from exc
+
+    @app.post("/api/process-metrics/templates/{template_id}/baseline-suggestion/apply")
+    def apply_baseline_suggestion(template_id: int, user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
+        from hair_platform import run_outcomes
+
+        try:
+            return run_outcomes.apply_suggestion(conn, user["id"], template_id)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail="파이프라인을 찾을 수 없습니다") from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail="제안할 기준 시간이 아직 없습니다(비슷한 요청의 기록된 작업 시간이 3건 이상 필요)") from exc
+
+    @app.post("/api/process-metrics/templates/{template_id}/feedback-lesson")
+    def feedback_to_lesson(template_id: int, payload: dict = Body(...), user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
+        from hair_platform import run_outcomes
+
+        try:
+            lid = run_outcomes.reason_to_lesson(conn, user["id"], template_id, int(payload.get("run_id") or 0), int(payload.get("stage_id") or 0))
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail="그 실행의 이유나 단계를 찾을 수 없습니다") from exc
+        return {"lesson_id": lid}
 
     @app.get("/api/process-metrics/templates/{template_id}")
     def get_process_metrics_template(

@@ -12,6 +12,10 @@
 - 가치: 기간 안에 완료된 파이프라인 실행마다 그 프로세스의 **기준 시간**(예전 방식으로 걸리던 시간)을 더한 "AI가 맡은 작업량"
   (기준 시간이 없는 프로세스는 따로 센다). AI 비용: 그 부서 사람이 요청한 모델 호출의 금액(모델 레지스트리 단가가 있는 것만).
 - 요청 시각은 `briefs.created_at`(2026-11-29부터 기록) — 그 전 요청은 기간 계산에서 빠진다.
+
+**부서 단계**(2026-11-30, 진행 점검 다음 개선 4) — 부서가 한 단계뿐이라 "영업본부" 아래 팀들을 본부로 합쳐 볼 수 없었다. 부서를
+`영업본부/영업1팀`처럼 `/`로 이어 적으면(저장할 때 앞뒤 공백·빈 칸을 정리) `level`로 그 단계까지 합쳐 본다(1 = 맨 위, 비우면 적은
+그대로). 따로 조직 표를 두지 않는다 — 인사 자료 가져오기의 `department` 열에도 같은 형식으로 넣는다.
 """
 
 from __future__ import annotations
@@ -31,24 +35,37 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE human_pool ADD COLUMN department TEXT")
 
 
+def normalize_department(value: str | None) -> str | None:
+    """`" 영업본부 / / 영업1팀 "` → `"영업본부/영업1팀"`. 비면 None."""
+    parts = [p.strip() for p in (value or "").replace("\\", "/").split("/") if p.strip()]
+    return "/".join(parts)[:100] or None
+
+
+def _at_level(dept: str, level: int | None) -> str:
+    if not level or dept == UNASSIGNED:
+        return dept
+    return "/".join(dept.split("/")[:level])
+
+
 def _since(days: int) -> str:
     return (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
 
 
-def report(conn: sqlite3.Connection, days: int = 30) -> dict:
+def report(conn: sqlite3.Connection, days: int = 30, level: int | None = None) -> dict:
     days = days if days in PERIOD_CHOICES else 30
     since = _since(days)
     people = conn.execute(
         "SELECT u.id AS user_id, COALESCE(NULLIF(TRIM(MAX(h.department)), ''), ?) AS dept FROM users u "
         "LEFT JOIN human_pool h ON h.user_id = u.id WHERE u.is_active = 1 AND u.role != 'viewer' GROUP BY u.id",
         (UNASSIGNED,)).fetchall()
-    dept_of = {r["user_id"]: r["dept"] for r in people}
+    max_depth = max((len(r["dept"].split("/")) for r in people if r["dept"] != UNASSIGNED), default=1)
+    dept_of = {r["user_id"]: _at_level(r["dept"], level) for r in people}
     members = set(dept_of)
     depts: dict[str, dict] = defaultdict(lambda: {"people": 0, "active": set(), "requests": 0, "pipeline": 0, "agent": 0,
                                                   "manual": 0, "chats": 0, "runs_completed": 0, "baseline_hours": 0.0,
                                                   "runs_without_baseline": 0, "cost": 0.0, "tokens": 0, "unpriced_calls": 0})
     for r in people:
-        depts[r["dept"]]["people"] += 1
+        depts[_at_level(r["dept"], level)]["people"] += 1
 
     def dept(user_id) -> str:
         return dept_of.get(user_id, UNASSIGNED)
@@ -125,7 +142,8 @@ def report(conn: sqlite3.Connection, days: int = 30) -> dict:
         "not_started": [r["department"] for r in rows if r["not_started"]],
         "unassigned_people": next((r["people"] for r in rows if r["department"] == UNASSIGNED), 0),
     }
-    return {"period_days": days, "total": total, "departments": rows, "trend": _weekly_active(conn)}
+    return {"period_days": days, "level": level, "max_depth": max_depth, "total": total, "departments": rows,
+            "trend": _weekly_active(conn)}
 
 
 def _weekly_active(conn: sqlite3.Connection) -> list[dict]:

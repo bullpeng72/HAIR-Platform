@@ -248,8 +248,15 @@ def tick(conn: sqlite3.Connection) -> None:
     # 자동 백업(2026-11-27, 개선 제안 5-1)은 마지막 — 하루에 한 번만 실제로 뜬다(`backup.run_scheduled_backup`).
     from hair_platform import resource_lifecycle  # 결재 에스컬레이션(2026-11-27, Phase C — 기본 끔)
 
-    for step in (run_due_schedules, triggers.run_triggers, inbound.run_inbound, integrations.run_notifications,
-                 resource_lifecycle.escalate_overdue, backup.run_scheduled_backup):
+    from hair_platform import human_steps  # 사람 작업 기한 지남·넘김(2026-11-29) — 알림 단계 앞에서 표시해 같은 차례에 보낸다
+
+    from hair_platform import automation_candidates  # 자동화 후보 뜻으로 묶기 임베딩(2026-11-30, 켰을 때만 — 기본 끔)
+    from hair_platform import personal_notify  # 개인 알림 메일(2026-11-30) — 기한 지남 표시 뒤라 같은 차례에 보낸다
+
+    for step in (run_due_schedules, triggers.run_triggers, inbound.run_inbound, human_steps.check_overdue,
+                 automation_candidates.embed_pending,
+                 integrations.run_notifications, personal_notify.run, resource_lifecycle.escalate_overdue,
+                 backup.run_scheduled_backup):
         try:
             step(conn)
         except Exception:  # noqa: BLE001 — 한 단계의 실패가 루프를 멈추지 않는다

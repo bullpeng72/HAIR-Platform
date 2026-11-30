@@ -125,7 +125,20 @@ function pipelineStageCardHtml(templateId, stage, index, total, stages) {
     (stage.mode === "human"
       ? "<p>👤 맡을 사람: " + (stage.human_assignee_name ? esc(stage.human_assignee_name)
           : stage.human_assignee_role ? "역할 \u201c" + esc(stage.human_assignee_role) + "\u201d(맡은 일이 적은 사람)" : "실행을 시작한 사람") +
-        (stage.human_due_hours ? " · 기한 " + stage.human_due_hours + "시간" : "") + "</p>"
+        (stage.human_due_hours ? " · 기한 " + stage.human_due_hours + "시간" : "") +
+        (stage.human_form && stage.human_form.length ? " · 입력 칸 " + stage.human_form.length + "개" : "") + "</p>" +
+        // 맡을 사람·기한 바꾸기(2026-11-29) — 예전엔 단계를 지우고 다시 만들어야 했다. 바꾸면 다음에 열리는 작업부터
+        '<details class="hs-edit" data-hs-edit="' + stage.id + '"><summary class="muted">맡을 사람·기한 바꾸기</summary>' +
+        '<div class="inline" style="flex-wrap:wrap;gap:0.4rem;margin-top:0.3rem">' +
+        '<label>맡을 사람 <select data-hs-user data-current="' + (stage.human_assignee_user_id || "") + '"><option value="">(지정 안 함)</option></select></label>' +
+        '<label>또는 역할 <input data-hs-role value="' + escAttr(stage.human_assignee_role || "") + '" style="width:10rem"></label>' +
+        '<label>기한 <input type="number" data-hs-due min="1" max="720" value="' + (stage.human_due_hours || "") + '" style="width:5rem"> 시간</label>' +
+        '<button class="small" data-hs-save="' + stage.id + '">저장</button></div>' +
+        // 입력 칸(2026-11-30) — 한 줄에 하나: 라벨 | 종류(글·숫자·날짜·예/아니오·선택) | 필수 | 선택지(쉼표)
+        '<label style="display:block;margin-top:0.3rem">입력 칸(선택 — 한 줄에 하나: <code>라벨 | 종류 | 필수 | 선택지</code>, 종류는 글·숫자·날짜·예/아니오·선택)' +
+        '<textarea data-hs-form-spec rows="3" style="width:100%;box-sizing:border-box" placeholder="계약 금액 | 숫자 | 필수&#10;서명일 | 날짜 | 필수&#10;결과 | 선택 | 필수 | 승인, 보류, 거절">' +
+        esc(stage.human_form_text || "") + "</textarea></label>" +
+        '<p class="muted" style="margin:0.2rem 0 0">이미 열린 작업은 인박스의 \u201c다른 사람에게 맡기기\u201d로 바꿉니다.</p></details>'
       : "<p>참여 역할: " + agentsText + "</p>") +
     '<p class="muted">Gate 통과 기준 ' + Math.round(stage.min_gate_pass_ratio * 100) + "% · 최대 재시도 " +
     stage.max_retry + "회 · 사람 승인 " + (stage.requires_human_approval ? "필요" : "불필요") +
@@ -213,6 +226,9 @@ function pipelineTemplateCardHtml(t, detail, activeAgents) {
     (flow ? '<p class="pl-flow muted" title="' + escAttr(flow) + '">' + esc(flow) + "</p>" : "") +
     '<div class="pl-body"' + (open ? "" : " hidden") + ">" +
     (t.description ? '<p class="muted">' + esc(t.description) + "</p>" : "") +
+    // 실행마다 시작할 때 설정 고정(2026-11-30) — 진행 중인 실행이 있으면 미리 알린다
+    (detail && detail.active_runs ? '<p class="ab-box pl-running-note">진행 중인 실행 <b>' + detail.active_runs + "건</b> — 이 실행들은 시작할 때의 설정으로 끝까지 돕니다. " +
+      "지시문·모델 같은 설정을 지금 바꾸면 <b>다음 실행부터</b> 쓰이고, 단계 추가·순서 바꾸기는 진행 중인 실행이 끝나거나 중단된 뒤에 할 수 있습니다.</p>" : "") +
     (stages.length
       ? stages.map((s, i) => pipelineStageCardHtml(t.id, s, i, stages.length, stages)).join("")
       : '<p class="muted">아직 단계가 없습니다 — 아래에서 추가하세요.</p>') +
@@ -407,6 +423,29 @@ async function renderPipelines(content) {
       refresh();
     } catch (e) { showMsg("global-msg", e.message, "error"); }
   };
+  // 사람 작업 단계 설정 바꾸기(2026-11-29)
+  content.querySelectorAll("[data-hs-edit]").forEach(box => {
+    box.addEventListener("toggle", async () => {
+      const sel = box.querySelector("[data-hs-user]");
+      if (!box.open || sel.options.length > 1) return;
+      if (_plUserNames === null) _plUserNames = await api("GET", "/api/users/names").catch(() => []);
+      _plUserNames.filter(u => u.role !== "viewer").forEach(u => sel.insertAdjacentHTML("beforeend",
+        '<option value="' + u.id + '"' + (String(u.id) === sel.dataset.current ? " selected" : "") + ">" + esc(u.username) + "</option>"));
+    });
+    box.querySelector("[data-hs-save]").onclick = async () => {
+      const templateId = box.closest("[data-pipeline-template-card]").dataset.pipelineTemplateCard;
+      const u = box.querySelector("[data-hs-user]").value, due = box.querySelector("[data-hs-due]").value;
+      const errs = { invalid_human_assignee: "맡길 수 없는 계정입니다(쓰는 중인 계정, 열람 전용 제외).", invalid_human_due_hours: "기한은 1~720시간입니다." };
+      const formErr = m => m.startsWith("invalid_human_form:") ? "입력 칸: " + m.slice("invalid_human_form:".length) : null;
+      try {
+        await api("PATCH", "/api/pipeline-templates/" + templateId + "/stages/" + box.dataset.hsEdit, {
+          human_assignee_user_id: u ? Number(u) : null, human_assignee_role: box.querySelector("[data-hs-role]").value.trim() || null,
+          human_due_hours: due ? Number(due) : null, human_form: box.querySelector("[data-hs-form-spec]").value });
+        showMsg("global-msg", "맡을 사람·기한을 바꿨습니다 — 다음에 열리는 작업부터 적용됩니다.", "ok");
+        refresh();
+      } catch (e) { showMsg("global-msg", errs[e.message] || formErr(e.message) || e.message, "error"); }
+    };
+  });
   content.querySelectorAll("[data-stage-model]").forEach(sel => {
     sel.onchange = async () => {
       const templateId = sel.closest("[data-pipeline-template-card]").dataset.pipelineTemplateCard;

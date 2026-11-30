@@ -116,6 +116,8 @@ NOTIFY_EVENTS: dict[str, str] = {
     # 자동화 멈춤(2026-11-28) — 만든 사람의 계정이 꺼지거나 권한이 내려가 스스로 멈춘 정기 실행·트리거. 만든 사람은 이미
     # 없을 수 있어, 알리지 않으면 "매일 보고가 왜 안 오지"가 될 때까지 아무도 모른다.
     "automation_paused": "자동화 멈춤(만든 사람 점검)",
+    # 사람 작업 기한 지남·넘김(2026-11-29) — 맡은 사람이 잊으면 프로세스 전체가 멈춘다
+    "human_step_overdue": "사람 작업 기한 지남",
 }
 _SUBJECT_LABELS = {
     "assignment": "배정 요청",
@@ -247,6 +249,10 @@ def collect_events(conn: sqlite3.Connection) -> list[tuple[str, str, str]]:
             events.append((f"automation_paused:{table}:{r['id']}:{r['created_by']}", "automation_paused",
                            f"[HAIR] {label} 「{r['name']}」 멈춤 — "
                            f"{r['last_error'][len(automation_owner.OWNER_PAUSED_PREFIX):].strip()[:200]}"))
+    from hair_platform import human_steps
+
+    for t in human_steps.overdue_events(conn):  # 사람 작업 기한 지남·넘김(2026-11-29)
+        events.append(t)
     for j in conn.execute(
         "SELECT id, task_id, error FROM agent_execution_jobs WHERE status = 'failed'"
     ).fetchall():

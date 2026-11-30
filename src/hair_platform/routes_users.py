@@ -8,6 +8,7 @@ from __future__ import annotations
 import sqlite3
 
 from fastapi import (
+    Body,
     Depends,
     FastAPI,
     HTTPException,
@@ -150,6 +151,38 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         audit.record(conn, user["id"], "user_employee_id_updated", "user", user_id)
         conn.commit()
         return {"id": user_id, "employee_id": payload.employee_id}
+
+    # 개인 알림(2026-11-30, `personal_notify`) — 내 메일 주소·받는 방식·받을 일. 본인만.
+    _NOTIFY_ERRORS = {"invalid_email": "메일 주소 형식이 아닙니다", "invalid_mode": "받는 방식은 바로·하루 한 번·받지 않음 중 하나입니다",
+                      "email_required": "받으려면 메일 주소가 필요합니다", "no_categories": "받을 일을 하나 이상 고르세요"}
+
+    @app.get("/api/me/notifications")
+    def get_my_notifications(user: sqlite3.Row = Depends(get_current_user)):
+        from hair_platform import personal_notify
+
+        return personal_notify.get_prefs(conn, user["id"])
+
+    @app.put("/api/me/notifications")
+    def put_my_notifications(payload: dict = Body(...), user: sqlite3.Row = Depends(get_current_user)):
+        from hair_platform import personal_notify
+
+        cats = payload.get("categories") or []
+        if not isinstance(cats, list):
+            raise HTTPException(status_code=400, detail="categories는 목록입니다")
+        try:
+            return personal_notify.set_prefs(conn, user, str(payload.get("email") or ""), str(payload.get("mode") or "off"),
+                                             [str(c) for c in cats])
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=_NOTIFY_ERRORS.get(str(exc), str(exc))) from exc
+
+    @app.post("/api/me/notifications/test")
+    def test_my_notifications(user: sqlite3.Row = Depends(get_current_user)):
+        from hair_platform import personal_notify
+
+        ok, err = personal_notify.send_test(conn, user["id"])
+        if not ok:
+            raise HTTPException(status_code=400, detail=f"보내지 못했습니다 — {err}")
+        return {"ok": True}
 
     @app.post("/api/me/password")
     def change_my_password(

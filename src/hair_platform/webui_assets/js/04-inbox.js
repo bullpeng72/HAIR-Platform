@@ -14,6 +14,12 @@ async function renderInbox(content) {
     due_soon: "⏰ 기한",
     process_attention: "🧭 내가 맡은 프로세스",
     human_step: "👤 내가 할 단계",
+    human_step_escalated: "⏰ 기한 지난 사람 작업",
+    experiment_ready: "🧪 비교 실행 판정",
+    process_weekly: "📊 이번 주 프로세스 요약",
+    guide_changed: "📘 업무 안내서 바뀜",
+    run_deadline_risk: "⏳ 기한 안에 못 끝날 수 있음",
+    feedback_pending: "🗳 결과 평가를 기다리는 실행",
   };
   const cards = items.map(item => {
     if (item.type === "approval_pending") {
@@ -57,17 +63,62 @@ async function renderInbox(content) {
         : '<div class="muted">' + esc(fmtTime(item.completed_at)) + "</div>";
       return '<div class="deliverable-card"><div><span class="gate-badge ' + (item.type === "pipeline_completed" ? "gate-ok" : "gate-info") + '">' +
         labelOf[item.type] + "</span> · " + esc(item.template_name || "") + " · " + esc(item.role_name) + "</div>" + waitNote +
+        (item.type === "pipeline_completed" && item.run_id ? runFeedbackHtml(item.run_id, null) : "") +  // 쓸 만했나(2026-11-30)
         '<button class="small" data-goto-task="' + item.task_id + '">업무 열기</button></div>';
     }
-    if (item.type === "human_step") {  // 사람 작업 단계(2026-11-29, AI Native 프로세스 혁신 Phase B)
-      return '<div class="deliverable-card human-step-card"><div><b>' + labelOf[item.type] + "</b> · " + esc(item.template_name) + " · " + esc(item.stage_name) +
+    if (item.type === "human_step" || item.type === "human_step_escalated") {  // 사람 작업 단계(2026-11-29, AI Native 프로세스 혁신 Phase B)
+      const escalated = item.type === "human_step_escalated";  // 기한이 지나 내게 넘어온 작업(2026-11-29) — 대신 완료하거나 다른 사람에게
+      return '<div class="deliverable-card human-step-card' + (escalated ? " human-step-escalated" : "") + '"><div><b>' + labelOf[item.type] + "</b> · " + esc(item.template_name) + " · " + esc(item.stage_name) +
+        (escalated ? ' <span class="muted">— ' + esc(item.assignee_name || "맡은 사람") + "님이 맡은 작업이 기한을 넘겨 멈춰 있습니다</span>" : "") +
         (item.due_at ? ' <span class="gate-badge ' + (item.overdue ? "gate-warn" : "gate-info") + '">' + (item.overdue ? "기한 지남 " : "기한 ") + esc(fmtTime(item.due_at)) + "</span>" : "") + "</div>" +
         (item.instructions ? '<p class="human-step-inst">' + esc(item.instructions) + "</p>" : "") +
         (item.input_preview ? '<details><summary class="muted">앞 단계 결과 보기</summary><div class="artifact-preview" style="white-space:pre-wrap">' + esc(item.input_preview) + "</div></details>" : "") +
-        '<textarea class="human-step-output" data-human-step-output="' + item.human_step_id + '" rows="4" placeholder="한 일과 결과를 적으세요 — 다음 단계가 이 글을 받아 이어 갑니다" style="width:100%;box-sizing:border-box"></textarea>' +
-        '<div class="actions"><button class="small primary" data-human-step-complete="' + item.human_step_id + '">완료하고 다음 단계로</button>' +
+        // 첨부 파일(2026-11-29) — 서명한 문서·현장 사진·견적서. 문서의 글은 다음 AI 단계에 함께 넘어간다
+        (item.form && item.form.length ? _hsFormHtml(item.human_step_id, item.form) : "") +  // 입력 칸(2026-11-30)
+        '<div class="hs-files" data-hs-files="' + item.human_step_id + '">' + _hsFilesHtml(item.human_step_id, item.files || []) + "</div>" +
+        '<textarea class="human-step-output" data-human-step-output="' + item.human_step_id + '" rows="4" placeholder="' +
+          (escalated ? "대신 처리했다면 결과를 적으세요 — 다음 단계가 이 글을 받아 이어 갑니다" : "한 일과 결과를 적으세요 — 다음 단계가 이 글을 받아 이어 갑니다") + '" style="width:100%;box-sizing:border-box"></textarea>' +
+        '<div class="actions"><button class="small primary" data-human-step-complete="' + item.human_step_id + '">' + (escalated ? "대신 완료하고 다음 단계로" : "완료하고 다음 단계로") + "</button>" +
+        '<span class="pair" data-hs-reassign-box="' + item.human_step_id + '"><button class="small" data-hs-reassign="' + item.human_step_id + '">다른 사람에게 맡기기</button></span>' +
         '<button class="small" data-goto-task="' + item.task_id + '">업무 열기</button>' +
         (item.template_id ? '<button class="small" data-open-guide="' + item.template_id + '">업무 안내서</button>' : "") + "</div></div>";
+    }
+    // 프로세스 알림(2026-11-29 — `process_notices`)
+    if (item.type === "experiment_ready") {
+      return '<div class="deliverable-card"><div><b>' + labelOf[item.type] + "</b> · " + esc(item.template_name) + " · " + esc(item.stage_name) + "의 " + esc(item.field_label) + "</div>" +
+        '<p class="pm-exp-verdict pm-exp-' + esc(item.verdict_state) + '">' + esc(item.verdict) + "</p>" +
+        '<div class="actions"><button class="small primary" data-open-process="' + item.template_id + '">비교 결과 보고 정하기</button></div></div>';
+    }
+    if (item.type === "process_weekly") {
+      const delta = (cur, prev, fmt) => fmt(cur) + (prev !== null && prev !== undefined ? ' <span class="muted">(전 주 ' + fmt(prev) + ")</span>" : "");
+      return '<div class="deliverable-card"><div><b>' + labelOf[item.type] + '</b> <span class="muted">' + esc(item.week) + " · 지난 7일과 그 전 7일</span></div>" +
+        '<div class="pm-wide-sm">' + table(["프로세스", "실행", "한 번에 완료", "완료까지", "쓸 만했나", "결재 대기", "개선 제안", "기한 지난 사람 작업", ""],
+          item.processes.map(p => [esc(p.template_name), delta(p.runs, p.runs_prev, String),
+            delta(p.first_pass_rate, p.first_pass_rate_prev, _pmPct), delta(p.lead_median_seconds, p.lead_median_seconds_prev, _pmDur),
+            _pmPct(p.usable_rate),
+            String(p.waiting), String(p.lesson_candidates), p.overdue_human_steps ? '<b>' + p.overdue_human_steps + "</b>" : "0",
+            '<button class="small" data-open-process="' + p.template_id + '">열기</button>'])) + "</div>" +
+        '<div class="actions"><button class="small" data-notice-ack="weekly" data-notice-key="' + escAttr(item.week) + '">확인(이번 주 숨기기)</button></div></div>';
+    }
+    if (item.type === "feedback_pending") {  // 아직 답하지 않은 끝난 실행(2026-11-30 — `run_outcomes`)
+      return '<div class="deliverable-card"><div><b>' + labelOf[item.type] + "</b> " + item.runs.length + '건 <span class="muted">— 최근 7일에 끝난 내 실행. 쓸 만했는지 알려 주시면 프로세스 책임자가 개선에 씁니다.</span></div>' +
+        item.runs.map(r => '<div class="fb-pending-row"><span>' + esc(r.template_name) + " · " + esc(r.role_name || "") + ' <span class="muted">' + esc(fmtTime(r.finished_at)) + "</span></span>" +
+          runFeedbackHtml(r.run_id, null) + "</div>").join("") + "</div>";
+    }
+    if (item.type === "run_deadline_risk") {  // 기한 위험(2026-11-30 — `run_deadline`)
+      return '<div class="deliverable-card"><div><b>' + (item.overdue ? "⏳ 기한 지남" : labelOf[item.type]) + "</b> · " + esc(item.template_name) + " · " + esc(item.role_name) + "</div>" +
+        '<div class="muted">' + esc(item.deadline_kind || "기한") + " " + esc(fmtTime(item.deadline)) +
+        (item.expected_finish ? " · 예상 완료 " + esc(fmtTime(item.expected_finish)) + "(이 프로세스 보통 " + _pmDur(item.typical_seconds) + ")" : "") +
+        (item.slower_than_usual ? " · 보통보다 오래 걸리는 중" : "") + "</div>" +
+        '<div class="actions"><button class="small" data-goto-task="' + item.task_id + '">업무 열기</button>' +
+        '<button class="small" data-open-process="' + item.template_id + '">프로세스 보기</button></div></div>';
+    }
+    if (item.type === "guide_changed") {
+      return '<div class="deliverable-card"><div><b>' + labelOf[item.type] + "</b> · " + esc(item.template_name) +
+        ' <span class="muted">' + esc(fmtTime(item.changed_at)) + (item.change_count > 1 ? " 외 " + (item.change_count - 1) + "건" : "") + "</span></div>" +
+        "<ul>" + item.changes.map(c => "<li>" + esc(c) + "</li>").join("") + "</ul>" +
+        '<div class="actions"><button class="small primary" data-open-guide="' + item.template_id + '">업무 안내서 보기</button>' +
+        '<button class="small" data-notice-ack="guide" data-notice-key="' + item.template_id + '">확인</button></div></div>';
     }
     if (item.type === "process_attention") {  // 프로세스 책임자(2026-11-29, AI Native 프로세스 혁신 Phase A)
       return '<div class="deliverable-card"><div><b>' + labelOf[item.type] + "</b> · " + esc(item.template_name) +
@@ -101,7 +152,9 @@ async function renderInbox(content) {
   }).join("");
 
   content.innerHTML =
-    '<section class="card"><h2>내게 필요한 조치</h2>' +
+    '<section class="card"><div class="inline" style="justify-content:space-between;flex-wrap:wrap"><h2>내게 필요한 조치</h2>' +
+    // 개인 알림(2026-11-30) — 앱을 열지 않아도 내 일이 메일로
+    '<button class="small" id="my-notify-open">📧 메일로도 받기</button></div>' +
     helpBox(
       '<ul class="muted help-list">' +
       '<li>📌 새로 맡은 일(최근 3일 안에 내게 확정된 일)·⏰ 기한 지남·내일까지 기한인 내 일도 여기 뜹니다.</li>' +
@@ -121,13 +174,52 @@ async function renderInbox(content) {
     btn.onclick = async () => {
       const id = btn.dataset.humanStepComplete;
       const text = content.querySelector('[data-human-step-output="' + id + '"]').value.trim();
-      if (!text) { showMsg("global-msg", "결과를 적어 주세요.", "error"); return; }
+      const hasFiles = !!content.querySelector('[data-hs-files="' + id + '"] [data-hs-file-del]');
+      const formBox = content.querySelector('[data-hs-form="' + id + '"]');
+      const values = formBox ? _hsFormValues(formBox) : {};
+      if (!text && !hasFiles && !formBox) { showMsg("global-msg", "결과를 적거나 파일을 올려 주세요.", "error"); return; }
+      if (formBox) formBox.querySelectorAll(".hs-field-err").forEach(e => { e.textContent = ""; });
       btn.disabled = true;
       try {
-        await api("POST", "/api/human-steps/" + id + "/complete", { output: text });
+        await api("POST", "/api/human-steps/" + id + "/complete", { output: text, values });
         showMsg("global-msg", "완료했습니다 — 다음 단계가 이어서 진행됩니다.", "ok");
         refresh();
-      } catch (e) { btn.disabled = false; showMsg("global-msg", e.message, "error"); }
+      } catch (e) {
+        btn.disabled = false;
+        if (formBox && e.detail && e.detail.fields) Object.entries(e.detail.fields).forEach(([k, why]) => {
+          const slot = formBox.querySelector('[data-hs-err="' + k + '"]');
+          if (slot) slot.textContent = why;
+        });
+        showMsg("global-msg", e.message, "error");
+      }
+    };
+  });
+  content.querySelectorAll("[data-hs-files]").forEach(box => _hsBindFiles(box, box.dataset.hsFiles));
+  const notifyBtn = content.querySelector("#my-notify-open");
+  if (notifyBtn) notifyBtn.onclick = openMyNotifyDialog;
+  content.querySelectorAll("[data-notice-ack]").forEach(btn => {  // 프로세스 알림 확인(2026-11-29)
+    btn.onclick = async () => {
+      try { await api("POST", "/api/process-notices/ack", { kind: btn.dataset.noticeAck, key: btn.dataset.noticeKey }); refresh(); }
+      catch (e) { showMsg("global-msg", e.message, "error"); }
+    };
+  });
+  content.querySelectorAll("[data-hs-reassign]").forEach(btn => {  // 다른 사람에게 맡기기(2026-11-29, 기한 지남·넘김)
+    btn.onclick = async () => {
+      const id = btn.dataset.hsReassign;
+      const box = content.querySelector('[data-hs-reassign-box="' + id + '"]');
+      const users = await api("GET", "/api/users/names").catch(() => []);
+      box.innerHTML = '<select data-hs-to="' + id + '" aria-label="맡길 사람"><option value="">맡길 사람</option>' +
+        users.filter(u => u.role !== "viewer" && u.id !== ME.id).map(u => '<option value="' + u.id + '">' + esc(u.username) + "</option>").join("") +
+        '</select><button class="small" data-hs-reassign-ok="' + id + '">맡기기</button>';
+      box.querySelector("[data-hs-reassign-ok]").onclick = async () => {
+        const to = box.querySelector("[data-hs-to]").value;
+        if (!to) { showMsg("global-msg", "맡길 사람을 고르세요.", "error"); return; }
+        try {
+          await api("POST", "/api/human-steps/" + id + "/reassign", { user_id: Number(to) });
+          showMsg("global-msg", "맡겼습니다 — 그 사람의 인박스에 뜨고 기한을 새로 잡았습니다.", "ok");
+          refresh();
+        } catch (e) { showMsg("global-msg", e.message, "error"); }
+      };
     };
   });
   content.querySelectorAll("[data-open-process]").forEach(btn => {  // 내가 맡은 프로세스(2026-11-29)
@@ -141,3 +233,126 @@ async function renderInbox(content) {
   });
 }
 
+
+
+// ── 사람 작업 첨부 파일(2026-11-29) — 올리고 지우면 이 목록만 다시 그린다(적던 결과 글이 지워지지 않게) ──
+const _HS_ACCEPT = ".pdf,.docx,.xlsx,.pptx,.csv,.txt,.md,.html,.htm,.png,.jpg,.jpeg,.gif,.webp";
+function _hsFilesHtml(id, files) {
+  const kb = n => Math.max(1, Math.round(n / 1024)) + "KB";
+  return (files.length ? '<ul class="hs-file-list">' + files.map(f => '<li><a href="/api/human-step-files/' + f.id + '">📎 ' + esc(f.filename) + "</a> " +
+      '<span class="muted">' + kb(f.size) + (f.has_text ? " · 글을 다음 단계에 넘김" : " · 이름만 넘김") + "</span> " +
+      '<button type="button" class="small" data-hs-file-del="' + f.id + '" aria-label="' + escAttr(f.filename) + ' 지우기">지우기</button></li>').join("") + "</ul>" : "") +
+    (files.length < 5 ? '<label class="small hs-file-pick">파일 올리기 <input type="file" data-hs-file-input="' + id + '" accept="' + _HS_ACCEPT + '"></label>' +
+      ' <span class="muted">문서·사진, 5개·각 10MB까지</span>' : '<span class="muted">파일은 5개까지입니다.</span>');
+}
+function _hsBindFiles(box, id) {
+  const redraw = async () => {
+    try { const t = await api("GET", "/api/human-steps/" + id); box.innerHTML = _hsFilesHtml(id, t.files || []); _hsBindFiles(box, id); }
+    catch (e) { showMsg("global-msg", e.message, "error"); }
+  };
+  const input = box.querySelector("[data-hs-file-input]");
+  if (input) input.onchange = async () => {
+    if (!input.files.length) return;
+    const fd = new FormData();
+    fd.append("file", input.files[0]);
+    try { await apiUpload("/api/human-steps/" + id + "/files", fd); redraw(); }
+    catch (e) { input.value = ""; showMsg("global-msg", e.message, "error"); }
+  };
+  box.querySelectorAll("[data-hs-file-del]").forEach(b => b.onclick = async () => {
+    try { await api("DELETE", "/api/human-step-files/" + b.dataset.hsFileDel); redraw(); }
+    catch (e) { showMsg("global-msg", e.message, "error"); }
+  });
+}
+
+
+// ── 개인 알림 설정(2026-11-30 — `personal_notify`) ──
+async function openMyNotifyDialog() {
+  let p;
+  try { p = await api("GET", "/api/me/notifications"); } catch (e) { showMsg("global-msg", e.message, "error"); return; }
+  const modeLabel = { instant: "바로 — 새 일이 생기면(한 통에 모아)", daily: "하루 한 번 — 아침 8시 이후 남은 일 요약", off: "받지 않음" };
+  const overlay = document.createElement("div");
+  overlay.className = "confirm-modal-overlay";
+  overlay.innerHTML =
+    '<form class="confirm-modal-box" id="my-notify-form" style="max-width:520px" aria-label="메일로도 받기">' +
+    '<h3 style="margin-top:0">메일로도 받기</h3>' +
+    '<p class="muted" style="margin-top:0">HAIR를 열지 않아도 내 인박스에 생긴 일을 메일로 받습니다. 메일에는 제목(프로세스·단계·할 일 이름)만 들어가고 결과물 내용은 들어가지 않습니다.</p>' +
+    (p.smtp_configured ? "" : '<p class="msg error">이 서버는 메일 발송(SMTP)이 설정되지 않아 지금은 보내지 않습니다 — 관리자에게 알려 주세요(저장은 됩니다).</p>') +
+    '<label style="display:block">내 메일 주소<br><input type="email" id="mn-email" value="' + escAttr(p.email) + '" style="width:100%" autocomplete="email"></label>' +
+    '<fieldset style="margin-top:0.6rem"><legend>받는 방식</legend>' + p.modes.map(m =>
+      '<label style="display:block"><input type="radio" name="mn-mode" value="' + m + '"' + (m === p.mode ? " checked" : "") + "> " + esc(modeLabel[m] || m) + "</label>").join("") + "</fieldset>" +
+    '<fieldset style="margin-top:0.6rem"><legend>받을 일</legend>' + Object.entries(p.available).map(([k, label]) =>
+      '<label style="display:block"><input type="checkbox" class="mn-cat" value="' + k + '"' + (p.categories.includes(k) ? " checked" : "") + "> " + esc(label) + "</label>").join("") + "</fieldset>" +
+    (p.last_error ? '<p class="msg error">마지막 발송 실패: ' + esc(p.last_error) + "</p>" : p.last_sent_at ? '<p class="muted">마지막으로 보낸 때: ' + esc(fmtTime(p.last_sent_at)) + "</p>" : "") +
+    '<p class="msg" id="mn-msg" hidden></p>' +
+    '<div class="confirm-modal-actions"><button type="button" class="small" data-mn-test' + (p.email && p.smtp_configured ? "" : " disabled") + '>시험 메일</button>' +
+    '<button type="button" class="small" data-mn-cancel>닫기</button><button type="submit" class="small primary">저장</button></div></form>';
+  document.body.appendChild(overlay);
+  const close = () => overlay.remove();
+  const msg = (t, ok) => { const m = overlay.querySelector("#mn-msg"); m.hidden = false; m.className = "msg " + (ok ? "ok" : "error"); m.textContent = t; };
+  overlay.querySelector("[data-mn-cancel]").onclick = close;
+  overlay.onclick = ev => { if (ev.target === overlay) close(); };
+  overlay.querySelector("[data-mn-test]").onclick = async () => {
+    try { await api("POST", "/api/me/notifications/test"); msg("시험 메일을 보냈습니다 — 받은편지함을 확인하세요.", true); } catch (e) { msg(e.message, false); }
+  };
+  overlay.querySelector("#my-notify-form").onsubmit = async ev => {
+    ev.preventDefault();
+    const mode = (overlay.querySelector('input[name="mn-mode"]:checked') || {}).value || "off";
+    try {
+      await api("PUT", "/api/me/notifications", { email: overlay.querySelector("#mn-email").value.trim(), mode,
+        categories: Array.from(overlay.querySelectorAll(".mn-cat:checked")).map(c => c.value) });
+      close();
+      showMsg("global-msg", mode === "off" ? "메일 알림을 껐습니다." : "저장했습니다 — 지금 있는 일은 빼고, 앞으로 생기는 일부터 메일로 보냅니다.", "ok");
+    } catch (e) { msg(e.message, false); }
+  };
+  overlay.querySelector("#mn-email").focus();
+}
+
+
+// ── 결과가 쓸 만했나(2026-11-30 — `run_outcomes`) — 실행 카드·인박스 "실행 완료" 카드. 고쳐 씀·못 씀이면 이유를 적을 수 있다 ──
+const RUN_FB_LABEL = { as_is: "👍 그대로 씀", edited: "✏️ 고쳐 씀", unused: "👎 못 씀" };
+function runFeedbackHtml(runId, mine) {
+  return '<div class="run-fb" data-run-fb-box="' + runId + '"><span class="muted">이 결과 쓸 만했나요?</span> ' +
+    Object.entries(RUN_FB_LABEL).map(([v, l]) => '<button type="button" class="small' + (mine === v ? " primary" : "") + '" data-run-fb="' + runId +
+      '" data-verdict="' + v + '" aria-pressed="' + (mine === v) + '">' + l + "</button>").join("") + "</div>";
+}
+document.addEventListener("click", async e => {
+  const b = e.target.closest && e.target.closest("[data-run-fb]");
+  const send = e.target.closest && e.target.closest("[data-run-fb-reason-send]");
+  if (b) {
+    const runId = b.dataset.runFb, verdict = b.dataset.verdict, box = b.closest("[data-run-fb-box]");
+    try {
+      await api("POST", "/api/pipeline-runs/" + runId + "/feedback", { verdict });
+      box.outerHTML = runFeedbackHtml(runId, verdict).replace("</div>", (verdict === "as_is" ? ' <span class="muted">고맙습니다.</span>' :
+        ' <input class="run-fb-reason" data-run-fb-reason="' + runId + '" placeholder="무엇이 아쉬웠나요?(선택 — 프로세스 개선에 씁니다)" maxlength="500">' +
+        '<button type="button" class="small" data-run-fb-reason-send="' + runId + '" data-verdict="' + verdict + '">이유 보내기</button>') + "</div>");
+    } catch (err) { showMsg("global-msg", err.message, "error"); }
+  } else if (send) {
+    const runId = send.dataset.runFbReasonSend, input = document.querySelector('[data-run-fb-reason="' + runId + '"]');
+    try {
+      await api("POST", "/api/pipeline-runs/" + runId + "/feedback", { verdict: send.dataset.verdict, reason: input ? input.value : "" });
+      showMsg("global-msg", "보냈습니다 — 프로세스 책임자가 개선에 씁니다.", "ok");
+      if (input) input.disabled = true;
+      send.disabled = true;
+    } catch (err) { showMsg("global-msg", err.message, "error"); }
+  }
+});
+
+
+// ── 사람 작업 입력 칸(2026-11-30 — `human_steps.parse_form_spec`) ──
+function _hsFormHtml(id, fields) {
+  const input = f => {
+    const name = 'data-hs-key="' + f.key + '" aria-label="' + escAttr(f.label) + '"';
+    if (f.type === "number") return '<input type="text" inputmode="decimal" ' + name + ">";
+    if (f.type === "date") return '<input type="date" ' + name + ">";
+    if (f.type === "yesno") return '<select ' + name + '><option value="">고르세요</option><option value="true">예</option><option value="false">아니오</option></select>';
+    if (f.type === "choice") return '<select ' + name + '><option value="">고르세요</option>' + f.options.map(o => '<option>' + esc(o) + "</option>").join("") + "</select>";
+    return '<input type="text" ' + name + ' maxlength="2000">';
+  };
+  return '<div class="hs-form" data-hs-form="' + id + '">' + fields.map(f => '<label class="hs-field"><span>' + esc(f.label) +
+    (f.required ? ' <b class="hs-req" aria-label="필수">*</b>' : "") + "</span>" + input(f) + '<span class="hs-field-err" data-hs-err="' + f.key + '" role="alert"></span></label>').join("") + "</div>";
+}
+function _hsFormValues(box) {
+  const out = {};
+  box.querySelectorAll("[data-hs-key]").forEach(el => { if (el.value !== "") out[el.dataset.hsKey] = el.value; });
+  return out;
+}

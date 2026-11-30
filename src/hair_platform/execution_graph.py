@@ -182,8 +182,9 @@ def _node_run_stage(state: PipelineGraphState, config) -> dict:
         (state["pipeline_template_id"], state["seq_orders"][state["seq_index"]]),
     ).fetchone()
     # 비교 실행(2026-11-29, AI Native 프로세스 혁신 Phase D — `process_experiments`) — 이 실행이 변경안 쪽이면 바뀐 값으로
-    from hair_platform import process_experiments
+    from hair_platform import process_experiments, run_versions
 
+    stage = run_versions.pin(conn, state["run_id"], stage)  # 시작할 때 설정으로(2026-11-30) — 바꾼 설정은 다음 실행부터
     stage = process_experiments.apply(conn, state["run_id"], stage)
 
     # 사람 작업 단계(2026-11-29, AI Native 프로세스 혁신 Phase B — `human_steps`) — 사람 작업을 열고 멈춘다. 맡은 사람이 완료하면
@@ -497,6 +498,9 @@ def _node_prepare_retry(state: PipelineGraphState, config) -> dict:
         "SELECT * FROM pipeline_stages WHERE pipeline_template_id = ? AND seq_order = ?",
         (state["pipeline_template_id"], state["seq_orders"][state["seq_index"]]),
     ).fetchone()
+    from hair_platform import run_versions
+
+    stage = run_versions.pin(conn, state["run_id"], stage)  # 되돌릴 단계도 시작할 때 설정으로(2026-11-30)
     target = pr.return_target_stage(conn, stage) if stage is not None else None
     if target is not None and target["seq_order"] in state["seq_orders"]:
         # 검토 실패 → 지정한 앞 단계(작성)로 돌아가 검토 의견을 반영해 다시 쓴다(기존 엔진과 같은 동작).

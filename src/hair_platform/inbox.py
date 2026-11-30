@@ -88,8 +88,11 @@ def get_inbox(conn: sqlite3.Connection, user_id: int, role: str) -> list[dict]:
 
     my_work = deliverables.list_my_work(conn, user_id, limit=200)
     assigned_cutoff = (datetime.now(UTC) - timedelta(hours=_ASSIGNED_WINDOW_HOURS)).strftime("%Y-%m-%d %H:%M:%S")
-    due_limit = (datetime.now(UTC) + timedelta(days=_DUE_SOON_DAYS)).date().isoformat()
-    today = datetime.now(UTC).date().isoformat()
+    # 기한은 달력 날짜(사용자가 고른 그 지역 날짜) — UTC 날짜로 비교하면 한국 0~9시엔 "내일 기한"이 이틀 뒤로 보여 빠졌다
+    # (2026-11-30 실측). 대시보드·자원 분석처럼 서버 지역 날짜로 비교한다.
+    local_today = datetime.now().date()
+    due_limit = (local_today + timedelta(days=_DUE_SOON_DAYS)).isoformat()
+    today = local_today.isoformat()
     assigned: list[dict] = []
     due: list[dict] = []
     for w in my_work:
@@ -213,7 +216,19 @@ def get_inbox(conn: sqlite3.Connection, user_id: int, role: str) -> list[dict]:
     from hair_platform import process_owners
 
     items.extend(process_owners.inbox_items(conn, user_id))
+    # 비교 실행 판정·주간 요약·업무 안내서 바뀜(2026-11-29 — `process_notices`)
+    from hair_platform import process_notices
+
+    items.extend(process_notices.inbox_items(conn, user_id))
+    # 기한 안에 못 끝날 수 있는 실행(2026-11-30 — `run_deadline`)
+    from hair_platform import run_deadline
+
+    items.extend(run_deadline.inbox_items(conn, user_id))
+    # 아직 답하지 않은 끝난 실행(2026-11-30 — `run_outcomes`) — 쓸 만했나 답이 모여야 프로세스를 고칠 수 있다
+    from hair_platform import run_outcomes
+
+    items.extend(run_outcomes.pending_item(conn, user_id))
     # 내가 맡은 사람 작업 단계(2026-11-29, AI Native 프로세스 혁신 Phase B — `human_steps`) — 가장 먼저 보이게 앞에 둔다
     from hair_platform import human_steps
 
-    return human_steps.for_user(conn, user_id) + items
+    return human_steps.for_user(conn, user_id, role) + items

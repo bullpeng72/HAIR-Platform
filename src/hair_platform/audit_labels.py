@@ -33,7 +33,7 @@ WORDS: dict[str, str] = {
     "judgment": "판단", "job": "작업", "hours": "시간", "evaluation": "평가", "embedding": "임베딩",
     "defaults": "기본값", "decision": "결정", "content": "내용", "consent": "동의", "concurrent": "동시 실행",
     "chunk": "조각", "change": "변경", "capacity": "처리 용량", "cancel": "취소", "baseline": "기준선",
-    "auxiliary": "보조", "fallback": "백업", "test": "테스트", "case": "요청", "request": "실행 요청", "owner": "책임자", "reviewed": "검토 완료", "candidate": "후보", "step": "작업 단계", "opened": "열림", "experiment": "비교 실행", "adopted": "채택", "stopped": "중단", "approver": "결재자", "adhoc": "즉석", "active": "사용 여부", "employee": "사번", "id": "",
+    "auxiliary": "보조", "fallback": "백업", "test": "테스트", "case": "요청", "request": "실행 요청", "owner": "책임자", "reviewed": "검토 완료", "candidate": "후보", "step": "작업 단계", "opened": "열림", "experiment": "비교 실행", "adopted": "채택", "stopped": "중단", "overdue": "기한 지남", "reassigned": "다시 맡김", "file": "파일", "semantic": "뜻으로", "grouping": "묶기", "personal": "개인", "feedback": "결과 평가", "to": "→", "target": "목표 시간", "approver": "결재자", "adhoc": "즉석", "active": "사용 여부", "employee": "사번", "id": "",
     "edit": "수정", "first": "처음", "dependency": "선행 관계", "time": "작업 시간", "entry": "항목", "logged": "기록",
     # 동작
     "updated": "수정", "deleted": "삭제", "changed": "변경", "created": "생성", "set": "설정", "started": "시작",

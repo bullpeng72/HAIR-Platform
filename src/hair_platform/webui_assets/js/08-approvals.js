@@ -121,7 +121,10 @@ function approvalActionHtml(b) {
     return html + "<p>이미 처리했습니다: <b>" + esc(st) + "</b>" + (a.executed.error ? " — " + esc(a.executed.error) : "") + "</p></div>";
   }
   html += "<p>어디로: <b>" + esc(a.target || "(없음)") + "</b>" + (a.subject ? " · 제목: " + esc(a.subject) : "") + " · 본문 " + a.body_chars + "자(이 결과물 그대로)</p>" +
-    '<pre class="ab-diff">' + esc(a.body_excerpt) + (a.body_chars > a.body_excerpt.length ? "\n…" : "") + "</pre>";
+    '<pre class="ab-diff">' + esc(a.body_excerpt) + (a.body_chars > a.body_excerpt.length ? "\n…" : "") + "</pre>" +
+    // 사람이 적은 값(2026-11-30) — 웹훅의 inputs로 구조 그대로 함께 간다
+    (a.inputs && Object.keys(a.inputs).length ? "<p>함께 보낼 입력 값(<code>inputs</code>):</p><ul>" + Object.entries(a.inputs).map(([stage, vals]) =>
+      "<li><b>" + esc(stage) + "</b>: " + Object.entries(vals).map(([k, v]) => esc(k) + " = " + esc(v === true ? "예" : v === false ? "아니오" : String(v))).join(" · ") + "</li>").join("") + "</ul>" : "");
   if (!a.ready) return html + '<p class="msg warn">지금은 보낼 수 없습니다 — ' + esc(a.problem) + '. 승인만 할 수 있습니다.</p></div>';
   return html + '<p><input placeholder="사유(선택)" id="ab-run-reason" style="width:14rem"> <button class="small primary" data-approve-run="' + b.approval_id + '">승인하고 실행</button> ' +
     '<span class="muted">표의 "승인"은 승인만 하고 보내지 않습니다.</span></p></div>';
@@ -290,7 +293,11 @@ async function _renderDelegations(slot) {
     '<button class="small" id="dg-add">위임 추가</button> <span class="muted" id="dg-msg"></span></div>' +
     (isAdmin ? '<h3>오래 머문 결재 넘기기</h3><p class="muted">지정 승인자에게 정한 날수보다 오래 머문 결재를 그 승인자의 상사(없으면 admin·manager 누구나)에게 자동으로 넘깁니다(활동 기록 <code>approval_escalated</code>). 비우면 끔.</p>' +
       '<div class="inline"><input type="number" id="dg-esc" min="1" max="60" style="width:5rem" value="' + (d.escalation_days || "") + '" placeholder="끔"> 일 ' +
-      '<button class="small" id="dg-esc-save">저장</button> <span class="muted">지금: ' + (d.escalation_days ? d.escalation_days + "일" : "끔") + "</span></div>" : "") +
+      '<button class="small" id="dg-esc-save">저장</button> <span class="muted">지금: ' + (d.escalation_days ? d.escalation_days + "일" : "끔") + "</span></div>" +
+      // 사람 작업 넘김(2026-11-29) — 기본 24시간(결재 넘기기와 달리 맡은 사람을 바꾸지 않고 넘겨받은 사람에게도 보인다)
+      '<h3>기한 지난 사람 작업 넘기기</h3><p class="muted">사람 작업 단계의 기한이 지나고 정한 시간이 더 지나면 맡은 사람의 상사(결재할 수 있는 사람), 없으면 그 프로세스 책임자, 없으면 admin·manager 누구나의 인박스에 띄웁니다 — 대신 완료하거나 다른 사람에게 맡길 수 있습니다. 비우면 끔(기본 24시간).</p>' +
+      '<div class="inline"><input type="number" id="dg-hs" min="1" max="336" style="width:5rem" value="' + (d.human_step_escalation_hours || "") + '" placeholder="끔"> 시간 ' +
+      '<button class="small" id="dg-hs-save">저장</button> <span class="muted">지금: ' + (d.human_step_escalation_hours ? d.human_step_escalation_hours + "시간" : "끔") + "</span></div>" : "") +
     "</section>";
   const msg = t => { slot.querySelector("#dg-msg").textContent = t; };
   slot.querySelector("#dg-add").onclick = async () => {
@@ -306,6 +313,12 @@ async function _renderDelegations(slot) {
     try { await api("DELETE", "/api/approval-delegations/" + b.dataset.dgDel); _renderDelegations(slot); }
     catch (e) { msg(e.message || String(e)); }
   });
+  const hs_ = slot.querySelector("#dg-hs-save");
+  if (hs_) hs_.onclick = async () => {
+    const raw = slot.querySelector("#dg-hs").value.trim();
+    try { await api("PUT", "/api/human-step-escalation", { hours: raw === "" ? null : Number(raw) }); _renderDelegations(slot); }
+    catch (e) { msg(e.message || String(e)); }
+  };
   const esc_ = slot.querySelector("#dg-esc-save");
   if (esc_) esc_.onclick = async () => {
     const raw = slot.querySelector("#dg-esc").value.trim();

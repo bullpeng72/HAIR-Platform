@@ -11,6 +11,9 @@
   "승인하고 실행"을 눌러야 보낸다. 실행은 단계 결과 하나당 한 번(`action_executions`), 결과는 성공·실패 모두 활동 기록에 남는다.
 - 실행 동작이 붙은 단계는 **낮은 위험 자동 승인 대상에서 빠진다**(밖으로 나가는 일은 항상 사람이 승인).
 - 외부 데이터 경계는 그대로다: 실행 중 Agent의 쓰기 도구는 막히고, 실행은 사람이 승인한 뒤 플랫폼이 한다.
+- **사람이 적은 값**(2026-11-30, 진행 점검 다음 개선) — 이 실행의 사람 작업 단계에서 입력 칸으로 받은 값(`human_step_tasks.form_values`)을
+  `json_webhook`의 `inputs`(`{단계 이름: {라벨: 값}}`)로 구조 그대로 보낸다 — 받는 시스템(ERP 등)이 글에서 금액·날짜를 다시 뽑지 않게.
+  결재 도우미 미리 보기에도 같은 값이 보인다.
 """
 
 from __future__ import annotations
@@ -210,7 +213,7 @@ def _plan(conn: sqlite3.Connection, run_stage_id: int) -> dict | None:
     body = _content(conn, rs)
     problem = None
     plan = {"action_id": row["id"], "kind": row["kind"], "kind_label": KINDS[row["kind"]], "body": body,
-            "run_stage_id": run_stage_id, "context": dict(ctx) if ctx else {}}
+            "run_stage_id": run_stage_id, "context": dict(ctx) if ctx else {}, "inputs": run_inputs(conn, rs["pipeline_run_id"])}
     if row["kind"] == "email":
         to = list(cfg.get("to") or [])
         origin = inbound.payload_for_run(conn, rs["pipeline_run_id"])
@@ -240,6 +243,23 @@ def _plan(conn: sqlite3.Connection, run_stage_id: int) -> dict | None:
     return plan
 
 
+def run_inputs(conn: sqlite3.Connection, run_id: int) -> dict:
+    """이 실행에서 끝난 사람 작업의 입력 칸 값 — `{단계 이름: {라벨: 값}}`(같은 단계를 다시 했으면 마지막 것)."""
+    try:
+        rows = conn.execute("SELECT s.name, h.form_values FROM human_step_tasks h JOIN pipeline_stages s ON s.id = h.stage_id "
+                            "WHERE h.pipeline_run_id = ? AND h.status = 'done' AND h.form_values IS NOT NULL ORDER BY h.id",
+                            (run_id,)).fetchall()
+    except sqlite3.OperationalError:
+        return {}
+    out: dict = {}
+    for name, raw in rows:
+        try:
+            out[name] = json.loads(raw)
+        except (TypeError, ValueError):
+            continue
+    return out
+
+
 def preview(conn: sqlite3.Connection, run_stage_id: int) -> dict | None:
     """결재 도우미용 — 무엇을 어디로 보낼지(본문은 앞부분만), 이미 실행했는지."""
     plan = _plan(conn, run_stage_id)
@@ -249,7 +269,8 @@ def preview(conn: sqlite3.Connection, run_stage_id: int) -> dict | None:
                         (run_stage_id,)).fetchone()
     return {"kind": plan["kind"], "kind_label": plan["kind_label"], "target": plan["target"], "subject": plan.get("subject"),
             "body_excerpt": plan["body"][:600], "body_chars": len(plan["body"]), "ready": plan["problem"] is None,
-            "problem": plan["problem"], "executed": dict(done) if done else None}
+            "problem": plan["problem"], "executed": dict(done) if done else None,
+            "inputs": plan.get("inputs") if plan["kind"] == "json_webhook" else {}}  # 함께 보낼 입력 칸 값(2026-11-30)
 
 
 def _send(plan: dict) -> tuple[bool, str | None]:
@@ -270,7 +291,8 @@ def _send(plan: dict) -> tuple[bool, str | None]:
             headers["Authorization"] = f"Bearer {tok}"
     c = plan["context"]
     body = {"source": "hair-platform", "pipeline": c.get("template_name"), "stage": c.get("stage_name"),
-            "run_id": c.get("run_id"), "task_id": c.get("task_id"), "content": plan["body"]}
+            "run_id": c.get("run_id"), "task_id": c.get("task_id"), "content": plan["body"],
+            "inputs": plan.get("inputs") or {}}  # 사람 작업 입력 칸의 값(2026-11-30) — {단계 이름: {라벨: 값}}
     try:
         resp = httpx.post(plan["url"], json=body, headers=headers, timeout=JSON_TIMEOUT)
         if resp.status_code >= 400:

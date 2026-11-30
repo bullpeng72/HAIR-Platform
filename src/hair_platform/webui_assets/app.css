@@ -696,6 +696,25 @@
   .pm-exp-verdict { font-weight: 600; }
   .pm-exp-variant_better { color: var(--status-success-fg); }
   .pm-exp-variant_worse { color: var(--status-danger-fg); }
+  /* 사람 작업 첨부 파일(2026-11-29) */
+  .hs-files { margin: 0.3rem 0; }
+  .hs-file-list { margin: 0.2rem 0; padding-left: 1.1rem; overflow-wrap: anywhere; }
+  .hs-file-pick input[type=file] { max-width: 100%; }
+  .hs-run-files { overflow-wrap: anywhere; }
+  /* 기한 위험(2026-11-30) */
+  .run-deadline-risk { color: var(--status-warn-fg); background: var(--status-warn-bg); padding: 0.25rem 0.5rem; border-radius: 6px; }
+  /* 사람 작업 입력 칸(2026-11-30) */
+  .hs-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: 0.4rem 0.8rem; margin: 0.4rem 0; }
+  .hs-field { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; }
+  .hs-field input, .hs-field select { width: 100%; box-sizing: border-box; }
+  .hs-req { color: var(--status-danger-fg); }
+  .hs-field-err { color: var(--status-danger-fg); font-size: 0.8rem; min-height: 0.9rem; }
+  /* 쓸 만했나(2026-11-30) */
+  .run-fb { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; margin: 0.3rem 0; }
+  .run-fb-reason { flex: 1 1 14rem; min-width: 0; }
+  .pm-fb-reasons { padding-left: 1.1rem; overflow-wrap: anywhere; }
+  .fb-pending-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.3rem; border-top: 1px solid var(--color-border); padding-top: 0.3rem; margin-top: 0.3rem; }
+  .pm-fb-reasons select { max-width: 12rem; }
   /* 업무 안내서(2026-11-29) */
   .guide-box { max-width: 760px; max-height: 88vh; overflow-y: auto; }
   .guide-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 0.6rem; }

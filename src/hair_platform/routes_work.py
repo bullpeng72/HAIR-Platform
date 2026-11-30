@@ -1629,7 +1629,102 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             raise HTTPException(status_code=404, detail="사람 작업을 찾을 수 없습니다") from exc
         if not human_steps.can_complete(user, t):
             raise HTTPException(status_code=403, detail="맡은 사람이나 admin·manager만 볼 수 있습니다")
-        return t
+        return {**t, "files": human_steps.list_files(conn, step_id)}
+
+    # 결과가 쓸 만했나(2026-11-30, `run_outcomes`) — 실행을 시작한 사람·업무를 요청한 사람만, 끝난 실행에
+    @app.post("/api/pipeline-runs/{run_id}/feedback")
+    def post_run_feedback(run_id: int, payload: dict = Body(...), user: sqlite3.Row = Depends(get_current_user)):
+        from hair_platform import run_outcomes
+
+        try:
+            return run_outcomes.set_feedback(conn, user["id"], run_id, str(payload.get("verdict") or ""), payload.get("reason"))
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail="실행을 찾을 수 없습니다") from exc
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail="이 실행을 맡긴 사람만 답할 수 있습니다") from exc
+        except ValueError as exc:
+            detail = {"run_not_completed": "끝난 실행에만 답할 수 있습니다", "invalid_verdict": "그대로 씀·고쳐 씀·못 씀 중 하나입니다"}
+            raise HTTPException(status_code=400, detail=detail.get(str(exc), str(exc))) from exc
+
+    # 다른 사람에게 맡기기(2026-11-29, 기한 지남·넘김) — 맡은 사람 본인·admin·manager
+    @app.post("/api/human-steps/{step_id}/reassign")
+    def reassign_human_step(step_id: int, payload: dict = Body(...), user: sqlite3.Row = Depends(get_current_user)):
+        from hair_platform import human_steps
+
+        try:
+            t = human_steps.task_view(conn, step_id)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail="사람 작업을 찾을 수 없습니다") from exc
+        if not human_steps.can_reassign(user, t):
+            raise HTTPException(status_code=403, detail="맡은 사람이나 admin·manager만 다른 사람에게 맡길 수 있습니다")
+        new_user = payload.get("user_id")
+        if not isinstance(new_user, int) or isinstance(new_user, bool):
+            raise HTTPException(status_code=400, detail="user_id가 필요합니다")
+        try:
+            return human_steps.reassign(conn, user["id"], step_id, new_user)
+        except ValueError as exc:
+            detail = {"human_step_not_pending": "이미 끝났거나 더 기다리지 않는 작업입니다",
+                      "invalid_human_assignee": "맡길 수 없는 계정입니다(쓰는 중인 계정, 열람 전용 제외)",
+                      "same_assignee": "지금 맡은 사람과 같습니다"}.get(str(exc), str(exc))
+            raise HTTPException(status_code=409 if str(exc) == "human_step_not_pending" else 400, detail=detail) from exc
+
+    # 첨부 파일(2026-11-29, 진행 점검 다음 개선 3) — 끝내기 전에 올리고, 끝낸 뒤에는 내려받기만
+    _FILE_ERRORS = {"human_step_not_pending": (409, "이미 끝났거나 더 기다리지 않는 작업입니다"),
+                    "unsupported_file_type": (400, "올릴 수 있는 형식: 문서(PDF·Word·Excel·PowerPoint·CSV·텍스트·HTML)와 사진(PNG·JPG·GIF·WebP)"),
+                    "empty_file": (400, "빈 파일입니다"), "file_too_large": (400, "파일이 너무 큽니다(최대 10MB)"),
+                    "too_many_files": (400, "한 작업에 파일은 5개까지 올릴 수 있습니다")}
+
+    @app.post("/api/human-steps/{step_id}/files", status_code=201)
+    async def upload_human_step_file(step_id: int, file: UploadFile, user: sqlite3.Row = Depends(get_current_user)):
+        from hair_platform import human_steps
+
+        try:
+            t = human_steps.task_view(conn, step_id)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail="사람 작업을 찾을 수 없습니다") from exc
+        if not human_steps.can_complete(user, t):
+            raise HTTPException(status_code=403, detail="맡은 사람이나 admin·manager만 파일을 올릴 수 있습니다")
+        data = await file.read(human_steps.MAX_FILE_BYTES + 1)
+        try:
+            return human_steps.add_file(conn, user["id"], step_id, file.filename or "", data)
+        except ValueError as exc:
+            code, detail = _FILE_ERRORS.get(str(exc), (400, str(exc)))
+            raise HTTPException(status_code=code, detail=detail) from exc
+
+    @app.get("/api/human-step-files/{file_id}")
+    def download_human_step_file(file_id: int, user: sqlite3.Row = Depends(get_current_user)):
+        import urllib.parse
+
+        from fastapi import Response
+
+        from hair_platform import human_steps
+
+        try:
+            f = human_steps.get_file(conn, file_id)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail="파일을 찾을 수 없습니다") from exc
+        if not human_steps.can_view_file(conn, user, f):
+            raise HTTPException(status_code=403, detail="이 파일을 볼 수 없습니다")
+        # 늘 내려받기로(브라우저에서 바로 열지 않음) — 올린 HTML·SVG가 이 사이트 안에서 실행되지 않게
+        return Response(content=f["data"], media_type=f["content_type"], headers={
+            "Content-Disposition": "attachment; filename=\"file\"; filename*=UTF-8''" + urllib.parse.quote(f["filename"]),
+            "X-Content-Type-Options": "nosniff"})
+
+    @app.delete("/api/human-step-files/{file_id}")
+    def delete_human_step_file(file_id: int, user: sqlite3.Row = Depends(get_current_user)):
+        from hair_platform import human_steps
+
+        try:
+            f = human_steps.get_file(conn, file_id)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail="파일을 찾을 수 없습니다") from exc
+        if not (user["role"] in ("admin", "manager") or f["uploaded_by"] == user["id"]):
+            raise HTTPException(status_code=403, detail="올린 사람이나 admin·manager만 지울 수 있습니다")
+        try:
+            human_steps.delete_file(conn, user["id"], file_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail="끝낸 작업의 파일은 지울 수 없습니다(결과물의 근거)") from exc
+        return {"deleted": True}
 
     @app.post("/api/human-steps/{step_id}/complete")
     def complete_human_step(step_id: int, background_tasks: BackgroundTasks, payload: dict = Body(...),
@@ -1645,7 +1740,12 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         if not human_steps.can_complete(user, t):
             raise HTTPException(status_code=403, detail="이 작업을 맡은 사람이나 admin·manager만 완료할 수 있습니다")
         try:
-            done = human_steps.complete(conn, user["id"], step_id, str(payload.get("output") or ""))
+            values = payload.get("values") or {}
+            if not isinstance(values, dict):
+                raise HTTPException(status_code=400, detail="values는 {칸: 값} 형태입니다")
+            done = human_steps.complete(conn, user["id"], step_id, str(payload.get("output") or ""), values)
+        except human_steps.FormError as exc:  # 입력 칸(2026-11-30) — 칸별 이유를 돌려준다
+            raise HTTPException(status_code=400, detail={"message": "입력한 값을 확인하세요", "fields": exc.errors}) from exc
         except ValueError as exc:
             detail = {"empty_output": "결과를 적어 주세요", "human_step_not_pending": "이미 끝났거나 실행이 멈춰 있지 않은 작업입니다"}
             raise HTTPException(status_code=409 if str(exc) != "empty_output" else 400, detail=detail.get(str(exc), str(exc))) from exc

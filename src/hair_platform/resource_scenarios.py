@@ -24,7 +24,7 @@ import sqlite3
 from hair_platform import audit
 
 PEOPLE_COLUMNS = ["employee_id", "name", "role", "skills", "weekly_hours", "hourly_rate", "max_concurrent_tasks", "availability",
-                  "department"]  # department — 부서(2026-11-29, 선택)
+                  "department", "email"]  # department — 부서(2026-11-29), email — 연결된 계정의 개인 알림 메일(2026-11-30), 둘 다 선택
 ABSENCE_COLUMNS = ["employee_id", "starts_on", "ends_on", "reason"]
 MAX_ROWS = 2000
 
@@ -145,7 +145,9 @@ def import_people(conn: sqlite3.Connection, actor_id: int, text: str, apply: boo
             if r.get("role"):
                 fields["role"] = r["role"][:100]
             if r.get("department"):  # 부서(2026-11-29)
-                fields["department"] = r["department"][:100]
+                from hair_platform import ai_adoption
+
+                fields["department"] = ai_adoption.normalize_department(r["department"])
             if r.get("skills"):
                 fields["skill_tags"] = json.dumps([s.strip() for s in r["skills"].split(";") if s.strip()][:50], ensure_ascii=False)
             for col, lo, hi, kind in (("weekly_hours", 1, 80, float), ("hourly_rate", 0, 10000, float),
@@ -157,7 +159,16 @@ def import_people(conn: sqlite3.Connection, actor_id: int, text: str, apply: boo
                 if r["availability"] not in ("available", "unavailable"):
                     raise ValueError("availability는 available 또는 unavailable")
                 fields["availability"] = r["availability"]
+            email = (r.get("email") or "").strip()
+            if email and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+                raise ValueError("email 형식이 아닙니다")
             row = conn.execute("SELECT * FROM human_pool WHERE employee_id = ?", (emp,)).fetchone()
+            # 개인 알림 메일(2026-11-30) — 사람 인력에 연결된 로그인 계정에만 넣는다(계정이 없으면 넣을 곳이 없다)
+            email_user = row["user_id"] if row is not None and row["user_id"] else None
+            email_change = False
+            if email and email_user:
+                cur = conn.execute("SELECT email FROM users WHERE id = ?", (email_user,)).fetchone()
+                email_change = (cur[0] if cur else None) != email
             if row is None:
                 if not fields.get("name") or not fields.get("role"):
                     raise ValueError("새 사람은 name과 role이 필요합니다")
@@ -172,16 +183,20 @@ def import_people(conn: sqlite3.Connection, actor_id: int, text: str, apply: boo
                     out.append({"line": i, "employee_id": emp, "action": "skip", "detail": "오프보딩된 사람 — 건너뜀"})
                     continue
                 changed = {k: v for k, v in fields.items() if row[k] != v}
-                if not changed:
-                    out.append({"line": i, "employee_id": emp, "action": "skip", "detail": "바뀐 값 없음"})
+                if not changed and not email_change:
+                    out.append({"line": i, "employee_id": emp, "action": "skip",
+                                "detail": "바뀐 값 없음" + (" (연결된 계정이 없어 email은 넣지 않음)" if email and not email_user else "")})
                     continue
                 action = "update"
-                if apply:
+                if apply and changed:
                     conn.execute(f"UPDATE human_pool SET {', '.join(k + ' = ?' for k in changed)} WHERE id = ?",  # noqa: S608
                                  [*changed.values(), row["id"]])
-                fields = changed
+                if apply and email_change:
+                    conn.execute("UPDATE users SET email = ? WHERE id = ?", (email, email_user))
+                fields = {**changed, **({"email": email} if email_change else {})}
                 updated += 1
-            out.append({"line": i, "employee_id": emp, "action": action, "detail": ", ".join(sorted(fields))})
+            out.append({"line": i, "employee_id": emp, "action": action, "detail": ", ".join(sorted(fields)) +
+                        (" (연결된 계정이 없어 email은 넣지 않음)" if email and not email_user else "")})
         except ValueError as exc:
             out.append({"line": i, "employee_id": emp, "action": "error", "detail": str(exc)})
     if apply and (created or updated):
