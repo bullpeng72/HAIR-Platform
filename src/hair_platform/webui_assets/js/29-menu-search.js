@@ -38,7 +38,7 @@ const MENU_HINTS = {
   pipelines: { help: "새 파이프라인 만들기", desc: "단계별 파이프라인 템플릿을 만들고 고친다", words: "파이프라인 단계 템플릿 Gate 판정 되돌림 승인 단계 초안 업무 설명 자동 설계 AI 설계" },
   modelregistry: { help: "모델 목록", desc: "모델 등록·단가·성능 테스트·실제 사용량", words: "모델 등록 Ollama 단가 성능 테스트 사용량" },
   knowledgebase: { help: "지식 베이스 운영", desc: "지식 베이스 자료 등록·검색·공개 범위", words: "지식 문서 RAG 벡터 검색 공개 범위 업로드" },
-  crew: { help: "방법 B — Crew 빌더", desc: "등록 없이 Agent를 즉석으로 묶어 실행", words: "Crew 즉석 협업 조합" },
+  crew: { help: "방법 B — Crew 즉석 실행", desc: "등록 없이 Agent를 즉석으로 묶어 실행", words: "Crew 즉석 협업 조합" },
   admin: { help: "사용자·보안 관리", desc: "사용자 계정·유형·조직 정책·기본 구성 점검", words: "사용자 계정 권한 역할 비밀번호 조직 정책 사번 결과물 언어 기본 구성 점검" },
   systemstatus: { help: "시스템 상태", desc: "서버·DB·디스크·작업 큐·AI 모델 연결 상태를 한 화면에", words: "시스템 상태 서버 DB 디스크 용량 작업 큐 Ollama 연결 헬스 health 장애 점검" },
   evalconfig: { help: "평가 기준 설정", desc: "Gate별 통과 기준·응답 시간 SLA", words: "평가 기준 Gate 통과 기준 SLA 임계" },
@@ -72,6 +72,24 @@ function _guideEntries() {
   return out;
 }
 
+// 최근 본 화면(2026-11-30, 사용성 Phase H — admin 화면이 35개라 자주 가는 곳을 매번 메뉴에서 찾았다). 사람마다·이 브라우저에만
+// 남는 편의 기능이라 서버에 두지 않는다(저장소를 못 쓰는 창에서는 이번 접속 동안만).
+const _RECENT_MAX = 5;
+let _recentTabsMem = [];
+function _recentKey() { return "hair_recent_tabs_" + (ME ? ME.id : "anon"); }
+function recentTabs() {
+  let list = _recentTabsMem;
+  try { const raw = localStorage.getItem(_recentKey()); if (raw) list = JSON.parse(raw); } catch (e) { /* 저장소를 못 쓰면 메모리 */ }
+  const visible = new Set(_visibleTabs().map(t => t.id));
+  return (Array.isArray(list) ? list : []).filter(id => visible.has(id)).slice(0, _RECENT_MAX);
+}
+function rememberRecentTab(id) {
+  if (!id || id === "manual") return;
+  const list = [id].concat(recentTabs().filter(x => x !== id)).slice(0, _RECENT_MAX);
+  _recentTabsMem = list;
+  try { localStorage.setItem(_recentKey(), JSON.stringify(list)); } catch (e) { /* 메모리에만 */ }
+}
+
 function _menuSearchResults(query) {
   const q = _norm(query);
   const qc = /^[ㄱ-ㅎ]+$/.test(q) ? q : null;  // 초성만 입력
@@ -87,6 +105,12 @@ function _menuSearchResults(query) {
     else if (_norm(h.words).includes(q)) score = 50;
     else if (_norm(h.desc).includes(q)) score = 40;
     if (score) scored.push({ score, kind: "tab", id: t.id, title: t.label, desc: h.desc || "" });
+  }
+  if (!q) {  // 빈 칸이면 최근 본 화면이 맨 위(지금 화면은 빼고)
+    recentTabs().filter(id => id !== currentTab).forEach((id, i) => {
+      const hit = scored.find(x => x.kind === "tab" && x.id === id);
+      if (hit) { hit.score = 200 - i; hit.recent = true; }
+    });
   }
   if (q) {
     for (const g of _guideEntries()) {
@@ -132,7 +156,7 @@ function _renderMenuSearch() {
   box.innerHTML = results.length
     ? results.map((r, i) =>
       '<li class="' + (i === _menuSearchIndex ? "active" : "") + '" data-i="' + i + '">' +
-      '<span class="menu-search-kind">' + (r.kind === "tab" ? "화면" : "가이드") + "</span>" +
+      '<span class="menu-search-kind' + (r.recent ? " recent" : "") + '">' + (r.recent ? "최근" : r.kind === "tab" ? "화면" : "가이드") + "</span>" +
       "<b>" + esc(r.title) + "</b>" + (r.desc ? ' <span class="muted">' + esc(r.desc) + "</span>" : "") + "</li>"
     ).join("")
     : '<li class="muted">찾는 화면이 없습니다 — 다른 낱말(예: 비용, API 키, 결재, 환경변수)로 찾아보세요.</li>';

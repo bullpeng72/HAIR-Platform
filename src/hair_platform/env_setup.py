@@ -75,7 +75,7 @@ ENV_VARS: tuple[EnvVar, ...] = (
     ),
     EnvVar(
         "HAIR_PLATFORM_LLM_PROVIDER", "플랫폼 공통 기본 LLM(선택적 폴백)",
-        "웹 UI \"LLM 설정\"으로 아직 지정하지 않았을 때 쓰는 기본 provider"
+        "웹 화면(모델 추천·최적화 → 공통 모델 설정)에서 아직 지정하지 않았을 때 쓰는 기본 provider"
         "(anthropic/openai/ollama 중 하나)",
     ),
     EnvVar(
@@ -148,7 +148,7 @@ ENV_VARS: tuple[EnvVar, ...] = (
     EnvVar("HAIR_OLLAMA_MAX_CONCURRENT", GROUP_ADVANCED,
            "Ollama 모델에 한 번에 보내는 호출 수 기본값(기본 1 — Ollama는 하나씩 처리. OLLAMA_NUM_PARALLEL을 올렸다면 "
            "그 값, 0이면 상한 없음). 넘는 호출은 기다리고 대화 응답이 파이프라인보다 먼저 들어간다. 모델별 값은 모델 "
-           "레지스트리 '동시 실행 상한'", default="1"),
+           "모델 목록 '동시 실행 상한'", default="1"),
     EnvVar("HAIR_BACKUP_DIR", GROUP_ADVANCED,
            "백업 저장 폴더(hair backup·자동 백업·초기화 전 백업, 비우면 DB 파일 옆 backups/) — 다른 디스크·NAS를 권장",
            default=""),
@@ -257,7 +257,7 @@ def cross_check(values: dict[str, str]) -> list[tuple[str, str]]:
             "warn",
             (
                 "ANTHROPIC_API_KEY/OPENAI_API_KEY/HAIR_PLATFORM_LLM_PROVIDER가 전부 없습니다 — "
-                "다른 설정(플랫폼 LLM 설정 등)이 없으면 LLM 호출이 실패합니다"
+                "다른 설정(화면의 공통 모델 설정 등)이 없으면 LLM 호출이 실패합니다"
                 "(Ollama를 쓰려면 provider를 명시적으로 ollama로 지정해야 합니다)"
             ),
         ))

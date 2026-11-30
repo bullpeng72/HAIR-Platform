@@ -18,7 +18,7 @@ function orgPolicyFormHtml() {
       return '<h3>결과물 언어</h3>' +
         '<p class="muted">에이전트가 결과물을 쓰는 언어입니다. 한국어가 아니면 모든 에이전트에 그 언어로 쓰라고 지시하고, ' +
         '한국어 전용 자동 교정(한자·가나 등을 한국어로 바꾸는 기능)은 꺼집니다.</p>' +
-        '<form class="inline" id="output-language-form"><select id="op-language">' +
+        '<form class="inline" id="output-language-form"><select id="op-language" aria-label="출력 언어">' +
         lang.options.map(o => '<option value="' + escAttr(o.code) + '"' + (o.code === lang.code ? " selected" : "") + ">" + esc(o.name) + "</option>").join("") +
         '</select><button class="primary" type="submit">저장</button></form>';
     })() +
@@ -108,10 +108,10 @@ async function renderEvaluationConfig(content) {
     '<label>p99 <input type="number" min="1" step="1" id="ec-p99" value="' + (cfg.sla_p99_ms / 1000) + '" style="width:7rem"> 초</label>' +
     '<h3>추론 표지(Gate G)</h3>' +
     '<p class="muted">결과물에 이런 낱말이 있으면 근거를 밝히며 썼다고 봅니다. 평가 도구의 기본 표지(영어 중심, "따라서"·"왜냐하면")에 더해집니다. 한 줄에 하나(최대 30개).</p>' +
-    '<textarea id="ec-markers" rows="4" style="width:100%;max-width:28rem">' + esc(cfg.reasoning_markers.join(String.fromCharCode(10))) + "</textarea>" +
+    '<textarea id="ec-markers" aria-label="근거 표지 낱말(한 줄에 하나)" rows="4" style="width:100%;max-width:28rem">' + esc(cfg.reasoning_markers.join(String.fromCharCode(10))) + "</textarea>" +
     '<h3>도구 범위 위반 감점</h3>' +
     '<p class="muted">허용 범위 밖 도구를 쓰면 해당 점수에서 이만큼 뺍니다(0~1).</p>' +
-    '<input type="number" step="0.05" min="0" max="1" id="ec-penalty" value="' + cfg.scope_violation_penalty + '" style="width:7rem">' +
+    '<input type="number" step="0.05" min="0" max="1" id="ec-penalty" aria-label="감점 비율" value="' + cfg.scope_violation_penalty + '" style="width:7rem">' +
     '<p><button class="primary" type="submit">저장</button> <button type="button" class="small" id="ec-reset">기본값으로 되돌리기</button></p>' +
     "</form>" +
     '<h3>평가 도구 CLI와 맞추기(.aoo/targets.json)</h3>' +
@@ -201,7 +201,7 @@ async function renderAdmin(content) {
     '<form class="inline" id="user-form">' +
     '<input id="u-username" placeholder="아이디" required>' +
     '<input id="u-password" type="password" placeholder="비밀번호" required>' +
-    '<select id="u-role"><option value="admin">관리자</option><option value="manager">매니저</option>' +
+    '<select id="u-role" aria-label="역할"><option value="admin">관리자</option><option value="manager">매니저</option>' +
     '<option value="member" selected>팀원</option><option value="viewer">뷰어</option></select>' +
     // 사용자 요청(2026-10-27, "사용자 등록에 사번 입력 및 표시되도록
     // UI개선") — human_pool과 같은 선택 입력(숫자 8~12자리).
@@ -362,6 +362,8 @@ async function renderSystemStatus(content) {
   clearTimeout(_sysStatusTimer);
   const st = await api("GET", "/api/admin/system-status");
   const icon = { ok: "✓", warn: "⚠", error: "✗" };
+  // 항목마다 기호만 있던 배지에 짧은 말(2026-11-30, 접근성 2차 — 색·기호만으로 상태를 알리지 않는다)
+  const word = { ok: "정상", warn: "확인", error: "문제" };
   const cls = { ok: "gate-ok", warn: "gate-warn", error: "gate-warn sys-error" };
   const overall = { ok: "모두 정상", warn: "확인할 것이 있습니다", error: "문제가 있습니다" }[st.status];
   content.innerHTML =
@@ -374,7 +376,7 @@ async function renderSystemStatus(content) {
     '<span class="muted">확인 ' + esc(st.checked_at) + '</span> <button class="small" id="sys-refresh">다시 확인</button></p>' +
     st.sections.map(sec =>
       "<h3>" + esc(sec.title) + '</h3><ul class="sys-list">' +
-      sec.items.map(it => '<li class="sys-item sys-' + it.status + '"><span class="gate-badge ' + cls[it.status] + '">' + icon[it.status] + "</span> " +
+      sec.items.map(it => '<li class="sys-item sys-' + it.status + '"><span class="gate-badge ' + cls[it.status] + '">' + icon[it.status] + " " + word[it.status] + "</span> " +
         "<b>" + esc(it.label) + "</b> — " + esc(it.detail) + "</li>").join("") + "</ul>"
     ).join("") +
     "</section>";

@@ -196,7 +196,7 @@ async function renderModelRegistry(content) {
           "<td>" + contextSummaryHtml(m) + "</td>" +
           "<td>" + benchSummaryHtml(m) + "</td>" +
           '<td><div class="actions">' +
-            '<button type="button" class="small' + (open ? " primary" : "") + '" data-mr-toggle="' + m.id + '" aria-expanded="' + open + '">' + (open ? "설정 ▴" : "설정 ▾") + "</button>" +
+            '<button type="button" class="small" data-mr-toggle="' + m.id + '" aria-expanded="' + open + '">' + (open ? "설정 ▴" : "설정 ▾") + "</button>" +
             '<button type="button" class="small" data-toggle-model-active="' + m.id + '" data-active="' + (m.is_active ? "0" : "1") + '">' + (m.is_active ? "비활성화" : "활성화") + "</button>" +
             (isAdmin ? '<button type="button" class="small danger" data-delete-model="' + m.id + '">삭제</button>' : "") +
           "</div></td></tr>" +
@@ -209,12 +209,12 @@ async function renderModelRegistry(content) {
     '<section class="card"><h2>모델 목록</h2>' +
     helpBox(
       '<ul class="muted help-list">' +
-      '<li>여기 등록한 모델이 "AI 에이전트 만들기"·"AI 에이전트 관리(모델 설정)"·"Crew 실행"·협업 워크스페이스의 "모델명" 입력창 자동완성에 뜹니다 — 목록에 없는 이름도 그대로 입력할 수 있습니다(참고용 자동완성).</li>' +
+      '<li>여기 등록한 모델이 "새 AI 에이전트 만들기"·"AI 에이전트 관리(모델 설정)"·"Crew 실행"·협업 워크스페이스의 "모델명" 입력창 자동완성에 뜹니다 — 목록에 없는 이름도 그대로 입력할 수 있습니다(참고용 자동완성).</li>' +
       '<li><b>목록 불러오기</b>는 Ollama면 로컬 서버(OLLAMA_BASE_URL)에서, OpenAI/Anthropic이면 그 계정의 API 키로 실제 보유 중인 모델 목록을 조회합니다(과금 없음) — 고른 뒤 "선택한 모델 등록"을 눌러야 저장됩니다.</li>' +
       '<li>모델마다 <b>설정 ▾</b>을 누르면 최적화 Tier·컨텍스트 한도·최대 출력·샘플링·단가를 한 화면에서 고치고 <b>저장</b> 한 번으로 바뀐 항목만 저장합니다. 저장하지 않은 변경이 있으면 표시됩니다. <b>추천값 채우기</b>는 모델 정보로 칸을 채웁니다(저장은 직접).</li>' +
       '<li><b>최적화 Tier</b>는 "⚡ 최적화 추천"이 심층추론/정밀·신속/표준 역할에 이 모델을 먼저 고를지 정합니다(여러 개 가능). 모두 끄면 모델 이름으로 추정합니다.</li>' +
       '<li><b>성능 테스트</b> — 빠른 측정(예열 후 3회: 생성 tok/s·응답 시간·생각 끔 시간)과 전체 점검(도구 호출·JSON·수치 보존·한국어·생각 끄기·긴 문서 → 단계 1회 예상 시간으로 tier 추천). 클라우드 provider는 실제 API 비용이 발생합니다(Ollama는 무료).</li>' +
-      '<li><b>비활성화</b>는 자동완성에서만 빼고 등록은 유지합니다. <b>삭제</b>는 레지스트리 항목만 지웁니다 — Agent에 저장된 모델 설정은 안 바뀝니다. 이 탭은 admin 전용입니다.</li>' +
+      '<li><b>비활성화</b>는 자동완성에서만 빼고 등록은 유지합니다. <b>삭제</b>는 모델 목록의 항목만 지웁니다 — Agent에 저장된 모델 설정은 안 바뀝니다. 이 탭은 admin 전용입니다.</li>' +
       '</ul>'
     ) +
     // 모델 추가(2026-11-27) — provider 선택 하나로 두 가지 방법(목록 불러오기 / 이름 직접 입력).
@@ -323,7 +323,6 @@ async function renderModelRegistry(content) {
     if (!detail || !btn) return;
     detail.hidden = !open;
     btn.textContent = open ? "설정 ▴" : "설정 ▾";
-    btn.classList.toggle("primary", open);
     btn.setAttribute("aria-expanded", String(open));
     _mrOpenModelId = open ? Number(id) : (_mrOpenModelId === Number(id) ? null : _mrOpenModelId);
   };
@@ -407,7 +406,7 @@ async function renderModelRegistry(content) {
   });
   content.querySelectorAll("[data-delete-model]").forEach(btn => {
     btn.onclick = async () => {
-      if (!(await confirmModal("이 모델을 레지스트리에서 지웁니다(되돌릴 수 없음, 이미 저장된 Agent의 모델 설정 자체는 안 바뀝니다). 계속할까요?"))) return;
+      if (!(await confirmModal("이 모델을 모델 목록에서 지웁니다(되돌릴 수 없음, 이미 저장된 Agent의 모델 설정 자체는 안 바뀝니다). 계속할까요?"))) return;
       try {
         await api("DELETE", "/api/model-registry/" + btn.dataset.deleteModel);
         showMsg("global-msg", "삭제했습니다.", "ok");

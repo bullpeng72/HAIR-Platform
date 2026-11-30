@@ -33,7 +33,7 @@ Agent라고 다른 대우를 받지 않는다.
   있다.
 
 **지금 상태**: 위 기능 전부 실제로 동작하는 코드로 구현돼 있고(스텁이나
-목업이 아니다), 테스트 1,800건 이상이 통과하는 상태로 유지된다. 개념·아키텍처
+목업이 아니다), 테스트 2,200건 이상이 통과하는 상태로 유지된다. 개념·아키텍처
 전체 설명은 `docs/OVERVIEW.md`, 설계 결정의 배경·과거 버그 수정 이력은
 `git log`(커밋 메시지에 날짜·사용자 요청 원문이 그대로 남아 있다)를
 참고.
@@ -242,7 +242,7 @@ pip install -e ".[dev,all]" -c constraints.txt
 # `-c constraints.txt` — 전체 테스트를 통과한 버전 조합 그대로 설치한다(CI도 같은 방식). 빼면 범위 안의 최신
 # 버전이 깔려 동작이 미묘하게 다를 수 있다(`hair check`가 핵심 패키지 버전 차이를 경고한다).
 # `[dev]`만 설치하면 CrewAI 연동 테스트 일부가 실행 시점에 `ModuleNotFoundError`로 깨진다 — `all`까지 설치.
-pytest tests/ -q        # 골든셋 1,800건 이상 통과(오프라인 — 실제 LLM·외부 네트워크 호출 없음, 전부 mock)
+pytest tests/ -q        # 골든셋 2,200건 이상 통과(오프라인 — 실제 LLM·외부 네트워크 호출 없음, 전부 mock)
 # 화면 자동 테스트(선택, 2026-11-26) — 실제 서버 + 브라우저. 없으면 tests/e2e는 건너뛴다
 pip install -e ".[e2e]" && python -m playwright install chromium
 pytest tests/e2e -q      # 모든 화면 JS 오류 0건·메뉴 찾기·대화 화면 배치·필수 도구·쓰기 표시·역할별 메뉴 등
@@ -323,7 +323,7 @@ hair check --db-path hair.db   # + 연동 설정에 등록된 비밀 환경변�
 | 로컬 LLM(Ollama) | `OLLAMA_BASE_URL` | 로컬 Ollama 서버 주소(비우면 기본값 `http://localhost:11434`) |
 | 외부 웹 검색(Tavily) | `TAVILY_API_KEY` | "실시간웹검색" 등 Tavily 기반 Skill/Tool용 키 |
 | 코드 저장소 PR(GitHub) | `HAIR_GITHUB_TOKEN` | 결과물을 브랜치로 push한 뒤 PR을 자동으로 열 때 쓰는 토큰(Contents·Pull requests 쓰기). 없으면 PR 만들기 링크만 |
-| 플랫폼 공통 기본 LLM(선택적 폴백) | `HAIR_PLATFORM_LLM_PROVIDER` | 웹 UI "LLM 설정"으로 아직 안 지정했을 때 쓰는 기본 provider(anthropic/openai/ollama) |
+| 플랫폼 공통 기본 LLM(선택적 폴백) | `HAIR_PLATFORM_LLM_PROVIDER` | 웹 화면(모델 추천·최적화 → 공통 모델 설정)에서 아직 안 지정했을 때 쓰는 기본 provider(anthropic/openai/ollama) |
 | | `HAIR_PLATFORM_LLM_MODEL` | 위 provider와 함께 지정하는 기본 모델명(provider 없이 지정하면 무시됨) |
 | 서버/보안 | `HAIR_PLATFORM_SECRET_KEY` | 세션 서명 키 — 127.0.0.1/localhost 바깥으로 띄우면 필수(위 "사내망에서 여러 명이 함께 쓰기" 참고) |
 | 메일(SMTP) 알림 | `HAIR_SMTP_HOST`·`HAIR_SMTP_PORT`·`HAIR_SMTP_USER`·`HAIR_SMTP_PASSWORD`·`HAIR_SMTP_FROM`·`HAIR_SMTP_SSL` | 결재 대기·파이프라인 완료/실패 메일 알림(연동 설정 화면). `HOST`가 있어야 나머지가 의미가 있고, 465 포트면 `SSL=1`(`hair init`은 원할 때만 묻는다) |
@@ -645,7 +645,7 @@ src/hair_platform/
   auth.py            # 세션 인증 + RBAC(4종 역할: admin/manager/member/viewer)
   models.py          # Pydantic v2 요청 모델
   db.py              # SQLite 스키마(WAL, audit_log append-only 트리거)
-  app.py             # FastAPI 앱 조립(create_app — 기동 준비·로그인·GET /) + 아래 routes_*.register() 호출(266개 엔드포인트)
+  app.py             # FastAPI 앱 조립(create_app — 기동 준비·로그인·GET /) + 아래 routes_*.register() 호출(379개 엔드포인트)
   routes_users.py    # 사용자 관리 API
   routes_work.py     # 업무 요청·할 일·내 업무·인박스·배정·실행 작업·AI에게 일 맡기기·후보 매칭 API
   routes_approvals.py # 결재 API
@@ -677,7 +677,7 @@ src/hair_platform/
   bootstrap.py       # 콜드스타트 — 최초 ADMIN 계정 생성(`hair bootstrap-admin`이 호출)
   cli.py             # 통합 CLI(`hair` 콘솔 스크립트) — init/check/serve/worker/bootstrap-admin/reset-data/backup/restore/eval
   env_setup.py       # `.env` 환경변수 정의·파싱·점검(`hair init`/`hair check`가 공유)
-  webui.py           # Web UI 셸(단일 페이지 바닐라 JS, GET / 에서 서빙, 31개 탭) — 아래 webui_assets/를 기동 때 조립
+  webui.py           # Web UI 셸(단일 페이지 바닐라 JS, GET / 에서 서빙, 35개 화면) — 아래 webui_assets/를 기동 때 조립
   webui_assets/      # 화면 원본(2026-11-26 분리): index.html(셸)·app.css·manual.md(이용 가이드 원문)·js/NN-화면.js 30개(js/ORDER 순서로 이어 붙임)
   llm.py             # 실제 Anthropic/OpenAI/Ollama 연동(provider/model 선택 가능)
   model_registry.py  # provider별 사용 가능 모델 등록·관리("등록→재사용") + 모델별 LLM 설정 최적화 tier(deep_reasoning/precision_fast/standard) 직접 매핑
@@ -767,7 +767,7 @@ docs/
 .claude/skills/rbac-permission-audit/  # RBAC 권한 설정을 테스트로 감사하는 Claude Code 스킬
 .github/workflows/ci.yml               # pytest+ruff CI(constraints.txt로 같은 버전 조합 설치) + 화면 테스트(Playwright) 작업
 constraints.txt                        # 전체 테스트를 통과한 의존성 버전 조합(scripts/update_constraints.py가 생성)
-tests/unit/                            # 골든셋 1,800건 이상 통과(CI는 4묶음 병렬 — scripts/ci_shard.py)
+tests/unit/                            # 골든셋 2,200건 이상 통과(CI는 4묶음 병렬 — scripts/ci_shard.py)
 ```
 
 ## 로드맵
@@ -784,6 +784,7 @@ tests/unit/                            # 골든셋 1,800건 이상 통과(CI는 
 
 | 버전 | 날짜 | 핵심 변경 |
 |------|------|-----------|
+| v0.4.0 | 2026-11-30 | 프로세스 성과·배운 점·변경 기록·결재 도우미·위험 기반 결재·업무 설명으로 파이프라인 초안 · 외부 입력 트리거·결재 후 실행 동작 · 자원 관리(용량·부재 매칭·할 일 기한·자원 운용/분석·인계·결재 위임/에스컬레이션·시간 기반 비용·스킬 숙련도·만약에·인사 CSV) · 권한 감사·활동 기록 화면 · LangGraph 기본 실행 엔진 · Agent 실행 추적·Crew 메모리·백업 모델·변경 기록·시험·도구별 사람 확인·로컬 모델 전용 자료·개인정보 가리기·OpenTelemetry · AI Native 프로세스 혁신(자동화 후보·프로세스 책임자·사람 작업 단계와 입력 칸·AI 활용 현황·비교 실행·업무 안내서·실행 버전 고정·개인 메일 알림) · 신입·개발자 관점 개선(오늘 내 일·누구에게 맡길까·첫날 점검표·Word/Excel·zip·폴더·소스 코드 첨부·PR) · 사용성 개선(보이는 삭제·되돌리기, 사람 말 오류, 내 계정, 인박스 구역, 화면 안 탭으로 합치기·구역 탭, 주 버튼 하나, 쉬운 말, 빈 화면 다음 할 일, 저장 안 한 입력 지키기, 최근 본 화면) · 접근성(이름 없는 입력칸 0·색만으로 알리지 않기·본문으로 건너뛰기·화면 전환 초점·결과 안내 읽기·대비) · 도움말·이용 가이드·`hair --help` 현행화 · 초기화(`hair reset-data`)가 남기던 사용자·실행별 표 정리 |
 | v0.3.2 | 2026-11-27 | 사용성 개선(첫 화면 홈·업무 흐름 메뉴·업무 요청 진행 보기·빈 상태 안내·위험 버튼 정리·쉬운 말·관리 화면 요약·이용 가이드 이용자/운영자 편 재구성) · 시스템 상태·`/health` · 백업·복원(`hair backup`/`hair restore`, 자동·초기화 전) · 로그인 시도 제한·내 비밀번호·비밀번호 변경 시 세션 끊김 · 작업 프로세스(`hair worker`)·모델별 동시 호출 상한·대화 우선 · 성능 테스트 정교화(능력 점검·단계 예상 시간)·최적화가 결과 반영·추천값 · Ollama 추론 끄기·단계별 모델 · 도구 사용 기록·필수 도구·외부 데이터 경계·점검기 대조 · JS 테스트·HTML 화면 실행 검증 · 사내 DB·메일·캘린더 읽기 · 인사 템플릿 · 벡터 DB · AI 사용 한도 · PR 커밋 · 메뉴 찾기(Ctrl+K) · CI 병렬(약 27분 → 8분) |
 | v0.3.1 | 2026-11-25 | 평가 리포트·평가 기준 화면 · 인용·용어 검사·검토 판정 반영 · 코드 저장소 읽기·커밋 · 작성 중 미리보기·진행률 · 부분 수정·Excel/PowerPoint 내보내기 · 메일 알림·이벤트 트리거 · 홈 "AI에게 일 맡기기" · `create_app` 분리 · 삭제 오류·DB 잠금 수정 |
 | v0.3.0 | 2026-11-24 | 결과물 자동 검증(수치·테스트 실행·언어) · 대화→업무 전환 · 정기 실행·API 키·알림 · 결과물 버전 비교·Word · 계획 분담 단계 · 업무별 AI 사용량 · 재무·영업·법무 템플릿 · Ollama 호출 회귀 수정 |

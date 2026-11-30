@@ -16,7 +16,7 @@ async function renderCrewBuilder(content) {
   _pendingCrewBuilderTaskId = null;
   const isSupervisor = ["admin", "manager"].includes(ME.role);
   content.innerHTML =
-    '<section class="card"><h2>Crew 빌더 — 여러 Agent를 묶어 실제로 협업시키기</h2>' +
+    '<section class="card"><h2>Crew 즉석 실행 — 여러 Agent를 등록 없이 묶어 바로 협업시키기</h2>' +
     '<div class="actions">' +
     '<button class="small" id="crewbuilder-tab-task" type="button">업무에 바로 실행</button>' +
     '<button class="small" id="crewbuilder-tab-sandbox" type="button">즉석 테스트(저장 안 됨)</button>' +
@@ -31,9 +31,9 @@ async function renderCrewBuilder(content) {
   const tabHistory = document.getElementById("crewbuilder-tab-history");
   const body = document.getElementById("crewbuilder-body");
   const setActive = (mode) => {
-    tabTask.classList.toggle("primary", mode === "task");
-    tabSandbox.classList.toggle("primary", mode === "sandbox");
-    if (tabHistory) tabHistory.classList.toggle("primary", mode === "history");
+    setSelected(tabTask, mode === "task");
+    setSelected(tabSandbox, mode === "sandbox");
+    if (tabHistory) setSelected(tabHistory, mode === "history");
   };
   tabTask.onclick = () => { setActive("task"); _renderAdhocCrewComposer(body, null); };
   tabSandbox.onclick = () => { setActive("sandbox"); renderCrew(body); };
@@ -233,14 +233,14 @@ async function _renderAdhocCrewForm(formBox, taskId) {
       '<select id="crewbuilder-adhoc-manager"><option value="">매니저 자동 배정(hierarchical 전용)</option>' +
       crewAgentOptionsHtml(active) + '</select>' +
       (isSupervisor
-        ? '<select id="crewbuilder-adhoc-provider"><option value="">provider 자동 판별</option>' +
+        ? '<select id="crewbuilder-adhoc-provider"><option value="">모델 회사 자동</option>' +
           '<option value="anthropic">Anthropic</option><option value="openai">OpenAI</option>' +
           '<option value="ollama">Ollama(로컬)</option></select>' + modelSelectHtml("crewbuilder-adhoc-model")
         : '<span class="muted">provider/model은 매니저·관리자만 선택할 수 있습니다(기본값 사용).</span>') +
       '<button class="primary" type="submit">이 업무에 바로 실행(비용 발생)</button>' +
       '</div>' + crewAdvancedOptionsHtml("crewbuilder-adhoc", isSupervisor, true) +
       '</form><div id="crewbuilder-adhoc-promotion"></div></section>'
-    : '<p class="muted">온보딩된(활성) 에이전트가 없습니다 — "AI 에이전트 만들기"·"AI 에이전트 관리" 탭에서 먼저 준비하세요.</p>';
+    : '<p class="muted">온보딩된(활성) 에이전트가 없습니다 — "AI 에이전트 관리"(화면 위 탭 "새 AI 에이전트 만들기")에서 먼저 준비하세요.</p>';
   if (!active.length) return;
   if (isSupervisor) wireProviderModelSelect("crewbuilder-adhoc-provider", "crewbuilder-adhoc-model", modelsByProvider);
   wireCrewAdvancedOptions("crewbuilder-adhoc", modelsByProvider, isSupervisor);
@@ -567,7 +567,7 @@ async function renderCrew(content) {
     '<p class="muted"><b>이 화면은 업무(할 일)와 연결되지 않는 즉석 실험용입니다</b> — 결과가 어떤 할 일의 결과물로도 저장되지 않고, 끝나면 그걸로 끝입니다.</p>' +
     helpBox(
       '<ul class="muted help-list">' +
-      '<li>실제 업무에 여러 Agent를 역할별로 묶어 투입하려면: ① "AI 에이전트 만들기"에서 한 브리프의 여러 할 일을 같이 선택해 역할별 Agent를 만들고 그 결과 화면에서 "팀으로 묶기"를 누르거나, 이미 있는 Agent들을 "팀 관리"에서 팀으로 등록한 뒤 ② "업무 요청"의 할 일 상세에서 그 팀을 배정 → 결재까지 마치면 ③ 협업 워크스페이스의 "팀 Agent 실행(Crew)" 버튼으로 실행하세요 — 그 경로는 결과가 그 할 일의 결과물+결재 체인으로 그대로 쌓입니다.</li>' +
+      '<li>실제 업무에 여러 Agent를 역할별로 묶어 투입하려면: ① "새 AI 에이전트 만들기"에서 한 브리프의 여러 할 일을 같이 선택해 역할별 Agent를 만들고 그 결과 화면에서 "팀으로 묶기"를 누르거나, 이미 있는 Agent들을 "팀 관리"에서 팀으로 등록한 뒤 ② "업무 요청"의 할 일 상세에서 그 팀을 배정 → 결재까지 마치면 ③ 협업 워크스페이스의 "팀 Agent 실행(Crew)" 버튼으로 실행하세요 — 그 경로는 결과가 그 할 일의 결과물+결재 체인으로 그대로 쌓입니다.</li>' +
       '<li>아래는 그 전에 조합·프롬프트를 미리 테스트해보고 싶을 때만 쓰세요.</li>' +
       '<li>Agent를 드롭다운으로 고르고 그 옆에 할 일을 입력하세요 — "+ Agent 추가"로 참여 인원을 늘릴 수 있습니다.</li>' +
       '<li><b>sequential</b>이면 앞줄 에이전트의 산출물이 다음 에이전트에게 자동으로 전달됩니다(순서대로 릴레이).</li>' +
@@ -589,7 +589,7 @@ async function renderCrew(content) {
           a.name ? esc(a.name) : '<span class="muted">(미지정)</span>',
           esc(a.role_name), esc(a.skill_tags.join(", ")),
         ]))
-      : '<p class="muted">온보딩된(활성) 에이전트가 없습니다 — 먼저 "AI 에이전트 만들기"·"AI 에이전트 관리" 탭에서 준비하세요.</p>') +
+      : '<p class="muted">온보딩된(활성) 에이전트가 없습니다 — 먼저 "AI 에이전트 관리"(화면 위 탭 "새 AI 에이전트 만들기")에서 준비하세요.</p>') +
     '<form id="crew-form">' +
     '<div id="crew-rows">' + (active.length ? crewRowHtml(active) : "") + "</div>" +
     (active.length ? '<button type="button" class="small" id="crew-add-row">+ Agent 추가</button>' : "") +
@@ -598,7 +598,7 @@ async function renderCrew(content) {
     '<option value="hierarchical">hierarchical(매니저가 조율)</option></select>' +
     '<select id="crew-manager"><option value="">매니저 자동 배정(hierarchical 전용)</option>' +
     crewAgentOptionsHtml(active) + "</select>" +
-    '<select id="crew-provider"><option value="">provider 자동 판별</option>' +
+    '<select id="crew-provider"><option value="">모델 회사 자동</option>' +
     '<option value="anthropic">Anthropic</option><option value="openai">OpenAI</option>' +
     '<option value="ollama">Ollama(로컬)</option></select>' +
     modelSelectHtml("crew-model") +

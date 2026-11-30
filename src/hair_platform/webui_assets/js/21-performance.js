@@ -17,6 +17,6 @@ async function renderPerformance(content) {
       r.performance_consent === null ? "-" : (r.performance_consent ? "동의함" : "미동의"),
       r.performance_score === null ? "-" : r.performance_score,
       r.confirmed_assignments,
-    ])) + "</section>";
+    ]), { empty: "아직 성과 기록이 없습니다 — 할 일에 확정 배정되고 결과물이 승인되면 사람·AI 에이전트별 성과가 여기에 쌓입니다." }) + "</section>";
 }
 

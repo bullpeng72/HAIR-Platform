@@ -22,7 +22,7 @@ async function renderAudit(content) {
       '<li>"자세히"를 누르면 바뀌기 전·후 값을 볼 수 있습니다. 한 일 이름에 마우스를 올리면 내부 코드가 보입니다.</li>' +
       '</ul>'
     ) +
-    '<form class="inline" id="audit-form">' +
+    '<form class="inline" id="audit-form" data-no-dirty>' +
     '<select id="a-actor" aria-label="처리자"><option value="">처리자: 전체</option>' +
     users.map(u => '<option value="' + u.id + '">' + esc(u.username) + " (" + esc(label(u.role)) + ")</option>").join("") +
     '</select>' +
@@ -77,7 +77,7 @@ async function renderAudit(content) {
         esc(a.subject_label || label(a.subject_type)),
         a.subject_id === null ? "-" : esc(a.subject_code || a.subject_id),
         detail(a),
-      ])) +
+      ]), { empty: "이 조건에 맞는 활동 기록이 없습니다 — 기간을 넓히거나 필터를 비우고 다시 찾아 보세요." }) +
       '<div class="inline">' +
       '<button type="button" class="small" id="a-prev"' + (offset <= 0 ? " disabled" : "") + ">이전</button>" +
       '<button type="button" class="small" id="a-next"' + (to >= body.total ? " disabled" : "") + ">다음</button></div>";

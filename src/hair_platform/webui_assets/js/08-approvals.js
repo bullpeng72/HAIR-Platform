@@ -268,7 +268,9 @@ function approvalTable(rows, withActions, personColumn) {
         : "");
     }
     return row;
-  }));
+  }), { empty: personColumn === "requester"  // 빈 상태에 다음 할 일(2026-11-30, Phase G)
+    ? "결재할 건이 없습니다 — 누군가 나에게 결재를 요청하면 여기와 인박스(지금 내가 할 일)에 뜹니다."
+    : "내가 요청한 결재가 없습니다 — 결과물을 결재 요청하면 누가 어디까지 봤는지 여기서 따라갈 수 있습니다." });
 }
 
 /* ---------- 결재 위임·에스컬레이션(2026-11-27, Resource Management Phase C) ---------- */

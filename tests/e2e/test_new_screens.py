@@ -495,7 +495,7 @@ def test_task_workspace_shows_request_and_hides_operator_parts_for_member(login,
         req = page.inner_text(".ws-request")
         assert "E2E 거래처 견적 비교표" in req and "요청: e2e_manager" in req
         body = page.inner_text("#mywork-detail")
-        for gone in ("총 재시도", "Crew 빌더에서 구성하기", "AI 에이전트 실행", "의존관계", "매니저·관리자만 선택"):
+        for gone in ("총 재시도", "Crew 즉석 실행에서 구성하기", "AI 에이전트 실행", "의존관계", "매니저·관리자만 선택"):
             assert gone not in body, gone
         assert page.locator("#ws-submit-form").is_visible()  # 결과물 작성은 그대로
         # 참가자는 파이프라인을 고를 수 있고(2026-11-28 — 예전엔 "등록된 파이프라인이 없습니다"), 읽을 수 있는 저장소가 보인다
@@ -520,7 +520,7 @@ def test_task_workspace_shows_request_and_hides_operator_parts_for_member(login,
         page.click("#ws-mark-done")  # 승인됐는데 상태가 완료가 아니면 한 번에(2026-11-28)
         page.wait_for_selector("#ws-mark-done", state="detached")  # 저장 후 다시 그려지면 사라진다
         assert page.locator("#ws-status-select").input_value() == "done"
-        assert "총 재시도" in abody and "Crew 빌더에서 구성하기" in abody
+        assert "총 재시도" in abody and "Crew 즉석 실행에서 구성하기" in abody
         assert not page.errors and not admin.errors  # type: ignore[attr-defined]
     finally:
         d = "DE" "LETE FROM"

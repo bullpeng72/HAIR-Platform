@@ -77,7 +77,7 @@ function _stageModelHtml(stage) {
     opts.push('<option value="' + escAttr(v) + '"' + (v === cur ? " selected" : "") + ">" + esc(prov + " · " + n) + "</option>");
   }));
   if (cur && !opts.some(o => o.includes('value="' + escAttr(cur) + '"'))) {
-    opts.push('<option value="' + escAttr(cur) + '" selected>' + esc(cur.replace("|", " · ")) + "(레지스트리에 없음)</option>");
+    opts.push('<option value="' + escAttr(cur) + '" selected>' + esc(cur.replace("|", " · ")) + "(모델 목록에 없음)</option>");
   }
   return '<p class="muted"><span title="이 단계만 다른 모델로 실행합니다. 여러 파이프라인이 같은 Agent를 쓰므로 Agent 설정을 바꾸지 않고 가벼운 단계(요구사항 정리·형식 검토)만 작은 모델로 보낼 때 씁니다.">이 단계 모델:</span> ' +
     '<select data-stage-model="' + stage.id + '">' + opts.join("") + "</select></p>";
@@ -235,7 +235,7 @@ function pipelineTemplateCardHtml(t, detail, activeAgents) {
     (t.is_active ? "" : ' <span class="gate-badge gate-warn">비활성</span>') + "</h3>" +
     '<span class="muted">' + stages.length + "단계 · 사람 승인 " + approvals + "곳" + (t.domain && t.domain !== "general" ? " · " + esc(t.domain) : "") + "</span></div>" +
     '<button class="small" data-open-guide="' + t.id + '" title="이 프로세스에서 누가 무엇을 하는지">업무 안내서</button> ' +
-    '<button class="small' + (open ? "" : " primary") + '" data-pl-toggle="' + t.id + '">' + (open ? "닫기" : "편집") + "</button></div>" +
+    '<button class="small" aria-expanded="' + open + '" data-pl-toggle="' + t.id + '">' + (open ? "닫기" : "편집") + "</button></div>" +
     (flow ? '<p class="pl-flow muted" title="' + escAttr(flow) + '">' + esc(flow) + "</p>" : "") +
     '<div class="pl-body"' + (open ? "" : " hidden") + ">" +
     (t.description ? '<p class="muted">' + esc(t.description) + "</p>" : "") +
@@ -302,7 +302,7 @@ async function renderPipelines(content) {
         card.querySelector(".pl-body").hidden = !open;
         const tb = card.querySelector("[data-pl-toggle]");
         tb.textContent = open ? "닫기" : "편집";
-        tb.classList.toggle("primary", !open);
+        tb.setAttribute("aria-expanded", String(open));  // 줄마다 파란 "편집" 대신 보통 버튼(2026-11-30, Phase E)
       });
       if (_plOpenTemplateId) btn.closest(".pl-card").scrollIntoView({ block: "start", behavior: "smooth" });
     };

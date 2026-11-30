@@ -24,7 +24,7 @@ function _knowledgeSubmissionsSection(submissions) {
   const filterBar = '<div class="inline" style="margin-bottom:0.5rem;gap:0.3rem;flex-wrap:wrap">' +
     _KB_SUBMISSION_FILTERS.map(([value, text]) => {
       const n = value ? (counts[value] || 0) : submissions.length;
-      return '<button type="button" class="small' + (_kbSubmissionFilter === value ? " primary" : "") +
+      return '<button type="button" class="small" aria-pressed="' + (_kbSubmissionFilter === value) +
         '" data-kb-sub-filter="' + value + '">' + text + " " + n + '</button>';
     }).join("") + '</div>';
   const actionsFor = (s) => {
@@ -58,7 +58,7 @@ function _knowledgeSubmissionsSection(submissions) {
       esc(fmtTime(s.created_at)),
       decisionCell(s),
       actionsFor(s),
-    ])) +
+    ]), { empty: _kbSubmissionFilter ? "이 상태의 지식 등록 요청이 없습니다 — 위에서 다른 상태(또는 \"전체\")를 골라 보세요." : "아직 지식 등록 요청이 없습니다 — 대화나 결과물에서 \"지식으로 등록\"을 누르면 여기로 옵니다." }) +
     '</section>';
 }
 
@@ -123,7 +123,7 @@ async function renderKnowledgeBase(content) {
     '<p>' + (embeddingConfig.is_explicit ? '<b>설정됨</b>' : '<span class="muted">자동판별 중(아직 명시적으로 설정 안 함)</span>') +
     ' — provider: <b>' + esc(embeddingConfig.provider) + '</b>, 모델: <b>' + esc(embeddingConfig.model) + '</b></p>' +
     '<form class="inline" id="embedding-config-form">' +
-    '<select id="ec-provider">' +
+    '<select id="ec-provider" aria-label="임베딩 제공자">' +
     '<option value="openai"' + (embeddingConfig.provider === "openai" ? " selected" : "") + '>OpenAI</option>' +
     '<option value="ollama"' + (embeddingConfig.provider === "ollama" ? " selected" : "") + '>Ollama(로컬)</option>' +
     '</select>' +
@@ -166,7 +166,7 @@ async function renderKnowledgeBase(content) {
     // manager는 조회만 하고, 지식은 "지식베이스로 보내기"(결재)로 넣는다.
     (ME.role === "admin"
       ? '<form class="inline" id="kd-upload-form">' +
-        '<input type="file" id="kd-file-input" accept=".md,.markdown,.txt,.html,.htm,.pdf,.csv,.xlsx,.docx,.pptx" required>' +
+        '<input type="file" id="kd-file-input" aria-label="올릴 문서 파일" accept=".md,.markdown,.txt,.html,.htm,.pdf,.csv,.xlsx,.docx,.pptx" required>' +
         '<button type="submit" class="small primary">업로드·색인</button>' +
         '</form>'
       : '<p class="muted">자료 직접 등록·삭제는 admin만 할 수 있습니다 — 지식을 추가하려면 대화 메시지나 승인된 산출물에서 "지식베이스로 보내기"를 쓰세요(admin 결재 후 등록).</p>') +
@@ -184,7 +184,7 @@ async function renderKnowledgeBase(content) {
       ME.role === "admin"
         ? '<button class="small danger" data-delete-document="' + d.id + '">삭제</button>'
         : '<span class="muted">-</span>',
-    ])) +
+    ]), { empty: "올린 문서가 없습니다 — 위 <b>업로드·색인</b>으로 문서를 올리면 AI 에이전트가 일할 때 근거로 찾아 씁니다." }) +
     (knowledgeDocs.length ? "" : '<p class="muted">아직 올린 자료가 없습니다.</p>') +
     "</section>" +
     // 신규 — 파일 없이 텍스트를 바로 붙여넣어 색인(admin 전용, 위와 같은 이유).
@@ -202,7 +202,7 @@ async function renderKnowledgeBase(content) {
     '<section class="card"><h2>저장된 지식 조각(Chunk)</h2>' +
     '<p class="muted">전체 ' + chunkStats.total_chunks + '개 조각 · ' + chunkStats.total_characters + '자 · 모델별 ' + modelBreakdown + ' · 검색 엔진 ' + esc(chunkStats.vector_backend || 'sqlite') + (chunkStats.vector_backend === 'chroma' ? '(벡터 DB)' : '(전체 비교)') + '</p>' +
     '<p class="muted">출처 — Agent 산출물: ' + chunkStats.by_source.agent_output + '건, 업로드/직접입력: ' + chunkStats.by_source.uploaded_document + '건, 기타: ' + chunkStats.by_source.other + '건</p>' +
-    table(["출처", "내용(미리보기)", "글자수", "모델", "생성일", "동작"], chunkRows) +
+    table(["출처", "내용(미리보기)", "글자수", "모델", "생성일", "동작"], chunkRows, { empty: "검색할 조각이 없습니다 — 문서를 올리거나 지식 등록이 승인되면 자동으로 잘게 나뉘어 여기에 보입니다." }) +
     (chunkRows.length ? "" : '<p class="muted">저장된 조각이 없습니다.</p>') +
     '<div class="inline">' +
     '<button type="button" class="small" id="kb-chunks-prev"' + (_kbChunkOffset <= 0 ? " disabled" : "") + '>이전</button>' +
@@ -230,7 +230,7 @@ async function renderKnowledgeBase(content) {
       esc(r.role_name) + " (#" + r.task_id + ")",
       esc(LABELS[r.resource_type] || r.resource_type) + ": " + esc(r.resource_name || (r.resource_type + " #" + r.resource_id)),
       esc(LABELS[r.task_status] || r.task_status),
-    ])) +
+    ]), { empty: "업무 배정 관계가 아직 없습니다 — 할 일에 사람이나 AI 에이전트가 확정 배정되면 생깁니다." }) +
     (relationships.length ? "" : '<p class="muted">확정된 배정 관계가 없습니다.</p>') +
     "</section>";
 

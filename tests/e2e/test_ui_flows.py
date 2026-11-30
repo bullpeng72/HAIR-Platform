@@ -142,6 +142,7 @@ def test_tool_pool_shows_write_badge_for_side_effect_tools(login, live_server):
 def test_integrations_shows_connector_sections_for_admin_only(login):
     admin = login("admin")
     _tab(admin, "integrations")
+    admin.click('[data-section-tab="connect"]')  # 연결은 화면 안 "연결" 탭에(2026-11-30, Phase F)
     text = admin.locator("#content").inner_text()
     for title in ("사내 DB(admin)", "메일 수신함(admin)", "캘린더(admin)", "코드 저장소(admin)"):
         assert title in text, title

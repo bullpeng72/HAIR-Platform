@@ -400,11 +400,11 @@ async function renderConversations(content) {
     '<section class="card"><h2>대화</h2>' +
     helpBox(
       '<ul class="muted help-list">' +
-      '<li>로그인하면 바로 쓸 수 있는 대화 공간입니다 — 사람·Agent·Agent 그룹(Team)을 불러 대화하듯 업무를 처리하세요.</li>' +
+      '<li>로그인하면 바로 쓸 수 있는 대화 공간입니다 — 사람·AI 에이전트·에이전트 팀을 불러 대화하듯 업무를 처리하세요.</li>' +
       '<li>결재·Gate 채점이 필요한 정식 업무로 넘기려면 대화 상단의 "📋 업무 요청으로 전환"을 쓰세요 — 대화 내용으로 업무 요청 초안을 만들고(AI 정리는 선택), 다듬어 제출하면 "업무 요청" 탭에 올라갑니다.</li>' +
       '</ul>'
     ) +
-    '<form class="inline" id="new-conversation-form">' +
+    '<form class="inline" id="new-conversation-form" data-no-dirty>' +
     '<input id="new-conversation-title" placeholder="새 대화 제목(선택)" style="flex:1">' +
     '<button class="primary" type="submit">새 대화 시작</button>' +
     ' <button type="button" class="small" id="agent-dir-toggle">🤖 누구에게 맡길까?</button>' +
@@ -423,7 +423,7 @@ async function renderConversations(content) {
       (c.created_by === ME.id
         ? '<button class="small danger" data-delete-conversation="' + c.id + '" title="메시지·참가자까지 전부 지움">삭제</button>'
         : '<span class="muted" title="대화는 만든 사람만 지울 수 있습니다 — 나가기로 내 목록에서 뺄 수 있습니다">만든 사람만 삭제</span>'),
-    ]), { empty: "아직 대화가 없습니다. 위에 제목(선택)을 적고 <b>새 대화 시작</b>을 누른 뒤 <b>@이름</b>으로 Agent·사람을 부르세요. " + _homeWizardLink() + "" }) +
+    ]), { empty: "아직 대화가 없습니다. 위에 제목(선택)을 적고 <b>새 대화 시작</b>을 누른 뒤 <b>@이름</b>으로 AI 에이전트·사람을 부르세요. " + _homeWizardLink() + "" }) +
     '<div id="conversation-detail"></div>' +
     '</section>';
 
@@ -878,7 +878,7 @@ async function renderConversationDetail(conversationId, containerId) {
     // 견고한 방식 — `wireProviderModelSelect()`가 호출되는 시점에
     // 이미 올바른 provider가 선택돼 있어야 모델 목록을 제대로 만든다).
     '<select id="conv-provider">' +
-    '<option value=""' + (!conv.llm_provider ? " selected" : "") + '>provider 자동 판별</option>' +
+    '<option value=""' + (!conv.llm_provider ? " selected" : "") + '>모델 회사 자동</option>' +
     '<option value="anthropic"' + (conv.llm_provider === "anthropic" ? " selected" : "") + '>Anthropic</option>' +
     '<option value="openai"' + (conv.llm_provider === "openai" ? " selected" : "") + '>OpenAI</option>' +
     '<option value="ollama"' + (conv.llm_provider === "ollama" ? " selected" : "") + '>Ollama(로컬)</option>' +
@@ -898,7 +898,7 @@ async function renderConversationDetail(conversationId, containerId) {
     // `llm.resolve_provider_and_model(conn=)`의 플랫폼 공통 기본 LLM). ② 이 설정은 기본 AI 응답 말고도 오래된
     // 메시지 요약(`_ensure_context_summary` — @Agent·@Team 응답의 맥락에도 들어감)과 "업무 요청으로 전환"의 AI
     // 정리(`brief_draft_from_conversation`)에 쓰인다. 메시지마다 실제 모델은 작성자 줄(`_conversationAuthorLabel`).
-    '<p class="muted">⚠️ 이 모델 설정은 <b>멘션 없는 기본 AI 응답</b>에 쓰입니다(비워 두면 "LLM 설정"의 플랫폼 공통 기본 LLM). ' +
+    '<p class="muted">⚠️ 이 모델 설정은 <b>멘션 없는 기본 AI 응답</b>에 쓰입니다(비워 두면 "모델 추천·최적화 → 공통 모델 설정"의 플랫폼 공통 기본 LLM). ' +
     '<code>@Agent이름</code>으로 부르면 그 Agent에 저장된 모델이, ' +
     '<code>@Team이름</code>으로 부르면 팀 전체가 한 모델(매니저가 있는 팀은 매니저 Agent의 모델, 없으면 플랫폼 공통 기본 LLM)을 씁니다. ' +
     '다만 대화가 10건을 넘으면 오래된 메시지를 요약하는 데와 "업무 요청으로 전환"의 AI 정리에는 멘션과 관계없이 이 설정이 쓰입니다. ' +

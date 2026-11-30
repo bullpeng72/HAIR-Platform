@@ -14,7 +14,7 @@ async function renderSearch(content) {
       '<li>"부서" 필터는 없습니다 — 이 시스템엔 부서 데이터가 없고, "역할"이 사실상 같은 구실을 합니다.</li>' +
       '</ul>'
     ) +
-    '<form class="inline" id="search-form">' +
+    '<form class="inline" id="search-form" data-no-dirty>' +
     '<input id="s-role" placeholder="역할"><input id="s-skill" placeholder="스킬" list="skill-datalist">' +
     '<select id="s-avail"><option value="">가용 전체</option><option value="available">가능만</option><option value="unavailable">불가만</option></select>' +
     '<button class="primary" type="submit">검색</button></form>' +

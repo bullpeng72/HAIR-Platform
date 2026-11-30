@@ -86,7 +86,7 @@ async function renderHumanPool(content) {
         p.performance_score === null ? "-" : p.performance_score,
         linkedAccount,
         '<div class="actions">' + middleActions + deleteAction + "</div>"];
-    })) + "</section>" + '<div id="rm-load-slot"></div><div id="hr-import-slot"></div>';
+    }), { empty: "등록된 사람이 없습니다 — 위 양식으로 한 명씩 추가하거나" + (ME.role === "admin" ? ", 아래 <b>인사 자료 가져오기</b>(CSV)로 한꺼번에 등록하세요." : " admin에게 인사 자료 가져오기를 부탁하세요.") }) + "</section>" + '<div id="rm-load-slot"></div><div id="hr-import-slot"></div>';
   _renderResourceLoad(content.querySelector("#rm-load-slot"));
   _renderHrImport(content.querySelector("#hr-import-slot"));
 
@@ -532,7 +532,7 @@ function _renderHrImport(slot) {
     '<p class="muted"><b>캘린더</b>: "연동 설정"에 등록한 캘린더에서 앞으로 N일 안의 휴가·연차·병가·부재 일정을 부재로 넣습니다. 제목에 들어 있는 이름(또는 주최자)으로 사람을 찾고, 여러 사람과 맞거나 못 찾으면 넣지 않습니다. 반차는 부재가 하루 단위라 건너뛰고, 이미 겹치는 부재가 있으면 건너뜁니다.</p>' +
     '<div class="inline" style="flex-wrap:wrap"><select id="hr-kind" aria-label="가져올 것"><option value="people">사람</option><option value="absences">부재</option><option value="calendar">캘린더</option></select>' +
     '<span id="hr-cal" hidden><select id="hr-feed" aria-label="캘린더"></select> 앞으로 <input type="number" id="hr-days" min="1" max="92" value="60" style="width:4rem" aria-label="일 수">일</span>' +
-    '<input type="file" id="hr-file" accept=".csv,text/csv"> <button class="small" id="hr-preview">미리 보기</button> <button class="small primary" id="hr-apply" disabled>적용</button>' +
+    '<input type="file" id="hr-file" aria-label="인사 자료 CSV 파일" accept=".csv,text/csv"> <button class="small" id="hr-preview">미리 보기</button> <button class="small primary" id="hr-apply" disabled>적용</button>' +
     ' <span class="muted" id="hr-msg"></span></div><textarea id="hr-text" rows="4" style="width:100%;box-sizing:border-box;margin-top:0.4rem" placeholder="또는 CSV 내용을 붙여 넣으세요"></textarea>' +
     '<div id="hr-result"></div></section>';
   const $ = id => slot.querySelector("#" + id);

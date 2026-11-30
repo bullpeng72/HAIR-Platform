@@ -112,7 +112,7 @@ async function renderTeams(content) {
       ? '<p class="muted">연결된 업무: ' +
         (t.task_id ? "Task #" + t.task_id : "") +
         (t.task_id && t.brief_id ? ", " : "") +
-        (t.brief_id ? "Brief #" + t.brief_id : "") +
+        (t.brief_id ? "업무 요청 #" + t.brief_id : "") +
         (t.completed_at ? " (미션 완료: " + esc(fmtTime(t.completed_at)) + ")" : "") +
         '</p>'
       : "";
@@ -179,15 +179,15 @@ async function renderTeams(content) {
     '<li>팀 배정의 결재 주체는 팀 리더(기본값은 배정 요청자, 확정 전까지 변경 가능)입니다 — 배정이 승인되면 팀의 사람 멤버(계정 연결된 경우)·팀 리더 모두 그 할 일의 협업 워크스페이스에 결과물을 쓸 수 있습니다.</li>' +
     '<li>그 워크스페이스의 "팀 Agent 실행" 버튼으로 이 팀의 온보딩된 Agent 멤버 전원을 실제 CrewAI Crew로 함께 실행할 수 있습니다(결과는 Agent별 결과물+결재 체인으로 그대로 쌓입니다).</li>' +
     '<li><b>기본 process/매니저</b>를 저장해두면 "팀 Agent 실행"에서 매번 새로 고르지 않아도 이 값이 기본으로 쓰입니다(그 자리에서 여전히 바꿀 수 있습니다). 단 <b>hierarchical(매니저 위임)은 새로 지정할 수 없습니다</b> — 신뢰성 문제로 막혀 있어, 이미 위임형으로 쓰던 팀만 매니저를 바꾸거나 유지할 수 있습니다. 새 팀은 sequential로 두고, 단계가 필요한 업무는 "연결 파이프라인"을 쓰세요. 새 팀에는 역할 라벨에 "매니저"가 들어간 Agent 멤버도 추가할 수 없습니다(매니저로 인식돼 위임형이 되기 때문).</li>' +
-    '<li>Agent를 이 탭에서 바로 만들려면 "AI 에이전트 만들기"에서 여러 할 일을 한 번에 골라 생성한 뒤 그 결과 화면의 "팀으로 묶기"를 쓰는 게 더 빠릅니다.</li>' +
-    '<li>Task ID/Brief ID를 지정해 만들면 "TF팀"(그 업무에 종속된 팀)이 됩니다 — 생성 즉시 "온보딩 대기" 상태로 시작해, "온보딩 시작"을 눌러야 @멘션/배정 후보에 노출됩니다. 비워두면 기존처럼 바로 쓸 수 있는 범용 팀이 됩니다.</li>' +
+    '<li>Agent를 이 탭에서 바로 만들려면 "새 AI 에이전트 만들기"에서 여러 할 일을 한 번에 골라 생성한 뒤 그 결과 화면의 "팀으로 묶기"를 쓰는 게 더 빠릅니다.</li>' +
+    '<li>할 일 번호나 업무 요청 번호를 넣어 만들면 "TF팀"(그 업무에 종속된 팀)이 됩니다 — 생성 즉시 "온보딩 대기" 상태로 시작해, "온보딩 시작"을 눌러야 @멘션/배정 후보에 노출됩니다. 비워두면 기존처럼 바로 쓸 수 있는 범용 팀이 됩니다.</li>' +
       '</ul>'
     ) +
     '<form class="inline" id="team-create-form">' +
     '<input id="team-name" placeholder="팀 이름" required>' +
     '<input id="team-description" placeholder="설명(선택)" style="flex:1;min-width:160px">' +
-    '<input id="team-task-id" type="number" min="1" step="1" placeholder="Task ID(선택 — TF팀)" style="width:170px">' +
-    '<input id="team-brief-id" type="number" min="1" step="1" placeholder="Brief ID(선택 — TF팀)" style="width:170px">' +
+    '<input id="team-task-id" type="number" min="1" step="1" placeholder="할 일 번호(선택 — TF팀)" style="width:170px">' +
+    '<input id="team-brief-id" type="number" min="1" step="1" placeholder="업무 요청 번호(선택 — TF팀)" style="width:170px">' +
     '<button class="primary" type="submit">팀 등록</button></form>' +
     "</section>" +
     (teams.length ? teams.map(teamCardHtml).join("") : '<p class="muted">등록된 팀이 없습니다.</p>');

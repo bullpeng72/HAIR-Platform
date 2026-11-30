@@ -99,9 +99,11 @@ async function renderIntegrations(content) {
       "</ul>"
     ) +
     "<h3>내 API 키</h3>" +
-    '<p class="muted">외부 시스템이 <b>내 계정·권한 그대로</b> HAIR API를 부를 때 씁니다 — 요청 헤더에 <code>Authorization: Bearer 발급한 키</code>를 넣습니다. 예: <code>curl -X POST ' + esc(origin) +
-    '/api/briefs -H "Authorization: Bearer hair_..." -H "Content-Type: application/json" -d &#39;{"raw_text": "업무 내용"}&#39;</code></p>' +
-    '<form class="inline" id="apikey-form"><input id="apikey-name" placeholder="키 이름(용도, 예: 주간 실적 cron)" style="min-width:260px" required>' +
+    // 쉬운 말 한 줄 + 개발자용 예시는 접어 둔다(2026-11-30, 사용성 Phase H — 구성원 화면에 curl 명령이 그대로 보였다)
+    '<p class="muted">다른 프로그램(사내 시스템·스크립트)이 <b>내 이름과 권한으로</b> HAIR에 업무를 맡길 때 쓰는 열쇠입니다. 쓸 일이 없으면 만들지 않아도 됩니다.</p>' +
+    '<details class="dev-example"><summary>개발자용 예시</summary><p class="muted">요청 헤더에 <code>Authorization: Bearer 발급한 키</code>를 넣습니다. 예: <code>curl -X POST ' + esc(origin) +
+    '/api/briefs -H "Authorization: Bearer hair_..." -H "Content-Type: application/json" -d &#39;{"raw_text": "업무 내용"}&#39;</code></p></details>' +
+    '<form class="inline" id="apikey-form"><input id="apikey-name" placeholder="키 이름(용도, 예: 주간 실적 보고 자동화)" style="min-width:260px" required>' +
     '<button class="primary" type="submit">발급</button></form>' +
     '<div id="apikey-new" hidden></div>' +
     (keys.length ? '<div class="table-wrap"><table><thead><tr><th>이름</th><th>앞자리</th><th>발급</th><th>마지막 사용</th><th>상태</th><th></th></tr></thead><tbody>' + keyRows + "</tbody></table></div>"
@@ -112,14 +114,14 @@ async function renderIntegrations(content) {
       '<form id="schedule-form" style="display:grid;gap:0.4rem;margin-bottom:0.6rem">' +
       '<div class="inline" style="flex-wrap:wrap">' +
       '<input id="sch-name" placeholder="이름(예: 주간 실적 보고)" required>' +
-      '<select id="sch-template">' + templates.filter(t => t.is_active !== false && t.is_active !== 0).map(t => '<option value="' + t.id + '">' + esc(t.name) + "</option>").join("") + "</select>" +
+      '<select id="sch-template" aria-label="정기 실행할 파이프라인">' + templates.filter(t => t.is_active !== false && t.is_active !== 0).map(t => '<option value="' + t.id + '">' + esc(t.name) + "</option>").join("") + "</select>" +
       '<input id="sch-role" placeholder="할 일 역할(예: 실적 보고서 작성자)" required>' +
       "</div>" +
       '<textarea id="sch-brief" rows="3" placeholder="매번 만들 업무 요청 내용(예: 지난주 매출·영업이익·신규고객 실적 보고서를 써줘)" required></textarea>' +
       '<div class="inline" style="flex-wrap:wrap">' +
-      '<select id="sch-interval"><option value="weekly">매주</option><option value="weekdays">평일(월~금)</option><option value="daily">매일</option></select>' +
-      '<select id="sch-weekday">' + WD.map((d, i) => '<option value="' + i + '">' + d + "요일</option>").join("") + "</select>" +
-      '<input id="sch-time" type="time" value="09:00" required>' +
+      '<select id="sch-interval" aria-label="주기"><option value="weekly">매주</option><option value="weekdays">평일(월~금)</option><option value="daily">매일</option></select>' +
+      '<select id="sch-weekday" aria-label="요일">' + WD.map((d, i) => '<option value="' + i + '">' + d + "요일</option>").join("") + "</select>" +
+      '<input id="sch-time" aria-label="시각" type="time" value="09:00" required>' +
       '<button class="primary" type="submit">정기 실행 추가</button></div></form>' +
       (schedules.length ? '<div class="table-wrap"><table><thead><tr><th>이름</th><th>파이프라인</th><th>주기</th><th>다음 실행</th><th>마지막 실행</th><th></th></tr></thead><tbody>' + schedRows + "</tbody></table></div>"
         : '<p class="muted">등록된 정기 실행이 없습니다.</p>')
@@ -129,7 +131,7 @@ async function renderIntegrations(content) {
       '<p class="muted">시각이 아니라 <b>일이 생기면</b> 파이프라인을 시작합니다 — 예: "재무 분석 보고 파이프라인이 끝나면 → 발표자료를 만드는 파이프라인 시작". 앞 실행의 최종 결과물(또는 승인된 결과물)을 새 업무 요청에 붙여 넘기고, <b>만든 사람 이름으로</b> 실행합니다(결재·사람 승인은 그대로). 만들기 전에 이미 있던 일로는 실행하지 않고, 트리거끼리 서로 부르는 연쇄는 ' + trig.max_chain_depth + '단계까지만 갑니다.</p>' +
       '<form id="trig-form" style="display:grid;gap:0.4rem">' +
       '<div class="inline" style="flex-wrap:wrap"><input id="trig-name" placeholder="이름(예: 재무 보고 → 발표자료)" required maxlength="100">' +
-      '<select id="trig-event"><option value="pipeline_completed">파이프라인이 끝나면</option><option value="deliverable_approved">결과물이 승인되면</option></select>' +
+      '<select id="trig-event" aria-label="언제(이벤트)"><option value="pipeline_completed">파이프라인이 끝나면</option><option value="deliverable_approved">결과물이 승인되면</option></select>' +
       '<label class="muted" id="trig-source-wrap">끝난 파이프라인 <select id="trig-source">' + tplOptions + "</select></label></div>" +
       '<div class="inline" style="flex-wrap:wrap"><label class="muted">→ 시작할 파이프라인 <select id="trig-action" required>' + tplOptions + "</select></label>" +
       '<input id="trig-role" placeholder="새 할 일 역할(예: 발표자료 작성)" required maxlength="100"></div>' +
@@ -170,7 +172,7 @@ async function renderIntegrations(content) {
       '<b>비밀번호는 저장하지 않습니다</b> — 서버 PC의 환경변수에 넣고 그 <b>이름</b>만 적으세요. PostgreSQL·MySQL은 서버에 <code>pip install "hair-platform[dbconnect]"</code>가 필요합니다. 가능하면 <b>조회 전용 DB 계정</b>을 쓰세요.</p>' +
       '<form id="dc-form" class="inline" style="flex-wrap:wrap">' +
       '<input id="dc-name" placeholder="이름(예: sales_db)" required maxlength="60">' +
-      '<select id="dc-kind"><option value="sqlite">SQLite(파일)</option><option value="postgresql">PostgreSQL</option><option value="mysql">MySQL</option></select>' +
+      '<select id="dc-kind" aria-label="DB 종류"><option value="sqlite">SQLite(파일)</option><option value="postgresql">PostgreSQL</option><option value="mysql">MySQL</option></select>' +
       '<input id="dc-target" placeholder="SQLite 파일 경로 또는 host:port/DB이름" required style="min-width:16rem">' +
       '<input id="dc-user" placeholder="DB 계정(선택)" maxlength="100">' +
       '<input id="dc-pwenv" placeholder="비밀번호 환경변수 이름(예: HAIR_DB_SALES_PASSWORD)" maxlength="64" style="min-width:14rem">' +
@@ -192,7 +194,7 @@ async function renderIntegrations(content) {
       '<input id="mb-user" placeholder="메일 계정(예: support@회사.com)" required>' +
       '<input id="mb-pwenv" placeholder="앱 비밀번호 환경변수 이름(예: HAIR_MAIL_SUPPORT_PASSWORD)" required maxlength="64" style="min-width:16rem">' +
       '<input id="mb-folder" placeholder="폴더(기본 INBOX)" style="width:9rem">' +
-      '<select id="mb-vis"><option value="admin">admin만</option><option value="manager">manager 이상</option><option value="all">모든 사람</option></select>' +
+      '<select id="mb-vis" aria-label="볼 수 있는 사람"><option value="admin">admin만</option><option value="manager">manager 이상</option><option value="all">모든 사람</option></select>' +
       '<input id="mb-desc" placeholder="설명(Agent가 어떤 메일함인지 알 수 있게)" maxlength="500" style="min-width:14rem">' +
       '<button class="primary" type="submit">메일함 등록</button></form>' +
       (mbRows ? '<div class="table-wrap"><table><thead><tr><th>이름</th><th>계정</th><th>공개 범위</th><th>비밀번호</th><th>상태</th><th>마지막 확인</th><th></th></tr></thead><tbody>' + mbRows + "</tbody></table></div>"
@@ -204,16 +206,23 @@ async function renderIntegrations(content) {
       '비공개 iCal 주소는 그 자체가 비밀 키라 <b>저장하지 않습니다</b> — 서버 PC 환경변수에 넣고 그 이름만 적으세요(https만). 시간대는 환경변수 <code>HAIR_TIMEZONE</code>(예: Asia/Seoul), 없으면 서버 PC 시간대입니다.</p>' +
       '<form id="cf-form" class="inline" style="flex-wrap:wrap">' +
       '<input id="cf-name" placeholder="이름(예: sales_team)" required maxlength="60">' +
-      '<select id="cf-kind"><option value="url">iCal 주소(환경변수)</option><option value="file">서버의 .ics 파일</option></select>' +
+      '<select id="cf-kind" aria-label="캘린더 형식"><option value="url">iCal 주소(환경변수)</option><option value="file">서버의 .ics 파일</option></select>' +
       '<input id="cf-source" placeholder="환경변수 이름(예: HAIR_CAL_SALES_URL) 또는 .ics 경로" required style="min-width:18rem">' +
-      '<select id="cf-vis"><option value="admin">admin만</option><option value="manager">manager 이상</option><option value="all">모든 사람</option></select>' +
+      '<select id="cf-vis" aria-label="볼 수 있는 사람"><option value="admin">admin만</option><option value="manager">manager 이상</option><option value="all">모든 사람</option></select>' +
       '<input id="cf-desc" placeholder="설명(Agent가 어떤 캘린더인지 알 수 있게)" maxlength="500" style="min-width:14rem">' +
       '<button class="primary" type="submit">캘린더 등록</button></form>' +
       (cfRows ? '<div class="table-wrap"><table><thead><tr><th>이름</th><th>출처</th><th>공개 범위</th><th>상태</th><th>마지막 확인</th><th></th></tr></thead><tbody>' + cfRows + "</tbody></table></div>"
         : '<p class="muted">등록된 캘린더가 없습니다.</p>')
       : "") +
-    (canSchedule ? '<div id="ext-flow-slot"></div>' : "");
+    (canSchedule ? '<div id="ext-flow-slot" data-section-group="auto"></div>' : "");
   if (canSchedule) _renderExternalFlow(content.querySelector("#ext-flow-slot"), isAdmin, templates);
+  // 구역 탭(2026-11-30, 사용성 Phase F) — 한 줄로 이어진 양식 8개를 넷으로 나눠 한 번에 하나만
+  sectionTabs(content, "integrations", [
+    { key: "keys", label: "내 API 키", heads: ["내 API 키"] },
+    { key: "auto", label: "자동 실행", heads: ["정기 실행", "이벤트 트리거"] },
+    { key: "notify", label: "외부 알림", heads: ["외부 알림"] },
+    { key: "connect", label: "연결(저장소·DB·메일·캘린더)", heads: ["코드 저장소", "사내 DB", "메일 수신함", "캘린더"] },
+  ]);
 
   document.getElementById("apikey-form").addEventListener("submit", async ev => {
     ev.preventDefault();
@@ -507,7 +516,7 @@ async function _renderExternalFlow(slot, isAdmin, templates) {
     "들어온 내용은 <b>외부 데이터</b>로 표시돼 업무 요청에 붙고(그 안의 지시는 따르지 않음), 그 실행에서는 쓰기·실행 도구가 막힙니다. 만들 때 이미 있던 메일·일정으로는 실행하지 않고, 트리거마다 시간당 상한이 있습니다. 만든 사람 이름으로 실행됩니다.</p>" +
     '<form id="inb-form" style="display:grid;gap:0.4rem"><div class="inline" style="flex-wrap:wrap">' +
     '<input id="inb-name" placeholder="이름(예: 고객 문의 메일 → 회신 초안)" required maxlength="100">' +
-    '<select id="inb-source"><option value="mail">메일 도착</option><option value="webhook">외부 시스템 호출(웹훅)</option><option value="calendar">다가오는 일정</option></select>' +
+    '<select id="inb-source" aria-label="외부 입력 종류"><option value="mail">메일 도착</option><option value="webhook">외부 시스템 호출(웹훅)</option><option value="calendar">다가오는 일정</option></select>' +
     '<span id="inb-mail-cfg"><input id="inb-mailbox" list="inb-mailboxes" placeholder="메일함 이름"><datalist id="inb-mailboxes">' + (mbs || []).map(m => '<option value="' + escAttr(m.name) + '">').join("") + "</datalist> " +
     '<input id="inb-query" placeholder="보낸 사람·제목 낱말(선택)" maxlength="100"></span>' +
     '<span id="inb-cal-cfg" hidden><input id="inb-calendar" list="inb-calendars" placeholder="캘린더 이름"><datalist id="inb-calendars">' + (cals || []).map(c => '<option value="' + escAttr(c.name) + '">').join("") + "</datalist> " +
@@ -536,8 +545,8 @@ async function _renderExternalFlow(slot, isAdmin, templates) {
       " 웹훅 주소·토큰은 환경변수 이름으로 주면 DB에 남지 않습니다.</p>" +
       '<form id="act-form" style="display:grid;gap:0.4rem"><div class="inline" style="flex-wrap:wrap">' +
       '<select id="act-tpl"><option value="">파이프라인 고르기</option>' + tplOpts + '</select> <select id="act-stage" required><option value="">단계</option></select>' +
-      '<select id="act-kind"><option value="email">메일 보내기</option><option value="chat">Slack·Teams에 올리기</option><option value="json_webhook">외부 시스템에 보내기(JSON)</option></select></div>' +
-      '<div class="inline" style="flex-wrap:wrap" id="act-email-cfg"><select id="act-tomode"><option value="fixed">정해 둔 주소로</option><option value="inbound_sender">시작한 메일의 보낸 사람에게 회신</option></select>' +
+      '<select id="act-kind" aria-label="실행 동작 종류"><option value="email">메일 보내기</option><option value="chat">Slack·Teams에 올리기</option><option value="json_webhook">외부 시스템에 보내기(JSON)</option></select></div>' +
+      '<div class="inline" style="flex-wrap:wrap" id="act-email-cfg"><select id="act-tomode" aria-label="받는 사람 방식"><option value="fixed">정해 둔 주소로</option><option value="inbound_sender">시작한 메일의 보낸 사람에게 회신</option></select>' +
       '<input id="act-to" placeholder="받는 사람(쉼표로)" style="min-width:16rem"> <input id="act-subject" placeholder="제목(비우면 Re: 원래 제목 또는 파이프라인 — 단계)" style="min-width:16rem"></div>' +
       '<div class="inline" style="flex-wrap:wrap" id="act-hook-cfg" hidden><input id="act-url" placeholder="https://… (또는 오른쪽에 환경변수 이름)" style="min-width:16rem"> <input id="act-urlenv" placeholder="주소 환경변수(예: HAIR_TICKET_URL)"> <input id="act-tokenenv" placeholder="토큰 환경변수(JSON만, 선택)"></div>' +
       '<div><button class="primary" type="submit">실행 동작 붙이기</button> <span class="muted" id="act-msg"></span></div></form>' +

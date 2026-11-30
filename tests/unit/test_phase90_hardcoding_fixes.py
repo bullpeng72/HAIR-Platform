@@ -210,4 +210,4 @@ def test_agent_creation_form_defaults_to_crewai():
     from hair_platform import webui
 
     assert '<option value="crewai" selected>' in webui.INDEX_HTML
-    assert '<option value="stub">stub(등록만 — LLM 호출·검증 없음)</option>' in webui.INDEX_HTML
+    assert '<option value="stub">등록만(AI 호출 없음 · 무료)</option>' in webui.INDEX_HTML  # 사람 말로(2026-11-30, Phase E)

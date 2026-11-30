@@ -157,6 +157,8 @@ const LABELS = {
   task_dependencies: "의존관계", tasks: "업무",
   // (2026-10-21, "Agent 직접 생성") — agent_pool.framework 표시용.
   manual: "직접 생성",
+  // 실행 방식 — 기술 이름 대신(2026-11-30, 사용성 Phase E)
+  crewai: "도구를 쓰는 에이전트", simple_llm: "가볍게 한 번 답하기", stub: "등록만",
   // (2026-11-20, 지식베이스 등록 체계 개편) — 제출 → admin 결재 → 등록.
   knowledge_submission: "지식 등록", conversation_message: "대화 메시지",
   registering: "등록 중", registered: "등록됨", withdrawn: "회수됨", removed: "삭제됨",
@@ -247,7 +249,7 @@ function table(headers, rows, opts) {
   });
   html += "</tr></thead><tbody>";
   if (!hasRows) {
-    html += '<tr class="table-empty"><td colspan="' + headers.length + '" class="muted">' + ((opts && opts.empty) || "아직 항목이 없습니다.") + "</td></tr>";
+    html += '<tr class="table-empty"><td colspan="' + headers.length + '" class="muted">' + ((opts && opts.empty) || "목록이 비어 있습니다.") + "</td></tr>";
   }
   for (const r of rows) {
     html += "<tr>";
@@ -435,7 +437,7 @@ async function skillDatalistHtml() {
    쪽을 선택했다. 레지스트리가 비어 있거나 원하는 모델이 아직 없는
    경우를 위해 "직접 입력..." 옵션을 두고, 고르면 그 옆에 텍스트
    입력이 나타난다 — 등록을 강제하지 않으면서도 평소엔 드롭다운으로
-   오타/오입력을 막는다. "AI 에이전트 만들기"·"AI 에이전트 관리(모델
+   오타/오입력을 막는다. "새 AI 에이전트 만들기"·"AI 에이전트 관리(모델
    설정)"·"Crew 실행"·협업 워크스페이스 4곳이 전부 이 셋을 공유한다. */
 async function fetchModelsByProvider() {
   const byProvider = { anthropic: [], openai: [], ollama: [] };
@@ -657,7 +659,7 @@ const TABS = [
   { id: "fairness", label: "공정성 지표", group: "admin", roles: ["admin", "manager"], render: renderFairness },
   { id: "audit", label: "활동 기록", group: "admin", roles: ["admin", "manager"], render: renderAudit },
   { id: "match", label: "사람·AI 배정", group: "admin", roles: ["admin", "manager"], render: renderMatch },
-  { id: "jobs", label: "AI 에이전트 만들기", group: "admin", roles: ["admin", "manager"], render: renderJobs },
+  { id: "jobs", label: "새 AI 에이전트 만들기", group: "admin", roles: ["admin", "manager"], render: renderJobs },
   { id: "agentpool", label: "AI 에이전트 관리", group: "admin", roles: ["admin", "manager"], render: renderAgentPool },
   { id: "agentoptimize", label: "모델 추천·최적화", group: "admin", roles: ["admin"], adminOnly: true, render: renderAgentOptimization },
   { id: "humanpool", label: "사람 인력 관리", group: "admin", roles: ["admin", "manager"], render: renderHumanPool },
@@ -666,7 +668,7 @@ const TABS = [
   { id: "pipelines", label: "파이프라인 관리", group: "admin", roles: ["admin", "manager"], render: renderPipelines },
   { id: "modelregistry", label: "모델 목록", group: "admin", roles: ["admin"], adminOnly: true, render: renderModelRegistry },
   { id: "knowledgebase", label: "지식 베이스", group: "admin", roles: ["admin", "manager"], render: renderKnowledgeBase },
-  { id: "crew", label: "Crew 빌더", group: "admin", roles: ["admin", "manager"], render: renderCrewBuilder },
+  { id: "crew", label: "Crew 즉석 실행", group: "admin", roles: ["admin", "manager"], render: renderCrewBuilder },
   { id: "admin", label: "사용자 관리", group: "admin", roles: ["admin"], adminOnly: true, render: renderAdmin },
   // 평가 기준 설정(2026-11-25, 사용자 요청) — Agent-Evaluator 채점 기준(Gate별 통과 기준·SLA·추론 표지·도구 범위 감점).
   // 시스템 상태(2026-11-27, 사용성 평가 11번 — `system_status.py`) — 서버·DB·디스크·작업 큐·모델·연결·구성을 한 화면에.
@@ -741,7 +743,7 @@ async function boot() {
 // 헷갈렸다. 메뉴에는 하나만 두고 그 화면 위에 탭으로 나란히 보인다. 화면 id는 그대로라 메뉴 찾기·링크는 그대로 열린다.
 const SUB_TABS = [
   { tabs: [["agentpool", "AI 에이전트 관리"], ["jobs", "새 AI 에이전트 만들기"]] },
-  { tabs: [["teams", "팀 — 등록해 두고 여러 번"], ["crew", "Crew — 등록 없이 즉석 실행"]] },
+  { tabs: [["teams", "팀 관리"], ["crew", "Crew 즉석 실행"]] },  // 탭 이름 = 화면 이름(2026-11-30 — 도움말·가이드가 한 이름을 쓰게)
 ];
 function _subTabGroup(id) { return SUB_TABS.find(g => g.tabs.some(([t]) => t === id)) || null; }
 function _subTabsHtml(id) {
@@ -984,6 +986,11 @@ document.addEventListener("keydown", (ev) => {
 let currentTab = null;
 
 async function selectTab(id, opts) {
+  // 저장하지 않은 입력이 있으면 다른 화면으로 가기 전에 묻는다(2026-11-30, Phase G) — 같은 화면 새로고침(저장 뒤)은 묻지 않는다
+  if (currentTab && currentTab !== id && !(opts && opts.force) && !(await confirmLeaveUnsaved())) {
+    _syncNavDropdowns();
+    return false;
+  }
   flushPendingDeletes(false);  // 되돌리기를 기다리던 삭제는 화면을 옮길 때 바로(2026-11-30)
   // "경량 폴링" — 대화 화면을 벗어나면
   // 어느 쪽에서 열었든(독립 "대화" 탭/Task 워크스페이스 임베드) 반드시
@@ -1039,7 +1046,29 @@ async function selectTab(id, opts) {
   if (opts && opts.preserveScroll) {
     window.scrollTo(0, scrollY);
   }
+  // 화면을 옮기면(2026-11-30, 접근성 3차) 브라우저 탭 제목을 그 화면 이름으로(WCAG 2.4.2), 키보드·화면 읽기 사용자의
+  // 위치를 새 화면 제목으로 옮긴다 — 예전엔 메뉴 단추에 머물러 내용이 바뀐 줄 몰랐다. 같은 화면 새로고침(저장 뒤)은 그대로.
+  if (isTabSwitch && content.isConnected && tab) {
+    rememberRecentTab(id);  // 메뉴 찾기(Ctrl+K)의 "최근 본 화면"(2026-11-30, Phase H)
+    document.title = tab.label + " — HAIR-Platform";
+    _focusScreenTitle(content);
+  }
 }
+
+function _focusScreenTitle(content) {
+  const active = document.activeElement;
+  if (active && active !== document.body && content.contains(active)) return;  // 화면이 스스로 입력칸에 두었으면 그대로
+  const h = Array.from(content.querySelectorAll("h2")).find(x => x.offsetParent !== null);  // 구역 탭에 숨은 제목은 건너뛴다
+  if (!h) return;
+  h.setAttribute("tabindex", "-1");
+  h.focus({ preventScroll: true });
+}
+
+// 본문으로 건너뛰기(2026-11-30, WCAG 2.4.1) — 메뉴를 Tab으로 하나하나 지나지 않고 지금 화면 제목으로
+document.getElementById("skip-link").addEventListener("click", ev => {
+  ev.preventDefault();
+  _focusScreenTitle(document.getElementById("content"));
+});
 
 function refresh() { if (currentTab) selectTab(currentTab, { preserveScroll: true }); }
 
@@ -1060,6 +1089,7 @@ document.getElementById("login-form").addEventListener("submit", async (ev) => {
 });
 
 document.getElementById("logout-btn").addEventListener("click", async () => {
+  if (!(await confirmLeaveUnsaved())) return;  // 로그아웃도 적던 내용을 버린다(2026-11-30, Phase G)
   await api("POST", "/logout");
   sessionStorage.removeItem("hair_token");
   await boot();

@@ -27,27 +27,29 @@ async function renderJobs(content) {
   const skillDatalist = await skillDatalistHtml();
 
   content.innerHTML =
-    '<section class="card"><h2>AI 에이전트 만들기</h2>' +
+    '<section class="card"><h2>새 AI 에이전트 만들기</h2>' +
     '<form class="inline" id="job-form">' +
-    '<select id="job-brief-id" required style="width:220px">' + briefOptionsHtml + '</select>' +
+    '<select id="job-brief-id" aria-label="업무 요청" required style="width:220px">' + briefOptionsHtml + '</select>' +
     // 기본 선택(2026-11-21, 하드코딩 점검 5번) — 예전엔 첫 항목인 stub(자리표시자만
     // 만들고 아무것도 검증하지 않음)이 기본이었다. 실제로 쓰는 방식(crewai)을 기본으로.
-    '<select id="job-framework"><option value="crewai" selected>crewai(실제 CrewAI Agent)</option>' +
-    '<option value="simple_llm">simple_llm(1회 LLM 호출)</option>' +
-    '<option value="stub">stub(등록만 — LLM 호출·검증 없음)</option></select>' +
-    '<select id="job-provider"><option value="">provider 자동 판별</option>' +
+    '<select id="job-framework" aria-label="실행 방식(프레임워크)"><option value="crewai" selected>도구를 쓰는 에이전트(권장)</option>' +
+    '<option value="simple_llm">가볍게 한 번 답하기</option>' +
+    '<option value="stub">등록만(AI 호출 없음 · 무료)</option></select>' +
+    '<select id="job-provider" aria-label="모델 회사"><option value="">모델 회사 자동</option>' +
     '<option value="anthropic">Anthropic</option><option value="openai">OpenAI</option>' +
     '<option value="ollama">Ollama(로컬)</option></select>' +
     modelSelectHtml("job-model") +
-    '<button class="primary" type="submit">생성 실행</button></form>' +
+    '<button class="primary" type="submit">에이전트 만들기</button></form>' +
     '<div id="job-tasks-picker" class="muted" style="margin-bottom:0.75rem">업무 요청을 선택하면 그 아래 할 일 목록이 뜹니다.</div>' +
     helpBox(
       '<ul class="muted help-list">' +
-      '<li><b>crewai</b>(기본 선택, 비용 발생, 보통 더 큼): 실제 CrewAI Agent+Task+Crew를 구성해 실행합니다 — 필요 스킬에 내부지식검색/조직배정관계조회 같은 게 있으면 Skill Pool이 매칭해주는 실제 도구를 생성 시점부터 붙여서 태어나므로, 이후 "Crew 빌더"·팀·파이프라인에서 바로 협업시킬 Agent를 만들 때 씁니다.</li>' +
-      '<li><b>simple_llm</b>(비용 발생): 실제 LLM API를 딱 한 번만 호출해 "이 역할이 처음 맡을 산출물 하나"를 받아옵니다. CrewAI 같은 프레임워크 오버헤드 없이 가장 가벼운 실제 호출입니다.</li>' +
-      '<li><b>stub</b>(무료): LLM을 전혀 호출하지 않는 규칙 기반 스텁입니다 — 역할명·스킬로 자리표시자 산출물만 만들고 즉시 끝납니다(실제로 일하지는 못함). 조직도/배정 흐름만 비용 없이 채워보고 싶을 때 씁니다.</li>' +
-      '<li>만든 Agent는 이 탭이 아니라 "AI 에이전트 관리" 탭에서 온보딩 승인(pending_onboarding → active) 후에야 실제 업무 배정·실행에 쓸 수 있습니다.</li>' +
-      '<li><b>중복 방지</b>: 같은 할 일(역할)에 이미 생성된 Agent가 있으면 새 Agent를 만들지 않고 기존 것을 재사용합니다 — 이 경우 "AI 에이전트 관리"에 새 행이 안 생기는데, 결과에 "재사용" 배지와 안내가 표시됩니다. 새 Agent를 만들려면 다른 할 일을 고르세요.</li>' +
+      '<li>업무 요청과 그 안의 할 일을 고르면, 할 일마다 맡을 AI 에이전트를 만듭니다.</li>' +
+      '<li><b>도구를 쓰는 에이전트</b>(권장, 비용 발생): 스킬에 맞는 도구(내부 지식 검색·조직 조회 등)를 처음부터 붙여 만듭니다 — 팀·Crew·파이프라인에서 바로 함께 일할 에이전트입니다.</li>' +
+      '<li><b>가볍게 한 번 답하기</b>(비용 발생): AI 모델을 한 번만 불러 첫 결과물 하나를 받아 옵니다. 가장 가볍습니다.</li>' +
+      '<li><b>등록만</b>(무료): AI를 부르지 않고 자리만 만듭니다(실제로 일하지는 못함). 조직도·배정 흐름을 비용 없이 채워 볼 때 씁니다.</li>' +
+      '<li>만든 에이전트는 <b>AI 에이전트 관리</b> 탭에서 <b>온보딩 승인</b>을 받아야 업무에 쓸 수 있습니다.</li>' +
+      '<li>같은 할 일에 이미 만든 에이전트가 있으면 새로 만들지 않고 그것을 다시 씁니다(결과에 "재사용" 표시). 새로 만들려면 다른 할 일을 고르세요.</li>' +
+      '<li class="muted">기술 이름: 도구를 쓰는 에이전트 = crewai, 가볍게 한 번 답하기 = simple_llm, 등록만 = stub.</li>' +
       '</ul>'
     ) +
     '<div id="job-result"></div></section>' +
@@ -56,20 +58,20 @@ async function renderJobs(content) {
     // goal·backstory·expected_output·스킬을 바로 입력해 즉시 등록한다.
     // skillPickerHtml()/initSkillPicker()는 이미 Task 생성·사람 인력
     // 등록에서 쓰는 컴포넌트를 그대로 재사용(새로 안 만듦).
-    '<section class="card"><h2>Agent 직접 생성(Brief/Task 없이 즉시 등록)</h2>' +
+    '<section class="card"><h2>업무 요청 없이 바로 만들기</h2>' +
     helpBox(
       '<ul class="muted help-list">' +
-      '<li>역할명만 필수입니다 — goal/backstory/expected_output을 비워두면 실행 시점에 역할명·스킬 기반으로 자동 생성됩니다("AI 에이전트 관리"에서 나중에 덮어쓸 수 있는 것과 동일한 규칙).</li>' +
-      '<li>이렇게 만든 Agent도 똑같이 <b>pending_onboarding</b> 상태로 시작합니다 — "AI 에이전트 관리" 탭에서 온보딩 승인해야 실제 업무에 쓸 수 있습니다. 도구 연결도 그 탭에서(이 Agent가 실제로 생긴 뒤에만 가능).</li>' +
+      '<li>역할명만 필수입니다 — 목표·배경·기대 결과물을 비워 두면 일할 때 역할명과 스킬로 채웁니다(나중에 AI 에이전트 관리에서 고칠 수 있습니다).</li>' +
+      '<li>이렇게 만든 에이전트도 <b>온보딩 대기</b>로 시작합니다 — AI 에이전트 관리 탭에서 온보딩 승인하면 업무에 쓸 수 있고, 도구 연결도 거기서 합니다.</li>' +
       '</ul>'
     ) +
     '<form id="direct-agent-form">' +
     '<label>역할명(필수)<br><input id="direct-agent-role-name" required style="width:100%;box-sizing:border-box;margin-top:0.2rem"></label>' +
     '<label style="display:block;margin-top:0.5rem">스킬<br>' + skillPickerHtml("direct-agent-skills-picker", "direct-agent-skills") + skillDatalist + '</label>' +
-    '<label style="display:block;margin-top:0.5rem">Goal(목표)<br><textarea id="direct-agent-goal" rows="2" style="width:100%;box-sizing:border-box;margin-top:0.2rem" placeholder="비워두면 역할명·스킬 기반으로 자동 생성"></textarea></label>' +
-    '<label style="display:block;margin-top:0.5rem">Backstory(배경)<br><textarea id="direct-agent-backstory" rows="2" style="width:100%;box-sizing:border-box;margin-top:0.2rem" placeholder="비워두면 역할명·스킬 기반으로 자동 생성"></textarea></label>' +
-    '<label style="display:block;margin-top:0.5rem">Expected Output(기대 산출물)<br><textarea id="direct-agent-expected" rows="2" style="width:100%;box-sizing:border-box;margin-top:0.2rem" placeholder="비워두면 플랫폼 공통 기본 문구 사용"></textarea></label>' +
-    '<button class="primary" type="submit" style="margin-top:0.6rem">Agent 생성</button>' +
+    '<label style="display:block;margin-top:0.5rem">목표 — 무엇을 이루려는지<br><textarea id="direct-agent-goal" rows="2" style="width:100%;box-sizing:border-box;margin-top:0.2rem" placeholder="비워두면 역할명·스킬 기반으로 자동 생성"></textarea></label>' +
+    '<label style="display:block;margin-top:0.5rem">배경·성격 — 어떤 전문가처럼 일할지<br><textarea id="direct-agent-backstory" rows="2" style="width:100%;box-sizing:border-box;margin-top:0.2rem" placeholder="비워두면 역할명·스킬 기반으로 자동 생성"></textarea></label>' +
+    '<label style="display:block;margin-top:0.5rem">기대 결과물 — 무엇을 내놓아야 하는지<br><textarea id="direct-agent-expected" rows="2" style="width:100%;box-sizing:border-box;margin-top:0.2rem" placeholder="비워두면 플랫폼 공통 기본 문구 사용"></textarea></label>' +
+    '<button class="primary" type="submit" style="margin-top:0.6rem">에이전트 만들기</button>' +
     '</form>' +
     '<div id="direct-agent-result"></div></section>';
 

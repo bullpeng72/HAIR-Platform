@@ -7,6 +7,10 @@ let _poolView = "tools";  // 도구/스킬 중 지금 보는 목록(2026-11-27, 
 // 필터링 되도록 개선") — 분류 값을 한글 배지로 통일해 표시한다(대화창
 // 쪽 라벨과 같은 문구를 써서 두 화면의 용어가 어긋나지 않게 한다).
 const POOL_CATEGORY_LABEL = { sw_dev: "개발업무", general: "일반업무" };
+// 기술 이름 대신 사람 말(2026-11-30, 사용성 Phase E) — 기술 이름은 마우스를 올리면(title) 보인다.
+const TOOL_KIND_LABEL = { native: "내장 도구", mcp_stdio: "MCP(이 서버의 프로그램)", mcp_remote: "MCP(원격 서버)", custom_python: "직접 만든 Python 함수" };
+const SKILL_MODE_LABEL = { tool: "필요할 때 도구 사용", always: "항상 도구 결과 넣기", none: "도구 없이 지침만" };
+function _poolLabel(map, v) { return '<span title="' + escAttr(v || "") + '">' + esc(map[v] || v || "-") + "</span>"; }
 
 async function renderPoolRegistry(content) {
   const [allTools, allSkills] = await Promise.all([
@@ -56,10 +60,10 @@ async function renderPoolRegistry(content) {
     '</select></label>' +
     '</div></section>' +
     '<div data-pool-sec="tools"' + (_poolView === "tools" ? "" : " hidden") + '>' +
-    '<section class="card"><h2>Tool Pool — 재사용 가능한 도구</h2>' +
+    '<section class="card"><h2>도구 — 여러 에이전트가 함께 쓰는 도구</h2>' +
     helpBox(
       '<ul class="muted help-list">' +
-      '<li>MCP 서버나 native 도구(VectorDB/GraphDB/실시간 웹 검색/최근 뉴스 검색/스킬·도구 목록 조회)를 이름으로 등록해 여러 Agent가 재사용합니다.</li>' +
+      '<li>에이전트가 일할 때 쓰는 <b>도구</b>(내부 문서 검색·조직 관계 조회·실시간 웹 검색·최근 뉴스 검색·외부 MCP 서버 등)를 한 번 등록해 여러 에이전트가 함께 씁니다. 아래 줄부터는 관리자용 설정 형식입니다.</li>' +
     '<li>native는 config에 {"native_id": "vectordb_search"} 또는 {"native_id": "graphdb_query"} 또는 {"native_id": "tavily_search"}(Tavily 실시간 웹 검색, API 키 필요(TAVILY_API_KEY) — skill_tags에 "실시간웹검색"을 넣으면 매칭됩니다), {"native_id": "tavily_news_search"}(최근 7일 뉴스 검색, 같은 API 키), {"native_id": "skill_catalog_lookup"}(등록된 스킬·도구 목록 조회)를 지원합니다.</li>' +
     '<li>mcp_stdio/mcp_remote는 {"command":...,"args":[...]} 또는 {"url":...,"transport":...} 형태입니다 — 이 두 종류는 Agent가 실행될 때마다 실제로 서버(로컬 프로세스 또는 원격)에 접속을 시도하므로, 잘못된 command/url을 등록해두면 그 스킬을 가진 Agent 실행이 접속 단계에서 실패합니다.</li>' +
     // 사용자 요청(2026-10-13, "@데코레이터 툴을 추가 생성할 수 있는 기능을
@@ -73,7 +77,7 @@ async function renderPoolRegistry(content) {
     ) +
     table(["코드", "이름", "종류", "분류", "설명", "활성", "동작"], tools.map(t => [
       esc(t.code || "-"), esc(t.name) + (t.side_effects ? ' <span class="gate-badge gate-warn" title="외부로 쓰거나 실행하는 도구 — 외부 데이터를 읽은 실행에서는 막고 사람 승인(2026-11-26)">쓰기</span>' : "") +
-        (t.approval === "ask" ? ' <span class="gate-badge gate-warn" title="Agent가 불러도 바로 실행하지 않고 실행 요청으로 보관 — 사람이 실행(2026-11-29)">사람 확인</span>' : ""), esc(t.kind), esc(POOL_CATEGORY_LABEL[t.category] || t.category), '<div class="clamp-2" title="' + escAttr(t.description || "") + '">' + esc(t.description) + "</div>", t.is_active ? "활성" : "비활성",
+        (t.approval === "ask" ? ' <span class="gate-badge gate-warn" title="Agent가 불러도 바로 실행하지 않고 실행 요청으로 보관 — 사람이 실행(2026-11-29)">사람 확인</span>' : ""), _poolLabel(TOOL_KIND_LABEL, t.kind), esc(POOL_CATEGORY_LABEL[t.category] || t.category), '<div class="clamp-2" title="' + escAttr(t.description || "") + '">' + esc(t.description) + "</div>", t.is_active ? "활성" : "비활성",
       (isAdmin || !["mcp_stdio", "mcp_remote", "custom_python"].includes(t.kind))
         ? '<div class="actions"><button class="small" data-edit-tool="' + t.id + '">수정</button>' +
           (isAdmin ? '<details class="row-more"><summary title="더 보기">⋯</summary><button class="small danger" data-delete-tool="' + t.id + '">삭제</button></details>' : "") +
@@ -110,7 +114,7 @@ async function renderPoolRegistry(content) {
     '<button class="primary" type="submit" style="margin-top:0.6rem">도구 등록</button></form>' +
     "</details></section>" +
     '</div><div data-pool-sec="skills"' + (_poolView === "skills" ? "" : " hidden") + '>' +
-    '<section class="card"><h2>Skill Pool — skill_tags 정식 등록</h2>' +
+    '<section class="card"><h2>스킬 — 에이전트·사람이 가진 스킬 이름과 지침</h2>' +
     helpBox(
       '<ul class="muted help-list">' +
       '<li>모드 "tool"인 스킬은 기본 도구 ID가 가리키는 도구를 이 스킬(이름이 정확히 일치)을 가진 모든 Agent에게 실행할 때마다 자동으로 붙입니다(run_crew/crewai_agent_generator 실행마다 다시 계산 — 나중에 스킬 설정을 바꾸면 이미 만들어진 Agent에도 다음 실행부터 바로 반영됩니다).</li>' +
@@ -130,7 +134,7 @@ async function renderPoolRegistry(content) {
     table(["코드", "이름", "설명", "기본 도구", "모드", "분류", "대화창 표시", "동작"], skills.map(s => [
       esc(s.code || "-"), esc(s.name), '<div class="clamp-2" title="' + escAttr(s.description || "") + '">' + esc(s.description) + "</div>",
       esc(s.default_tool_pool_ids.map(id => toolCodeById[id] || ("#" + id)).join(", ") || "-"),
-      esc(s.augmentation_mode),
+      _poolLabel(SKILL_MODE_LABEL, s.augmentation_mode),
       esc(POOL_CATEGORY_LABEL[s.category] || s.category),
       // 사용자 보고(2026-11-11, 스크린샷 — "대화창 표시"가 "표시"인데도
       // 실제 대화창에는 안 보임) — `show_in_conversation`과 `category`는
@@ -162,7 +166,7 @@ async function renderPoolRegistry(content) {
     '<label style="display:block;margin-top:0.5rem">예시(선택)<br><textarea id="sp-examples" rows="2" style="width:100%;box-sizing:border-box;resize:vertical;margin-top:0.2rem"></textarea></label>' +
     '<label style="display:block;margin-top:0.5rem">제약사항(선택)<br><textarea id="sp-constraints" rows="2" style="width:100%;box-sizing:border-box;resize:vertical;margin-top:0.2rem"></textarea></label>' +
     '<label style="display:block;margin-top:0.5rem">모드<br>' +
-    '<select id="sp-mode" style="margin-top:0.2rem"><option value="tool">tool(자동 호출)</option><option value="always">always</option><option value="none">none</option></select>' +
+    '<select id="sp-mode" style="margin-top:0.2rem"><option value="tool">필요할 때 도구 사용 — 에이전트가 판단해 부름(tool)</option><option value="always">항상 도구 결과 넣기 — 일 시작 전에 미리 찾아 붙임(always)</option><option value="none">도구 없이 지침만(none)</option></select>' +
     '</label>' +
     '<label style="display:block;margin-top:0.5rem">분류<br>' +
     '<select id="sp-category" style="margin-top:0.2rem"><option value="general">일반업무(대화창에 기본 표시)</option><option value="sw_dev">개발업무(대화창에 기본 숨김)</option></select>' +
@@ -302,7 +306,7 @@ async function renderPoolRegistry(content) {
       const isCustom = t.kind === "custom_python";
       const formHtml =
         '<h4 style="margin-top:0">도구 #' + t.id + ' 수정</h4>' +
-        '<p><b>' + esc(t.name) + '</b> <span class="muted">(종류: ' + esc(t.kind) + ')</span> ' +
+        '<p><b>' + esc(t.name) + '</b> <span class="muted">(종류: ' + esc(TOOL_KIND_LABEL[t.kind] || t.kind) + ')</span> ' +
         '<span class="muted">— 이름·종류는 변경 불가(이름은 Skill 매칭·Agent 연결이 참조해 바꾸면 그 연결이 끊어집니다. 종류를 바꾸려면 삭제 후 새로 등록하세요).</span></p>' +
         '<label style="display:block;margin-top:0.4rem">설명<br>' +
         '<input id="tpe-description" value="' + escAttr(t.description) + '" style="width:100%;box-sizing:border-box;margin-top:0.2rem"></label>' +
@@ -383,7 +387,7 @@ async function renderPoolRegistry(content) {
       const formHtml =
         '<h4 style="margin-top:0">스킬 #' + s.id + ' 수정</h4>' +
         '<p><b>' + esc(s.name) + '</b> <span class="muted">— 이름은 변경 불가(Agent의 skill_tags와 정확히 일치해야 매칭되므로, 바꾸면 그 연결이 끊어집니다).</span></p>' +
-        '<p class="muted">모드: <b>' + esc(s.augmentation_mode) + '</b>(수정 불가 — 코드(' + esc(s.code || "-") + ')에 모드가 세그먼트로 박혀 있어, 모드를 바꾸려면 삭제 후 새로 등록해야 합니다).</p>' +
+        '<p class="muted">모드: <b>' + esc(SKILL_MODE_LABEL[s.augmentation_mode] || s.augmentation_mode) + '</b>(수정 불가 — 코드(' + esc(s.code || "-") + ')에 모드가 세그먼트로 박혀 있어, 모드를 바꾸려면 삭제 후 새로 등록해야 합니다).</p>' +
         '<label style="display:block;margin-top:0.4rem">지침(설명)<br>' +
         '<textarea id="spe-description" rows="3" style="width:100%;box-sizing:border-box;resize:vertical;margin-top:0.2rem">' + esc(s.description) + '</textarea></label>' +
         '<label style="display:block;margin-top:0.4rem">출력 형식(선택)<br>' +

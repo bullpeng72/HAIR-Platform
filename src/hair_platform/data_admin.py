@@ -557,6 +557,16 @@ def delete_agent(conn: sqlite3.Connection, actor_id: int, agent_id: int) -> None
 # `teams.protect_on_reset` 표시(팀 관리 화면에서 admin이 켜고 끔)를 본다.
 
 _FACTORY_RESET_WIPE_TABLES: tuple[str, ...] = (
+    # 2026-11-30 정리(hair reset-data --help 현행화 중 발견) — 사용자·실행이 지워져도 남던 표. 사용자별(인박스 숨김·메일 알림
+    # 설정), 실행별(도구 실행 요청·로컬 전용 표시·OpenTelemetry 내보내기 기록), Agent 시험 실행 기록. Agent 시험 문항
+    # (agent_test_cases)과 Agent·스킬 변경 기록(agent_changes·skill_changes)은 남는 Agent·스킬의 설정 이력이라 남긴다.
+    "inbox_dismissals",
+    "user_notify_prefs",
+    "tool_call_requests",
+    "local_only_marks",
+    "otel_exports",
+    "agent_test_results",
+    "agent_test_runs",
     # 2026-11-27~28 추가 표(2026-11-28 정리 — 초기화 목록에 빠져 있었다: 사람이 지워져도 부재·숙련도가, 실행이 지워져도
     # 배운 점·예시(결과물 발췌)·추천 기록이, 사용자가 지워져도 그 이름의 외부 입력 트리거·고객 메일 본문이 남았다).
     # 조직 설정(사람 1시간 비용 `process_value_settings`, 결재 에스컬레이션 날수 `resource_settings`)은 평가 기준·AI 사용

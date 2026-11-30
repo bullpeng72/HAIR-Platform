@@ -407,7 +407,7 @@ async function renderAgentPool(content) {
   content.innerHTML = '<section class="card"><h2>AI 에이전트 목록</h2>' +
     helpBox(
       '<ul class="muted help-list">' +
-      '<li>"생성방식" 열은 "AI 에이전트 만들기" 탭에서 어떤 옵션(stub/simple_llm/crewai)으로 태어났는지를 보여줍니다 — crewai로 만든 Agent만 그 시점에 스킬 매칭 도구를 갖고 태어납니다.</li>' +
+      '<li>"생성방식" 열은 에이전트를 어떻게 만들었는지(도구를 쓰는 에이전트 · 가볍게 한 번 답하기 · 등록만 · 직접 생성) 보여줍니다 — "도구를 쓰는 에이전트"만 만들 때부터 스킬에 맞는 도구를 갖습니다.</li>' +
     '<li>신규 Agent는 전부 pending_onboarding 상태로 생기고, <b>온보딩 승인</b>을 눌러야 active가 돼 "인력 검색"·매칭 후보로 노출됩니다.</li>' +
     '<li><b>오프보딩</b>(active→deprecated)은 이 화면에서 되돌릴 버튼이 없습니다 — 다시 쓰려면 관리자가 API/DB를 직접 손대야 합니다.</li>' +
     '<li><b>모델 설정</b>은 이 에이전트가 기본으로 쓸 LLM provider/model을 저장만 합니다(비용 없음).</li>' +
@@ -462,7 +462,7 @@ async function renderAgentPool(content) {
         danger += '<button class="small danger" data-delete-agent="' + a.id + '">완전히 삭제</button>';
       }
       if (canExecute && a.status === "active") {
-        actions += '<button class="small primary" data-execute="' + a.id + '">실행(일 시키기)</button>';
+        actions += '<button class="small" data-execute="' + a.id + '">실행(일 시키기)</button>';  // 줄마다 파란 주 버튼 39개 → 보통 버튼(2026-11-30, Phase E)
         // 사용자 요청(2026-11-20, 지식베이스 등록 체계 개편) — 여기 있던
         // "지식베이스로 보내기"(Agent의 `last_output`을 결재 없이 즉시
         // 색인)는 삭제했다. 그 값은 어느 경로든 "마지막 출력 하나"라

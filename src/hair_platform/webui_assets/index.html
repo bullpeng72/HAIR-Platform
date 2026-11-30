@@ -64,6 +64,7 @@ __HAIR_APP_CSS__</style>
 </div>
 
 <div id="app-view" style="display:none">
+  <a class="skip-link" href="#content" id="skip-link">본문으로 건너뛰기</a>
   <header>
     <h1>HAIR-Platform <span class="app-version" title="hair --version: hair __APP_VERSION__">v__APP_VERSION__</span></h1>
     <span class="spacer"></span>
@@ -73,9 +74,9 @@ __HAIR_APP_CSS__</style>
     <button id="whoami" class="header-tool whoami" title="내 계정 — 메일 알림·비밀번호·연동"></button>
     <button id="logout-btn">로그아웃</button>
   </header>
-  <nav id="tabs"></nav>
+  <nav id="tabs" aria-label="메뉴"></nav>
   <main>
-    <div id="global-msg"></div>
+    <div id="global-msg" role="status" aria-live="polite"></div>
     <div id="content"></div>
   </main>
 </div>

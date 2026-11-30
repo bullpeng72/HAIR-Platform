@@ -315,7 +315,7 @@ async function renderProcessMetrics(content) {
       (t.hourly_cost || "") + '" placeholder="예: 40"> <button class="small" id="pm-hourly-save">저장</button> <span class="muted" id="pm-hourly-msg">' +
       "기준 시간과 곱해 건당 가치·순절감을 계산합니다(AI 비용과 같은 USD).</span></p>" : "") +
     _pmTiles(t, true) +
-    '<div class="pm-legend muted"><span class="pm-seg pm-ai"></span> AI 작업 <span class="pm-seg pm-human"></span> 사람 작업 <span class="pm-seg pm-wait"></span> 사람 대기(결재) <span class="pm-seg pm-other"></span> 그 밖</div>' +
+    '<div class="pm-legend muted"><span aria-hidden="true" class="pm-seg pm-ai"></span> AI 작업 <span aria-hidden="true" class="pm-seg pm-human"></span> 사람 작업 <span aria-hidden="true" class="pm-seg pm-wait"></span> 사람 대기(결재) <span aria-hidden="true" class="pm-seg pm-other"></span> 그 밖</div>' +
     '<div class="pm-head"><h3 style="margin:0">파이프라인별</h3><div class="pm-period" role="group" aria-label="보이는 열">' +
       [["core", "핵심만"], ["all", "모든 열"]].map(([k, l]) => '<button class="small' + (k === _pmColsMode() ? " active" : "") + '" data-pm-cols="' + k +
         '" aria-pressed="' + (k === _pmColsMode()) + '">' + l + "</button>").join("") + "</div></div>" +
@@ -519,7 +519,7 @@ async function renderProcessMetricsDetail(content, templateId) {
     f.rework ? '<b>' + f.rework + "</b>건 (" + _pmPct(f.rework_rate) + ")" : "0",
     f.human_reviews ? f.human_reviews + "건" + (f.human_rejections ? " · 반려 " + f.human_rejections : "") + (f.escalated ? " · 넘어감 " + f.escalated : "") : "0",
     _pmDur(f.ai_mean_seconds), _pmDur(f.wait_mean_seconds),
-    f.time_share === null ? "—" : '<span class="pm-share"><span style="width:' + Math.round(f.time_share * 100) + '%"></span></span> ' + _pmPct(f.time_share),
+    f.time_share === null ? "—" : '<span class="pm-share" aria-hidden="true"><span style="width:' + Math.round(f.time_share * 100) + '%"></span></span> ' + _pmPct(f.time_share),
     (f.now_running ? "진행 " + f.now_running : "") + (f.now_running && f.now_waiting ? " · " : "") + (f.now_waiting ? '<b>대기 ' + f.now_waiting + "</b>" : "") || '<span class="muted">—</span>',
   ]);
   const statusName = { completed: "완료", failed: "실패", cancelled: "취소", running: "진행 중", paused_for_approval: "결재 대기" };
@@ -777,12 +777,12 @@ async function renderAiAdoption(content) {
       d.trend.map(w => '<div class="ad-trend-col"><span class="ad-trend-n">' + w.active_people + '</span><span class="ad-trend-bar" style="height:' +
         Math.round(w.active_people / peak * 100) + '%"></span><span class="ad-trend-w">' + esc(w.week_start.slice(5)) + "</span></div>").join("") + "</div>" +
     "<h3>부서별</h3>" +
-    '<div class="pm-legend muted"><span class="pm-seg pm-ai"></span> 파이프라인 <span class="pm-seg ad-agent"></span> Agent 직접 <span class="pm-seg pm-other"></span> AI 없이</div>' +
+    '<div class="pm-legend muted"><span aria-hidden="true" class="pm-seg pm-ai"></span> 파이프라인 <span aria-hidden="true" class="pm-seg ad-agent"></span> Agent 직접 <span aria-hidden="true" class="pm-seg pm-other"></span> AI 없이</div>' +
     '<div class="pm-wide">' + table(["부서", "사람", "활동한 사람", "업무 요청", "일하는 방식", "AI 대화", "완료 실행", "AI가 맡은 작업량", "AI 비용"],
       d.departments.map(r => [
         esc(r.department.split("/").join(" › ")) + (r.not_started ? ' <span class="gate-badge gate-warn">시작 안 함</span>' : ""),
         String(r.people),
-        r.people ? r.active_people + ' <span class="pm-share" title="채택률"><span style="width:' + Math.round((r.adoption_rate || 0) * 100) + '%"></span></span> ' + _pmPct(r.adoption_rate) : "—",
+        r.people ? r.active_people + ' <span class="pm-share" aria-hidden="true" title="채택률"><span style="width:' + Math.round((r.adoption_rate || 0) * 100) + '%"></span></span> ' + _pmPct(r.adoption_rate) : "—",
         String(r.requests), _adWayBar(r) + (r.ai_share !== null ? " " + _pmPct(r.ai_share) : ""), String(r.chats), String(r.runs_completed),
         r.baseline_hours ? r.baseline_hours.toFixed(1) + "시간" + (r.runs_without_baseline ? ' <span class="muted">(+기준 없음 ' + r.runs_without_baseline + "건)</span>" : "")
           : (r.runs_without_baseline ? '<span class="muted">기준 시간 없음 ' + r.runs_without_baseline + "건</span>" : "—"),

@@ -696,6 +696,11 @@
   .pm-human { background: var(--pm-human); }
   /* AI 활용 현황(2026-11-29) */
   .ad-agent { background: var(--ad-agent); }
+  /* 색만으로 구분하지 않도록 무늬(2026-11-30, 접근성 2차 — 색맹이어도 막대 칸과 범례를 무늬로 맞춰 볼 수 있다) */
+  .pm-human { background-image: repeating-linear-gradient(45deg, rgba(255,255,255,0.55) 0 2px, transparent 2px 5px); }
+  .pm-wait { background-image: radial-gradient(rgba(255,255,255,0.7) 1px, transparent 1.3px); background-size: 4px 4px; }
+  .ad-agent { background-image: repeating-linear-gradient(90deg, rgba(255,255,255,0.55) 0 2px, transparent 2px 5px); }
+  .pm-other { background-image: repeating-linear-gradient(-45deg, rgba(0,0,0,0.18) 0 1px, transparent 1px 4px); }
   /* 비교 실행(2026-11-29) */
   .pm-exp-box { border: 1px solid var(--color-border); border-radius: 8px; padding: 0.6rem 0.8rem; margin: 0.4rem 0 0.8rem; }
   .pm-exp-text { white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -832,6 +837,21 @@
 .inbox-section[data-section="act"] .inbox-section-title { border-bottom-color: var(--status-warn-fg); }
 .inbox-item { position: relative; }
 .inbox-dismiss { margin: -0.3rem 0 0.6rem; }
+/* 메뉴 찾기의 "최근" 표시(2026-11-30, Phase H) */
+.menu-search-kind.recent { background: #e8f0fe; color: #1a3f8f; }
+.dev-example summary { cursor: pointer; font-size: 0.85rem; color: var(--color-muted, #667); }
+/* 한 화면 안의 구역 탭(2026-11-30, Phase F) */
+.section-off { display: none !important; }
+.section-tabs { margin: 0.4rem 0 0.8rem; }
+/* 고른 필터·모드(2026-11-30, 사용성 Phase E) — 주 버튼(파랑 채움)과 다르게: 연한 바탕 + 파란 테두리 + 굵게 */
+button[aria-pressed="true"] { background: #e8f0fe; border-color: var(--color-primary); color: #1a3f8f; font-weight: 600; box-shadow: inset 0 -2px 0 var(--color-primary); }
+/* 본문으로 건너뛰기 — Tab을 누를 때만 보인다(2026-11-30) */
+.skip-link { position: absolute; left: 0.5rem; top: -3rem; z-index: 1000; background: #fff; color: #1a56db; padding: 0.4rem 0.8rem; border: 2px solid #1a56db; border-radius: 4px; }
+.skip-link:focus { top: 0.5rem; }
+#content h2[tabindex="-1"]:focus { outline: none; }
+#content h2[tabindex="-1"]:focus-visible { outline: 2px solid #1a56db; outline-offset: 2px; }
+/* 보드 칸 제목 — h4와 같은 크기(2026-11-30) */
+.board-col-title { font-size: 1rem; margin: 0.3rem 0 0.5rem; }
 /* 홈 제목 상자(2026-11-30) */
 .home-title h2 { margin: 0; }
 .home-title p { margin: 0.2rem 0 0; }

@@ -647,8 +647,8 @@ function renderContent(raw, contentType, editTarget, rawForStorage) {
   const showVisualToggle = !!(editTarget && contentType === "html" && !_hasScriptOrHandler);
   const modeToggleHtml = showVisualToggle
     ? '<div class="artifact-edit-mode-toggle" style="display:flex;gap:0.3rem;margin-bottom:0.4rem">' +
-      '<button type="button" class="small primary" data-edit-mode-btn="' + artifactId + '" data-mode="source">소스 편집</button>' +
-      '<button type="button" class="small" data-edit-mode-btn="' + artifactId + '" data-mode="visual">비주얼 편집</button>' +
+      '<button type="button" class="small" aria-pressed="true" data-edit-mode-btn="' + artifactId + '" data-mode="source">소스 편집</button>' +
+      '<button type="button" class="small" aria-pressed="false" data-edit-mode-btn="' + artifactId + '" data-mode="visual">비주얼 편집</button>' +
       '</div>'
     : "";
   const visualEditHtml = showVisualToggle
@@ -712,6 +712,124 @@ let _skillContextPolicies = {};
 const _HISTORY_MODE_LABEL = { full: "전체", recent: "최근만", none: "사용 안 함" };
 const _CONTEXT_CYCLE = ["", "full", "recent", "none"];
 
+// 한 화면 안의 구역 탭(2026-11-30, 사용성 Phase F) — 연동 설정은 양식 8개·입력칸 60개가 한 줄로 이어져 있었다.
+// 화면을 다 그린 뒤 `root`의 바로 아래 요소를 h3 제목(또는 data-section-group)으로 묶어, 한 번에 한 묶음만 보인다.
+// 제목 앞의 요소(화면 제목·도움말)는 늘 보인다. 고른 탭은 화면을 다시 그려도(저장 뒤) 그대로. 묶음이 하나뿐이면 탭을 만들지 않는다.
+// groups: [{ key, label, heads: ["h3 제목 앞부분", ...] }]
+const _sectionTabState = {};
+function sectionTabs(root, key, groups) {
+  if (!root) return;
+  const kids = Array.from(root.children);
+  const assigned = new Map();
+  let current = null;
+  kids.forEach(el => {
+    let g;
+    if (el.dataset && el.dataset.sectionGroup) g = el.dataset.sectionGroup;
+    else if (el.tagName === "H3") {
+      const t = el.textContent.trim();
+      const hit = groups.find(x => x.heads.some(h => t.startsWith(h)));
+      g = hit ? hit.key : current;
+    }
+    if (g !== undefined) current = g;
+    if (current) assigned.set(el, current);
+  });
+  const used = new Set(assigned.values());
+  const present = groups.filter(x => used.has(x.key));
+  if (present.length < 2) return;
+  let sel = _sectionTabState[key];
+  if (!present.some(x => x.key === sel)) sel = present[0].key;
+  const bar = document.createElement("div");
+  bar.className = "sub-tabs section-tabs";
+  bar.setAttribute("role", "tablist");
+  bar.setAttribute("aria-label", "이 화면의 구역");
+  bar.innerHTML = present.map(x => '<button type="button" class="small" role="tab" data-section-tab="' + x.key + '">' + esc(x.label) + "</button>").join("");
+  root.insertBefore(bar, kids.find(el => assigned.has(el)));
+  const buttons = Array.from(bar.querySelectorAll("[data-section-tab]"));
+  const show = id => {
+    _sectionTabState[key] = id;
+    assigned.forEach((g, el) => el.classList.toggle("section-off", g !== id));
+    buttons.forEach(b => {
+      const on = b.dataset.sectionTab === id;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-selected", String(on));
+      b.tabIndex = on ? 0 : -1;
+    });
+  };
+  buttons.forEach(b => { b.onclick = () => show(b.dataset.sectionTab); });
+  bar.addEventListener("keydown", e => {  // 탭 목록 안에서는 ←/→로 옮긴다(WAI-ARIA 탭 패턴)
+    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+    const i = buttons.indexOf(document.activeElement);
+    if (i < 0) return;
+    const next = buttons[(i + (e.key === "ArrowRight" ? 1 : buttons.length - 1)) % buttons.length];
+    next.focus();
+    show(next.dataset.sectionTab);
+    e.preventDefault();
+  });
+  show(sel);
+}
+
+// 저장하지 않은 입력 지키기(2026-11-30, 사용성 Phase G) — 예전엔 긴 양식(파이프라인 단계 추가·연동 설정·업무 요청)에 적다가
+// 메뉴를 누르거나 탭을 닫으면 경고 없이 사라졌다(모델 목록만 "저장하지 않은 변경" 표시). 사람이 직접 고친 칸(isTrusted 입력)만
+// 표시해 두고 — 화면 코드가 채운 값은 세지 않는다 — 양식을 제출하면 지운다. 화면을 다시 그리면(저장 뒤 refresh) 칸이 새로 생겨 자연히 사라진다.
+// 대상: 양식(form) 안의 칸과 긴 글(textarea). 필터·검색처럼 바로 반영되는 칸(양식 밖)이나 data-no-dirty 안은 세지 않는다.
+function _markEdited(e) {
+  const el = e.target;
+  if (!e.isTrusted || !el || !el.matches || !el.matches("input, textarea, select")) return;
+  if (el.type === "search" || el.type === "file" || el.closest("[data-no-dirty]")) return;
+  if (!el.closest("form") && el.tagName !== "TEXTAREA") return;
+  if (!el.closest("#content")) return;
+  el.dataset.userEdited = "1";
+}
+document.addEventListener("input", _markEdited, true);
+document.addEventListener("change", _markEdited, true);
+document.addEventListener("submit", e => {
+  if (e.target && e.target.querySelectorAll) e.target.querySelectorAll("[data-user-edited]").forEach(f => { delete f.dataset.userEdited; });
+}, true);
+// 양식 밖의 긴 글(홈의 "AI에게 일 맡기기", 대화 → 업무 요청, 파이프라인 초안 설명 등)은 같은 상자의 버튼으로 "쓴다" —
+// 그 버튼을 누르면 적은 글을 쓴 것으로 보고 표시를 지운다(누른 뒤 앱이 다른 화면으로 옮겨도 묻지 않게). 양식 안 버튼(칸 추가 등)은
+// 제출이 아니므로 그대로 둔다. 메뉴처럼 상자 밖으로 나가는 버튼은 해당 없음.
+document.addEventListener("click", e => {
+  if (!e.isTrusted) return;
+  const btn = e.target.closest && e.target.closest("button");
+  if (!btn || btn.closest("form") || !btn.closest("#content")) return;
+  const box = btn.closest(".card, section, details, .wizard-box, [data-dirty-scope]");
+  if (box) box.querySelectorAll("[data-user-edited]").forEach(f => { if (!f.closest("form")) delete f.dataset.userEdited; });
+}, true);
+function _fieldChanged(el) {
+  if (el.type === "checkbox" || el.type === "radio") return el.checked !== el.defaultChecked;
+  if (el.tagName === "SELECT") return Array.from(el.options).some(o => o.selected !== o.defaultSelected);
+  return el.value !== el.defaultValue;
+}
+function unsavedFields() {
+  const content = document.getElementById("content");
+  if (!content) return [];
+  return Array.from(content.querySelectorAll("[data-user-edited]")).filter(_fieldChanged);
+}
+// 화면을 떠나도 되는지 — 고친 칸이 있으면 한 번 묻는다. true면 떠나도 된다.
+async function confirmLeaveUnsaved() {
+  const dirty = unsavedFields();
+  if (!dirty.length) return true;
+  const ok = await confirmModal("저장하지 않은 내용이 있습니다(" + dirty.length + "칸) — 이 화면을 떠나면 적은 내용이 사라집니다. 떠날까요?",
+    { danger: true, okText: "떠나기", cancelText: "남아서 저장하기" });
+  if (!ok) {
+    const first = dirty.find(el => el.offsetParent !== null) || dirty[0];
+    if (first) { first.scrollIntoView({ block: "center" }); first.focus({ preventScroll: true }); }
+  }
+  return ok;
+}
+// 탭을 닫거나 새로고침할 때 — 브라우저 기본 경고(문구는 브라우저가 정한다)
+window.addEventListener("beforeunload", e => {
+  if (unsavedFields().length) { e.preventDefault(); e.returnValue = ""; }
+});
+
+// 고른 상태 표시(2026-11-30, 사용성 Phase E) — 예전엔 고른 필터·모드에 파란 주 버튼(.primary)을 칠해 "지금 누를 것"과
+// "지금 골라 둔 것"이 같아 보였다(지식 베이스 "승인 대기 0"이 주 버튼으로). 고른 것은 aria-pressed + 연한 강조로.
+function setSelected(btn, on) {
+  if (!btn) return;
+  btn.setAttribute("aria-pressed", String(!!on));
+  btn.classList.remove("primary");
+}
+
 function _renderContextChip() {
   const btn = document.getElementById("conv-context-btn");
   const hidden = document.getElementById("conv-context-select");
@@ -722,7 +840,7 @@ function _renderContextChip() {
   btn.textContent = hidden.value
     ? "이전 대화: " + _HISTORY_MODE_LABEL[hidden.value]
     : "이전 대화: 기본(" + _HISTORY_MODE_LABEL[defaultMode] + ")";
-  btn.classList.toggle("primary", !!hidden.value);
+  setSelected(btn, !!hidden.value);
 }
 
 document.addEventListener("click", (ev) => {
@@ -785,7 +903,7 @@ function _switchArtifactEditMode(id, mode) {
   const toggleWrap = editBox.querySelector(".artifact-edit-mode-toggle");
   if (toggleWrap) {
     toggleWrap.querySelectorAll("[data-edit-mode-btn]").forEach(btn => {
-      btn.classList.toggle("primary", btn.dataset.mode === mode);
+      setSelected(btn, btn.dataset.mode === mode);
     });
   }
 }
@@ -925,7 +1043,7 @@ document.addEventListener("click", async (ev) => {
     const toggleWrap = editBox.querySelector(".artifact-edit-mode-toggle");
     if (toggleWrap) {
       toggleWrap.querySelectorAll("[data-edit-mode-btn]").forEach(btn => {
-        btn.classList.toggle("primary", btn.dataset.mode === "source");
+        setSelected(btn, btn.dataset.mode === "source");
       });
     }
     preview.style.display = "none";
@@ -1600,10 +1718,23 @@ function _a11yLabelIconButtons(root) {
     if (!/[A-Za-z0-9가-힣]/.test(b.textContent || "")) b.setAttribute("aria-label", b.getAttribute("title"));
   });
 }
+// 이름 없는 입력칸(2026-11-30, 접근성 2차 — 화면 점검에서 151개) — 라벨이 없으면 화면 읽기 프로그램이 "편집, 빈칸"으로만 읽는다.
+// 화면 코드에 라벨이 있으면 그대로 두고, 없을 때만: 입력칸은 안내 글(placeholder), 고르기 칸은 "고르세요" 첫 항목(값이 빈 것)을 이름으로.
+function _a11yNameFields(root) {
+  if (!root.querySelectorAll) return;
+  root.querySelectorAll("input:not([type=hidden]):not([aria-label]), textarea:not([aria-label]), select:not([aria-label])").forEach(el => {
+    if (el.getAttribute("aria-labelledby") || el.getAttribute("title") || el.closest("label")) return;
+    if (el.id && document.querySelector('label[for="' + CSS.escape(el.id) + '"]')) return;
+    let label = el.getAttribute("placeholder") || "";
+    if (!label && el.tagName === "SELECT" && el.options.length && el.options[0].value === "") label = el.options[0].textContent.trim();
+    if (label) el.setAttribute("aria-label", label);
+  });
+}
 new MutationObserver(muts => {
   for (const m of muts) for (const n of m.addedNodes) {
     if (n.nodeType !== 1) continue;
     _a11yLabelIconButtons(n);
+    _a11yNameFields(n);
     if (n.classList && n.classList.contains("confirm-modal-overlay") && !n.contains(document.activeElement)) {
       setTimeout(() => {  // 창이 스스로 초점을 정하지 않았으면 첫 칸으로
         if (n.isConnected && !n.contains(document.activeElement)) {
@@ -1672,6 +1803,8 @@ function showMsg(elId, text, kind) {
     _globalMsgTimer = null;
   }
   if (!text) { el.innerHTML = ""; return; }
+  // 화면 읽기 프로그램이 결과를 읽어 준다(2026-11-30, 접근성 3차 — WCAG 4.1.3) — 오류는 바로(alert), 나머지는 하던 말 뒤에(status)
+  el.setAttribute("role", kind === "error" ? "alert" : "status");
   el.innerHTML = '<div class="msg ' + (kind || "ok") + '">' + esc(text) + "</div>";
   // 에이전트 설정 창이 열려 있으면 창 안에도 보여준다(페이지 상단 메시지는 창에 가려진다).
   const asMsg = elId === "global-msg" && document.getElementById("agent-settings-msg");
@@ -1777,7 +1910,7 @@ function openMyPasswordDialog() {
   overlay.querySelector("#mp-current").focus();
 }
 
-function confirmModal(message, { danger = false } = {}) {
+function confirmModal(message, { danger = false, okText = "확인", cancelText = "취소" } = {}) {
   return new Promise((resolve) => {
     const overlay = document.createElement("div");
     overlay.className = "confirm-modal-overlay";
@@ -1785,8 +1918,8 @@ function confirmModal(message, { danger = false } = {}) {
       '<div class="confirm-modal-box">' +
       '<p class="confirm-modal-text">' + esc(message) + '</p>' +
       '<div class="confirm-modal-actions">' +
-      '<button type="button" class="small" data-confirm-cancel>취소</button>' +
-      '<button type="button" class="small' + (danger ? " danger" : " primary") + '" data-confirm-ok>확인</button>' +
+      '<button type="button" class="small" data-confirm-cancel>' + esc(cancelText) + '</button>' +
+      '<button type="button" class="small' + (danger ? " danger" : " primary") + '" data-confirm-ok>' + esc(okText) + '</button>' +
       '</div></div>';
     document.body.appendChild(overlay);
     const settle = (result) => { overlay.remove(); resolve(result); };

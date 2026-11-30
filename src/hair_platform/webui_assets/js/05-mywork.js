@@ -6,7 +6,7 @@ async function renderMyWork(content) {
     '<section class="card"><h2>내 업무</h2>' +
     helpBox(
       '<ul class="muted help-list">' +
-      '<li>확정된 배정 중 내가 직접 할 일(사람 배정 당사자)이거나 내가 AI에게 맡긴 일(Agent 배정 요청자)이거나, 내가 속한 팀이 배정된 일(팀 리더/팀원)만 보입니다.</li>' +
+      '<li>확정된 배정 중 내가 직접 할 일(사람 배정 당사자)이거나 내가 AI에게 맡긴 일(AI 에이전트 배정을 요청한 사람)이거나, 내가 속한 팀이 배정된 일(팀 리더/팀원)만 보입니다.</li>' +
       '<li>"열기"를 누르면 그 업무의 협업 워크스페이스(결과물 타임라인)가 아래에 펼쳐집니다.</li>' +
       '</ul>'
     ) +
@@ -112,9 +112,11 @@ async function _renderGalleryFiltered(content, filters) {
     '<div class="inline" style="margin-bottom:12px;flex-wrap:wrap">' +
     '유형: <select id="gallery-type-filter">' + typeOptions + '</select>' +
     '상태: <select id="gallery-status-filter">' + statusOptions + '</select>' +
-    '정렬: <select id="gallery-sort-select">' + sortOptions + '</select>' +
+    '정렬: <select id="gallery-sort-select" aria-label="정렬">' + sortOptions + '</select>' +
     '</div>' +
-    (rows.length === 0 ? '<p class="muted">결과물이 없습니다.</p>' :
+    (rows.length === 0 ? '<p class="muted empty-next">' + ((filters.content_type || filters.status)
+      ? "이 조건에 맞는 결과물이 없습니다 — 유형·상태를 \"전체\"로 바꿔 보세요."
+      : "아직 결과물이 없습니다 — 맡긴 일이 끝나 결과물이 나오면 여기에 모입니다. " + _homeWizardLink()) + "</p>" :
     '<div class="gallery-grid">' + rows.map(r => {
       const canDelete = canSeeAll || (r.author_type === "human" && r.author_id === ME.id && r.status === "draft");
       return '<div class="card gallery-card" data-gallery-id="' + r.id + '">' +
@@ -234,7 +236,7 @@ async function _renderBoardScope(content, scope, canSeeAll) {
       '</div>'
     ).join("");
     return '<div class="card" style="flex:1;min-width:200px">' +
-      '<h4>' + esc(col.label) + ' (' + colTasks.length + ')</h4>' +
+      '<h3 class="board-col-title">' + esc(col.label) + ' (' + colTasks.length + ')</h3>' +  // h2 다음 h3(2026-11-30, 제목 단계 건너뜀 고침)
       (cards || '<p class="muted">없음</p>') +
       '</div>';
   }).join("");
@@ -258,6 +260,9 @@ async function _renderBoardScope(content, scope, canSeeAll) {
       '<li>카드의 "열기"로 워크스페이스를 펼쳐 상태/우선순위를 바꾸면 이 보드에도 반영됩니다(새로고침 필요).</li>' +
       '</ul>'
     ) +
+    // 보드가 통째로 비면 칸마다 "없음"만 보였다(2026-11-30, Phase G) — 왜 비었는지와 다음 할 일을 한 줄로
+    (tasks.length ? "" : '<p class="muted empty-next">' + (scope === "all" ? "조직에 확정된 할 일이 아직 없습니다." : "내가 참가한 할 일이 아직 없습니다.") +
+      " 업무 요청에서 할 일을 만들거나 배정받으면 상태별 칸(" + STATUS_COLUMNS.map(c => c.label).join(" → ") + ")에 놓입니다. " + _homeWizardLink() + "</p>") +
     '<div class="inline" style="align-items:flex-start;flex-wrap:wrap">' + columnsHtml + '</div>' +
     '<div id="board-detail"></div>' +
     '</section>';
@@ -708,7 +713,7 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
     : '<p class="muted">아직 승인된 최종 결과물이 없습니다 — 아래는 진행 중인 이력입니다.</p>';
 
   const modelFields = isSupervisor
-    ? '<select id="ws-provider"><option value="">provider 자동 판별</option>' +
+    ? '<select id="ws-provider"><option value="">모델 회사 자동</option>' +
       '<option value="anthropic">Anthropic</option><option value="openai">OpenAI</option>' +
       '<option value="ollama">Ollama(로컬)</option></select>' +
       modelSelectHtml("ws-model")
@@ -771,7 +776,7 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
       '</select>'
     : '';
   const teamCrewModelFields = isSupervisor
-    ? '<select id="ws-team-crew-provider"><option value="">provider 자동 판별</option>' +
+    ? '<select id="ws-team-crew-provider"><option value="">모델 회사 자동</option>' +
       '<option value="anthropic">Anthropic</option><option value="openai">OpenAI</option>' +
       '<option value="ollama">Ollama(로컬)</option></select>' +
       modelSelectHtml("ws-team-crew-model")
@@ -1230,7 +1235,7 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
     (isSupervisor
       ? '<section class="card"><h4>여러 Agent를 즉석으로 묶어 실행</h4>' +
         '<p class="muted">팀을 미리 등록하지 않아도 Agent를 그 자리에서 골라 바로 실행할 수 있습니다 — 결과는 이 업무의 결과물로 그대로 쌓입니다.</p>' +
-        '<button class="small" id="ws-open-crew-builder-btn">Crew 빌더에서 구성하기</button>' +
+        '<button class="small" id="ws-open-crew-builder-btn">Crew 즉석 실행에서 구성하기</button>' +
         '</section>'
       : '') +
     (confirmedTeams.length

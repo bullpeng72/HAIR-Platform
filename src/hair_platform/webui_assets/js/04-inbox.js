@@ -342,7 +342,7 @@ async function openMyNotifyDialog() {
 const RUN_FB_LABEL = { as_is: "👍 그대로 씀", edited: "✏️ 고쳐 씀", unused: "👎 못 씀" };
 function runFeedbackHtml(runId, mine) {
   return '<div class="run-fb" data-run-fb-box="' + runId + '"><span class="muted">이 결과 쓸 만했나요?</span> ' +
-    Object.entries(RUN_FB_LABEL).map(([v, l]) => '<button type="button" class="small' + (mine === v ? " primary" : "") + '" data-run-fb="' + runId +
+    Object.entries(RUN_FB_LABEL).map(([v, l]) => '<button type="button" class="small" data-run-fb="' + runId +
       '" data-verdict="' + v + '" aria-pressed="' + (mine === v) + '">' + l + "</button>").join("") + "</div>";
 }
 document.addEventListener("click", async e => {

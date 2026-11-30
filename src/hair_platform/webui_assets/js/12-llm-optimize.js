@@ -1,5 +1,7 @@
 /* ---------- 모델 추천·최적화(일괄) ---------- */
 
+// 변경이 필요한 Agent만 먼저(2026-11-30, 사용성 Phase F — 39개 Agent 표 전체가 늘 펼쳐져 화면 글자 11,000자·입력칸 40개였다)
+let _optShowAll = false;
 async function renderAgentOptimization(content) {
   content.innerHTML = '<section class="card"><h2>모델 추천·최적화 추천</h2><p class="muted">불러오는 중…</p></section>';
   let recs, platformLlm;
@@ -45,7 +47,7 @@ async function renderAgentOptimization(content) {
       '</form>'
     : '<p class="msg error">등록·활성화된 모델이 없습니다 — "모델 목록" 탭에서 먼저 모델을 등록하세요.</p>';
   const platformLlmHtml =
-    '<section class="card"><h2>플랫폼 공통 기본 LLM</h2>' +
+    '<section class="card" data-section-group="platform"><h2>플랫폼 공통 기본 LLM</h2>' +
     helpBox(
       '<ul class="muted help-list">' +
       '<li>Agent별 설정이 없는 공통 동작(모델 추천·최적화 추천 보정, 대화창 "기본 AI"/요약 등)이 쓰는 기본값입니다 — 설정하면 환경변수보다 먼저 적용됩니다. 각 Agent 자체의 모델 설정과는 별개입니다.</li>' +
@@ -60,7 +62,7 @@ async function renderAgentOptimization(content) {
   // 보조 작업 모델(2026-11-24, P0-2 응답 속도) — 언어 교정·수치 문장 교정만 따로 보낼 작은 모델.
   const auxConfigured = auxLlm.provider && auxLlm.model;
   const auxLlmHtml =
-    '<section class="card"><h2>보조 작업 모델</h2>' +
+    '<section class="card" data-section-group="platform"><h2>보조 작업 모델</h2>' +
     helpBox(
       '<ul class="muted help-list">' +
       '<li>결과물의 한자·외국 문자 교정과 근거 없는 수치 문장 교정처럼 <b>짧고 기계적인 보조 호출</b>만 이 모델로 보냅니다. 결과물 작성 자체는 각 Agent의 모델을 그대로 씁니다.</li>' +
@@ -71,7 +73,7 @@ async function renderAgentOptimization(content) {
     ) +
     '<p>' + (auxConfigured
       ? '<b>설정됨</b> — ' + esc(auxLlm.provider) + ' / <b>' + esc(auxLlm.model) + '</b>' +
-        (auxLlm.in_use ? '' : ' <span class="msg error">레지스트리에서 비활성화돼 지금은 쓰이지 않습니다</span>')
+        (auxLlm.in_use ? '' : ' <span class="msg error">모델 목록에서 비활성화돼 지금은 쓰이지 않습니다</span>')
       : '<span class="muted">설정 안 함 — 보조 호출도 본 작업 모델을 씁니다</span>') + '</p>' +
     (activeModels.length
       ? '<form class="inline" id="aux-llm-config-form">' +
@@ -90,7 +92,7 @@ async function renderAgentOptimization(content) {
   // 백업 모델(2026-11-29, AI Agent 관점 Phase C) — 접속 실패·서버 오류 때 한 번 다시 부를 모델.
   const fbConfigured = fbLlm.provider && fbLlm.model;
   const fbLlmHtml =
-    '<section class="card"><h2>백업 모델</h2>' +
+    '<section class="card" data-section-group="platform"><h2>백업 모델</h2>' +
     helpBox(
       '<ul class="muted help-list">' +
       '<li>모델 호출이 <b>접속 실패·시간 초과·서버 오류·과부하·요청 한도</b>로 실패하면 이 모델로 <b>한 번</b> 다시 부릅니다. 결과물 품질이 낮아 생기는 재시도에는 쓰지 않습니다.</li>' +
@@ -101,7 +103,7 @@ async function renderAgentOptimization(content) {
     ) +
     '<p>' + (fbConfigured
       ? '<b>설정됨</b> — ' + esc(fbLlm.provider) + ' / <b>' + esc(fbLlm.model) + '</b>' +
-        (fbLlm.in_use ? '' : ' <span class="msg error">레지스트리에서 비활성화돼 지금은 쓰이지 않습니다</span>')
+        (fbLlm.in_use ? '' : ' <span class="msg error">모델 목록에서 비활성화돼 지금은 쓰이지 않습니다</span>')
       : '<span class="muted">설정 안 함 — 모델 호출이 실패하면 그대로 실패로 알립니다</span>') + '</p>' +
     (activeModels.length
       ? '<form class="inline" id="fb-llm-config-form">' +
@@ -118,7 +120,8 @@ async function renderAgentOptimization(content) {
     "</section>";
 
   const changedCount = recs.filter(r => r.changed).length;
-  content.innerHTML = platformLlmHtml + auxLlmHtml + fbLlmHtml + '<section class="card"><h2>모델 추천·최적화 추천</h2>' +
+  const shown = (_optShowAll || !changedCount) ? recs : recs.filter(r => r.changed);
+  content.innerHTML = platformLlmHtml + auxLlmHtml + fbLlmHtml + '<section class="card" data-section-group="agents"><h2>모델 추천·최적화 추천</h2>' +
     helpBox(
       '<ul class="muted help-list">' +
       '<li>모델 순위: ① 이 Agent에 <b>쓸 수 없는 모델은 제외</b>(✗ — Agent가 도구를 쓰는데 성능 테스트에서 도구 호출을 못 한 모델) → ② 관리자가 "모델 목록"에서 그 tier에 매핑한 모델(★) → ③ 성능 테스트 점검에서 문제가 적은 모델(⚠ 수치 변형·한국어 혼입·추론 끔 무시) → ④ 성능 테스트가 그 tier를 추천한 모델 → ⑤ 모델 이름 추정. 성능 테스트(전체 점검)를 하지 않은 모델은 능력을 판단하지 않습니다.</li>' +
@@ -131,13 +134,18 @@ async function renderAgentOptimization(content) {
     // 재적용할 방법이 없었다. 체크박스·모델 선택은 이제 전체 Agent에
     // 항상 뜬다 — "변경 필요"는 그냥 참고 표시일 뿐, 체크 자체를
     // 막지 않는다.
-    '<li>"변경 필요"가 아니어도(이미 추천과 같거나 한 번 적용한 Agent) 체크하고 "추천 Provider/Model"의 셀렉트에서 다른 등록 모델을 골라 다시 적용할 수 있습니다.</li>' +
+    '<li>표는 처음엔 <b>추천과 다른 Agent만</b> 보입니다. 이미 추천과 같거나 한 번 적용한 Agent도 <b>모든 Agent 보기</b>를 누르면 나오고, 체크한 뒤 "추천 모델" 칸에서 다른 등록 모델을 골라 다시 적용할 수 있습니다.</li>' +
+    '<li>플랫폼 공통 기본·보조 작업·백업 모델은 화면 위 <b>공통 모델 설정</b> 탭에 있습니다.</li>' +
     "</ul>"
     ) +
     '<button id="select-changed-optimize" class="small">변경 필요만 선택</button> ' +
     '<button id="apply-selected-optimize" class="small primary">선택 적용</button> ' +
-    '<span class="muted">변경 필요 ' + changedCount + "/" + recs.length + "건</span>" +
-    table(["적용", "역할", "분류", "현재 Provider/Model", "추천 Provider/Model", "tuning 변경 필드", "근거"], recs.map(r => {
+    '<span class="muted">변경 필요 ' + changedCount + "/" + recs.length + "건</span> " +
+    (changedCount && changedCount < recs.length
+      ? '<button id="optimize-show-all" class="small" aria-pressed="' + _optShowAll + '">' + (_optShowAll ? "변경 필요만 보기" : "모든 Agent 보기(" + recs.length + ")") + "</button>"
+      : "") +
+    (!changedCount ? '<p class="muted">모든 Agent가 이미 추천 모델을 쓰고 있습니다 — 다른 모델로 바꾸려면 아래에서 골라 적용하세요.</p>' : "") +
+    table(["적용", "역할", "분류", "현재 모델(회사 / 모델)", "추천 모델", "바뀌는 세부 설정", "근거"], shown.map(r => {
       // 사용자 요청(2026-10-26, "모델 추천의 경우 모델 목록에
       // 등록된 모델을 선택할 수 있도록 해줘") — 일괄 적용 화면에서도
       // 1위 추천 고정이 아니라, 레지스트리 활성 모델 후보 중 다른 걸
@@ -145,13 +153,13 @@ async function renderAgentOptimization(content) {
       // 무관하게 항상 — 바로 위 help-list 항목 참고).
       const candidates = r.recommended.candidates || [];
       const modelCell = candidates.length
-        ? '<select class="optimize-model-pick" data-agent-id="' + r.agent_id +
+        ? '<select class="optimize-model-pick" aria-label="' + escAttr(r.role_name + " — 추천 모델") + '" data-agent-id="' + r.agent_id +
           '" data-candidates="' + escAttr(JSON.stringify(candidates)) + '">' +
           candidates.map((c, i) => _optimizeCandidateOption(c, i, c.provider === r.recommended.provider && c.model === r.recommended.model)).join("") +
           '</select>'
         : esc(r.recommended.provider || "(기본값)") + " / " + esc(r.recommended.model || "(기본값)");
       return [
-        '<input type="checkbox" class="optimize-apply-check" data-agent-id="' + r.agent_id +
+        '<input type="checkbox" class="optimize-apply-check" aria-label="' + escAttr(r.role_name + " — 추천 적용") + '" data-agent-id="' + r.agent_id +
           '" data-changed="' + (r.changed ? "1" : "0") + '" data-payload="' + escAttr(JSON.stringify({
             provider: r.recommended.provider,
             model: r.recommended.model,
@@ -207,6 +215,14 @@ async function renderAgentOptimization(content) {
       refresh();
     } catch (e) { showMsg("global-msg", e.message, "error"); }
   });
+
+  const showAll = document.getElementById("optimize-show-all");
+  if (showAll) showAll.onclick = () => { _optShowAll = !_optShowAll; refresh(); };
+  // 구역 탭 — 에이전트별 추천 / 공통 모델 설정(플랫폼 기본·보조·백업)
+  sectionTabs(content, "agentoptimize", [
+    { key: "agents", label: "Agent별 추천", heads: [] },
+    { key: "platform", label: "공통 모델 설정(기본·보조·백업)", heads: [] },
+  ]);
 
   document.getElementById("select-changed-optimize").onclick = () => {
     Array.from(content.querySelectorAll(".optimize-apply-check")).forEach(chk => {
