@@ -182,6 +182,11 @@ function pipelineAddStageFormHtml(templateId, activeAgents) {
     '<label>맡을 사람 <select class="stage-human-user"><option value="">(지정 안 함)</option></select></label>' +
     '<label>또는 역할 <input class="stage-human-role" placeholder="사람 인력의 역할 — 예: 영업 담당" style="width:12rem"></label>' +
     '<label>기한 <input type="number" class="stage-human-due" min="1" max="720" placeholder="시간" style="width:5rem"> 시간</label>' +
+    // 입력 칸 — 만들 때부터(2026-11-30, 예전엔 만든 뒤 "맡을 사람·기한 바꾸기"에서만)
+    '<fieldset class="hs-form-editor" style="flex-basis:100%"><legend>입력 칸(선택 — 사람이 끝낼 때 적을 값)</legend>' +
+    '<div data-hs-form-rows></div><button type="button" class="small" data-hs-form-add>+ 칸 추가</button> ' +
+    '<button type="button" class="small" data-hs-form-text-toggle>글로 편집</button> <span class="muted" data-hs-form-err role="alert"></span>' +
+    '<textarea data-hs-form-spec rows="3" hidden aria-label="입력 칸 — 한 줄에 하나: 라벨 | 종류 | 필수 | 선택지" style="width:100%;box-sizing:border-box"></textarea></fieldset>' +
     '<p class="muted" style="margin:0;flex-basis:100%">사람이 할 일은 아래 지시문에 적으세요. 실행이 이 단계에 오면 맡은 사람의 인박스에 앞 단계 결과와 함께 뜨고, ' +
     "결과를 적어 완료하면 다음 단계가 그 결과를 받아 이어 갑니다. 역할로 정하면 그 역할의 로그인 계정이 있는 사람 중 맡은 일이 적은 사람에게 갑니다.</p></div>" +
     '<textarea class="stage-instructions" placeholder="이 단계 공통 지시문(선택 — 예: &quot;설계 산출물을 검증하세요&quot;)" style="width:100%;margin-top:0.3rem;min-height:2.2rem"></textarea>' +
@@ -337,6 +342,7 @@ async function renderPipelines(content) {
       }
     };
     modeSel.addEventListener("change", toggleHuman);
+    _hsBindFormEditor(form);  // 입력 칸 편집기(2026-11-30)
     form.querySelector(".stage-add-agent-row").onclick = () => {
       form.querySelector(".stage-agent-rows").insertAdjacentHTML("beforeend", pipelineStageAgentRowHtml(activeAgents));
       wirePipelineAgentRowRemovers(form);
@@ -379,6 +385,9 @@ async function renderPipelines(content) {
         payload.human_assignee_user_id = u ? Number(u) : null;
         payload.human_assignee_role = form.querySelector(".stage-human-role").value.trim() || null;
         payload.human_due_hours = due ? Number(due) : null;
+        const formProblem = _hsFormProblem(form);
+        if (formProblem) { form.querySelector("[data-hs-form-err]").textContent = formProblem; return; }
+        payload.human_form = form.querySelector("[data-hs-form-spec]").value || null;
         if (!payload.instructions.trim()) { showMsg("global-msg", "사람 작업 단계에는 할 일을 지시문에 적어 주세요.", "error"); return; }
       }
       try {

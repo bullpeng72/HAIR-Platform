@@ -47,7 +47,8 @@ async function renderHome(content) {
   const firstDay = _homeFirstDayBlock(started);
   content.innerHTML =
     // 맡은 일이 있으면 "오늘 내 일"이 먼저, 첫날 점검표는 그 다음(2026-11-28)
-    "<h2>홈</h2>" + (hasToday ? today : "") + firstDay +
+    // 제목도 다른 화면처럼 흰 상자 안에(2026-11-30, 사용자 보고 — "홈" 글자만 상자 밖에 나와 있었다)
+    '<section class="card home-title"><h2>홈</h2><p class="muted">오늘 내 일과 AI에게 일 맡기기</p></section>' + (hasToday ? today : "") + firstDay +
     // AI에게 일 맡기기 마법사(2026-11-24, P2-8) — 한 문장으로 적으면 방법을 골라 주고 바로 시작한다.
     (role !== "viewer"
       ? '<section class="card"><h3>AI에게 일 맡기기</h3>' +

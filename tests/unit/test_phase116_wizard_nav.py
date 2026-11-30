@@ -81,7 +81,15 @@ def test_every_tab_is_reachable_from_the_workflow_menu():
     work, review, status = ids("NAV_WORK"), ids("NAV_REVIEW"), ids("NAV_STATUS")
     settings = set(re.findall(r'"([a-z_]+)"', html[html.index("const SETTINGS_GROUPS"):html.index("const NAV_WORK")])) - {"__divider__"}
     header = {"manual", "integrations"}  # ❓ 도움말·🔍 메뉴 찾기 / ⚙ 내 설정
-    reachable = set(work) | set(review) | set(status) | settings | header
+    # 화면 안의 탭(2026-11-30) — 묶음의 첫 화면이 메뉴에 있으면 나머지는 그 화면 위 탭으로 닿는다
+    sub_body = html[html.index("const SUB_TABS = ["):html.index("function _subTabGroup")]
+    sub = set()
+    for group in re.findall(r"tabs: \[(.*?)\] \}", sub_body):
+        ids_in = re.findall(r'\["([a-z_]+)", ', group)
+        if ids_in and (ids_in[0] in settings or ids_in[0] in set(work) | set(review) | set(status)):
+            sub |= set(ids_in)
+    assert {"jobs", "crew"} <= sub
+    reachable = set(work) | set(review) | set(status) | settings | header | sub
     assert tab_ids <= reachable, tab_ids - reachable
     assert work[0] == "home" and "inbox" in review and "approvals" in review
     assert not ({"manual", "integrations"} & (set(work) | set(review) | set(status)))

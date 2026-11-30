@@ -367,7 +367,7 @@
   /* 낱말 사이 공백 없이 이어 붙인 인라인 코드(`.pdf`·`.csv`·…)도 좁은 화면에서 줄을 바꾼다. 코드 블록(pre)은 그대로 가로 스크롤. */
   .md-content :not(pre) > code { overflow-wrap: anywhere; }
   button.primary { background: #14213d; color: #fff; border: none; padding: 0.4rem 0.9rem; border-radius: 4px; cursor: pointer; }
-  button.danger { background: #d64545; color: #fff; border: none; padding: 0.3rem 0.6rem; border-radius: 4px; cursor: pointer; }
+  button.danger { background: #c53030; color: #fff; border: none; padding: 0.3rem 0.6rem; border-radius: 4px; cursor: pointer; }
   button.small { padding: 0.25rem 0.5rem; font-size: 0.8rem; cursor: pointer; }
   .msg { padding: 0.5rem 0.75rem; border-radius: 4px; margin-bottom: 0.75rem; font-size: 0.85rem; }
    .msg.error { background: var(--status-danger-bg); color: var(--status-danger-fg); }
@@ -832,6 +832,12 @@
 .inbox-section[data-section="act"] .inbox-section-title { border-bottom-color: var(--status-warn-fg); }
 .inbox-item { position: relative; }
 .inbox-dismiss { margin: -0.3rem 0 0.6rem; }
+/* 홈 제목 상자(2026-11-30) */
+.home-title h2 { margin: 0; }
+.home-title p { margin: 0.2rem 0 0; }
+/* 화면 안 탭(2026-11-30) */
+.sub-tabs { display: flex; flex-wrap: wrap; gap: 0.3rem; margin: 0 0 0.6rem; border-bottom: 1px solid var(--color-border); padding-bottom: 0.4rem; }
+.sub-tabs button.active { background: var(--color-primary); color: #fff; border-color: var(--color-primary); }
 /* 단계 끌어서 순서 바꾸기(2026-11-30) */
 .pl-stage-card { position: relative; }
 .pl-drag { position: absolute; left: 0.3rem; top: 0.5rem; cursor: grab; color: var(--color-muted); user-select: none; }

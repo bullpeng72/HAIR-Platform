@@ -737,14 +737,30 @@ async function boot() {
 // 안 쓴다 — 나머지(사람 인력 관리/AI 에이전트 만들기·관리/Crew 빌더/팀
 // 관리)는 전부 같은 레벨의 평범한 버튼으로 나열한다. 라벨 텍스트
 // 자체("사람·AI 배정")는 `TABS`의 `match` 항목에서 바뀐다.
+// 화면 안의 탭(2026-11-30, 사용성 — 겹치는 화면 줄이기) — "AI 에이전트 만들기·관리", "팀·Crew"가 메뉴에 따로 있어 무엇이 다른지
+// 헷갈렸다. 메뉴에는 하나만 두고 그 화면 위에 탭으로 나란히 보인다. 화면 id는 그대로라 메뉴 찾기·링크는 그대로 열린다.
+const SUB_TABS = [
+  { tabs: [["agentpool", "AI 에이전트 관리"], ["jobs", "새 AI 에이전트 만들기"]] },
+  { tabs: [["teams", "팀 — 등록해 두고 여러 번"], ["crew", "Crew — 등록 없이 즉석 실행"]] },
+];
+function _subTabGroup(id) { return SUB_TABS.find(g => g.tabs.some(([t]) => t === id)) || null; }
+function _subTabsHtml(id) {
+  const g = _subTabGroup(id);
+  if (!g) return "";
+  const allowed = g.tabs.filter(([t]) => TABS.some(x => x.id === t && x.roles.includes(ME.role)));
+  if (allowed.length < 2) return "";
+  return '<div class="sub-tabs" role="tablist">' + allowed.map(([t, l]) => '<button type="button" role="tab" class="small' + (t === id ? " active" : "") +
+    '" aria-selected="' + (t === id) + '" data-sub-tab="' + t + '">' + esc(l) + "</button>").join("") + "</div>";
+}
+
 const SETTINGS_GROUPS = [
   {
     label: "리소스 관리",
     entries: [
       "match", "__divider__",
       "humanpool", "__divider__",
-      "jobs", "agentpool", "crew", "__divider__",
-      "teams",
+      "agentpool", "__divider__",  // AI 에이전트 만들기는 이 화면 안의 탭(2026-11-30, SUB_TABS)
+      "teams",  // Crew 빌더도 팀 관리 안의 탭
     ],
   },
   {
@@ -986,8 +1002,9 @@ async function selectTab(id, opts) {
   const isTabSwitch = currentTab !== id;
   const scrollY = opts && opts.preserveScroll ? window.scrollY : 0;
   currentTab = id;
+  const navId = (_subTabGroup(id) || { tabs: [[id]] }).tabs[0][0];  // 화면 안 탭이면 메뉴에서는 그 묶음의 첫 화면을 표시
   for (const btn of document.querySelectorAll("#tabs button")) {
-    btn.classList.toggle("active", btn.dataset.tab === id);
+    btn.classList.toggle("active", btn.dataset.tab === id || btn.dataset.tab === navId);
   }
   const mySettings = document.getElementById("my-settings-btn");
   if (mySettings) mySettings.classList.toggle("active", id === "integrations");
@@ -1008,6 +1025,11 @@ async function selectTab(id, opts) {
   }
   try {
     await tab.render(content);
+    const sub = _subTabsHtml(id);
+    if (sub && content.isConnected) {
+      content.insertAdjacentHTML("afterbegin", sub);
+      content.querySelectorAll("[data-sub-tab]").forEach(b => b.onclick = () => { if (b.dataset.subTab !== id) selectTab(b.dataset.subTab); });
+    }
   } catch (e) {
     if (content.isConnected) {  // 이미 다른 화면으로 옮겼으면 앞 화면의 오류는 보이지 않는다
       content.innerHTML = "";

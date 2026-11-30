@@ -90,7 +90,8 @@ async function renderIntegrations(content) {
   ).join("") : "";
 
   content.innerHTML =
-    "<h2>연동 설정</h2>" +
+    // 제목도 다른 화면처럼 흰 상자 안에(2026-11-30 — 홈·연동 설정만 상자 밖에 떠 있었다)
+    '<section class="card home-title"><h2>연동 설정</h2><p class="muted">개인 API 키·정기 실행·외부 알림·연결</p></section>' +
     helpBox(
       '<ul class="muted help-list">' +
       "<li>사람이 버튼을 누르지 않아도 HAIR가 돌게 하는 설정입니다 — 외부 시스템이 API를 부르게 하거나(API 키), 정해진 시각에 파이프라인을 돌리거나(정기 실행), 결재 대기·완료를 메신저로 알립니다(외부 알림).</li>" +

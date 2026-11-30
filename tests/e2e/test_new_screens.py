@@ -1584,7 +1584,8 @@ def test_menu_descriptions_columns_and_row_edit(login, live_server):
     trigger.click()
     menu = trigger.locator("xpath=following-sibling::div[contains(@class,'nav-dropdown-menu')]")
     text = menu.inner_text()
-    assert "사람·AI 배정" in text and "AI 에이전트 만들기" in text and "등록 없이 Agent를 즉석으로 묶어 실행" in text  # Crew와 팀이 설명으로 갈린다
+    assert "사람·AI 배정" in text and "AI 에이전트 관리" in text and "팀 관리" in text  # 만들기·Crew는 그 화면 위 탭(2026-11-30)
+    assert "AI 에이전트 만들기" not in text and "Crew 빌더" not in text
     page.keyboard.press("Escape")
     _tab(page, "processmetrics")
     page.wait_for_selector("[data-pm-cols='core'][aria-pressed='true']")
@@ -1672,3 +1673,61 @@ def test_builder_field_editor_drag_reorder_help_and_dialog_keys(login, live_serv
     finally:
         conn.execute("UPDATE pipeline_templates SET is_active = 0 WHERE id = ?", (tid,))
         conn.commit()
+
+
+def test_merged_screens_sub_tabs_and_add_stage_fields(login, live_server):
+    """겹치는 화면 묶기(2026-11-30) — 메뉴엔 하나, 화면 위 탭으로 만들기·Crew. 단계 추가 때부터 입력 칸."""
+    from hair_platform import pipeline_runtime as pr
+
+    conn = live_server["conn"]
+    admin = _uid(conn, "e2e_admin")
+    tid = pr.create_pipeline_template(conn, admin, "E2E 추가 칸 파이프라인")
+    conn.commit()
+    try:
+        page = login("admin")
+        assert page.locator('#tabs button[data-tab="jobs"]').count() == 0 and page.locator('#tabs button[data-tab="crew"]').count() == 0
+        _tab(page, "agentpool")
+        page.wait_for_selector("[data-sub-tab='jobs']")
+        page.locator("[data-sub-tab='jobs']").click()
+        page.wait_for_function("currentTab === 'jobs'")
+        page.wait_for_selector("[data-sub-tab='jobs'][aria-selected='true']")
+        _tab(page, "teams")
+        page.locator("[data-sub-tab='crew']").click()
+        page.wait_for_function("currentTab === 'crew'")
+        assert "즉석 실행" in page.inner_text(".sub-tabs")
+        _tab(page, "pipelines")
+        page.locator(f"[data-pipeline-template-card='{tid}'] [data-pl-toggle]").click()
+        form = page.locator(f"form[data-add-stage-form='{tid}']")
+        form.locator(".stage-name").fill("서명 받기")
+        form.locator(".stage-mode").select_option("human")
+        form.locator("[data-hs-form-add]").click()
+        form.locator(".hs-field-row [data-hs-f-label]").fill("서명일")
+        form.locator(".hs-field-row [data-hs-f-type]").select_option("date")
+        form.locator(".stage-instructions").fill("서명을 받아 날짜를 적으세요")
+        form.locator("button[type=submit]").click()
+        page.wait_for_function("document.body.innerText.includes('입력 칸 1개')")
+        row = conn.execute("SELECT human_form FROM pipeline_stages WHERE pipeline_template_id = ?", (tid,)).fetchone()
+        assert json.loads(row[0])[0]["label"] == "서명일" and json.loads(row[0])[0]["type"] == "date"
+        assert not page.errors  # type: ignore[attr-defined]
+    finally:
+        conn.execute("UPDATE pipeline_templates SET is_active = 0 WHERE id = ?", (tid,))
+        conn.commit()
+
+
+def test_home_title_inside_card(login, live_server):
+    """홈 제목(사용자 보고 2026-11-30 — "홈" 글자만 다른 화면과 달리 흰 상자 밖) — 다른 화면처럼 첫 카드 안에 있다."""
+    page = login("member")
+    _tab(page, "home")
+    assert page.evaluate("!!document.querySelector('#content h2').closest('.card')")
+    _tab(page, "inbox")
+    assert page.evaluate("!!document.querySelector('#content h2').closest('.card')")
+    assert not page.errors  # type: ignore[attr-defined]
+    # 모든 화면 — 제목(첫 h2)이 흰 상자 밖에 떠 있지 않다
+    admin = login("admin")
+    ids = admin.evaluate("TABS.filter(t => t.roles.includes(ME.role)).map(t => t.id)")
+    outside = []
+    for tid in ids:
+        _tab(admin, tid)
+        if admin.evaluate("(() => { const h = document.querySelector('#content h2'); return h && !h.closest('.card, details, .confirm-modal-box'); })()"):
+            outside.append(tid)
+    assert not outside, outside
