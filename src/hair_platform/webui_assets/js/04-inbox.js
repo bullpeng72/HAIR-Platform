@@ -20,6 +20,7 @@ async function renderInbox(content) {
     guide_changed: "📘 업무 안내서 바뀜",
     run_deadline_risk: "⏳ 기한 안에 못 끝날 수 있음",
     feedback_pending: "🗳 결과 평가를 기다리는 실행",
+    agent_change_worse: "📉 바꾼 뒤 나빠진 에이전트",
   };
   const cardOf = item => {
     if (item.type === "approval_pending") {
@@ -119,6 +120,13 @@ async function renderInbox(content) {
         "<ul>" + item.changes.map(c => "<li>" + esc(c) + "</li>").join("") + "</ul>" +
         '<div class="actions"><button class="small primary" data-open-guide="' + item.template_id + '">업무 안내서 보기</button>' +
         '<button class="small" data-notice-ack="guide" data-notice-key="' + item.template_id + '">확인</button></div></div>';
+    }
+    if (item.type === "agent_change_worse") {  // 2026-12-01, AI Native Phase M — 설정을 바꾼 뒤 결과가 나빠졌다
+      return '<div class="deliverable-card"><div><b>' + labelOf[item.type] + "</b> · " + esc(item.role_name) + " — " + esc(item.kind_label) +
+        ' 변경 <span class="muted">' + esc(fmtTime(item.created_at)) + "</span></div>" +
+        '<div class="muted">' + esc(item.note || "") + (item.summary ? " · " + esc(item.summary) : "") + "</div>" +
+        '<div class="actions"><button class="small" data-revert-change="/api/agent-changes/' + item.change_id + '/revert">되돌리기</button>' +
+        '<button class="small" data-open-agent-from-inbox="' + item.agent_id + '">설정·변경 기록 보기</button></div></div>';
     }
     if (item.type === "process_attention") {  // 프로세스 책임자(2026-11-29, AI Native 프로세스 혁신 Phase A)
       return '<div class="deliverable-card"><div><b>' + labelOf[item.type] + "</b> · " + esc(item.template_name) +
@@ -250,6 +258,13 @@ async function renderInbox(content) {
           refresh();
         } catch (e) { showMsg("global-msg", e.message, "error"); }
       };
+    };
+  });
+  content.querySelectorAll("[data-open-agent-from-inbox]").forEach(btn => {  // 2026-12-01 — 에이전트 관리에서 그 설정 창을 연다
+    btn.onclick = async () => {
+      if ((await selectTab("agentpool")) === false) return;
+      const open = document.querySelector('#content [data-open-agent-settings="' + btn.dataset.openAgentFromInbox + '"]');
+      if (open) open.click();
     };
   });
   content.querySelectorAll("[data-open-process]").forEach(btn => {  // 내가 맡은 프로세스(2026-11-29)

@@ -69,7 +69,7 @@ async function renderApprovals(content) {
         '<div class="ab-slot"></div>' +
         renderContent(a.content, a.content_type || "text") + "</div>";
       detailPanel.querySelector("[data-approval-content-close]").onclick = () => { detailPanel.innerHTML = ""; };
-      detailPanel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      detailPanel.scrollIntoView({ behavior: scrollMotion(), block: "nearest" });
       // 결재 도우미(2026-11-27, AI Native 분석 3단계) — 파이프라인 단계·결과물 결재만. 실패해도 본문은 그대로 보인다.
       if (a.subject_type === "pipeline_run_stage" || a.subject_type === "deliverable") {
         try {
@@ -151,7 +151,7 @@ function approvalToolRequestsHtml(b) {
 }
 function toolRequestsSectionHtml(rows) {
   return '<section class="card"><h2>도구 실행 요청 <span class="muted">' + rows.length + "건</span></h2>" +
-    '<p class="muted">\'사람 확인\'으로 정한 도구를 Agent가 대화·업무 실행에서 부른 기록입니다. 내용을 보고 실행하거나 거절하세요(파이프라인 단계에서 나온 요청은 그 단계의 결재에서 처리합니다).</p>' +
+    '<p class="muted">\'사람 확인\'으로 정한 도구를 에이전트가 대화·업무 실행에서 부른 기록입니다. 내용을 보고 실행하거나 거절하세요(파이프라인 단계에서 나온 요청은 그 단계의 결재에서 처리합니다).</p>' +
     '<div class="table-wrap"><table><thead><tr><th>요청 시각</th><th>도구</th><th>입력</th><th></th></tr></thead><tbody>' +
     rows.map(r => "<tr><td>" + esc(fmtTime(r.created_at)) + "</td><td>" + esc(r.tool_label) + '</td><td><pre class="ab-diff">' + esc(_toolArgsText(r.arguments)) +
       '</pre></td><td><div class="actions"><button class="small primary" data-tool-request="' + r.id + '" data-tool-decision="execute">실행</button>' +

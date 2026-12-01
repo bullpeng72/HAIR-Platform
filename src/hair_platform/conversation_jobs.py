@@ -128,9 +128,9 @@ def _describe_job_failure(
     if isinstance(exc, json.JSONDecodeError):
         return (
             "AI 모델이 일부 작업에서 올바른 형식의 응답을 만들지 못했습니다"
-            "(여러 Agent가 협업·위임하는 과정에서 간헐적으로 발생할 수 있는 "
+            "(여러 에이전트가 협업·위임하는 과정에서 간헐적으로 발생할 수 있는 "
             "일시적 오류입니다) — 잠시 후 다시 시도해 주세요. 반복되면 호출한 "
-            "Agent/Team 규모를 줄이거나 다른 LLM Provider로 바꿔보세요."
+            "에이전트/Team 규모를 줄이거나 다른 LLM Provider로 바꿔보세요."
         )
     # 사용자 보고(2026-10-18, "@자율 개발 크루" 품질 분석 중 실측) — 대화가
     # 길어진 상태에서 QA/품질 관리자처럼 표가 많은 긴 응답을 요구하는
@@ -149,7 +149,7 @@ def _describe_job_failure(
         if trigger_type == "team_mention":
             minutes = int(crew_runtime.CREWAI_LLM_TIMEOUT_SECONDS // 60)
             return (
-                f"👥 팀(여러 Agent 협업) 응답 생성이 시간 제한(약 {minutes}분)을 "
+                f"👥 팀(여러 에이전트 협업) 응답 생성이 시간 제한(약 {minutes}분)을 "
                 "넘겨 중단됐습니다 — 팀원이 많거나 위임·종합할 내용이 복잡할 때 "
                 "발생할 수 있는 문제입니다. 요청을 더 간결하게 나눠서 다시 "
                 "시도하거나, 팀 구성(멤버 수)을 줄여보세요."
@@ -1165,6 +1165,13 @@ def _run_default_ai_job(
                 "관련된 부분만 미리 찾아 드린 것입니다.]\n"
                 + memory_context
             )
+        # 업무 현황(2026-12-01, AI Native Phase L) — "내 결재 대기 뭐 있어?"처럼 내 업무를 물으면 묻는 사람의 인박스·내 업무
+        # (admin·manager는 프로세스 성과 요약까지)를 붙인다. 화면이 쓰는 함수를 그 사람 기준으로 부르므로 볼 수 없는 것은 없다.
+        from hair_platform import work_status
+
+        work_context = work_status.context_for_question(conn, actor_id, question)
+        if work_context:
+            system = system + "\n\n" + work_context
         # 버그 수정(2026-11-13, 사용자 보고 — "제안서작성" 스킬로
         # 요청했는데 이 대화의 직전 메시지(다른 Agent가 만든 프레젠테이션
         # HTML)의 색상표·구조를 그대로 베낀 결과가 나옴) — "기본 AI"

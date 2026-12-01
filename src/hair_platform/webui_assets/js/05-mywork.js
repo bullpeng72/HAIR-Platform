@@ -738,7 +738,7 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
   const agentPickerHtml = confirmedAgents.length > 1
     ? '<select id="ws-agent-picker" style="margin-right:0.5rem">' +
       confirmedAgents.map(a => '<option value="' + a.resource_id + '">' +
-        esc(a.resource_name || ("Agent #" + a.resource_id)) + '</option>').join("") +
+        esc(a.resource_name || ("에이전트 #" + a.resource_id)) + '</option>').join("") +
       '</select>'
     : '';
   // 사용자 요청(2026-10-26, "A안 + B안" — 업무 실행에 쓸 참고자료는
@@ -758,7 +758,7 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
       ? '<p class="muted">' + esc(EXECUTION_BLOCK_REASONS[permission.reason] || "실행할 수 없습니다.") + '</p>'
       : '') +
     (!hasRunningJob && confirmedAgents.length > 1
-      ? '<p class="muted">이 업무에 확정된 Agent가 ' + confirmedAgents.length + '개입니다 — 실행할 Agent를 위에서 선택하세요.</p>'
+      ? '<p class="muted">이 업무에 확정된 에이전트가 ' + confirmedAgents.length + '개입니다 — 실행할 에이전트를 위에서 선택하세요.</p>'
       : '');
 
   // 사용자 요청(2026-10-07, "crew 실행에서... 복수 그룹 가능하도록
@@ -794,11 +794,11 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
       '<option value="hierarchical">hierarchical(매니저가 조율)</option></select>' +
       teamCrewModelFields +
       '<button class="small" id="ws-execute-team-crew-btn"' + (hasRunningJob ? " disabled" : "") + '>' +
-      esc(hasRunningJob ? "생성 중…" : "팀 Agent 실행(Crew, 비용 발생)") + '</button>' +
+      esc(hasRunningJob ? "생성 중…" : "팀 에이전트 실행(Crew, 비용 발생)") + '</button>' +
       crewAdvancedOptionsHtml("ws-team-crew", isSupervisor) +
       (confirmedTeams.length > 1
         ? '<p class="muted">이 업무에 확정된 팀이 ' + confirmedTeams.length + '개입니다 — 실행할 팀을 위에서 선택하세요(그 팀만 실행됩니다).</p>'
-        : '<p class="muted">팀의 온보딩된(active) Agent 멤버 전원이 CrewAI로 함께 실행되고, 각자의 산출물이 이 할 일의 결과물로 쌓입니다.</p>')
+        : '<p class="muted">팀의 온보딩된(active) 에이전트 멤버 전원이 CrewAI로 함께 실행되고, 각자의 산출물이 이 할 일의 결과물로 쌓입니다.</p>')
     : '';
 
   // 사용자 요청(2026-10-18, "BMAD-METHOD와 하네스 방법론을 참조해...
@@ -861,8 +861,8 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
   const GATE_EXTRA_LABELS = { code_syntax: "구문", requirements_traceability: "추적성", delegation_check: "위임확인", numeric_grounding: "수치근거", deliverable_runnable: "실행가능", test_execution: "테스트실행", browser_execution: "화면실행", quote_grounding: "인용근거", term_consistency: "용어확인", checker_crosscheck: "점검대조", review_verdict: "판정", lexicon_check: "낱말확인", plan_coverage: "배정확인", required_tools: "필수도구", external_data: "외부데이터", tool_requests: "실행대기" };
   const _stageToolsHtml = (tools) => {
     if (!tools) return "";
-    if (!tools.length) return ' <span class="muted" title="이 시도에서 Agent가 부른 도구가 없습니다">· 도구 사용 없음</span>';
-    return ' <span class="stage-tools" title="이 시도에서 Agent가 실제로 부른 도구(호출 기록)">🔧 ' +
+    if (!tools.length) return ' <span class="muted" title="이 시도에서 에이전트가 부른 도구가 없습니다">· 도구 사용 없음</span>';
+    return ' <span class="stage-tools" title="이 시도에서 에이전트가 실제로 부른 도구(호출 기록)">🔧 ' +
       tools.map(t => esc(t.tool) + (t.calls > 1 ? " ×" + t.calls : "") + (t.failed ? ' <span class="gate-warn">실패 ' + t.failed + "</span>" : "")).join(", ") +
       "</span>";
   };
@@ -1005,9 +1005,9 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
     : "";
   // Agent가 읽을 수 있는 코드 저장소(2026-11-28) — 개발 파이프라인·Agent가 코드베이스를 직접 볼 수 있는지
   const repoLineHtml = '<p class="muted ws-repos">' + (codeRepos.length
-    ? "이 업무의 Agent가 읽을 수 있는 코드 저장소: " + codeRepos.map(r => "<b>" + esc(r.name) + "</b>" + (r.branch ? " (" + esc(r.branch) + ")" : "") +
+    ? "이 업무의 에이전트가 읽을 수 있는 코드 저장소: " + codeRepos.map(r => "<b>" + esc(r.name) + "</b>" + (r.branch ? " (" + esc(r.branch) + ")" : "") +
         (r.description ? " — " + esc(r.description) : "")).join(" · ")
-    : "등록된 코드 저장소가 없습니다 — Agent는 붙여 준 코드만 봅니다(저장소 등록은 admin, 연동 설정).") + "</p>";
+    : "등록된 코드 저장소가 없습니다 — 에이전트는 붙여 준 코드만 봅니다(저장소 등록은 admin, 연동 설정).") + "</p>";
   const pipelineSectionHtml =
     '<section class="card"><h4>파이프라인 실행</h4>' +
     pipelineExecuteHtml + repoLineHtml +
@@ -1233,13 +1233,13 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
     // "Crew 빌더"로 — 팀 등록 여부와 무관하게 항상 노출한다.
     // Crew 빌더는 admin·manager 화면이라 구성원에게는 열리지 않는 단추였다(2026-11-28)
     (isSupervisor
-      ? '<section class="card"><h4>여러 Agent를 즉석으로 묶어 실행</h4>' +
-        '<p class="muted">팀을 미리 등록하지 않아도 Agent를 그 자리에서 골라 바로 실행할 수 있습니다 — 결과는 이 업무의 결과물로 그대로 쌓입니다.</p>' +
+      ? '<section class="card"><h4>여러 에이전트를 즉석으로 묶어 실행</h4>' +
+        '<p class="muted">팀을 미리 등록하지 않아도 에이전트를 그 자리에서 골라 바로 실행할 수 있습니다 — 결과는 이 업무의 결과물로 그대로 쌓입니다.</p>' +
         '<button class="small" id="ws-open-crew-builder-btn">Crew 즉석 실행에서 구성하기</button>' +
         '</section>'
       : '') +
     (confirmedTeams.length
-      ? '<section class="card"><h4>팀 Agent 실행(Crew)</h4>' +
+      ? '<section class="card"><h4>팀 에이전트 실행(Crew)</h4>' +
         contentTypeSelectHtml("ws-team-crew-content-type") + ' ' + teamCrewBtnHtml + '</section>'
       : '') +
     // 참가자는 파이프라인을 실행할 수 있다(서버 `execute-pipeline`) — 열람자에게만, 그리고 실행할 것도 진행 중인 것도 없을 때 숨긴다
@@ -1746,7 +1746,7 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
     executeTeamCrewBtn.onclick = async () => {
       const teamPicker = document.getElementById("ws-team-picker");
       const teamId = teamPicker ? Number(teamPicker.value) : confirmedTeams[0].resource_id;
-      if (!(await confirmModal("이 팀의 Agent 멤버 전원을 Crew로 실행합니다(실제 LLM API 호출, 비용은 참여 Agent 수만큼 커질 수 있습니다). 계속할까요?"))) return;
+      if (!(await confirmModal("이 팀의 에이전트 멤버 전원을 Crew로 실행합니다(실제 LLM API 호출, 비용은 참여 에이전트 수만큼 커질 수 있습니다). 계속할까요?"))) return;
       const processVal = document.getElementById("ws-team-crew-process").value;
       const payload = Object.assign({
         team_id: teamId,
@@ -1764,10 +1764,10 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
         renderCollabWorkspace(taskId, containerId);
         const jobs = await Promise.all(queued.job_ids.map(id => pollExecutionJob(taskId, id)));
         if (jobs.every(j => j.status === "succeeded")) {
-          showMsg("global-msg", "팀 Agent 실행이 완료됐습니다(" + jobs.length + "건).", "ok");
+          showMsg("global-msg", "팀 에이전트 실행이 완료됐습니다(" + jobs.length + "건).", "ok");
         } else {
           const failed = jobs.filter(j => j.status === "failed").length;
-          showMsg("global-msg", "팀 Agent 실행 중 " + failed + "건이 실패했습니다 — 진행 이력을 확인하세요.", "error");
+          showMsg("global-msg", "팀 에이전트 실행 중 " + failed + "건이 실패했습니다 — 진행 이력을 확인하세요.", "error");
         }
         if (isViewingWorkspace(taskId, containerId)) renderCollabWorkspace(taskId, containerId);
       } catch (e) { showMsg("global-msg", e.message, "error"); }
@@ -2137,7 +2137,7 @@ async function loadDeliverableComments(deliverableId, taskId, containerId) {
       const contentArea = document.getElementById("ws-content");
       if (!contentArea) return;
       contentArea.value = btn.dataset.promoteContent;
-      contentArea.scrollIntoView({ behavior: "smooth", block: "center" });
+      contentArea.scrollIntoView({ behavior: scrollMotion(), block: "center" });
       contentArea.focus();
       showMsg("global-msg", "결과물 작성란에 채웠습니다 — 확인 후 \"결과물 제출\"을 눌러주세요.", "ok");
     });
@@ -2159,13 +2159,13 @@ async function loadDeliverableComments(deliverableId, taskId, containerId) {
         // 응답이 오는 대로 댓글 목록을 다시 갱신한다(기존 "AI 에이전트
         // 실행" 버튼의 pollExecutionJob() 패턴 재사용).
         if (result.triggered_jobs && result.triggered_jobs.length) {
-          showMsg("global-msg", "Agent에게 알렸습니다 — 응답을 기다리는 중…", "ok");
+          showMsg("global-msg", "에이전트에게 알렸습니다 — 응답을 기다리는 중…", "ok");
           Promise.all(result.triggered_jobs.map(j => pollExecutionJob(taskId, j.job_id)))
             .then(() => refreshComments(deliverableId))
             .catch(() => refreshComments(deliverableId));
         }
         if (result.skipped_agent_ids && result.skipped_agent_ids.length) {
-          showMsg("global-msg", "다른 실행이 진행 중이라 일부 Agent는 호출하지 못했습니다 — 완료 후 다시 멘션해 주세요.", "error");
+          showMsg("global-msg", "다른 실행이 진행 중이라 일부 에이전트는 호출하지 못했습니다 — 완료 후 다시 멘션해 주세요.", "error");
         }
       } catch (e) { showMsg("global-msg", e.message, "error"); }
     });

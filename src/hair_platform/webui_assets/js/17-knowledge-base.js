@@ -93,7 +93,7 @@ async function renderKnowledgeBase(content) {
     : "없음";
   const chunkRows = chunkPage.items.map(c => [
     c.source_document_filename ? ("문서: " + esc(c.source_document_filename))
-      : (c.source_agent_role_name ? ("Agent: " + esc(c.source_agent_role_name)) : "기타"),
+      : (c.source_agent_role_name ? ("에이전트: " + esc(c.source_agent_role_name)) : "기타"),
     esc(c.text.length > 80 ? c.text.slice(0, 80) + "…" : c.text),
     String(c.text.length),
     esc(c.embedding_provider) + "/" + esc(c.embedding_model),
@@ -114,7 +114,7 @@ async function renderKnowledgeBase(content) {
     '<section class="card"><h2>임베딩 모델 설정(VectorDB 검색용)</h2>' +
     helpBox(
       '<ul class="muted help-list">' +
-      '<li>"내부지식검색" 스킬을 가진 Agent가 과거 산출물을 검색할 때 쓰는 임베딩 provider/모델입니다 — 채팅용 모델과는 별개입니다.</li>' +
+      '<li>"내부지식검색" 스킬을 가진 에이전트가 과거 산출물을 검색할 때 쓰는 임베딩 provider/모델입니다 — 채팅용 모델과는 별개입니다.</li>' +
       '<li>서로 다른 모델로 만든 벡터는 비교하지 않으므로(의미 공간이 다름) 시스템 전체에 하나만 설정합니다. 바꾸면 그 이전에 다른 모델로 색인된 과거 산출물은 더 이상 검색되지 않습니다(다시 색인해야 함).</li>' +
       '<li>설정한 적이 없으면 자동판별(OPENAI_API_KEY가 있으면 openai, 없으면 로컬 ollama) 결과를 보여줍니다 — 아래 폼으로 저장하면 그걸 명시적으로 고정합니다.</li>' +
       '<li>provider를 고르면 그 provider가 실제로 보유한 임베딩 모델 목록을 자동으로 불러와 "모델 선택" 드롭다운에 채워줍니다(Ollama는 로컬 서버, OpenAI는 API 키로 조회 — 과금 없는 카탈로그 조회입니다). 드롭다운에서 고르면 아래 모델명 칸에 그대로 채워집니다 — 목록에 없는 이름이 필요하면 그 칸에 직접 입력해도 됩니다.</li>' +
@@ -136,19 +136,19 @@ async function renderKnowledgeBase(content) {
     // 사용자 요청(2026-11-03, "RAG 검색 품질 향상... 우선순위를 정해
     // 진행해줘") — top_k(검색 결과 개수)와 min_score(관련성 하한,
     // 코사인 유사도 기준)를 admin/manager가 조정할 수 있게 한다.
-    '<section class="card"><h2>RAG 검색 설정</h2>' +
+    '<section class="card"><h2>지식 검색 설정</h2>' +
     helpBox(
       '<ul class="muted help-list">' +
-      '<li>top_k: 검색 1회당 가져올 결과 개수(기본 3개).</li>' +
-      '<li>min_score: 관련성 하한(코사인 유사도, 0.0~1.0) — 이보다 낮은 결과는 무관한 것으로 보고 제외합니다(기본 0.2). 너무 높이면 관련 있는 결과도 걸러질 수 있습니다.</li>' +
-      '<li>대화·단일 Agent 실행에서 "내부지식검색" 결과를 요청 앞에 자동으로 넣을 때는 한 단계를 더 거칩니다 — 코사인이 아주 높거나(0.9 이상) 요청과 단어가 실제로 겹치는 결과만 넣습니다(임베딩 모델에 따라 무관한 자료도 코사인이 높게 나와, 요청과 상관없는 지식이 매번 끼어드는 것을 막기 위함). 걸러져 남는 게 없으면 "관련 자료를 찾지 못했다"고 알립니다.</li>' +
+      '<li><b>검색 결과 수</b>(기술 이름 top_k): 검색 1회당 가져올 결과 개수(기본 3개).</li>' +
+      '<li><b>관련성 하한</b>(기술 이름 min_score): 0.0~1.0의 코사인 유사도 — 이보다 낮은 결과는 무관한 것으로 보고 제외합니다(기본 0.2). 너무 높이면 관련 있는 결과도 걸러질 수 있습니다.</li>' +
+      '<li>대화·단일 에이전트 실행에서 "내부지식검색" 결과를 요청 앞에 자동으로 넣을 때는 한 단계를 더 거칩니다 — 코사인이 아주 높거나(0.9 이상) 요청과 단어가 실제로 겹치는 결과만 넣습니다(임베딩 모델에 따라 무관한 자료도 코사인이 높게 나와, 요청과 상관없는 지식이 매번 끼어드는 것을 막기 위함). 걸러져 남는 게 없으면 "관련 자료를 찾지 못했다"고 알립니다.</li>' +
       '</ul>'
     ) +
     '<p>' + (ragSearchConfig.is_explicit ? '<b>설정됨</b>' : '<span class="muted">기본값 사용 중(아직 명시적으로 설정 안 함)</span>') +
-    ' — top_k: <b>' + esc(ragSearchConfig.top_k) + '</b>, min_score: <b>' + esc(ragSearchConfig.min_score) + '</b></p>' +
+    ' — 검색 결과 수 <b>' + esc(ragSearchConfig.top_k) + '</b>개, 관련성 하한 <b>' + esc(ragSearchConfig.min_score) + '</b></p>' +
     '<form class="inline" id="rag-search-config-form">' +
-    '<input id="rsc-top-k" type="number" min="1" step="1" placeholder="top_k" value="' + escAttr(ragSearchConfig.top_k) + '" style="width:100px" required>' +
-    '<input id="rsc-min-score" type="number" min="0" max="1" step="0.05" placeholder="min_score" value="' + escAttr(ragSearchConfig.min_score) + '" style="width:120px" required>' +
+    '<input id="rsc-top-k" type="number" min="1" step="1" placeholder="검색 결과 수" aria-label="검색 결과 수" value="' + escAttr(ragSearchConfig.top_k) + '" style="width:100px" required>' +
+    '<input id="rsc-min-score" type="number" min="0" max="1" step="0.05" placeholder="관련성 하한(0~1)" aria-label="관련성 하한(0~1)" value="' + escAttr(ragSearchConfig.min_score) + '" style="width:120px" required>' +
     '<button type="submit" class="small primary">저장</button>' +
     '</form>' +
     "</section>" +
@@ -158,7 +158,7 @@ async function renderKnowledgeBase(content) {
     '<section class="card"><h2>지식 자료실(RAG 참고 자료 — 파일 업로드)</h2>' +
     helpBox(
       '<ul class="muted help-list">' +
-      '<li>여기 올린 자료는 대화와 무관하게 전체 시스템에서 공유됩니다 — "내부지식검색" 스킬을 가진 모든 Agent가 검색할 수 있습니다(대화창·AI 에이전트 관리에서 올린 파일도 똑같은 곳에 쌓입니다).</li>' +
+      '<li>여기 올린 자료는 대화와 무관하게 전체 시스템에서 공유됩니다 — "내부지식검색" 스킬을 가진 모든 에이전트가 검색할 수 있습니다(대화창·AI 에이전트 관리에서 올린 파일도 똑같은 곳에 쌓입니다).</li>' +
       '<li>지원 형식: .md / .markdown / .txt / .html / .htm / .pdf / .csv / .xlsx / .docx (각 최대 10MB) / .pptx(최대 25MB). 엑셀은 시트당 5,000행까지만 읽습니다(초과분은 "생략" 표시).</li>' +
       '</ul>'
     ) +
@@ -201,7 +201,7 @@ async function renderKnowledgeBase(content) {
     // 신규 — 낱개 조각 조회/삭제 + 통계.
     '<section class="card"><h2>저장된 지식 조각(Chunk)</h2>' +
     '<p class="muted">전체 ' + chunkStats.total_chunks + '개 조각 · ' + chunkStats.total_characters + '자 · 모델별 ' + modelBreakdown + ' · 검색 엔진 ' + esc(chunkStats.vector_backend || 'sqlite') + (chunkStats.vector_backend === 'chroma' ? '(벡터 DB)' : '(전체 비교)') + '</p>' +
-    '<p class="muted">출처 — Agent 산출물: ' + chunkStats.by_source.agent_output + '건, 업로드/직접입력: ' + chunkStats.by_source.uploaded_document + '건, 기타: ' + chunkStats.by_source.other + '건</p>' +
+    '<p class="muted">출처 — 에이전트 산출물: ' + chunkStats.by_source.agent_output + '건, 업로드/직접입력: ' + chunkStats.by_source.uploaded_document + '건, 기타: ' + chunkStats.by_source.other + '건</p>' +
     table(["출처", "내용(미리보기)", "글자수", "모델", "생성일", "동작"], chunkRows, { empty: "검색할 조각이 없습니다 — 문서를 올리거나 지식 등록이 승인되면 자동으로 잘게 나뉘어 여기에 보입니다." }) +
     (chunkRows.length ? "" : '<p class="muted">저장된 조각이 없습니다.</p>') +
     '<div class="inline">' +

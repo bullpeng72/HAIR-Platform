@@ -89,3 +89,44 @@ def test_screen_change_moves_focus_title_and_announces(login, live_server):
     page.keyboard.press("Enter")
     assert page.evaluate("document.activeElement.tagName") == "H2"
     assert not page.errors  # type: ignore[attr-defined]
+
+
+DIALOG_SCAN_JS = r"""
+(sel) => {
+  const box = document.querySelector(sel);
+  if (!box) return { missing: true };
+  const vis = el => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
+  const named = el => !!(el.getAttribute("aria-label") || el.getAttribute("aria-labelledby") || el.getAttribute("title") ||
+    el.closest("label") || (el.id && document.querySelector('label[for="' + CSS.escape(el.id) + '"]')));
+  const fields = Array.from(box.querySelectorAll("input:not([type=hidden]), select, textarea")).filter(vis).filter(e => !named(e)).map(e => e.outerHTML.slice(0, 100));
+  const buttons = Array.from(box.querySelectorAll("button")).filter(vis).filter(b => !(b.textContent || "").trim() && !named(b)).map(b => b.outerHTML.slice(0, 100));
+  return { fields, buttons, focusInside: box.contains(document.activeElement) };
+}
+"""
+
+
+def test_dialogs_have_named_controls_and_take_focus(login, live_server):
+    """창(2026-12-01, 접근성 5차) — 위 화면 점검은 #content만 봐서, body에 붙는 창(에이전트 설정·내 계정·메뉴 찾기)의 이름 없는
+    칸을 놓쳤다(에이전트 설정의 모델 회사·연결할 도구)."""
+    page = login("admin")
+    problems = {}
+    _tab(page, "agentpool")
+    page.locator("[data-open-agent-settings]").first.click()
+    page.wait_for_selector(".confirm-modal-overlay")
+    page.wait_for_function("document.querySelector('.confirm-modal-overlay').contains(document.activeElement)")
+    r = page.evaluate(DIALOG_SCAN_JS, ".confirm-modal-overlay")
+    if r["fields"] or r["buttons"]:
+        problems["agent-settings"] = r
+    page.keyboard.press("Escape")
+    page.evaluate("openMyAccount()")
+    page.wait_for_selector(".confirm-modal-overlay")
+    r = page.evaluate(DIALOG_SCAN_JS, ".confirm-modal-overlay")
+    if r["fields"] or r["buttons"]:
+        problems["my-account"] = r
+    page.keyboard.press("Escape")
+    page.evaluate("openMenuSearch()")
+    page.wait_for_selector("#menu-search-input")
+    r = page.evaluate(DIALOG_SCAN_JS, "#menu-search")
+    if r["fields"] or r["buttons"] or not r["focusInside"]:
+        problems["menu-search"] = r
+    assert not problems, problems

@@ -1,5 +1,20 @@
 /* ---------- 모델 추천·최적화(일괄) ---------- */
 
+// 분류(tier)별로 접어 보이기(2026-11-30, 사용성 Phase J) — 펼친 표는 분류 하나만큼 짧다. 체크박스는 접혀 있어도 그대로라
+// "변경 필요만 선택"·"선택 적용"·"추천대로 모두 적용"이 모든 분류에 걸쳐 동작한다. 줄이 12개 이하면 펼쳐 둔다.
+function _optTierGroups(rows, headers, rowFn) {
+  const order = [];
+  const by = {};
+  rows.forEach(r => { if (!by[r.tier]) { by[r.tier] = []; order.push(r.tier); } by[r.tier].push(r); });
+  const open = rows.length <= 12 || order.length === 1;
+  return order.map(tier => {
+    const list = by[tier];
+    const changed = list.filter(r => r.changed).length;
+    return '<details class="opt-tier"' + (open ? " open" : "") + '><summary><b>' + esc(_OPTIMIZE_TIER_LABELS[tier] || tier) + "</b> — " +
+      list.length + "개" + (changed ? " 중 " + changed + "개 변경 필요" : ", 모두 추천과 같음") + "</summary>" + table(headers, list.map(rowFn)) + "</details>";
+  }).join("");
+}
+
 // 변경이 필요한 Agent만 먼저(2026-11-30, 사용성 Phase F — 39개 Agent 표 전체가 늘 펼쳐져 화면 글자 11,000자·입력칸 40개였다)
 let _optShowAll = false;
 async function renderAgentOptimization(content) {
@@ -50,7 +65,7 @@ async function renderAgentOptimization(content) {
     '<section class="card" data-section-group="platform"><h2>플랫폼 공통 기본 LLM</h2>' +
     helpBox(
       '<ul class="muted help-list">' +
-      '<li>Agent별 설정이 없는 공통 동작(모델 추천·최적화 추천 보정, 대화창 "기본 AI"/요약 등)이 쓰는 기본값입니다 — 설정하면 환경변수보다 먼저 적용됩니다. 각 Agent 자체의 모델 설정과는 별개입니다.</li>' +
+      '<li>에이전트별 설정이 없는 공통 동작(모델 추천·최적화 추천 보정, 대화창 "기본 AI"/요약 등)이 쓰는 기본값입니다 — 설정하면 환경변수보다 먼저 적용됩니다. 각 에이전트 자체의 모델 설정과는 별개입니다.</li>' +
       '<li>"모델 목록" 탭에 등록되고 활성화된 모델만 고를 수 있습니다.</li>' +
       '</ul>'
     ) +
@@ -65,7 +80,7 @@ async function renderAgentOptimization(content) {
     '<section class="card" data-section-group="platform"><h2>보조 작업 모델</h2>' +
     helpBox(
       '<ul class="muted help-list">' +
-      '<li>결과물의 한자·외국 문자 교정과 근거 없는 수치 문장 교정처럼 <b>짧고 기계적인 보조 호출</b>만 이 모델로 보냅니다. 결과물 작성 자체는 각 Agent의 모델을 그대로 씁니다.</li>' +
+      '<li>결과물의 한자·외국 문자 교정과 근거 없는 수치 문장 교정처럼 <b>짧고 기계적인 보조 호출</b>만 이 모델로 보냅니다. 결과물 작성 자체는 각 에이전트의 모델을 그대로 씁니다.</li>' +
       '<li>로컬 대형 모델 하나를 모든 작업이 순서대로 기다리면 짧은 교정도 앞 작업이 끝날 때까지 밀립니다. <b>대기가 실제로 줄어드는 경우는 보조 모델이 본 작업 모델과 동시에 돌 수 있을 때뿐</b>입니다 — 클라우드 모델(예: OpenAI의 소형 모델)이거나, 메모리가 두 로컬 모델을 함께 올릴 만큼 넉넉할 때.</li>' +
       '<li>⚠️ 메모리가 부족한 PC에서 로컬 모델 두 개를 쓰면 Ollama가 모델을 번갈아 내렸다 올리며 하나씩 처리해 오히려 느려질 수 있습니다(실측: 32GB Mac에서 35B 본 모델 + 7.8B 보조 모델 → 교정 대기 시간 변화 없음).</li>' +
       '<li>비워 두면 예전처럼 본 작업과 같은 모델을 씁니다. "모델 목록"에 등록·활성화된 모델만 고를 수 있습니다.</li>' +
@@ -124,8 +139,8 @@ async function renderAgentOptimization(content) {
   content.innerHTML = platformLlmHtml + auxLlmHtml + fbLlmHtml + '<section class="card" data-section-group="agents"><h2>모델 추천·최적화 추천</h2>' +
     helpBox(
       '<ul class="muted help-list">' +
-      '<li>모델 순위: ① 이 Agent에 <b>쓸 수 없는 모델은 제외</b>(✗ — Agent가 도구를 쓰는데 성능 테스트에서 도구 호출을 못 한 모델) → ② 관리자가 "모델 목록"에서 그 tier에 매핑한 모델(★) → ③ 성능 테스트 점검에서 문제가 적은 모델(⚠ 수치 변형·한국어 혼입·추론 끔 무시) → ④ 성능 테스트가 그 tier를 추천한 모델 → ⑤ 모델 이름 추정. 성능 테스트(전체 점검)를 하지 않은 모델은 능력을 판단하지 않습니다.</li>' +
-    '<li>이 화면은 <b>일괄 적용</b> 화면입니다 — 체크한 Agent는 "선택 적용"을 누르면 미리보기 없이 바로 모델/파인튜닝 설정이 저장됩니다. 하나씩 검토하려면 "AI 에이전트 관리" 화면의 "⚡ 최적화 추천" 버튼을 쓰세요(그쪽은 입력란에 채우기만 하고 저장은 admin이 직접 합니다).</li>' +
+      '<li>모델 순위: ① 이 에이전트에 <b>쓸 수 없는 모델은 제외</b>(✗ — 에이전트가 도구를 쓰는데 성능 테스트에서 도구 호출을 못 한 모델) → ② 관리자가 "모델 목록"에서 그 tier에 매핑한 모델(★) → ③ 성능 테스트 점검에서 문제가 적은 모델(⚠ 수치 변형·한국어 혼입·추론 끔 무시) → ④ 성능 테스트가 그 tier를 추천한 모델 → ⑤ 모델 이름 추정. 성능 테스트(전체 점검)를 하지 않은 모델은 능력을 판단하지 않습니다.</li>' +
+    '<li>이 화면은 <b>일괄 적용</b> 화면입니다 — 체크한 에이전트는 "선택 적용"을 누르면 미리보기 없이 바로 모델/파인튜닝 설정이 저장됩니다. 하나씩 검토하려면 "AI 에이전트 관리" 화면의 "⚡ 최적화 추천" 버튼을 쓰세요(그쪽은 입력란에 채우기만 하고 저장은 admin이 직접 합니다).</li>' +
     // 사용자 요청(2026-10-26, "llm 설정 최적화에는 에이전트를 추천
     // 설정된 에이전트도 재선택하고 다시 추천 모델을 적용할 수 있도록
     // UI/기능 개선") — 이전엔 `r.changed`(1위 추천이 이미 현재 설정과
@@ -134,18 +149,22 @@ async function renderAgentOptimization(content) {
     // 재적용할 방법이 없었다. 체크박스·모델 선택은 이제 전체 Agent에
     // 항상 뜬다 — "변경 필요"는 그냥 참고 표시일 뿐, 체크 자체를
     // 막지 않는다.
-    '<li>표는 처음엔 <b>추천과 다른 Agent만</b> 보입니다. 이미 추천과 같거나 한 번 적용한 Agent도 <b>모든 Agent 보기</b>를 누르면 나오고, 체크한 뒤 "추천 모델" 칸에서 다른 등록 모델을 골라 다시 적용할 수 있습니다.</li>' +
+    '<li>표는 처음엔 <b>추천과 다른 에이전트만</b> 보입니다. 이미 추천과 같거나 한 번 적용한 에이전트도 <b>모든 에이전트 보기</b>를 누르면 나오고, 체크한 뒤 "추천 모델" 칸에서 다른 등록 모델을 골라 다시 적용할 수 있습니다.</li>' +
     '<li>플랫폼 공통 기본·보조 작업·백업 모델은 화면 위 <b>공통 모델 설정</b> 탭에 있습니다.</li>' +
     "</ul>"
     ) +
+    // 한 줄 요약 + 한 번에 적용(2026-11-30, 사용성 Phase J — 새로 설치하면 39개 모두 "변경 필요"라 표가 2,800px였다)
+    (changedCount ? '<p class="opt-summary"><b>' + recs.length + "개 중 " + changedCount + '개</b>가 추천 모델과 다릅니다. ' +
+      '<button id="apply-all-changed-optimize" class="small primary">추천대로 모두 적용(' + changedCount + ')</button> ' +
+      '<span class="muted">하나씩 고르려면 아래 분류를 펼치세요.</span></p>' : "") +
     '<button id="select-changed-optimize" class="small">변경 필요만 선택</button> ' +
-    '<button id="apply-selected-optimize" class="small primary">선택 적용</button> ' +
+    '<button id="apply-selected-optimize" class="small">선택 적용</button> ' +
     '<span class="muted">변경 필요 ' + changedCount + "/" + recs.length + "건</span> " +
     (changedCount && changedCount < recs.length
-      ? '<button id="optimize-show-all" class="small" aria-pressed="' + _optShowAll + '">' + (_optShowAll ? "변경 필요만 보기" : "모든 Agent 보기(" + recs.length + ")") + "</button>"
+      ? '<button id="optimize-show-all" class="small" aria-pressed="' + _optShowAll + '">' + (_optShowAll ? "변경 필요만 보기" : "모든 에이전트 보기(" + recs.length + ")") + "</button>"
       : "") +
-    (!changedCount ? '<p class="muted">모든 Agent가 이미 추천 모델을 쓰고 있습니다 — 다른 모델로 바꾸려면 아래에서 골라 적용하세요.</p>' : "") +
-    table(["적용", "역할", "분류", "현재 모델(회사 / 모델)", "추천 모델", "바뀌는 세부 설정", "근거"], shown.map(r => {
+    (!changedCount ? '<p class="muted">모든 에이전트가 이미 추천 모델을 쓰고 있습니다 — 다른 모델로 바꾸려면 아래에서 골라 적용하세요.</p>' : "") +
+    _optTierGroups(shown, ["적용", "역할", "분류", "현재 모델(회사 / 모델)", "추천 모델", "바뀌는 세부 설정", "근거"], r => {
       // 사용자 요청(2026-10-26, "모델 추천의 경우 모델 목록에
       // 등록된 모델을 선택할 수 있도록 해줘") — 일괄 적용 화면에서도
       // 1위 추천 고정이 아니라, 레지스트리 활성 모델 후보 중 다른 걸
@@ -178,7 +197,7 @@ async function renderAgentOptimization(content) {
         // 근거는 두 줄까지만, 전체는 마우스를 올리면(2026-11-27, 사용성 평가 5번 — 39행마다 긴 회색 글이 화면의 73%였다).
         '<div class="muted clamp-2" title="' + escAttr(r.rationale) + '">' + esc(r.rationale) + "</div>",
       ];
-    })) +
+    }) +
     "</section>";
 
   const platformLlmForm = document.getElementById("platform-llm-config-form");
@@ -220,9 +239,15 @@ async function renderAgentOptimization(content) {
   if (showAll) showAll.onclick = () => { _optShowAll = !_optShowAll; refresh(); };
   // 구역 탭 — 에이전트별 추천 / 공통 모델 설정(플랫폼 기본·보조·백업)
   sectionTabs(content, "agentoptimize", [
-    { key: "agents", label: "Agent별 추천", heads: [] },
+    { key: "agents", label: "에이전트별 추천", heads: [] },
     { key: "platform", label: "공통 모델 설정(기본·보조·백업)", heads: [] },
   ]);
+
+  const applyAll = document.getElementById("apply-all-changed-optimize");
+  if (applyAll) applyAll.onclick = () => {
+    content.querySelectorAll(".optimize-apply-check").forEach(chk => { chk.checked = chk.dataset.changed === "1"; });
+    document.getElementById("apply-selected-optimize").click();  // 같은 확인 창·같은 적용 경로
+  };
 
   document.getElementById("select-changed-optimize").onclick = () => {
     Array.from(content.querySelectorAll(".optimize-apply-check")).forEach(chk => {
@@ -232,8 +257,8 @@ async function renderAgentOptimization(content) {
 
   document.getElementById("apply-selected-optimize").onclick = async () => {
     const checks = Array.from(content.querySelectorAll(".optimize-apply-check:checked"));
-    if (!checks.length) { showMsg("global-msg", "적용할 Agent를 선택하세요.", "error"); return; }
-    if (!(await confirmModal(checks.length + "개 Agent에 추천 설정을 적용합니다. 계속할까요?"))) return;
+    if (!checks.length) { showMsg("global-msg", "적용할 에이전트를 선택하세요.", "error"); return; }
+    if (!(await confirmModal(checks.length + "개 에이전트에 추천 설정을 적용합니다. 계속할까요?"))) return;
     let ok = 0, fail = 0;
     for (const chk of checks) {
       const id = chk.dataset.agentId;

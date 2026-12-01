@@ -39,7 +39,7 @@ async function renderConfigCheckSection() {
     "<td>" + esc(i.target) + "</td><td>" + esc(i.detail) + "</td><td>" + (i.fixable ? "반영 가능" : "직접 확인") + "</td></tr>"
   ).join("");
   box.innerHTML = "<h2>기본 구성 점검</h2>" +
-    '<p class="muted">운영 중인 파이프라인·Agent·스킬·도구를 지금 버전의 기본 구성과 비교합니다. 업그레이드 뒤 기본 구성에 추가된 것은 기존 데이터에 자동으로 들어가지 않으므로, 여기서 빠진 것을 골라 반영하세요. 값이 다른 항목은 관리자가 일부러 바꿨을 수 있어 표시만 합니다(고치려면 해당 관리 화면에서 직접).</p>' +
+    '<p class="muted">운영 중인 파이프라인·에이전트·스킬·도구를 지금 버전의 기본 구성과 비교합니다. 업그레이드 뒤 기본 구성에 추가된 것은 기존 데이터에 자동으로 들어가지 않으므로, 여기서 빠진 것을 골라 반영하세요. 값이 다른 항목은 관리자가 일부러 바꿨을 수 있어 표시만 합니다(고치려면 해당 관리 화면에서 직접).</p>' +
     (items.length
       ? '<div class="table-wrap"><table><thead><tr><th></th><th>대상</th><th>차이</th><th>처리</th></tr></thead><tbody>' + rows + "</tbody></table></div>" +
         (fixable.length ? '<button class="primary" id="cfg-apply">선택한 항목 반영</button>' : "")
@@ -58,7 +58,7 @@ async function renderConfigCheckSection() {
 
 // 평가 기준 설정(2026-11-25 — `evaluation_config.py`, admin). Agent-Evaluator로 결과물을 채점할 때 쓰는 기준을 바꾼다.
 // 바꾸면 다음 평가부터 적용된다(이미 기록된 평가는 다시 채점하지 않음).
-const _GATE_NAMES = { A: "목표 달성", B: "행동 무결성", C: "신뢰성", D: "성능 계약", E: "보안 경계", F: "다중 Agent 협업", G: "관측성" };
+const _GATE_NAMES = { A: "목표 달성", B: "행동 무결성", C: "신뢰성", D: "성능 계약", E: "보안 경계", F: "다중 에이전트 협업", G: "관측성" };
 // 모델·파이프라인별 덮어쓰기 행(2026-11-25, P1-10)
 function _ecOverrideRowHtml(ov, gateIds, templates) {
   const target = ov.provider ? "provider:" + ov.provider : (ov.pipeline_template_id ? "pipeline:" + ov.pipeline_template_id : "");
@@ -87,7 +87,7 @@ async function renderEvaluationConfig(content) {
   ).join("");
   content.innerHTML =
     '<section class="card"><h2>평가 기준</h2>' +
-    '<p class="muted">Agent 결과물을 채점할 때(Gate A-G, 평가 도구 Agent-Evaluator) 쓰는 기준입니다. 저장하면 <b>다음 평가부터</b> 적용되고, 이미 기록된 평가는 다시 채점하지 않습니다. ' +
+    '<p class="muted">에이전트 결과물을 채점할 때(Gate A-G, 평가 도구 Agent-Evaluator) 쓰는 기준입니다. 저장하면 <b>다음 평가부터</b> 적용되고, 이미 기록된 평가는 다시 채점하지 않습니다. ' +
     'Gate 기준을 바꾸면 결과물의 Gate 배지(통과/미통과), 인박스의 "낮은 Gate 경고", 그 Gate를 판정에 쓰는 파이프라인 단계의 통과 여부가 함께 바뀝니다(기본 템플릿은 검토 단계가 Gate A를 씀).</p>' +
     '<form id="ec-form">' +
     '<h3>Gate별 통과 기준(0~1)</h3>' +
@@ -192,21 +192,23 @@ async function renderAdmin(content) {
       '<ul class="muted help-list">' +
       '<li>4가지 권한(role)은 화면 접근 범위를 결정합니다.</li>' +
       '<li><b>관리자</b>: 전 기능.</li>' +
-      '<li><b>매니저</b>: 설정의 "리소스 관리"·"지식·데이터"와 현황(대시보드·비용·공정성 지표·활동 기록)에 접근합니다. 사용자 생성/상사 지정·각종 삭제·Agent 온보딩 승인/오프보딩처럼 조직 구조에 직접 영향을 주는 기능과 "모델 관리"(모델 추천·최적화·모델 목록)·"운영 관리"(시스템 상태·평가 기준·사용자 관리)는 관리자 전용.</li>' +
+      '<li><b>매니저</b>: 설정의 "리소스 관리"·"지식·데이터"와 현황(대시보드·비용·공정성 지표·활동 기록)에 접근합니다. 사용자 생성/상사 지정·각종 삭제·에이전트 온보딩 승인/오프보딩처럼 조직 구조에 직접 영향을 주는 기능과 "모델 관리"(모델 추천·최적화·모델 목록)·"운영 관리"(시스템 상태·평가 기준·사용자 관리)는 관리자 전용.</li>' +
       '<li><b>팀원</b>: 업무 요청 제출·결재 요청 등 "내 업무" 화면.</li>' +
       '<li><b>뷰어</b>: 조회만.</li>' +
       '<li>생성 직후엔 상사가 지정 안 돼 있어(아래에서 지정), 이 사용자가 배정을 요청하면 결재가 단일 단계(승인자 미지정)로 처리됩니다.</li>' +
       '</ul>'
     ) +
     '<form class="inline" id="user-form">' +
-    '<input id="u-username" placeholder="아이디" required>' +
-    '<input id="u-password" type="password" placeholder="비밀번호" required>' +
+    // 새 계정 칸은 브라우저가 내 로그인(아이디·비밀번호)을 채우지 않게(2026-12-01, 사용자 보고 — 아무것도 적지 않았는데
+    // "저장하지 않은 내용 2칸" 경고가 떴다: Chrome이 관리자 자신의 로그인을 자동으로 채운 것)
+    '<input id="u-username" name="new-account-id" placeholder="아이디" autocomplete="off" required>' +
+    '<input id="u-password" type="password" placeholder="비밀번호" autocomplete="new-password" required>' +
     '<select id="u-role" aria-label="역할"><option value="admin">관리자</option><option value="manager">매니저</option>' +
     '<option value="member" selected>팀원</option><option value="viewer">뷰어</option></select>' +
     // 사용자 요청(2026-10-27, "사용자 등록에 사번 입력 및 표시되도록
     // UI개선") — human_pool과 같은 선택 입력(숫자 8~12자리).
     '<input id="u-employee-id"' + empIdInputAttrs(true) + ' style="width:160px">' +
-    '<button class="primary" type="submit">생성</button></form>' +
+    '<button class="primary" type="submit">계정 만들기</button></form>' +
     "</section>" +
     orgPolicyFormHtml() +
     // 기본 구성 점검(2026-11-23, P2-10) — 아래 함수가 이 자리를 채운다.
@@ -245,7 +247,7 @@ async function renderAdmin(content) {
         '<div class="actions"><span class="pair"><select id="mgr-' + u.id + '" style="width:110px"><option value="">(없음)</option>' +
           users.filter(m => m.id !== u.id).map(m => '<option value="' + m.id + '"' + (m.id === u.manager_id ? " selected" : "") + ">" + esc(m.username) + "</option>").join("") +
         '</select><button class="small" data-set-manager="' + u.id + '">저장</button></span></div>',
-        '<div class="actions"><span class="pair"><input type="password" id="pw-' + u.id + '" placeholder="새 비밀번호" style="width:120px">' +
+        '<div class="actions"><span class="pair"><input type="password" id="pw-' + u.id + '" placeholder="새 비밀번호" autocomplete="new-password" style="width:120px">' +
           '<button class="small" data-reset-password="' + u.id + '">초기화</button></span></div>',
         '<div class="actions"><span class="pair"><input id="uempid-' + u.id + '"' + empIdInputAttrs(false) + ' value="' + escAttr(u.employee_id || "") + '" style="width:120px">' +
           '<button class="small" data-set-user-employee-id="' + u.id + '">저장</button></span></div>',

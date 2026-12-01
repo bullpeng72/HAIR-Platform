@@ -230,7 +230,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                 ) from None
             if reason == "agent_not_found":
                 raise HTTPException(
-                    status_code=404, detail="Agent를 찾을 수 없습니다"
+                    status_code=404, detail="에이전트를 찾을 수 없습니다"
                 ) from None
             if reason == "team_not_found":
                 raise HTTPException(

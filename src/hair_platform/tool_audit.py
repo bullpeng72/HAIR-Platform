@@ -282,7 +282,7 @@ def check_required(conn: sqlite3.Connection, run_id: int, stage, attempt: int | 
     gate: dict = {"required": list(required), "called": called, "missing": missing, "unconnected": unconnected}
     if missing and not blocking:
         gate.update(not_measured=True, passed=True, status="not_measured",
-                    reason="단계 Agent에 연결되지 않은 필수 도구: " + ", ".join(unconnected))
+                    reason="단계 에이전트에 연결되지 않은 필수 도구: " + ", ".join(unconnected))
         return gate
     gate.update(not_measured=False, passed=not blocking, status="pass" if not blocking else "fail",
                 score=round((len(required) - len(blocking)) / len(required), 2) if required else 1.0)

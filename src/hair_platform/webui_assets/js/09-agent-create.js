@@ -144,7 +144,7 @@ async function renderJobs(content) {
         expected_output: document.getElementById("direct-agent-expected").value,
       }));
       document.getElementById("direct-agent-result").innerHTML =
-        '<p class="msg ok">Agent #' + result.id + '을(를) 등록했습니다 — "AI 에이전트 관리" 탭에서 온보딩 승인 후, 필요하면 도구도 거기서 연결하세요.</p>';
+        '<p class="msg ok">에이전트 #' + result.id + '을(를) 등록했습니다 — "AI 에이전트 관리" 탭에서 온보딩 승인 후, 필요하면 도구도 거기서 연결하세요.</p>';
       document.getElementById("direct-agent-form").reset();
     } catch (e) { showMsg("global-msg", e.message, "error"); }
   });
@@ -174,7 +174,7 @@ function renderJobResult(result) {
     banner =
       '<div class="msg warn"><b>새 에이전트가 생성되지 않았습니다.</b> ' +
       "같은 역할에 이미 생성된 에이전트가 있어 " + reusedCount + "건을 재사용했습니다(중복 방지)" +
-      (refs ? " — 기존 Agent " + refs + "를 그대로 씁니다." : ".") +
+      (refs ? " — 기존 에이전트 " + refs + "를 그대로 씁니다." : ".") +
       ' "AI 에이전트 관리" 탭에서 위 ID로 찾으세요. 새 에이전트를 만들려면 다른 할 일 ID로 생성하세요. ' +
       '<button class="small" id="goto-agentpool">AI 에이전트 관리로 이동</button></div>';
   }
@@ -196,13 +196,13 @@ function renderJobResult(result) {
   const bundleFormHtml = agentItems.length > 1
     ? '<form id="bundle-team-form" class="inline" style="margin-top:0.75rem">' +
       '<input id="bundle-team-name" placeholder="팀 이름" required>' +
-      '<button class="small" type="submit">체크한 Agent를 팀으로 묶기</button></form>' +
-      '<p class="muted">역할별로 같이 만든 Agent를 팀으로 등록해두면, 나중에 "업무 요청"의 할 일 상세에서 팀 전체를 배정하고 "팀 Agent 실행"으로 CrewAI 협업을 시킬 수 있습니다 — "팀 관리" 탭에서 멤버를 더 추가/제외할 수도 있습니다.</p>'
+      '<button class="small" type="submit">체크한 에이전트를 팀으로 묶기</button></form>' +
+      '<p class="muted">역할별로 같이 만든 에이전트를 팀으로 등록해두면, 나중에 "업무 요청"의 할 일 상세에서 팀 전체를 배정하고 "팀 에이전트 실행"으로 CrewAI 협업을 시킬 수 있습니다 — "팀 관리" 탭에서 멤버를 더 추가/제외할 수도 있습니다.</p>'
     : "";
 
   box.innerHTML = banner +
     "<p>생성 결과 상태: <b>" + esc(label(result.status)) + "</b></p>" +
-    table(["묶기", "ID", "할 일 ID", "상태", "연결된 Agent", "에러", "재시도", "동작"], result.items.map(it => [
+    table(["묶기", "ID", "할 일 ID", "상태", "연결된 에이전트", "에러", "재시도", "동작"], result.items.map(it => [
       bundleCheckbox(it),
       it.id, it.task_id,
       esc(label(it.status)) + (it.reused ? ' <span class="badge-reused">재사용</span>' : ""),
@@ -227,7 +227,7 @@ function renderJobResult(result) {
     bundleForm.addEventListener("submit", async (ev) => {
       ev.preventDefault();
       const agentIds = Array.from(box.querySelectorAll(".bundle-agent-checkbox:checked")).map(cb => Number(cb.value));
-      if (agentIds.length < 1) { showMsg("global-msg", "팀으로 묶을 Agent를 하나 이상 체크하세요.", "error"); return; }
+      if (agentIds.length < 1) { showMsg("global-msg", "팀으로 묶을 에이전트를 하나 이상 체크하세요.", "error"); return; }
       const name = document.getElementById("bundle-team-name").value.trim();
       if (!name) { showMsg("global-msg", "팀 이름을 입력하세요.", "error"); return; }
       try {
@@ -235,7 +235,7 @@ function renderJobResult(result) {
         for (const agentId of agentIds) {
           await api("POST", "/api/teams/" + team.id + "/members", { member_type: "agent", member_id: agentId });
         }
-        showMsg("global-msg", "팀 \"" + name + "\"을(를) 만들고 Agent " + agentIds.length + "명을 추가했습니다 — \"팀 관리\" 탭에서 확인하세요.", "ok");
+        showMsg("global-msg", "팀 \"" + name + "\"을(를) 만들고 에이전트 " + agentIds.length + "명을 추가했습니다 — \"팀 관리\" 탭에서 확인하세요.", "ok");
         bundleForm.reset();
       } catch (e) { showMsg("global-msg", e.message, "error"); }
     });

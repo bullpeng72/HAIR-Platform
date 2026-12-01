@@ -126,6 +126,14 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         except ValueError as exc:
             raise HTTPException(status_code=400, detail="맡길 일을 한 문장 이상 적어 주세요") from exc
 
+    @app.get("/api/find")
+    def find_content(q: str = "", user: sqlite3.Row = Depends(get_current_user)):
+        """메뉴 찾기(Ctrl+K)의 "내용으로 찾기"(2026-11-30) — 대화·업무 요청·결과물에서 글자를 찾는다. 각 목록과 같은
+        권한(같은 함수를 부름) 안에서만 찾는다 — `content_find.find`."""
+        from hair_platform import content_find
+
+        return content_find.find(conn, user, q)
+
     @app.get("/api/briefs")
     def list_briefs(mine: bool = False, limit: int | None = None, user: sqlite3.Row = Depends(get_current_user)):
         """Web UI가 브리프 목록을 브라우징할 수 있어야 Task 분해 화면으로
@@ -1085,7 +1093,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                 ) from None
             if str(exc) == "agent_not_found":
                 raise HTTPException(
-                    status_code=404, detail="Agent를 찾을 수 없습니다"
+                    status_code=404, detail="에이전트를 찾을 수 없습니다"
                 ) from None
             if str(exc) == "user_not_found":
                 raise HTTPException(
@@ -1343,8 +1351,8 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             detail = {
                 "team_not_found": "팀을 찾을 수 없습니다",
                 "team_not_confirmed_for_task": "이 할 일에 확정 배정된 팀이 아닙니다",
-                "team_has_no_active_agents": "이 팀에 온보딩(active)된 Agent 멤버가 없습니다",
-                "manager_agent_not_in_team": "매니저로 지정한 Agent가 이 팀의 멤버가 아닙니다",
+                "team_has_no_active_agents": "이 팀에 온보딩(active)된 에이전트 멤버가 없습니다",
+                "manager_agent_not_in_team": "매니저로 지정한 에이전트가 이 팀의 멤버가 아닙니다",
             }.get(str(exc), str(exc))
             raise HTTPException(status_code=400, detail=detail) from None
         # 사용자 요청(2026-10-20, "고급 에이전트 관리") — 호출자가
@@ -1454,9 +1462,9 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             raise HTTPException(status_code=409, detail=str(exc)) from None
         except ValueError as exc:
             detail = {
-                "no_agents_selected": "참여할 Agent를 1명 이상 선택하세요",
-                "some_agents_not_active": "선택한 Agent 중 온보딩(active) 상태가 아닌 Agent가 있습니다",
-                "manager_agent_not_in_agent_ids": "매니저로 지정한 Agent가 참여 Agent 목록에 없습니다",
+                "no_agents_selected": "참여할 에이전트를 1명 이상 선택하세요",
+                "some_agents_not_active": "선택한 에이전트 중 온보딩(active) 상태가 아닌 에이전트가 있습니다",
+                "manager_agent_not_in_agent_ids": "매니저로 지정한 에이전트가 참여 에이전트 목록에 없습니다",
             }.get(str(exc), str(exc))
             raise HTTPException(status_code=400, detail=detail) from None
         job_queue.enqueue(

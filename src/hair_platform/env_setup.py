@@ -14,6 +14,7 @@ init 와 점검 기능인 check 명령어를 추가해줘").
 from __future__ import annotations
 
 import os
+import re
 import secrets
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -111,6 +112,11 @@ ENV_VARS: tuple[EnvVar, ...] = (
         "사내 인증서(CA·자체 서명) 파일 경로 — 사내 메일 서버(IMAP·SMTP) 인증서를 확인할 수 없다고 나올 때만(비우면 시스템 기본 신뢰 목록)",
     ),
     EnvVar(
+        "HAIR_PUBLIC_URL", GROUP_OPERATION,
+        "사람들이 브라우저로 여는 HAIR 주소(예: http://hair.회사.local:8000) — 메일·Slack/Teams 알림에 그 결재·할 일로 "
+        "바로 가는 링크를 붙인다(비우면 링크 없이 보냄)",
+    ),
+    EnvVar(
         "HAIR_TIMEZONE", GROUP_OPERATION,
         "캘린더 일정을 보여 줄 시간대(IANA 이름, 예: Asia/Seoul — 비우면 서버 PC 시간대)",
     ),
@@ -142,7 +148,7 @@ ENV_VARS: tuple[EnvVar, ...] = (
     EnvVar("HAIR_NUMERIC_CHECK", GROUP_ADVANCED,
            "0이면 결과물 퍼센트 수치 근거 검사('수치근거')를 끔(기본 1)", default="1"),
     EnvVar("HAIR_OLLAMA_AGENT_PLANNING", GROUP_ADVANCED,
-           "1이면 로컬(Ollama) 모델에서도 Agent 작업 전 계획을 켬(기본 0 — 속도 우선)", default="0"),
+           "1이면 로컬(Ollama) 모델에서도 에이전트 작업 전 계획을 켬(기본 0 — 속도 우선)", default="0"),
     EnvVar("HAIR_OLLAMA_MAX_OUTPUT_TOKENS", GROUP_ADVANCED,
            "Ollama 모델의 최대 출력 토큰 재정의(비우면 모델 목록 설정값)"),
     EnvVar("HAIR_OLLAMA_MAX_CONCURRENT", GROUP_ADVANCED,
@@ -318,6 +324,9 @@ def cross_check(values: dict[str, str]) -> list[tuple[str, str]]:
                 "HAIR_BACKUP_KEEP"):
         if _v(key) and not _v(key).isdigit():
             issues.append(("error", f"{key}={_v(key)!r}가 숫자가 아닙니다"))
+    if _v("HAIR_PUBLIC_URL") and not re.match(r"^https?://[^\s/]+", _v("HAIR_PUBLIC_URL")):
+        issues.append(("warn", f"HAIR_PUBLIC_URL={_v('HAIR_PUBLIC_URL')!r}는 http:// 또는 https://로 시작해야 합니다 — "
+                               "알림에 바로 열기 링크를 붙이지 않습니다"))
     if _v("HAIR_TIMEZONE"):
         try:
             from zoneinfo import ZoneInfo

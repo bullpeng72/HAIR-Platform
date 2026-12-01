@@ -772,9 +772,18 @@ function sectionTabs(root, key, groups) {
 // 메뉴를 누르거나 탭을 닫으면 경고 없이 사라졌다(모델 목록만 "저장하지 않은 변경" 표시). 사람이 직접 고친 칸(isTrusted 입력)만
 // 표시해 두고 — 화면 코드가 채운 값은 세지 않는다 — 양식을 제출하면 지운다. 화면을 다시 그리면(저장 뒤 refresh) 칸이 새로 생겨 자연히 사라진다.
 // 대상: 양식(form) 안의 칸과 긴 글(textarea). 필터·검색처럼 바로 반영되는 칸(양식 밖)이나 data-no-dirty 안은 세지 않는다.
+// 브라우저 자동 채우기(저장된 로그인 등)는 사람이 적은 것이 아니다(2026-12-01, 사용자 보고 — 사용자 관리에서 아무것도
+// 적지 않았는데 "2칸" 경고). 자동 채우기도 isTrusted 입력 이벤트를 내므로 :autofill로 걸러 낸다.
+function _isAutofilled(el) {
+  for (const sel of [":autofill", ":-webkit-autofill"]) {
+    try { if (el.matches(sel)) return true; } catch (err) { /* 그 선택자를 모르는 브라우저 */ }
+  }
+  return false;
+}
 function _markEdited(e) {
   const el = e.target;
   if (!e.isTrusted || !el || !el.matches || !el.matches("input, textarea, select")) return;
+  if (_isAutofilled(el)) return;
   if (el.type === "search" || el.type === "file" || el.closest("[data-no-dirty]")) return;
   if (!el.closest("form") && el.tagName !== "TEXTAREA") return;
   if (!el.closest("#content")) return;
@@ -785,6 +794,42 @@ document.addEventListener("change", _markEdited, true);
 document.addEventListener("submit", e => {
   if (e.target && e.target.querySelectorAll) e.target.querySelectorAll("[data-user-edited]").forEach(f => { delete f.dataset.userEdited; });
 }, true);
+// 오류를 그 양식에 잇기(2026-11-30, 접근성 4차 — WCAG 3.3.1). 예전엔 저장 실패가 화면 맨 위 한 줄로만 떠, 화면 읽기
+// 사용자는 어느 양식이 실패했는지 몰랐다. ① 브라우저가 막은 칸(필수 빈칸 등)은 aria-invalid, 고치면 지운다.
+// ② 양식을 제출한 직후 서버 오류가 오면 그 양식 안에도 오류를 적고(role=alert) 양식이 그 글을 가리키게(aria-describedby) 한다.
+let _lastSubmit = null;
+let _formErrSeq = 0;
+document.addEventListener("submit", e => {
+  const form = e.target;
+  if (!form || !form.closest || !form.closest("#content")) return;
+  _lastSubmit = { form, at: Date.now() };
+  const old = form.querySelector(":scope > .form-error");
+  if (old) old.remove();
+  form.querySelectorAll("[aria-invalid=true]").forEach(f => f.removeAttribute("aria-invalid"));
+}, true);
+document.addEventListener("invalid", e => { if (e.target && e.target.setAttribute) e.target.setAttribute("aria-invalid", "true"); }, true);
+document.addEventListener("input", e => {
+  if (e.target && e.target.getAttribute && e.target.getAttribute("aria-invalid") === "true") e.target.removeAttribute("aria-invalid");
+}, true);
+// 다른 곳을 누르거나 성공 안내가 뜨면 그 양식과의 연결을 끊는다 — 나중의 다른 오류가 엉뚱한 양식에 붙지 않게
+document.addEventListener("click", e => {
+  if (e.isTrusted && _lastSubmit && !_lastSubmit.form.contains(e.target)) _lastSubmit = null;
+}, true);
+function _attachFormError(text) {
+  const last = _lastSubmit;
+  if (!last || Date.now() - last.at > 15000 || !last.form.isConnected) return;
+  const form = last.form;
+  let box = form.querySelector(":scope > .form-error");
+  if (!box) {
+    box = document.createElement("p");
+    box.className = "form-error msg error";
+    box.id = "form-err-" + (++_formErrSeq);
+    box.setAttribute("role", "alert");
+    form.appendChild(box);
+  }
+  box.textContent = text;
+  form.setAttribute("aria-describedby", box.id);
+}
 // 양식 밖의 긴 글(홈의 "AI에게 일 맡기기", 대화 → 업무 요청, 파이프라인 초안 설명 등)은 같은 상자의 버튼으로 "쓴다" —
 // 그 버튼을 누르면 적은 글을 쓴 것으로 보고 표시를 지운다(누른 뒤 앱이 다른 화면으로 옮겨도 묻지 않게). 양식 안 버튼(칸 추가 등)은
 // 제출이 아니므로 그대로 둔다. 메뉴처럼 상자 밖으로 나가는 버튼은 해당 없음.
@@ -803,7 +848,7 @@ function _fieldChanged(el) {
 function unsavedFields() {
   const content = document.getElementById("content");
   if (!content) return [];
-  return Array.from(content.querySelectorAll("[data-user-edited]")).filter(_fieldChanged);
+  return Array.from(content.querySelectorAll("[data-user-edited]")).filter(el => _fieldChanged(el) && !_isAutofilled(el));
 }
 // 화면을 떠나도 되는지 — 고친 칸이 있으면 한 번 묻는다. true면 떠나도 된다.
 async function confirmLeaveUnsaved() {
@@ -821,6 +866,11 @@ async function confirmLeaveUnsaved() {
 window.addEventListener("beforeunload", e => {
   if (unsavedFields().length) { e.preventDefault(); e.returnValue = ""; }
 });
+
+// 움직임 줄이기(2026-11-30, 접근성 4차) — OS의 "동작 줄이기"를 켠 사람에게는 부드러운 스크롤 대신 바로 옮긴다
+function scrollMotion() {
+  try { return window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"; } catch (e) { return "smooth"; }
+}
 
 // 고른 상태 표시(2026-11-30, 사용성 Phase E) — 예전엔 고른 필터·모드에 파란 주 버튼(.primary)을 칠해 "지금 누를 것"과
 // "지금 골라 둔 것"이 같아 보였다(지식 베이스 "승인 대기 0"이 주 버튼으로). 고른 것은 aria-pressed + 연한 강조로.
@@ -1805,6 +1855,8 @@ function showMsg(elId, text, kind) {
   if (!text) { el.innerHTML = ""; return; }
   // 화면 읽기 프로그램이 결과를 읽어 준다(2026-11-30, 접근성 3차 — WCAG 4.1.3) — 오류는 바로(alert), 나머지는 하던 말 뒤에(status)
   el.setAttribute("role", kind === "error" ? "alert" : "status");
+  if (kind === "error" && elId === "global-msg") _attachFormError(text);  // 방금 제출한 양식에도(접근성 4차)
+  else if (elId === "global-msg") _lastSubmit = null;
   el.innerHTML = '<div class="msg ' + (kind || "ok") + '">' + esc(text) + "</div>";
   // 에이전트 설정 창이 열려 있으면 창 안에도 보여준다(페이지 상단 메시지는 창에 가려진다).
   const asMsg = elId === "global-msg" && document.getElementById("agent-settings-msg");

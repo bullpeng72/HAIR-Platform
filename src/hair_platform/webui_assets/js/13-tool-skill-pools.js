@@ -65,19 +65,19 @@ async function renderPoolRegistry(content) {
       '<ul class="muted help-list">' +
       '<li>에이전트가 일할 때 쓰는 <b>도구</b>(내부 문서 검색·조직 관계 조회·실시간 웹 검색·최근 뉴스 검색·외부 MCP 서버 등)를 한 번 등록해 여러 에이전트가 함께 씁니다. 아래 줄부터는 관리자용 설정 형식입니다.</li>' +
     '<li>native는 config에 {"native_id": "vectordb_search"} 또는 {"native_id": "graphdb_query"} 또는 {"native_id": "tavily_search"}(Tavily 실시간 웹 검색, API 키 필요(TAVILY_API_KEY) — skill_tags에 "실시간웹검색"을 넣으면 매칭됩니다), {"native_id": "tavily_news_search"}(최근 7일 뉴스 검색, 같은 API 키), {"native_id": "skill_catalog_lookup"}(등록된 스킬·도구 목록 조회)를 지원합니다.</li>' +
-    '<li>mcp_stdio/mcp_remote는 {"command":...,"args":[...]} 또는 {"url":...,"transport":...} 형태입니다 — 이 두 종류는 Agent가 실행될 때마다 실제로 서버(로컬 프로세스 또는 원격)에 접속을 시도하므로, 잘못된 command/url을 등록해두면 그 스킬을 가진 Agent 실행이 접속 단계에서 실패합니다.</li>' +
+    '<li>mcp_stdio/mcp_remote는 {"command":...,"args":[...]} 또는 {"url":...,"transport":...} 형태입니다 — 이 두 종류는 에이전트가 실행될 때마다 실제로 서버(로컬 프로세스 또는 원격)에 접속을 시도하므로, 잘못된 command/url을 등록해두면 그 스킬을 가진 에이전트 실행이 접속 단계에서 실패합니다.</li>' +
     // 사용자 요청(2026-10-13, "@데코레이터 툴을 추가 생성할 수 있는 기능을
     // 제공해줘") — mcp_stdio와 같은 신뢰 등급(admin 전용)이라는 걸 화면에도
     // 명시한다. 실행 중 Docker가 있으면 격리 실행, 없으면 일반
     // subprocess로 폴백한다는 한계도 숨기지 않는다.
     '<li><b>custom_python</b>(admin 전용)은 Python 함수를 직접 등록해 새 CrewAI Tool로 쓴다 — <code>def tool_fn(query: str) -> str:</code> 하나만 정의하면 됩니다. 등록된 코드는 그 도구가 호출될 때마다 서버에서 실제로 실행됩니다(Docker가 설치돼 있으면 네트워크 차단된 컨테이너에서, 없으면 격리 없는 일반 프로세스로 폴백) — mcp_stdio와 같은 신뢰 수준이 필요해 admin 전용입니다.</li>' +
     '<li>"활성" 표시를 꺼두면(비활성) 스킬이 매칭돼도 더 이상 자동으로 붙지 않습니다(등록은 유지).</li>' +
-    '<li><b>삭제</b>(관리자 전용)는 이 도구를 참조하던 Agent 개별 연결도 함께 지웁니다.</li>' +
+    '<li><b>삭제</b>(관리자 전용)는 이 도구를 참조하던 에이전트 개별 연결도 함께 지웁니다.</li>' +
     '</ul>'
     ) +
     table(["코드", "이름", "종류", "분류", "설명", "활성", "동작"], tools.map(t => [
       esc(t.code || "-"), esc(t.name) + (t.side_effects ? ' <span class="gate-badge gate-warn" title="외부로 쓰거나 실행하는 도구 — 외부 데이터를 읽은 실행에서는 막고 사람 승인(2026-11-26)">쓰기</span>' : "") +
-        (t.approval === "ask" ? ' <span class="gate-badge gate-warn" title="Agent가 불러도 바로 실행하지 않고 실행 요청으로 보관 — 사람이 실행(2026-11-29)">사람 확인</span>' : ""), _poolLabel(TOOL_KIND_LABEL, t.kind), esc(POOL_CATEGORY_LABEL[t.category] || t.category), '<div class="clamp-2" title="' + escAttr(t.description || "") + '">' + esc(t.description) + "</div>", t.is_active ? "활성" : "비활성",
+        (t.approval === "ask" ? ' <span class="gate-badge gate-warn" title="에이전트가 불러도 바로 실행하지 않고 실행 요청으로 보관 — 사람이 실행(2026-11-29)">사람 확인</span>' : ""), _poolLabel(TOOL_KIND_LABEL, t.kind), esc(POOL_CATEGORY_LABEL[t.category] || t.category), '<div class="clamp-2" title="' + escAttr(t.description || "") + '">' + esc(t.description) + "</div>", t.is_active ? "활성" : "비활성",
       (isAdmin || !["mcp_stdio", "mcp_remote", "custom_python"].includes(t.kind))
         ? '<div class="actions"><button class="small" data-edit-tool="' + t.id + '">수정</button>' +
           (isAdmin ? '<details class="row-more"><summary title="더 보기">⋯</summary><button class="small danger" data-delete-tool="' + t.id + '">삭제</button></details>' : "") +
@@ -117,12 +117,12 @@ async function renderPoolRegistry(content) {
     '<section class="card"><h2>스킬 — 에이전트·사람이 가진 스킬 이름과 지침</h2>' +
     helpBox(
       '<ul class="muted help-list">' +
-      '<li>모드 "tool"인 스킬은 기본 도구 ID가 가리키는 도구를 이 스킬(이름이 정확히 일치)을 가진 모든 Agent에게 실행할 때마다 자동으로 붙입니다(run_crew/crewai_agent_generator 실행마다 다시 계산 — 나중에 스킬 설정을 바꾸면 이미 만들어진 Agent에도 다음 실행부터 바로 반영됩니다).</li>' +
+      '<li>모드 "tool"인 스킬은 기본 도구 ID가 가리키는 도구를 이 스킬(이름이 정확히 일치)을 가진 모든 에이전트에게 실행할 때마다 자동으로 붙입니다(run_crew/crewai_agent_generator 실행마다 다시 계산 — 나중에 스킬 설정을 바꾸면 이미 만들어진 에이전트에도 다음 실행부터 바로 반영됩니다).</li>' +
     '<li>모드 "none"은 도구 연결 없이 이름표만 붙이는 용도입니다 — 하니스 방법론/agent-evaluator 절차 스킬 17개가 여기 해당합니다(사람 판단이 필요한 절차라 자동 도구화가 안 됨).</li>' +
     '<li>하니스 절차 스킬 중에서는 "recommend-fix-workflow" 하나만 예외로 실제 MCP 도구(정적 Gate 조치 지식 조회)가 붙어 있습니다.</li>' +
-    '<li><b>대화창 표시</b>를 꺼두면 대화창의 스킬 선택 드롭다운에는 안 보이지만(선택해서 고를 수 없음), Agent의 skill_tags로는 그대로 쓸 수 있습니다 — mcp_remote/mcp_stdio 도구가 붙은 스킬도 이제 대화창 기본 AI·단일 Agent 멘션에서 실제로 호출됩니다(응답을 만드는 동안 MCP 서버에 접속 — 서버가 꺼져 있으면 경고 후 도구 없이 답변). custom_python 도구(수치 데이터 분석기·차트 생성기 등)는 대화창에서도 함수 호출로 실제 실행되므로 이런 스킬은 기본으로 켜져 있습니다.</li>' +
-    '<li><b>분류</b>(사용자 요청, 2026-11-11, "SW개발업무와 일반업무로 구분, 개발업무는 Default로 대화창에 안 보이고 필요시 노출") — "개발업무"로 분류된 스킬/도구는 대화창 드롭다운에 default로 안 보이지만 완전히 숨겨진 건 아닙니다 — 대화창의 "개발업무 스킬도 보기" 체크박스를 켠 사용자에게는 보입니다("대화창 표시"가 꺼진 스킬과는 다른 축으로, 둘 다 적용됩니다 — show_in_conversation이 꺼져 있으면 체크박스를 켜도 안 보입니다). Agent/Task의 skill_tags 자동완성에는 분류와 무관하게 항상 둘 다 뜹니다(그 경로는 CrewAI 실행이라 개발업무 스킬도 실제로 동작하기 때문). 위쪽 "분류 필터"로 목록을 좁혀볼 수 있고, 수정 화면에서 바로 바꿀 수 있습니다.</li>' +
-    '<li><b>삭제</b>(관리자 전용)는 이 스킬 레코드만 지웁니다 — 같은 이름의 skill_tags를 가진 Agent/사람은 그대로 남고, 다음 실행부터 자동 도구 연결만 안 됩니다.</li>' +
+    '<li><b>대화창 표시</b>를 꺼두면 대화창의 스킬 선택 드롭다운에는 안 보이지만(선택해서 고를 수 없음), 에이전트의 skill_tags로는 그대로 쓸 수 있습니다 — mcp_remote/mcp_stdio 도구가 붙은 스킬도 이제 대화창 기본 AI·단일 에이전트 멘션에서 실제로 호출됩니다(응답을 만드는 동안 MCP 서버에 접속 — 서버가 꺼져 있으면 경고 후 도구 없이 답변). custom_python 도구(수치 데이터 분석기·차트 생성기 등)는 대화창에서도 함수 호출로 실제 실행되므로 이런 스킬은 기본으로 켜져 있습니다.</li>' +
+    '<li><b>분류</b>(사용자 요청, 2026-11-11, "SW개발업무와 일반업무로 구분, 개발업무는 Default로 대화창에 안 보이고 필요시 노출") — "개발업무"로 분류된 스킬/도구는 대화창 드롭다운에 default로 안 보이지만 완전히 숨겨진 건 아닙니다 — 대화창의 "개발업무 스킬도 보기" 체크박스를 켠 사용자에게는 보입니다("대화창 표시"가 꺼진 스킬과는 다른 축으로, 둘 다 적용됩니다 — show_in_conversation이 꺼져 있으면 체크박스를 켜도 안 보입니다). 에이전트/Task의 skill_tags 자동완성에는 분류와 무관하게 항상 둘 다 뜹니다(그 경로는 CrewAI 실행이라 개발업무 스킬도 실제로 동작하기 때문). 위쪽 "분류 필터"로 목록을 좁혀볼 수 있고, 수정 화면에서 바로 바꿀 수 있습니다.</li>' +
+    '<li><b>삭제</b>(관리자 전용)는 이 스킬 레코드만 지웁니다 — 같은 이름의 skill_tags를 가진 에이전트/사람은 그대로 남고, 다음 실행부터 자동 도구 연결만 안 됩니다.</li>' +
     // 사용자 요청(2026-11-17, "외부에서 마크다운 포멧의 Skill을
     // import하거나, 마크다운 규격으로 export") — frontmatter(name/
     // category/augmentation_mode/tool) + ## 지침/## 출력 형식/## 예시/
@@ -307,7 +307,7 @@ async function renderPoolRegistry(content) {
       const formHtml =
         '<h4 style="margin-top:0">도구 #' + t.id + ' 수정</h4>' +
         '<p><b>' + esc(t.name) + '</b> <span class="muted">(종류: ' + esc(TOOL_KIND_LABEL[t.kind] || t.kind) + ')</span> ' +
-        '<span class="muted">— 이름·종류는 변경 불가(이름은 Skill 매칭·Agent 연결이 참조해 바꾸면 그 연결이 끊어집니다. 종류를 바꾸려면 삭제 후 새로 등록하세요).</span></p>' +
+        '<span class="muted">— 이름·종류는 변경 불가(이름은 Skill 매칭·에이전트 연결이 참조해 바꾸면 그 연결이 끊어집니다. 종류를 바꾸려면 삭제 후 새로 등록하세요).</span></p>' +
         '<label style="display:block;margin-top:0.4rem">설명<br>' +
         '<input id="tpe-description" value="' + escAttr(t.description) + '" style="width:100%;box-sizing:border-box;margin-top:0.2rem"></label>' +
         '<label style="display:block;margin-top:0.4rem">분류<br>' +
@@ -337,7 +337,7 @@ async function renderPoolRegistry(content) {
       );
       const tr = btn.closest("tr").nextElementSibling;
       openToolEditRow = tr;
-      tr.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      tr.scrollIntoView({ behavior: scrollMotion(), block: "nearest" });
       tr.querySelector("#tool-edit-cancel").onclick = () => { tr.remove(); openToolEditRow = null; };
       tr.querySelector("#tool-edit-form").addEventListener("submit", async (ev) => {
         ev.preventDefault();
@@ -386,7 +386,7 @@ async function renderPoolRegistry(content) {
       const checkedToolIds = new Set(s.default_tool_pool_ids);
       const formHtml =
         '<h4 style="margin-top:0">스킬 #' + s.id + ' 수정</h4>' +
-        '<p><b>' + esc(s.name) + '</b> <span class="muted">— 이름은 변경 불가(Agent의 skill_tags와 정확히 일치해야 매칭되므로, 바꾸면 그 연결이 끊어집니다).</span></p>' +
+        '<p><b>' + esc(s.name) + '</b> <span class="muted">— 이름은 변경 불가(에이전트의 skill_tags와 정확히 일치해야 매칭되므로, 바꾸면 그 연결이 끊어집니다).</span></p>' +
         '<p class="muted">모드: <b>' + esc(SKILL_MODE_LABEL[s.augmentation_mode] || s.augmentation_mode) + '</b>(수정 불가 — 코드(' + esc(s.code || "-") + ')에 모드가 세그먼트로 박혀 있어, 모드를 바꾸려면 삭제 후 새로 등록해야 합니다).</p>' +
         '<label style="display:block;margin-top:0.4rem">지침(설명)<br>' +
         '<textarea id="spe-description" rows="3" style="width:100%;box-sizing:border-box;resize:vertical;margin-top:0.2rem">' + esc(s.description) + '</textarea></label>' +
@@ -430,12 +430,12 @@ async function renderPoolRegistry(content) {
         "afterend",
         '<tr><td colspan="8"><form id="skill-edit-form" style="padding:0.6rem 0">' + formHtml + "</form>" +
         // 스킬 변경 기록(2026-11-29, AI Agent 2차 Phase B) — 이 스킬을 가진 Agent들의 결과 전후·되돌리기·테스트 다시 실행.
-        '<details class="agent-changes" data-skill-changes="' + s.id + '"><summary>변경 기록 — 이 스킬을 가진 Agent들의 결과 전후·되돌리기</summary>' +
+        '<details class="agent-changes" data-skill-changes="' + s.id + '"><summary>변경 기록 — 이 스킬을 가진 에이전트들의 결과 전후·되돌리기</summary>' +
         '<div class="agent-changes-body muted">펼치면 불러옵니다.</div></details></td></tr>'
       );
       const tr = btn.closest("tr").nextElementSibling;
       openSkillEditRow = tr;
-      tr.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      tr.scrollIntoView({ behavior: scrollMotion(), block: "nearest" });
       tr.querySelector("#skill-edit-cancel").onclick = () => { tr.remove(); openSkillEditRow = null; };
       tr.querySelector("#skill-edit-form").addEventListener("submit", async (ev) => {
         ev.preventDefault();
@@ -469,7 +469,7 @@ async function renderPoolRegistry(content) {
   });
   content.querySelectorAll("[data-delete-tool]").forEach(btn => {
     btn.onclick = async () => {
-      if (!(await confirmModal("이 도구를 완전히 지웁니다(연결된 Agent 연결도 함께 지워집니다, 되돌릴 수 없음). 계속할까요?"))) return;
+      if (!(await confirmModal("이 도구를 완전히 지웁니다(연결된 에이전트 연결도 함께 지워집니다, 되돌릴 수 없음). 계속할까요?"))) return;
       try {
         await api("DELETE", "/api/tool-pool/" + btn.dataset.deleteTool);
         showMsg("global-msg", "삭제했습니다.", "ok");

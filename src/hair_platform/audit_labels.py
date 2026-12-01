@@ -10,7 +10,7 @@ from __future__ import annotations
 
 WORDS: dict[str, str] = {
     # 대상
-    "pipeline": "파이프라인", "agent": "Agent", "conversation": "대화", "team": "팀", "stage": "단계", "model": "모델",
+    "pipeline": "파이프라인", "agent": "에이전트", "conversation": "대화", "team": "팀", "stage": "단계", "model": "모델",
     "task": "할 일", "deliverable": "결과물", "pool": "", "human": "사람", "config": "설정", "trigger": "트리거",
     "registry": "레지스트리", "run": "실행", "execution": "실행", "approval": "결재", "user": "사용자", "tool": "도구",
     "schedule": "정기 실행", "policy": "정책", "knowledge": "지식", "skill": "스킬", "message": "메시지",
@@ -60,7 +60,7 @@ ACTION_OVERRIDES: dict[str, str] = {
     "deliverable_committed_to_repository": "결과물을 저장소에 커밋",
     "comment_triggered_execution_started": "댓글로 실행 시작",
     "comment_triggered_execution_failed": "댓글로 시작한 실행 실패",
-    "agent_created_directly": "Agent 직접 생성",
+    "agent_created_directly": "에이전트 직접 생성",
     "assignment_requested_with_warning": "배정 요청(경고 있음)",
     "stage_lesson_activated": "배운 점 켜기",
     "stage_lesson_dismissed": "배운 점 무시",
@@ -88,7 +88,7 @@ ACTION_OVERRIDES: dict[str, str] = {
 }
 
 SUBJECT_LABELS: dict[str, str] = {
-    "agent_pool": "Agent", "agent_execution_jobs": "Agent 실행 작업", "ai_budget_config": "AI 사용 한도",
+    "agent_pool": "에이전트", "agent_execution_jobs": "에이전트 실행 작업", "ai_budget_config": "AI 사용 한도",
     "api_keys": "API 키", "approval": "결재", "assignment": "배정", "automation_triggers": "이벤트 트리거",
     "auxiliary_llm_config": "보조 모델 설정", "fallback_llm_config": "백업 모델 설정", "briefs": "업무 요청", "calendar_feeds": "캘린더",
     "code_repositories": "코드 저장소", "config_check": "설정 점검", "conversation_jobs": "대화 작업",

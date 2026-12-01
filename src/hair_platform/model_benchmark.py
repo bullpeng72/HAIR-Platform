@@ -283,7 +283,7 @@ def recommend_tiers_full(est: float | None, checks: dict, thinking_capable: bool
     if thinking_capable and ok("tools") and ok("numbers"):
         tiers.append("deep_reasoning")
     if "tools" in checks and not ok("tools"):
-        warnings.append("도구를 쓰는 Agent에 배정하지 마세요(도구 호출 점검 실패)")
+        warnings.append("도구를 쓰는 에이전트에 배정하지 마세요(도구 호출 점검 실패)")
     if "numbers" in checks and not ok("numbers"):
         warnings.append("수치를 옮기는 업무(공고·보고서·재무)에 주의 — 입력 수치를 바꿈")
     if "think_off" in checks and not ok("think_off"):

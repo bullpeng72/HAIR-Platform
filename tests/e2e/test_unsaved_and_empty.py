@@ -79,3 +79,23 @@ def test_using_typed_text_with_its_button_does_not_ask(login, live_server):
     page.wait_for_function("currentTab === 'mywork'")
     assert page.locator(".confirm-modal-box").count() == 0
     assert not page.errors  # type: ignore[attr-defined]
+
+
+def test_user_admin_screen_without_typing_does_not_ask(login, live_server):
+    """사용자 보고(2026-12-01) — 사용자 관리에서 아무것도 적지 않았는데 "저장하지 않은 내용 2칸" 경고: 브라우저가 관리자 자신의
+    로그인을 새 계정 칸에 자동으로 채웠다. 새 계정·비밀번호 재설정 칸은 자동 채우기를 막고, 자동 채운 칸은 세지 않는다."""
+    page = login("admin")
+    _tab(page, "admin")
+    assert page.get_attribute("#u-username", "autocomplete") == "off"
+    assert page.get_attribute("#u-password", "autocomplete") == "new-password"
+    assert page.evaluate("Array.from(document.querySelectorAll('#content input[id^=pw-]')).every(i => i.autocomplete === 'new-password')")
+    page.click('#tabs button[data-tab="home"]')
+    page.wait_for_function("currentTab === 'home'")
+    assert page.locator(".confirm-modal-box").count() == 0
+    # 사람이 직접 적으면 여전히 묻는다
+    _tab(page, "admin")
+    page.fill("#u-username", "new-person")
+    page.click('#tabs button[data-tab="home"]')
+    page.locator(".confirm-modal-box").wait_for()
+    page.click("[data-confirm-ok]")
+    page.wait_for_function("currentTab === 'home'")

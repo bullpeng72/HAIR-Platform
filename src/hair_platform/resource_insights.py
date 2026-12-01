@@ -125,7 +125,7 @@ def _recommend(h: dict | None, a: dict | None) -> dict:
         if not h or h["decided"] < MIN_DECISIONS:
             missing.append("사람")
         if not a or a["decided"] < MIN_DECISIONS:
-            missing.append("Agent")
+            missing.append("에이전트")
         return {"label": "데이터 부족", "level": "muted",
                 "why": " · ".join(missing) + f" 쪽 결재가 {MIN_DECISIONS}건 미만"}
     gap = a["approval_rate"] - h["approval_rate"]
@@ -133,15 +133,15 @@ def _recommend(h: dict | None, a: dict | None) -> dict:
     faster = (a["hours_to_approval"] is not None and h["hours_to_approval"] is not None
               and a["hours_to_approval"] < h["hours_to_approval"])
     if faster:
-        why += f" · 첫 승인까지 Agent {a['hours_to_approval']:.1f}h / 사람 {h['hours_to_approval']:.1f}h"
+        why += f" · 첫 승인까지 에이전트 {a['hours_to_approval']:.1f}h / 사람 {h['hours_to_approval']:.1f}h"
     cheaper = (a["cost_per_task"] is not None and h["cost_per_task"] is not None
                and a["cost_per_task"] <= h["cost_per_task"])
     if cheaper:
-        why += f" · 할 일당 Agent ${a['cost_per_task']:.2f} / 사람 ${h['cost_per_task']:.2f}"
+        why += f" · 할 일당 에이전트 ${a['cost_per_task']:.2f} / 사람 ${h['cost_per_task']:.2f}"
     if gap <= -0.15:
         return {"label": "사람 우선", "level": "warn", "why": why}
     if gap >= 0.05 or (gap >= -0.05 and (faster or cheaper)):
-        return {"label": "Agent 우선", "level": "ok", "why": why}
+        return {"label": "에이전트 우선", "level": "ok", "why": why}
     return {"label": "AI 초안 + 사람 검토", "level": "info", "why": why}
 
 
@@ -164,7 +164,7 @@ def unmet_demand(conn: sqlite3.Connection, days: int = 30) -> list[dict]:
                 continue
         out.append({"role": r["role_name"], "misses": r["misses"], "tasks": r["tasks"], "last_at": r["last_at"],
                     "skills": sorted(skills, key=lambda k: -skills[k])[:6],
-                    "suggestion": "Agent 만들기(AI 에이전트 만들기) 또는 사람 등록·채용"})
+                    "suggestion": "에이전트 만들기(AI 에이전트 만들기) 또는 사람 등록·채용"})
     return out
 
 
@@ -220,8 +220,8 @@ def skill_gaps(conn: sqlite3.Connection) -> list[dict]:
         status = "none" if supply == 0 else ("thin" if supply == 1 and d["open_tasks"] >= 3 else "ok")
         suggestion = None
         if status != "ok":
-            suggestion = ("스킬 Pool에 있음 — 맞는 Agent에 이 스킬을 붙이거나 새 Agent를 만드세요" if key in in_pool
-                          else "스킬 Pool에 없음 — 사람 교육·채용, 또는 스킬 등록 후 Agent에 붙이기")
+            suggestion = ("스킬 Pool에 있음 — 맞는 에이전트에 이 스킬을 붙이거나 새 에이전트를 만드세요" if key in in_pool
+                          else "스킬 Pool에 없음 — 사람 교육·채용, 또는 스킬 등록 후 에이전트에 붙이기")
         out.append({**d, "hours": round(d["hours"], 1), "people": people.get(key, [])[:5], "agents": agents.get(key, [])[:5],
                     "supply": supply, "skilled": skilled.get(key, 0), "status": status, "suggestion": suggestion})
     order = {"none": 0, "thin": 1, "ok": 2}

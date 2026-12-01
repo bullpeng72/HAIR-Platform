@@ -295,7 +295,7 @@ def model_fitness(m: dict, needs: dict | None) -> dict:
         isinstance(caps, list) and m.get("provider") == "ollama" and "tools" not in caps)
     if needs.get("tools") and cannot_call_tools:
         out["excluded"] = True
-        out["reason"] = "도구 호출 불가 — 이 Agent는 도구를 씀(" + ", ".join(needs["tools"][:3]) + \
+        out["reason"] = "도구 호출 불가 — 이 에이전트는 도구를 씀(" + ", ".join(needs["tools"][:3]) + \
             (" 외" if len(needs["tools"]) > 3 else "") + ")"
     if checks.get("numbers") and not checks["numbers"].get("passed"):
         out["issues"].append("입력 수치를 바꿈")
@@ -385,7 +385,7 @@ def recommend_model(
             "provider": current_provider,
             "model": current_model,
             "changed": False,
-            "note": "등록된 활성 모델이 모두 이 Agent에 맞지 않습니다(" + candidate_list[0]["excluded_reason"] +
+            "note": "등록된 활성 모델이 모두 이 에이전트에 맞지 않습니다(" + candidate_list[0]["excluded_reason"] +
             ") — 도구 호출이 되는 모델을 모델 목록에 등록하고 전체 점검을 돌리세요.",
             "candidates": candidate_list,
             "current_fitness": current_fit,
@@ -417,7 +417,7 @@ def recommend_model(
     if not changed:
         note = "현재 설정을 유지합니다."
     elif current_fit and current_fit["excluded"]:
-        note = f"현재 모델({current_model})은 이 Agent에 쓸 수 없어({current_fit['excluded_reason']}) 바꿔야 합니다."
+        note = f"현재 모델({current_model})은 이 에이전트에 쓸 수 없어({current_fit['excluded_reason']}) 바꿔야 합니다."
     elif best["tier_mapped"]:
         note = f"관리자가 '{_TIER_LABELS[tier]}' tier에 직접 매핑한 모델로 전환을 추천합니다."
     elif best["checked"]:
@@ -478,7 +478,7 @@ def recommend_for_agent(conn: sqlite3.Connection, agent_id: int) -> dict:
     rationale = (
         f"'{role_name}' 역할 분류: {_TIER_LABELS[tier]} ({_SOURCE_LABELS[source]}). "
         f"{model_rec['note']}"
-        + (f" 이 Agent가 쓰는 도구: {', '.join(needs['tools'])}." if needs["tools"] else "")
+        + (f" 이 에이전트가 쓰는 도구: {', '.join(needs['tools'])}." if needs["tools"] else "")
         + ("" if checked else " ⚠ 성능 테스트(전체 점검)를 한 모델이 없어 모델명 패턴으로 추정했습니다.")
     )
     current_fit = model_rec.get("current_fitness")

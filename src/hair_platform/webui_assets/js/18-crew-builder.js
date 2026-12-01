@@ -16,7 +16,7 @@ async function renderCrewBuilder(content) {
   _pendingCrewBuilderTaskId = null;
   const isSupervisor = ["admin", "manager"].includes(ME.role);
   content.innerHTML =
-    '<section class="card"><h2>Crew 즉석 실행 — 여러 Agent를 등록 없이 묶어 바로 협업시키기</h2>' +
+    '<section class="card"><h2>Crew 즉석 실행 — 여러 에이전트를 등록 없이 묶어 바로 협업시키기</h2>' +
     '<div class="actions">' +
     '<button class="small" id="crewbuilder-tab-task" type="button">업무에 바로 실행</button>' +
     '<button class="small" id="crewbuilder-tab-sandbox" type="button">즉석 테스트(저장 안 됨)</button>' +
@@ -80,7 +80,7 @@ async function _renderCrewHistory(container, teamId) {
   const runs = await api("GET", "/api/crew-runs" + (teamId ? "?team_id=" + teamId : ""));
   container.innerHTML =
     '<section class="card">' +
-    '<p class="muted">팀 Agent 실행·즉석 실행 둘 다 여기 기록됩니다(즉석 테스트 샌드박스는 지금도 저장되지 않습니다). 진행 중인 실행은 "진행" 열에서 지금까지 끝난 Agent 수를 볼 수 있습니다 — 새로고침하면 갱신됩니다.</p>' +
+    '<p class="muted">팀 에이전트 실행·즉석 실행 둘 다 여기 기록됩니다(즉석 테스트 샌드박스는 지금도 저장되지 않습니다). 진행 중인 실행은 "진행" 열에서 지금까지 끝난 에이전트 수를 볼 수 있습니다 — 새로고침하면 갱신됩니다.</p>' +
     (runs.length
       ? table(["ID", "업무", "종류", "process", "상태", "진행", "시작", "동작"], runs.map(r => {
           const progressText = (r.status === "running" || r.status === "failed")
@@ -136,10 +136,10 @@ function _renderFailedCrewRun(resultBox, run, historyContainer) {
     '<section class="card">' +
     '<p class="msg error">이 실행은 실패했습니다: ' + esc(run.error || "원인 미상") + '</p>' +
     '<p class="muted">' + crewRunProgressHtml(run) + '명 완료 — ' +
-    (completedCount > 0 ? '완료된 Agent의 결과물은 이미 이 업무의 결과물로 저장됐습니다.' : '아무도 완료하지 못했습니다.') +
+    (completedCount > 0 ? '완료된 에이전트의 결과물은 이미 이 업무의 결과물로 저장됐습니다.' : '아무도 완료하지 못했습니다.') +
     '</p>' +
     (remaining > 0
-      ? '<button class="small" id="crew-run-retry-remaining">실패한 Agent만 재시도(' + remaining + '명)</button>'
+      ? '<button class="small" id="crew-run-retry-remaining">실패한 에이전트만 재시도(' + remaining + '명)</button>'
       : "") +
     '</section>';
   const retryBtn = document.getElementById("crew-run-retry-remaining");
@@ -172,10 +172,10 @@ async function _renderAdhocCrewComposer(container, presetTaskId) {
     '<section class="card">' +
     helpBox(
       '<ul class="muted help-list">' +
-      '<li>팀을 미리 등록·배정·승인하지 않아도, 이 업무의 참가자라면 Agent를 즉석으로 골라 바로 실행할 수 있습니다 — 결과는 이 업무의 결과물+결재 체인으로 그대로 쌓입니다.</li>' +
-      '<li>Agent별로 서로 다른 지시를 줄 수 있습니다("팀 Agent 실행"은 참여 전원에게 같은 지시를 줍니다).</li>' +
-      '<li>온보딩(active) 안 된 Agent는 선택할 수 없습니다.</li>' +
-      '<li>실제 LLM API를 호출하므로 비용이 발생합니다(참여 Agent 수만큼 커질 수 있음).</li>' +
+      '<li>팀을 미리 등록·배정·승인하지 않아도, 이 업무의 참가자라면 에이전트를 즉석으로 골라 바로 실행할 수 있습니다 — 결과는 이 업무의 결과물+결재 체인으로 그대로 쌓입니다.</li>' +
+      '<li>에이전트별로 서로 다른 지시를 줄 수 있습니다("팀 에이전트 실행"은 참여 전원에게 같은 지시를 줍니다).</li>' +
+      '<li>온보딩(active) 안 된 에이전트는 선택할 수 없습니다.</li>' +
+      '<li>실제 LLM API를 호출하므로 비용이 발생합니다(참여 에이전트 수만큼 커질 수 있음).</li>' +
       '</ul>'
     ) +
     (hasTasks
@@ -221,12 +221,12 @@ async function _renderAdhocCrewForm(formBox, taskId) {
   formBox.innerHTML = active.length
     ? '<section class="card">' +
       (suggested
-        ? '<p class="muted">이 업무에 적합해 보이는 Agent 조합을 미리 채웠습니다 — 자유롭게 수정/삭제/추가하세요. ' +
+        ? '<p class="muted">이 업무에 적합해 보이는 에이전트 조합을 미리 채웠습니다 — 자유롭게 수정/삭제/추가하세요. ' +
           '<button type="button" class="small" id="crewbuilder-adhoc-clear-suggestion">추천 비우고 새로 시작</button></p>'
         : "") +
       '<form id="crewbuilder-adhoc-form">' +
       '<div id="crewbuilder-adhoc-rows">' + rowsHtml + '</div>' +
-      '<button type="button" class="small" id="crewbuilder-adhoc-add-row">+ Agent 추가</button>' +
+      '<button type="button" class="small" id="crewbuilder-adhoc-add-row">+ 에이전트 추가</button>' +
       '<div class="inline" style="margin-top:0.5rem">' +
       '<select id="crewbuilder-adhoc-process"><option value="sequential">sequential(순서대로 전달)</option>' +
       '<option value="hierarchical">hierarchical(매니저가 조율)</option></select>' +
@@ -270,14 +270,14 @@ async function _renderAdhocCrewForm(formBox, taskId) {
     for (const row of rows) {
       const agentId = Number(row.querySelector(".crew-row-agent").value);
       const taskDesc = row.querySelector(".crew-row-task").value.trim();
-      if (!agentId) { showMsg("global-msg", "모든 줄에서 Agent를 선택하세요.", "error"); return; }
+      if (!agentId) { showMsg("global-msg", "모든 줄에서 에이전트를 선택하세요.", "error"); return; }
       if (!taskDesc) { showMsg("global-msg", "모든 줄에서 할 일을 입력하세요.", "error"); return; }
       agentIds.push(agentId);
       taskDescriptions.push(taskDesc);
       if (row.querySelector(".crew-row-parallel").checked) parallelAgentIds.push(agentId);
     }
-    if (!agentIds.length) { showMsg("global-msg", "최소 한 Agent는 선택해야 합니다.", "error"); return; }
-    if (!(await confirmModal(agentIds.length + "개 Agent로 이 업무에 바로 Crew를 실행합니다(실제 LLM API 호출, 비용 발생). 계속할까요?"))) return;
+    if (!agentIds.length) { showMsg("global-msg", "최소 한 에이전트는 선택해야 합니다.", "error"); return; }
+    if (!(await confirmModal(agentIds.length + "개 에이전트로 이 업무에 바로 Crew를 실행합니다(실제 LLM API 호출, 비용 발생). 계속할까요?"))) return;
     const managerVal = document.getElementById("crewbuilder-adhoc-manager").value;
     const payload = Object.assign({
       agent_ids: agentIds,
@@ -449,7 +449,7 @@ function crewAdvancedOptionsHtml(prefix, isSupervisor, enableSelfReview) {
   // member도 설정할 수 있어야 한다(백엔드 RBAC과 일치).
   const selfReviewField = enableSelfReview
     ? '<div class="inline" style="margin-top:0.3rem">' +
-      '<label><input type="checkbox" id="' + prefix + '-self-review"> 자기 검토(완료 후 같은 Agent가 자신의 초안을 요구사항과 대조해 한 번 더 수정 — sequential·비병렬 전용)</label>' +
+      '<label><input type="checkbox" id="' + prefix + '-self-review"> 자기 검토(완료 후 같은 에이전트가 자신의 초안을 요구사항과 대조해 한 번 더 수정 — sequential·비병렬 전용)</label>' +
       '</div>'
     : "";
   return '<details class="muted" style="margin-top:0.4rem">' +
@@ -508,9 +508,9 @@ function crewRowHtml(active, presetAgentId, presetTaskDesc) {
     agentDisplayLabel(a) + (a.skill_tags.length ? " (" + esc(a.skill_tags.join(", ")) + ")" : "") + "</option>"
   ).join("");
   return '<div class="inline crew-row" style="margin-bottom:0.3rem">' +
-    '<select class="crew-row-agent" style="min-width:220px"><option value="">— Agent 선택 —</option>' +
+    '<select class="crew-row-agent" style="min-width:220px"><option value="">— 에이전트 선택 —</option>' +
     agentOptions + "</select>" +
-    '<input class="crew-row-task" placeholder="이 Agent가 할 일" style="flex:1;min-width:200px"' +
+    '<input class="crew-row-task" placeholder="이 에이전트가 할 일" style="flex:1;min-width:200px"' +
     (presetTaskDesc ? ' value="' + escAttr(presetTaskDesc) + '"' : "") + ">" +
     '<label class="muted" style="white-space:nowrap"><input type="checkbox" class="crew-row-parallel"> 병렬(독립 작업)</label>' +
     '<button type="button" class="small danger crew-row-remove">×</button>' +
@@ -552,7 +552,7 @@ function wireCrewRowRemovers() {
   document.querySelectorAll(".crew-row-remove").forEach(btn => {
     btn.onclick = () => {
       const rows = document.querySelectorAll(".crew-row");
-      if (rows.length <= 1) { showMsg("global-msg", "최소 한 Agent는 있어야 합니다.", "error"); return; }
+      if (rows.length <= 1) { showMsg("global-msg", "최소 한 에이전트는 있어야 합니다.", "error"); return; }
       btn.closest(".crew-row").remove();
     };
   });
@@ -563,19 +563,19 @@ async function renderCrew(content) {
   const active = agents.filter(a => a.status === "active");
   const modelsByProvider = await fetchModelsByProvider();
   content.innerHTML =
-    '<section class="card"><h2>Crew 실행(즉석 테스트) — 여러 Agent를 묶어 실제로 협업시키기</h2>' +
+    '<section class="card"><h2>Crew 실행(즉석 테스트) — 여러 에이전트를 묶어 실제로 협업시키기</h2>' +
     '<p class="muted"><b>이 화면은 업무(할 일)와 연결되지 않는 즉석 실험용입니다</b> — 결과가 어떤 할 일의 결과물로도 저장되지 않고, 끝나면 그걸로 끝입니다.</p>' +
     helpBox(
       '<ul class="muted help-list">' +
-      '<li>실제 업무에 여러 Agent를 역할별로 묶어 투입하려면: ① "새 AI 에이전트 만들기"에서 한 브리프의 여러 할 일을 같이 선택해 역할별 Agent를 만들고 그 결과 화면에서 "팀으로 묶기"를 누르거나, 이미 있는 Agent들을 "팀 관리"에서 팀으로 등록한 뒤 ② "업무 요청"의 할 일 상세에서 그 팀을 배정 → 결재까지 마치면 ③ 협업 워크스페이스의 "팀 Agent 실행(Crew)" 버튼으로 실행하세요 — 그 경로는 결과가 그 할 일의 결과물+결재 체인으로 그대로 쌓입니다.</li>' +
+      '<li>실제 업무에 여러 에이전트를 역할별로 묶어 투입하려면: ① "새 AI 에이전트 만들기"에서 한 브리프의 여러 할 일을 같이 선택해 역할별 에이전트를 만들고 그 결과 화면에서 "팀으로 묶기"를 누르거나, 이미 있는 에이전트들을 "팀 관리"에서 팀으로 등록한 뒤 ② "업무 요청"의 할 일 상세에서 그 팀을 배정 → 결재까지 마치면 ③ 협업 워크스페이스의 "팀 에이전트 실행(Crew)" 버튼으로 실행하세요 — 그 경로는 결과가 그 할 일의 결과물+결재 체인으로 그대로 쌓입니다.</li>' +
       '<li>아래는 그 전에 조합·프롬프트를 미리 테스트해보고 싶을 때만 쓰세요.</li>' +
-      '<li>Agent를 드롭다운으로 고르고 그 옆에 할 일을 입력하세요 — "+ Agent 추가"로 참여 인원을 늘릴 수 있습니다.</li>' +
+      '<li>에이전트를 드롭다운으로 고르고 그 옆에 할 일을 입력하세요 — "+ 에이전트 추가"로 참여 인원을 늘릴 수 있습니다.</li>' +
       '<li><b>sequential</b>이면 앞줄 에이전트의 산출물이 다음 에이전트에게 자동으로 전달됩니다(순서대로 릴레이).</li>' +
-      '<li><b>sequential</b>에서 Agent 행의 <b>"병렬(독립 작업)"</b>을 체크하면 그 Agent는 앞 Agent 결과를 기다리지 않고 동시에 시작합니다(앞 사람 결과를 받지 않는 독립 작업에만 쓰세요). hierarchical에서는 체크할 수 없습니다.</li>' +
-    '<li><b>hierarchical</b>은 "매니저 Agent"를 지정하면 그 매니저가 작업을 조율·위임만 하고 직접 산출물을 내지는 않습니다(비워두면 CrewAI가 자동으로 매니저 LLM을 하나 배정) — 아래 결과의 "Agent별 산출물"에서 매니저 행은 항상 "(없음)"으로 나옵니다. 매니저가 실제로 위임하지 않고 끝나는 경우가 많아("실제 위임/협업 발생 내역"이 0건) sequential을 권장합니다.</li>' +
-      '<li>모든 Agent는 위임(allow_delegation)이 켜져 있어 필요하면 서로에게 실제로 질문·재위임할 수 있고, 그 내역이 "실제 위임/협업 발생 내역"에 기록됩니다.</li>' +
-      '<li>온보딩(active) 안 된 Agent는 드롭다운에 안 뜨고 지정할 수도 없습니다.</li>' +
-      '<li>실제 LLM API를 호출하므로 비용이 발생합니다(참여 Agent 수만큼 커질 수 있음).</li>' +
+      '<li><b>sequential</b>에서 에이전트 행의 <b>"병렬(독립 작업)"</b>을 체크하면 그 에이전트는 앞 에이전트 결과를 기다리지 않고 동시에 시작합니다(앞 사람 결과를 받지 않는 독립 작업에만 쓰세요). hierarchical에서는 체크할 수 없습니다.</li>' +
+    '<li><b>hierarchical</b>은 "매니저 에이전트"를 지정하면 그 매니저가 작업을 조율·위임만 하고 직접 산출물을 내지는 않습니다(비워두면 CrewAI가 자동으로 매니저 LLM을 하나 배정) — 아래 결과의 "에이전트별 산출물"에서 매니저 행은 항상 "(없음)"으로 나옵니다. 매니저가 실제로 위임하지 않고 끝나는 경우가 많아("실제 위임/협업 발생 내역"이 0건) sequential을 권장합니다.</li>' +
+      '<li>모든 에이전트는 위임(allow_delegation)이 켜져 있어 필요하면 서로에게 실제로 질문·재위임할 수 있고, 그 내역이 "실제 위임/협업 발생 내역"에 기록됩니다.</li>' +
+      '<li>온보딩(active) 안 된 에이전트는 드롭다운에 안 뜨고 지정할 수도 없습니다.</li>' +
+      '<li>실제 LLM API를 호출하므로 비용이 발생합니다(참여 에이전트 수만큼 커질 수 있음).</li>' +
       '</ul>'
     ) +
     // 사용자 요청(2026-10-27, "Crew 빌더 - 즉석 테스트에서 테이블에 ID
@@ -592,7 +592,7 @@ async function renderCrew(content) {
       : '<p class="muted">온보딩된(활성) 에이전트가 없습니다 — 먼저 "AI 에이전트 관리"(화면 위 탭 "새 AI 에이전트 만들기")에서 준비하세요.</p>') +
     '<form id="crew-form">' +
     '<div id="crew-rows">' + (active.length ? crewRowHtml(active) : "") + "</div>" +
-    (active.length ? '<button type="button" class="small" id="crew-add-row">+ Agent 추가</button>' : "") +
+    (active.length ? '<button type="button" class="small" id="crew-add-row">+ 에이전트 추가</button>' : "") +
     '<div class="inline" style="margin-top:0.5rem">' +
     '<select id="crew-process"><option value="sequential">sequential(순서대로 전달)</option>' +
     '<option value="hierarchical">hierarchical(매니저가 조율)</option></select>' +
@@ -630,15 +630,15 @@ async function renderCrew(content) {
     for (const row of rows) {
       const agentId = Number(row.querySelector(".crew-row-agent").value);
       const taskDesc = row.querySelector(".crew-row-task").value.trim();
-      if (!agentId) { showMsg("global-msg", "모든 줄에서 Agent를 선택하세요.", "error"); return; }
+      if (!agentId) { showMsg("global-msg", "모든 줄에서 에이전트를 선택하세요.", "error"); return; }
       if (!taskDesc) { showMsg("global-msg", "모든 줄에서 할 일을 입력하세요.", "error"); return; }
       agentIds.push(agentId);
       taskDescriptions.push(taskDesc);
       if (row.querySelector(".crew-row-parallel").checked) parallelAgentIds.push(agentId);
     }
-    if (!agentIds.length) { showMsg("global-msg", "최소 한 Agent는 선택해야 합니다.", "error"); return; }
+    if (!agentIds.length) { showMsg("global-msg", "최소 한 에이전트는 선택해야 합니다.", "error"); return; }
     const managerVal = document.getElementById("crew-manager").value;
-    if (!(await confirmModal(agentIds.length + "개 Agent로 Crew를 실행합니다(실제 LLM API 호출, 비용 발생). 계속할까요?"))) return;
+    if (!(await confirmModal(agentIds.length + "개 에이전트로 Crew를 실행합니다(실제 LLM API 호출, 비용 발생). 계속할까요?"))) return;
 
     const submitBtn = ev.submitter || document.querySelector("#crew-form button[type=submit]");
     try {
@@ -932,8 +932,8 @@ async function renderCrewResult(result) {
     ) +
     diagram.svg +
     (diagram.unresolved.length
-      ? '<details class="muted"><summary>확인 안 된 위임(' + diagram.unresolved.length + '건) — 대상 Agent를 다이어그램에서 특정하지 못함</summary>' +
-        table(["위임한 Agent", "LLM이 지목한 대상(원문)", "도구"], diagram.unresolved.map(d => [esc(d.from_agent_role || "-"), esc(d.to_agent_role || "(응답에 coworker 없음)"), esc(d.tool)])) +
+      ? '<details class="muted"><summary>확인 안 된 위임(' + diagram.unresolved.length + '건) — 대상 에이전트를 다이어그램에서 특정하지 못함</summary>' +
+        table(["위임한 에이전트", "LLM이 지목한 대상(원문)", "도구"], diagram.unresolved.map(d => [esc(d.from_agent_role || "-"), esc(d.to_agent_role || "(응답에 coworker 없음)"), esc(d.tool)])) +
         "</details>"
       : "");
   html += '<h3>최종 산출물' +
@@ -972,7 +972,7 @@ async function renderCrewResult(result) {
   // agent_pool은 이미 code가 있으니 raw agent_id 대신 쓴다.
   // 사용자 요청(2026-11-05, 로드맵 8번) — "비교" 열 추가, 이전 실행에
   // 같은 agent_id의 산출물이 있을 때만 버튼을 활성화한다.
-  html += "<h3>Agent별 산출물</h3>" + table(["Agent 코드", "역할", "산출물", "비교"], result.agents.map(a => {
+  html += "<h3>에이전트별 산출물</h3>" + table(["에이전트 코드", "역할", "산출물", "비교"], result.agents.map(a => {
     const prevAgent = prevRun ? prevRun.agents.find(pa => pa.agent_id === a.agent_id && pa.output !== null) : null;
     const compareCell = a.output === null
       ? ""
@@ -989,8 +989,8 @@ async function renderCrewResult(result) {
   html += '<div id="crew-diff-agent" style="display:none"></div>';
   html += "<h3>실제 위임/협업 발생 내역(" + result.delegations.length + "건)</h3>";
   html += result.delegations.length
-    ? table(["위임한 Agent 역할", "대상 Agent 역할", "사용한 도구"], result.delegations.map(d => [esc(d.from_agent_role || "-"), esc(d.to_agent_role || "(확인 안 됨)"), esc(d.tool)]))
-    : '<p class="muted">이번 실행에서는 Agent 간 실제 위임이 발생하지 않았습니다(각자 독립적으로 완수).</p>';
+    ? table(["위임한 에이전트 역할", "대상 에이전트 역할", "사용한 도구"], result.delegations.map(d => [esc(d.from_agent_role || "-"), esc(d.to_agent_role || "(확인 안 됨)"), esc(d.tool)]))
+    : '<p class="muted">이번 실행에서는 에이전트 간 실제 위임이 발생하지 않았습니다(각자 독립적으로 완수).</p>';
   box.innerHTML = html;
 
   if (prevRun) {

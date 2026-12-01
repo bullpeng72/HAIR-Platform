@@ -347,6 +347,9 @@
   th.sortable-col { cursor: pointer; user-select: none; }
   th.sortable-col:hover { background: #e4e6ec; }
   th.sortable-col .sort-indicator { font-size: 0.75em; color: #14213d; margin-left: 0.15rem; }
+  /* 머리글 정렬 버튼(2026-11-30, 접근성 4차) — 머리글 글자처럼 보이되 키보드로 닿는다 */
+  th .th-sort { all: unset; box-sizing: border-box; cursor: pointer; display: inline-flex; align-items: center; min-height: 24px; font: inherit; color: inherit; }
+  th .th-sort:focus-visible { outline: 2px solid #1a56db; outline-offset: 2px; border-radius: 2px; }
   input, select, textarea { padding: 0.35rem; border: 1px solid #ccc; border-radius: 4px; font-size: 0.85rem; }
   form.inline { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-bottom: 0.75rem; }
   /* 2026-11-26 사용자 보고(대화 화면 provider·model 선택 상자가 붙어 보임) — 마크업에서 공백 없이 이어 붙인 선택 상자 사이에도
@@ -838,6 +841,7 @@
 .inbox-item { position: relative; }
 .inbox-dismiss { margin: -0.3rem 0 0.6rem; }
 /* 메뉴 찾기의 "최근" 표시(2026-11-30, Phase H) */
+.menu-search-kind.content { background: #fdf1dc; color: #7a4a00; }
 .menu-search-kind.recent { background: #e8f0fe; color: #1a3f8f; }
 .dev-example summary { cursor: pointer; font-size: 0.85rem; color: var(--color-muted, #667); }
 /* 한 화면 안의 구역 탭(2026-11-30, Phase F) */
@@ -917,3 +921,27 @@ td, th { word-break: keep-all; overflow-wrap: break-word; }
 .agent-test-form { display: flex; flex-direction: column; gap: 0.35rem; margin: 0.5rem 0; max-width: 100%; }
 .agent-test-form textarea, .agent-test-form input { width: 100%; box-sizing: border-box; }
 .agent-test-form button { align-self: flex-start; }
+
+/* 접근성 4차(2026-11-30) — 누르는 곳 크기(WCAG 2.5.8): 체크박스 20px + 둘레 여백으로 24px 원 안에 다른 대상이 없게, 접는 제목은 24px 이상 */
+input[type="checkbox"], input[type="radio"] { width: 20px; height: 20px; margin: 2px; vertical-align: middle; accent-color: var(--color-primary); }
+summary { min-height: 24px; display: list-item; line-height: 24px; }
+/* 움직임 줄이기(WCAG 2.3.3) — OS 설정을 따른다(JS 스크롤은 scrollMotion()) */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}
+/* 양식 안 오류(2026-11-30) · 막힌 칸 */
+.form-error { margin: 0.4rem 0 0; flex-basis: 100%; }
+[aria-invalid="true"] { border-color: #c53030 !important; box-shadow: 0 0 0 1px #c53030; }
+/* 모델 추천 분류 묶음(2026-11-30, Phase J) */
+.opt-summary { margin: 0.4rem 0 0.6rem; }
+details.opt-tier { margin: 0.5rem 0; border: 1px solid var(--color-border, #dde); border-radius: 6px; padding: 0.2rem 0.6rem; }
+details.opt-tier > summary { cursor: pointer; padding: 0.3rem 0; }
+/* 긴 표 줄이기(2026-11-30, Phase J) — 20번째 줄 넘는 것은 "더 보기" 전까지 숨김(JS TABLE_CAP과 같은 수) */
+/* 할 일이 걸린 줄(온보딩 승인 등)은 20줄 밖이어도 보인다 */
+table.capped:not(.show-all):not(.filtering) > tbody > tr:nth-child(n+21):not(:has([data-onboard], [data-pin-row])) { display: none; }
+.table-more { margin-top: 0.4rem; }
+/* 바로 열기로 찾아온 줄(2026-12-01) */
+tr.deep-hit > td { background: #fff7d6; box-shadow: inset 0 0 0 1px #e8c35a; }
+/* 누르는 곳 크기 — 링크도(2026-12-01, 접근성 5차): 목록 한 줄을 차지하는 링크(이용 가이드 목차 등)와 버튼처럼 쓰는 작은 링크.
+   문장 속 링크는 WCAG 2.5.8 예외라 그대로 둔다 */
+li > a:only-child, a.small { display: inline-flex; align-items: center; min-height: 24px; }

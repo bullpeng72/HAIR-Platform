@@ -109,7 +109,7 @@ def recommend(conn: sqlite3.Connection, text: str, role: str) -> dict:
            "훨씬 정확합니다.") if needs_input else None
     if _DEV_INPUT_RE.search(text):  # 코드·에러는 붙여 줘야 본다(2026-11-28)
         tip = ("코드나 에러 메시지가 필요한 일 같습니다 — 대화에 관련 코드와 에러 전문(스택 트레이스)을 그대로 붙여 넣거나 "
-               "📎로 파일을 올리면 훨씬 정확합니다. 등록된 코드 저장소가 있으면 Agent가 직접 읽을 수도 있습니다.")
+               "📎로 파일을 올리면 훨씬 정확합니다. 등록된 코드 저장소가 있으면 에이전트가 직접 읽을 수도 있습니다.")
     seen_roles: set[str] = set()
     dev_signal = bool(_DEV_SIGNAL_RE.search(text))
     dev_skill_names = {r[0] for r in conn.execute("SELECT name FROM skill_pool WHERE category = 'sw_dev'")}
@@ -158,7 +158,7 @@ def recommend(conn: sqlite3.Connection, text: str, role: str) -> dict:
         hits = list(dict.fromkeys(s["role_hits"] + s["skill_hits"]))[:4]
         does = pool_catalog.agent_does(conn, s["goal"], s["skills"], role_name=role_name)
         why = (f"요청과 맞는 낱말: {'·'.join(hits)}" + (" (역할 이름·목표)" if s["role_hits"] else " (스킬)") + "."
-               if hits else "이 Agent의 역할·스킬이 요청과 맞습니다.")
+               if hits else "이 에이전트의 역할·스킬이 요청과 맞습니다.")
         if does:
             why += f" 하는 일: {does}."
         recs.append({

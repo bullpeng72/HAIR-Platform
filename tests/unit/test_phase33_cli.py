@@ -398,7 +398,7 @@ def test_gc_reset_data_help_matches_wipe_tables_and_agent_count(capsys):
     conn = db_module.get_connection(":memory:")
     db_module.init_schema(conn)
     agents = conn.execute("SELECT COUNT(*) AS c FROM agent_pool").fetchone()["c"]
-    assert f"Agent(기본 {agents}종)" in out
+    assert f"에이전트(기본 {agents}종)" in out
     # 이번에 새로 지우게 된/남기게 된 항목이 설명에 빠지지 않게.
     assert "evaluation_reports" in data_admin._FACTORY_RESET_WIPE_TABLES
     for phrase in ("평가 HTML 리포트", "정기 실행", "이벤트 트리거", "API 키", "모델 성능 테스트", "평가 기준 설정"):

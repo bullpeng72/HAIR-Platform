@@ -15,7 +15,7 @@ async function renderBriefs(content) {
       '<details class="brief-direct"><summary>직접 등록(고급) — 필요한 역할을 이미 알 때</summary>';
     html += helpBox(
       '<ul class="muted help-list">' +
-      '<li>여기서 하는 일은 "제안된 역할" 칸을 채우는 것뿐입니다 — 짧은 줄로 역할을 나열하면 그 줄들이 그대로, 문장으로 업무를 적으면 업무 내용과 역할·스킬이 맞는 기존 Agent 역할이 제안됩니다(LLM을 쓰지 않는 규칙 기반이라 비용이 없고 즉시 끝납니다 — 맞는 역할이 없으면 줄 단위로 나눈 것이 뜹니다).</li>' +
+      '<li>여기서 하는 일은 "제안된 역할" 칸을 채우는 것뿐입니다 — 짧은 줄로 역할을 나열하면 그 줄들이 그대로, 문장으로 업무를 적으면 업무 내용과 역할·스킬이 맞는 기존 에이전트 역할이 제안됩니다(LLM을 쓰지 않는 규칙 기반이라 비용이 없고 즉시 끝납니다 — 맞는 역할이 없으면 줄 단위로 나눈 것이 뜹니다).</li>' +
       '<li>이 제안은 참고용이고, 실제 인원 배정 단위인 "할 일(Task)"은 아래 "할 일로 나누기"에서 직접 만들어야 합니다.</li>' +
       '<li>뷰어(viewer) role은 조회만 가능하고 제출은 못 합니다.</li>' +
       '</ul>'
@@ -88,7 +88,7 @@ async function renderBriefs(content) {
 async function renderDecomposeForm(briefId, stubRoles) {
   const detail = document.getElementById("brief-detail");
   const suggestions = (stubRoles || []).length
-    ? '<p class="muted">제안된 역할(클릭하면 아래 입력창에 채워집니다 — 업무 내용과 역할·스킬이 맞는 기존 Agent 역할이며, 맞는 역할이 없으면 요청을 줄 단위로 나눈 것입니다): ' +
+    ? '<p class="muted">제안된 역할(클릭하면 아래 입력창에 채워집니다 — 업무 내용과 역할·스킬이 맞는 기존 에이전트 역할이며, 맞는 역할이 없으면 요청을 줄 단위로 나눈 것입니다): ' +
       stubRoles.map(r => '<button type="button" class="small" data-fill-role="' + esc(r) + '">' + esc(r) + '</button>').join(" ") +
       "</p>"
     : "";
@@ -293,7 +293,7 @@ async function renderTaskList(briefId) {
     helpBox(
       '<ul class="muted help-list">' +
       '<li>"상세"에서 배정 현황을 바로 확인할 수 있습니다.</li>' +
-      '<li>"사람·AI 배정"·"결재"는 여러 할 일을 한꺼번에 처리할 때, "새 AI 에이전트 만들기"는 새 Agent가 필요할 때 씁니다.</li>' +
+      '<li>"사람·AI 배정"·"결재"는 여러 할 일을 한꺼번에 처리할 때, "새 AI 에이전트 만들기"는 새 에이전트가 필요할 때 씁니다.</li>' +
       '</ul>'
     ) +
     '<div id="task-detail"></div>';
@@ -310,7 +310,7 @@ async function renderTaskList(briefId) {
   detail.querySelectorAll("[data-task-workspace]").forEach(btn => {
     btn.onclick = () => {
       renderCollabWorkspace(Number(btn.dataset.taskWorkspace), "task-detail");
-      document.getElementById("task-detail").scrollIntoView({ block: "start", behavior: "smooth" });
+      document.getElementById("task-detail").scrollIntoView({ block: "start", behavior: scrollMotion() });
     };
   });
   detail.querySelectorAll("[data-task-detail]").forEach(btn => {
@@ -423,7 +423,7 @@ async function renderTaskDetailPanel(task, forceWorkspace = false) {
     '<section class="card"><h4>할 일 #' + task.id + " — " + esc(task.role_name) + " 상세</h4>" +
     statusHtml + historyHtml +
     (isSupervisor && confirmedList.length
-      ? '<details><summary>추가 배정(이미 확정된 배정이 있습니다 — 사람/Agent/팀을 더 투입하려면)</summary>' + matchAndTeamHtml + '</details>'
+      ? '<details><summary>추가 배정(이미 확정된 배정이 있습니다 — 사람/에이전트/팀을 더 투입하려면)</summary>' + matchAndTeamHtml + '</details>'
       : matchAndTeamHtml) +
     (isSupervisor && confirmedList.length ? '<div id="task-detail-workspace"></div>' : "") +
     "</section>";

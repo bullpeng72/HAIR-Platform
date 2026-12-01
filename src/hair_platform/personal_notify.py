@@ -85,6 +85,8 @@ def item_key(i: dict) -> str:
         return f"{t}:{i.get('task_id')}:{i.get('deliverable_id')}"
     if t == "completed":
         return f"{t}:{i.get('task_id')}:{i.get('completed_at')}"
+    if t == "agent_change_worse":
+        return f"{t}:{i.get('change_id')}"
     if t == "feedback_pending":  # 기다리는 실행 묶음이 바뀌면 다시
         return f"{t}:" + ",".join(str(r.get("run_id")) for r in i.get("runs") or [])
     if t == "process_weekly":
@@ -94,6 +96,14 @@ def item_key(i: dict) -> str:
     if t == "process_attention":
         return f"{t}:{i.get('template_id')}:{len(i.get('signals') or [])}:{i.get('lesson_candidates')}:{i.get('review_due')}"
     return f"{t}:{i.get('task_id') or i.get('id') or ''}"
+
+
+def _with_link(i: dict) -> str:
+    """메일 한 줄 + 바로 열기 링크(2026-12-01 — HAIR_PUBLIC_URL을 정했을 때만)."""
+    from hair_platform import links
+
+    url = links.for_inbox_item(i)
+    return item_line(i) + (f"\n   {url}" if url else "")
 
 
 def item_line(i: dict) -> str:
@@ -116,6 +126,8 @@ def item_line(i: dict) -> str:
         return f"📌 새로 맡은 일: {role}"
     if t == "due_soon":
         return f"📅 기한 {'지남' if i.get('overdue') else '다가옴'}: {role} ({i.get('due_date')})"
+    if t == "agent_change_worse":
+        return f"📉 바꾼 뒤 나빠진 에이전트: {i.get('role_name') or ''} — {i.get('kind_label') or ''} 변경({i.get('note') or ''})"
     if t == "experiment_ready":
         return f"🧪 비교 실행 판정: {tpl} — {i.get('verdict') or ''}"
     if t == "run_deadline_risk":
@@ -225,14 +237,14 @@ def run(conn: sqlite3.Connection, now: datetime | None = None) -> int:
             conn.commit()
             if not items:
                 continue
-            body = "\n".join(item_line(i) for i in items)
+            body = "\n".join(_with_link(i) for i in items)
             ok, err = integrations.send_email([r["email"]], f"[HAIR] 오늘 확인할 일 {len(items)}건", "HAIR 인박스에 남은 일입니다.\n\n" + body)
         else:
             fresh = [(f"user:{r['user_id']}:{item_key(i)}", i) for i in items]
             fresh = [(k, i) for k, i in fresh if not conn.execute("SELECT 1 FROM notification_log WHERE event_key = ?", (k,)).fetchone()]
             if not fresh:
                 continue
-            body = "\n".join(item_line(i) for _, i in fresh)
+            body = "\n".join(_with_link(i) for _, i in fresh)
             subject = item_line(fresh[0][1]) if len(fresh) == 1 else f"새로 확인할 일 {len(fresh)}건"
             ok, err = integrations.send_email([r["email"]], "[HAIR] " + subject[:120], body + "\n\nHAIR 인박스에서 확인하세요.")
             fails = 0 if ok else (conn.execute("SELECT fail_count FROM user_notify_prefs WHERE user_id = ?", (r["user_id"],)).fetchone()[0] + 1)

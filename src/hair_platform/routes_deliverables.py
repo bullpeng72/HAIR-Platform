@@ -398,7 +398,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             if str(exc) == "not_human_deliverable":
                 raise HTTPException(
                     status_code=400,
-                    detail="Agent 산출물은 생성 즉시 자동으로 제출됩니다",
+                    detail="에이전트 산출물은 생성 즉시 자동으로 제출됩니다",
                 ) from None
             raise HTTPException(
                 status_code=409, detail="이미 제출되었거나 처리된 결과물입니다"

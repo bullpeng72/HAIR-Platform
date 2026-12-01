@@ -222,6 +222,7 @@ function helpBox(innerHtml) {
 
 // `opts.empty`(2026-11-27, 사용성 평가 3번) — 빈 목록일 때 보여 줄 안내(HTML). 공통 문구 "데이터가 없습니다"는 처음 쓰는
 // 사람에게 다음에 무엇을 할지 알려 주지 않았다 — 사람이 보는 주요 목록은 무엇이 여기 모이는지와 다음 행동을 적는다.
+const TABLE_CAP = 20;
 function table(headers, rows, opts) {
   const tableId = "tbl-" + (++_tableSeq);
   const hasRows = rows.length > 0;
@@ -230,7 +231,10 @@ function table(headers, rows, opts) {
     html += '<input type="search" class="table-filter" data-table-filter="' + tableId +
       '" placeholder="검색…" aria-label="목록 검색">';
   }
-  html += '<table id="' + tableId + '"><thead><tr>';
+  // 긴 목록 줄이기(2026-11-30, 사용성 Phase J) — opts.cap이면 처음 20줄만 보이고 "나머지 N개 더 보기". 줄 위치(nth-child)로
+  // 가리므로 정렬해도 맞고, 표 검색에 글자가 있으면 맞는 줄을 모두 보인다(.filtering).
+  const cap = opts && opts.cap && rows.length > TABLE_CAP ? TABLE_CAP : 0;
+  html += '<table id="' + tableId + '"' + (cap ? ' class="capped"' : "") + '><thead><tr>';
   headers.forEach((h, i) => {
     const cls = headerColClass(h);
     const sortable = hasRows && h !== "동작";
@@ -243,8 +247,12 @@ function table(headers, rows, opts) {
     // 맞바꿀 열이 없다).
     const isLast = i === headers.length - 1;
     html += "<th" + (thClass ? ' class="' + thClass + '"' : "") +
-      (sortable ? ' data-sort-col="' + i + '" title="클릭해 정렬"' : "") +
-      ">" + esc(h) + (sortable ? ' <span class="sort-indicator"></span>' : "") +
+      (sortable ? ' data-sort-col="' + i + '"' : "") +
+      // 정렬은 머리글 안의 버튼으로(2026-11-30, 접근성 4차 — 예전엔 th 클릭뿐이라 키보드로 정렬할 수 없었다). 버튼 클릭은
+      // th까지 올라가 기존 전역 위임(data-sort-col)이 그대로 처리한다. 정렬 상태는 th의 aria-sort로 읽힌다.
+      ">" + (sortable
+        ? '<button type="button" class="th-sort" title="눌러 정렬(Enter)">' + esc(h) + ' <span class="sort-indicator" aria-hidden="true"></span></button>'
+        : esc(h)) +
       (isLast ? "" : '<span class="col-resizer" title="드래그해 폭 조정"></span>') + "</th>";
   });
   html += "</tr></thead><tbody>";
@@ -259,7 +267,9 @@ function table(headers, rows, opts) {
     });
     html += "</tr>";
   }
-  html += "</tbody></table></div>";
+  html += "</tbody></table>";
+  if (cap) html += '<button type="button" class="small table-more" data-table-more="' + tableId + '" data-rest="' + (rows.length - cap) + '" aria-expanded="false">나머지 ' + (rows.length - cap) + "개 더 보기</button>";
+  html += "</div>";
   return html;
 }
 
@@ -287,10 +297,12 @@ function _sortTableByColumn(th) {
   const nextDir = th.dataset.sortDir === "asc" ? "desc" : "asc";
   tbl.querySelectorAll("th[data-sort-col]").forEach(h => {
     h.removeAttribute("data-sort-dir");
+    h.removeAttribute("aria-sort");
     const indicator = h.querySelector(".sort-indicator");
     if (indicator) indicator.textContent = "";
   });
   th.dataset.sortDir = nextDir;
+  th.setAttribute("aria-sort", nextDir === "asc" ? "ascending" : "descending");
   const indicator = th.querySelector(".sort-indicator");
   if (indicator) indicator.textContent = nextDir === "asc" ? "▲" : "▼";
 
@@ -383,6 +395,16 @@ document.addEventListener("mouseup", () => {
   _colResizeState = null;
 });
 
+document.addEventListener("click", (ev) => {
+  const more = ev.target.closest && ev.target.closest("[data-table-more]");
+  if (!more) return;
+  const tbl = document.getElementById(more.dataset.tableMore);
+  if (!tbl) return;
+  const all = tbl.classList.toggle("show-all");
+  more.setAttribute("aria-expanded", String(all));
+  more.textContent = all ? "처음 " + TABLE_CAP + "개만 보기" : "나머지 " + more.dataset.rest + "개 더 보기";
+});
+
 document.addEventListener("input", (ev) => {
   const filterInput = ev.target.closest("[data-table-filter]");
   if (!filterInput) return;
@@ -390,6 +412,7 @@ document.addEventListener("input", (ev) => {
   const tbody = tbl && tbl.querySelector("tbody");
   if (!tbody) return;
   const q = filterInput.value.trim().toLowerCase();
+  tbl.classList.toggle("filtering", !!q);
   // _sortTableByColumn()과 같은 이유로 `tbody.querySelectorAll("tbody tr")`
   // 대신 직계 자식(tbody.children)만 본다 — 셀 안에 중첩된 마크다운 표의
   // 행까지 숨김/표시 대상으로 잘못 집어오지 않도록.
@@ -688,7 +711,8 @@ async function boot() {
     // 첫 화면은 홈(2026-11-27, 사용성 평가 1번) — 이용 가이드·홈 안내가 "홈 → AI에게 일 맡기기"부터 시작하라고 하는데
     // 예전엔 메뉴 첫 탭(빈 "대화" 표)에 떨어졌다.
     const allowed = TABS.filter(t => t.roles.includes(ME.role));
-    selectTab((allowed.find(t => t.id === "home") || allowed[0]).id);
+    // 알림의 "바로 열기" 링크(#approval-12 등)로 들어왔으면 그 항목부터(2026-12-01, AI Native Phase L)
+    if (!(await openDeepLink(location.hash))) selectTab((allowed.find(t => t.id === "home") || allowed[0]).id);
     startMentionNotificationPolling();
   } catch (e) {
     ME = null;
@@ -789,7 +813,7 @@ const SETTINGS_GROUPS = [
 // 무엇을 하는 곳인지 알기 어려웠다.
 const NAV_HINTS = {
   home: "오늘 내 일과 AI에게 일 맡기기",
-  conversations: "AI·동료에게 묻고 초안을 받는 곳 — @이름으로 Agent를 부릅니다",
+  conversations: "AI·동료에게 묻고 초안을 받는 곳 — @이름으로 에이전트를 부릅니다",
   briefs: "정식으로 맡긴 일(업무 요청)의 목록과 진행",
   mywork: "내가 맡은 일·맡긴 일, 기한, 부재·스킬",
   board: "할 일을 상태별 칸(백로그·대기·진행·완료)으로 보기",
@@ -1069,6 +1093,44 @@ document.getElementById("skip-link").addEventListener("click", ev => {
   ev.preventDefault();
   _focusScreenTitle(document.getElementById("content"));
 });
+
+// 바로 열기 링크(2026-12-01, AI Native Phase L) — 메일·Slack 알림의 `<HAIR 주소>/#approval-12`. 번호만 들어 있고 권한은
+// 각 화면이 늘 하던 대로 본다(볼 수 없는 항목이면 평소처럼 막히거나 목록에 없다). 연 뒤에는 주소의 #을 지워 새로고침이 다시 열지 않게.
+const _DEEP_LINK = /^#(approval|task|conversation|brief|tab)-([A-Za-z0-9_-]{1,40})$/;
+async function openDeepLink(hash) {
+  const m = String(hash || "").match(_DEEP_LINK);
+  if (!m || !ME) return false;
+  const kind = m[1], ident = m[2];
+  try { history.replaceState(null, "", location.pathname + location.search); } catch (e) { /* 주소를 못 바꿔도 열기는 한다 */ }
+  if (kind === "tab") {
+    if (!TABS.some(t => t.id === ident && t.roles.includes(ME.role))) return false;
+    await selectTab(ident);
+    return true;
+  }
+  const id = Number(ident);
+  if (!Number.isInteger(id) || id <= 0) return false;
+  if (kind === "conversation") { await _openConversationFromNotification(id); return true; }
+  if (kind === "brief") {
+    if ((await selectTab("briefs")) === false) return true;
+    renderTaskList(id);
+    return true;
+  }
+  if (kind === "task") {
+    if ((await selectTab("mywork")) === false) return true;
+    renderCollabWorkspace(id, "mywork-detail");
+    return true;
+  }
+  // 결재 — 결재 화면에서 그 줄을 찾아 보이고 초점을 둔다. 없으면(이미 처리됐거나 내 결재가 아님) 그렇다고 알린다.
+  if ((await selectTab("approvals")) === false) return true;
+  const btn = document.querySelector('#content [data-decide="' + id + '"]');
+  const row = btn && btn.closest("tr");
+  if (!row) { showMsg("global-msg", "결재 #" + id + "는 이미 처리됐거나 내가 결정할 결재가 아닙니다.", "ok"); return true; }
+  row.classList.add("deep-hit");
+  row.scrollIntoView({ block: "center", behavior: scrollMotion() });
+  btn.focus({ preventScroll: true });
+  return true;
+}
+window.addEventListener("hashchange", () => { if (ME) openDeepLink(location.hash); });
 
 function refresh() { if (currentTab) selectTab(currentTab, { preserveScroll: true }); }
 

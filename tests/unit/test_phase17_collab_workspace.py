@@ -1207,7 +1207,7 @@ def test_gc155_failed_job_shows_friendly_message_for_known_errors(client_and_con
     ).fetchone()
     assert row["status"] == "failed"
     assert (
-        row["error"] == "Agent가 더 이상 활성 상태가 아닙니다(오프보딩됐을 수 있습니다)"
+        row["error"] == "에이전트가 더 이상 활성 상태가 아닙니다(오프보딩됐을 수 있습니다)"
     )
 
 

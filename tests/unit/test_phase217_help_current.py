@@ -79,3 +79,17 @@ def test_every_menu_help_target_exists_in_guide():
         if not ok:
             broken.append((k, h))
     assert not broken, broken
+
+
+def test_one_name_for_agents_in_screens_and_guide():
+    """같은 대상을 'Agent'와 '에이전트' 두 이름으로 부르지 않는다(2026-11-30, 사용성 Phase I). 남는 것: 용어 풀이의
+    "AI 에이전트(Agent)", 제품 이름 Agent-Evaluator, 메뉴 찾기 검색어(옛 이름으로도 찾게)."""
+    def stray(text: str) -> list[str]:
+        text = text.replace("AI 에이전트(Agent)", "").replace("Agent-Evaluator", "")
+        return re.findall(r".{0,20}(?<![A-Za-z_])Agents?(?![A-Za-z_]).{0,20}", text)
+
+    ui = re.sub(r'`[^`]*`', "", _ui_strings())  # 화면 글(주석·검색어 제외)
+    ui_hits = [h for h in stray(ui) if re.search(r"[가-힣]", h)]
+    guide = re.sub(r"`[^`]*`", "", MANUAL)
+    assert not ui_hits, ui_hits[:8]
+    assert not stray(guide), stray(guide)[:8]

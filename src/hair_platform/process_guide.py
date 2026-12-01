@@ -19,9 +19,9 @@ from hair_platform import approvals, process_experiments, stage_actions
 from hair_platform.approval_assist import CHECK_LABELS
 
 MODE_TEXT = {
-    "single": "AI Agent 한 명이 작성",
-    "sequential_relay": "AI Agent 여러 명이 차례로 이어받아 작성",
-    "plan_merge": "리드 Agent가 일을 나눠 맡기고 결과를 하나로 합침",
+    "single": "AI 에이전트 한 명이 작성",
+    "sequential_relay": "AI 에이전트 여러 명이 차례로 이어받아 작성",
+    "plan_merge": "리드 에이전트가 일을 나눠 맡기고 결과를 하나로 합침",
     "human": "사람이 직접 하고 결과를 적음",
 }
 _TRIM = 600

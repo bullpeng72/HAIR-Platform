@@ -97,7 +97,7 @@ def test_all_models_unusable_keeps_current_with_guidance():
     conn = _conn()
     _model(conn, "no-tools", {**CHECKS_OK, "tools": {"passed": False}})
     rec = opt.recommend_model(conn, opt.TIER_STANDARD, "ollama", "no-tools", {"tools": ["채용 공고 점검기"], "reasoning_off": False})
-    assert rec["changed"] is False and "모두 이 Agent에 맞지 않습니다" in rec["note"]
+    assert rec["changed"] is False and "모두 이 에이전트에 맞지 않습니다" in rec["note"]
 
 
 def test_llm_refinement_never_sees_excluded_models(monkeypatch):

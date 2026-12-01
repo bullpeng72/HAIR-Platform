@@ -62,10 +62,10 @@ _TABLE_LABELS = {
     "task_participants": "업무 참여자", "task_dependencies": "할 일 선행 관계", "conversations": "연결된 대화",
     "crew_runs": "Crew 실행 기록", "pipeline_runs": "파이프라인 실행", "pipeline_run_stages": "파이프라인 단계 기록",
     "agent_evaluations": "결과물 평가", "evaluation_reports": "평가 리포트", "agent_execution_jobs": "AI 실행 작업",
-    "job_items": "Agent 생성 작업", "jobs": "Agent 생성 작업", "deliverable_comments": "결과물 댓글",
+    "job_items": "에이전트 생성 작업", "jobs": "에이전트 생성 작업", "deliverable_comments": "결과물 댓글",
     "deliverable_revisions": "결과물 버전", "deliverable_edit_proposals": "부분 수정 제안",
     "deliverable_repo_commits": "저장소 커밋 기록", "assignment_history": "배정 이력", "agent_pool": "AI 에이전트",
-    "team_members": "팀 멤버", "knowledge_chunks": "지식 색인", "agent_tool_links": "Agent 도구 연결",
+    "team_members": "팀 멤버", "knowledge_chunks": "지식 색인", "agent_tool_links": "에이전트 도구 연결",
 }
 
 

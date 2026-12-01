@@ -45,12 +45,12 @@ def test_human_vs_ai_by_role_counts_only_human_decisions(client_and_conn):
     r = next(x for x in resource_insights.human_vs_ai(conn)["roles"] if x["role"] == "번역가")
     assert r["human"]["approval_rate"] == pytest.approx(0.75) and r["agent"]["approval_rate"] == 1.0
     assert r["agent"]["decided"] == 4 and r["agent"]["first_pass_rate"] == 1.0
-    assert r["recommendation"]["label"] == "Agent 우선" and "승인율 사람 75%" in r["recommendation"]["why"]
+    assert r["recommendation"]["label"] == "에이전트 우선" and "승인율 사람 75%" in r["recommendation"]["why"]
     # 근거 부족
     _decided(conn, _task(conn, role="통역사"), "human", h, "approved")
     conn.commit()
     r2 = next(x for x in resource_insights.human_vs_ai(conn)["roles"] if x["role"] == "통역사")
-    assert r2["recommendation"]["label"] == "데이터 부족" and "Agent" in r2["recommendation"]["why"]
+    assert r2["recommendation"]["label"] == "데이터 부족" and "에이전트" in r2["recommendation"]["why"]
 
 
 def test_recommendation_people_first_when_ai_much_worse():
@@ -126,4 +126,4 @@ def test_unknown_cost_does_not_count_as_cheaper():
     a = {"decided": 5, "approval_rate": 0.78, "hours_to_approval": None, "cost_per_task": None}
     assert resource_insights._recommend(h, a)["label"] == "AI 초안 + 사람 검토"
     assert resource_insights._recommend(h, dict(a, cost_per_task=1.0) | {"approval_rate": 0.78})["label"] == "AI 초안 + 사람 검토"
-    assert resource_insights._recommend(dict(h, cost_per_task=50.0), dict(a, cost_per_task=1.0))["label"] == "Agent 우선"
+    assert resource_insights._recommend(dict(h, cost_per_task=50.0), dict(a, cost_per_task=1.0))["label"] == "에이전트 우선"

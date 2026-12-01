@@ -678,6 +678,7 @@ def list_deliverables_gallery(
     sort: str = "created_desc",
     limit: int = 50,
     offset: int = 0,
+    q: str | None = None,
 ) -> dict:
     """`GET /api/deliverables` — 여러 Task의 결과물을 한 화면에 모아
     보는 갤러리. admin/manager는 조직 전체, member는 `list_my_work()`와
@@ -747,6 +748,10 @@ def list_deliverables_gallery(
     if status is not None:
         conditions.append("d.status = ?")
         params.append(status)
+    if q:  # 내용으로 찾기(2026-11-30, 메뉴 찾기) — 같은 권한 조건 위에 글자 포함만 더한다
+        conditions.append("(d.content LIKE ? ESCAPE '\\' OR t.role_name LIKE ? ESCAPE '\\')")
+        like = "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        params.extend([like, like])
     where = ("WHERE " + " AND ".join(conditions)) if conditions else ""
     total = conn.execute(
         f"SELECT COUNT(*) AS c FROM deliverables d JOIN tasks t ON t.id = d.task_id {where}",
@@ -1245,8 +1250,8 @@ def assist(
 # 없는 예외(실제 LLM API 오류 등)는 원문 그대로 보여준다 — 그쪽은
 # 이미 사람이 읽을 수 있는 메시지이기 때문이다.
 _FRIENDLY_ERROR_MESSAGES = {
-    "agent_not_found": "Agent를 찾을 수 없습니다(삭제됐을 수 있습니다)",
-    "agent_not_active": "Agent가 더 이상 활성 상태가 아닙니다(오프보딩됐을 수 있습니다)",
+    "agent_not_found": "에이전트를 찾을 수 없습니다(삭제됐을 수 있습니다)",
+    "agent_not_active": "에이전트가 더 이상 활성 상태가 아닙니다(오프보딩됐을 수 있습니다)",
 }
 
 

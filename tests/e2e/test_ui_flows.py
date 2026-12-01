@@ -94,7 +94,7 @@ def test_conversation_model_notice_order_and_select_spacing(login, live_server):
     }""")
     assert order is True  # 모델 안내가 "업무 요청으로 전환"보다 위(2026-11-26 사용자 요청)
     notice = page.locator("p.muted", has_text="이 모델 설정은").inner_text()
-    assert "서버가 자동 판별한" not in notice and "매니저 Agent의 모델" in notice  # 안내 정정
+    assert "서버가 자동 판별한" not in notice and "매니저 에이전트의 모델" in notice  # 안내 정정
     gap = page.evaluate("() => parseFloat(getComputedStyle(document.getElementById('conv-model')).marginLeft)")
     assert gap > 0  # 공급자·모델 선택 상자가 붙어 보이지 않게
 
@@ -240,6 +240,8 @@ def test_llm_optimize_marks_models_that_cannot_call_tools(login, live_server):
     conn.commit()
     page = login("admin")
     _tab(page, "agentoptimize")
+    # 표는 분류(Tier)별로 접혀 있다(2026-11-30, Phase J) — 사람처럼 그 에이전트가 든 묶음을 펼친다
+    page.locator("details.opt-tier", has=page.locator(f'.optimize-apply-check[data-agent-id="{agent}"]')).evaluate("d => { d.open = true; }")
     option = page.locator(f'.optimize-model-pick[data-agent-id="{agent}"] option', has_text="e2e-no-tools").first
     assert option.is_disabled() and "도구 호출 불가" in option.inner_text()
     row = page.locator("tr", has=page.locator(f'.optimize-apply-check[data-agent-id="{agent}"]')).first

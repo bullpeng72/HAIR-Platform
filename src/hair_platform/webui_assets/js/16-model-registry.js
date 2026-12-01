@@ -214,7 +214,7 @@ async function renderModelRegistry(content) {
       '<li>모델마다 <b>설정 ▾</b>을 누르면 최적화 Tier·컨텍스트 한도·최대 출력·샘플링·단가를 한 화면에서 고치고 <b>저장</b> 한 번으로 바뀐 항목만 저장합니다. 저장하지 않은 변경이 있으면 표시됩니다. <b>추천값 채우기</b>는 모델 정보로 칸을 채웁니다(저장은 직접).</li>' +
       '<li><b>최적화 Tier</b>는 "⚡ 최적화 추천"이 심층추론/정밀·신속/표준 역할에 이 모델을 먼저 고를지 정합니다(여러 개 가능). 모두 끄면 모델 이름으로 추정합니다.</li>' +
       '<li><b>성능 테스트</b> — 빠른 측정(예열 후 3회: 생성 tok/s·응답 시간·생각 끔 시간)과 전체 점검(도구 호출·JSON·수치 보존·한국어·생각 끄기·긴 문서 → 단계 1회 예상 시간으로 tier 추천). 클라우드 provider는 실제 API 비용이 발생합니다(Ollama는 무료).</li>' +
-      '<li><b>비활성화</b>는 자동완성에서만 빼고 등록은 유지합니다. <b>삭제</b>는 모델 목록의 항목만 지웁니다 — Agent에 저장된 모델 설정은 안 바뀝니다. 이 탭은 admin 전용입니다.</li>' +
+      '<li><b>비활성화</b>는 자동완성에서만 빼고 등록은 유지합니다. <b>삭제</b>는 모델 목록의 항목만 지웁니다 — 에이전트에 저장된 모델 설정은 안 바뀝니다. 이 탭은 admin 전용입니다.</li>' +
       '</ul>'
     ) +
     // 모델 추가(2026-11-27) — provider 선택 하나로 두 가지 방법(목록 불러오기 / 이름 직접 입력).
@@ -406,7 +406,7 @@ async function renderModelRegistry(content) {
   });
   content.querySelectorAll("[data-delete-model]").forEach(btn => {
     btn.onclick = async () => {
-      if (!(await confirmModal("이 모델을 모델 목록에서 지웁니다(되돌릴 수 없음, 이미 저장된 Agent의 모델 설정 자체는 안 바뀝니다). 계속할까요?"))) return;
+      if (!(await confirmModal("이 모델을 모델 목록에서 지웁니다(되돌릴 수 없음, 이미 저장된 에이전트의 모델 설정 자체는 안 바뀝니다). 계속할까요?"))) return;
       try {
         await api("DELETE", "/api/model-registry/" + btn.dataset.deleteModel);
         showMsg("global-msg", "삭제했습니다.", "ok");

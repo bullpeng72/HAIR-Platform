@@ -270,7 +270,7 @@ def warnings(conn: sqlite3.Connection) -> list[str]:
     queued = st["counts"].get("queued", 0)
     out = []
     if st["mode"] == "external" and not st["workers"]:
-        out.append("작업 프로세스(hair worker)가 실행되고 있지 않습니다 — 대화 응답·Agent 실행·파이프라인이 시작되지 않고 "
+        out.append("작업 프로세스(hair worker)가 실행되고 있지 않습니다 — 대화 응답·에이전트 실행·파이프라인이 시작되지 않고 "
                    f"쌓입니다(대기 {queued}건). 서버 PC에서 'HAIR_WORKER_MODE=external hair worker'를 실행하세요.")
     elif st["mode"] == "external" and queued and st["oldest_queued_at"]:
         row = conn.execute("SELECT (julianday('now') - julianday(?)) * 86400", (st["oldest_queued_at"],)).fetchone()

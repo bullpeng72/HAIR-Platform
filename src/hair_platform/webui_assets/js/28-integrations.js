@@ -156,7 +156,7 @@ async function renderIntegrations(content) {
       '<span class="muted">' + (notify.last_sent_at ? "마지막 전송 " + fmt(notify.last_sent_at) : "") +
       (notify.last_error ? " · ⚠ " + esc(notify.last_error) : "") + "</span></div></div>" +
       "<h3>코드 저장소(admin)</h3>" +
-      '<p class="muted">이 서버 PC에 있는 Git 저장소(클론한 폴더)를 등록하면, <b>코드저장소조회</b> 스킬이 있는 개발 Agent(코드베이스 분석가·개발자·코드 검증가·AA)가 파일 목록·내용·코드 검색·최근 커밋을 직접 읽습니다. ' +
+      '<p class="muted">이 서버 PC에 있는 Git 저장소(클론한 폴더)를 등록하면, <b>코드저장소조회</b> 스킬이 있는 개발 에이전트(코드베이스 분석가·개발자·코드 검증가·AA)가 파일 목록·내용·코드 검색·최근 커밋을 직접 읽습니다. ' +
       '<b>읽기 전용</b>이고 <b>커밋된 파일만</b> 보입니다 — 미커밋 변경, <code>.gitignore</code>로 빠진 파일, <code>.env</code>·키 같은 비밀 파일은 읽지 않습니다. 최신 코드를 보게 하려면 그 폴더에서 <code>git pull</code>을 해 두세요. 승인된 결과물은 결과물 카드의 "저장소에 커밋"으로 점검을 모두 통과할 때만 main에 로컬 커밋할 수 있습니다(push 없음).</p>' +
       '<form id="repo-form" class="inline" style="flex-wrap:wrap">' +
       '<input id="repo-name" placeholder="이름(예: shop-api)" required maxlength="60">' +
@@ -167,7 +167,7 @@ async function renderIntegrations(content) {
         : '<p class="muted">등록된 코드 저장소가 없습니다.</p>') +
       // 사내 DB 조회(2026-11-26, P1-9 — `data_connectors.py`).
       "<h3>사내 DB(admin)</h3>" +
-      '<p class="muted">업무 DB를 등록하면 <b>사내DB조회</b> 스킬이 있는 Agent(데이터 분석가·재무 분석가·영업 분석가·실적 보고서 작성자)가 테이블 목록·열 구조를 확인하고 <b>SELECT로 직접 조회</b>합니다. ' +
+      '<p class="muted">업무 DB를 등록하면 <b>사내DB조회</b> 스킬이 있는 에이전트(데이터 분석가·재무 분석가·영업 분석가·실적 보고서 작성자)가 테이블 목록·열 구조를 확인하고 <b>SELECT로 직접 조회</b>합니다. ' +
       '<b>읽기 전용</b>입니다 — SQL 검사(한 문장, SELECT·WITH·EXPLAIN만)와 읽기 전용 연결 두 겹으로 쓰기를 막고, 행 수 상한·10초 시간 제한을 둡니다. 조회마다 요청자·SQL·행 수가 활동 기록(<code>data_query_executed</code>)에 남습니다. ' +
       '<b>비밀번호는 저장하지 않습니다</b> — 서버 PC의 환경변수에 넣고 그 <b>이름</b>만 적으세요. PostgreSQL·MySQL은 서버에 <code>pip install "hair-platform[dbconnect]"</code>가 필요합니다. 가능하면 <b>조회 전용 DB 계정</b>을 쓰세요.</p>' +
       '<form id="dc-form" class="inline" style="flex-wrap:wrap">' +
@@ -177,13 +177,13 @@ async function renderIntegrations(content) {
       '<input id="dc-user" placeholder="DB 계정(선택)" maxlength="100">' +
       '<input id="dc-pwenv" placeholder="비밀번호 환경변수 이름(예: HAIR_DB_SALES_PASSWORD)" maxlength="64" style="min-width:14rem">' +
       '<input id="dc-limit" type="number" min="1" max="2000" value="200" style="width:6rem" title="한 번에 돌려줄 최대 행 수">' +
-      '<input id="dc-desc" placeholder="설명(Agent가 어떤 DB인지 알 수 있게)" maxlength="500" style="min-width:14rem">' +
+      '<input id="dc-desc" placeholder="설명(에이전트가 어떤 DB인지 알 수 있게)" maxlength="500" style="min-width:14rem">' +
       '<button class="primary" type="submit">DB 연결 등록</button></form>' +
       (dcRows ? '<div class="table-wrap"><table><thead><tr><th>이름</th><th>종류</th><th>대상</th><th>행 수 상한</th><th>비밀번호</th><th>상태</th><th>마지막 확인</th><th></th></tr></thead><tbody>' + dcRows + "</tbody></table></div>"
         : '<p class="muted">등록된 DB 연결이 없습니다.</p>') +
       // 메일 수신함(2026-11-26, P1-9 2단계 — `mail_inbox.py`).
       "<h3>메일 수신함(admin)</h3>" +
-      '<p class="muted">공용 업무 메일함(고객지원·영업 등)을 IMAP으로 등록하면 <b>메일수신함조회</b> 스킬이 있는 Agent(고객지원 상담원·영업 제안 작성자)가 최근 메일을 검색하고 본문을 읽습니다. ' +
+      '<p class="muted">공용 업무 메일함(고객지원·영업 등)을 IMAP으로 등록하면 <b>메일수신함조회</b> 스킬이 있는 에이전트(고객지원 상담원·영업 제안 작성자)가 최근 메일을 검색하고 본문을 읽습니다. ' +
       '<b>읽기 전용</b>입니다 — 보내기·지우기·이동은 하지 않고 <b>읽음 표시도 바꾸지 않습니다</b>. 첨부는 이름·크기만 봅니다. ' +
       '<b>공개 범위</b>로 누구의 요청일 때 읽을지 정합니다(기본 admin만 — 지식 베이스 문서와 같은 규칙). 조회마다 활동 기록(<code>mail_inbox_read</code>)이 남습니다. ' +
       '<b>비밀번호는 저장하지 않습니다</b> — 메일 서비스의 <b>앱 비밀번호</b>를 서버 PC 환경변수에 넣고 그 이름만 적으세요(Gmail: imap.gmail.com, Microsoft 365: outlook.office365.com, 포트 993).</p>' +
@@ -195,13 +195,13 @@ async function renderIntegrations(content) {
       '<input id="mb-pwenv" placeholder="앱 비밀번호 환경변수 이름(예: HAIR_MAIL_SUPPORT_PASSWORD)" required maxlength="64" style="min-width:16rem">' +
       '<input id="mb-folder" placeholder="폴더(기본 INBOX)" style="width:9rem">' +
       '<select id="mb-vis" aria-label="볼 수 있는 사람"><option value="admin">admin만</option><option value="manager">manager 이상</option><option value="all">모든 사람</option></select>' +
-      '<input id="mb-desc" placeholder="설명(Agent가 어떤 메일함인지 알 수 있게)" maxlength="500" style="min-width:14rem">' +
+      '<input id="mb-desc" placeholder="설명(에이전트가 어떤 메일함인지 알 수 있게)" maxlength="500" style="min-width:14rem">' +
       '<button class="primary" type="submit">메일함 등록</button></form>' +
       (mbRows ? '<div class="table-wrap"><table><thead><tr><th>이름</th><th>계정</th><th>공개 범위</th><th>비밀번호</th><th>상태</th><th>마지막 확인</th><th></th></tr></thead><tbody>' + mbRows + "</tbody></table></div>"
         : '<p class="muted">등록된 메일함이 없습니다.</p>') +
       // 캘린더(2026-11-26, P1-9 3단계 — `calendar_feeds.py`).
       "<h3>캘린더(admin)</h3>" +
-      '<p class="muted">업무 캘린더의 <b>iCal(ICS) 주소</b>(Google 캘린더 설정 → "비공개 iCal 주소", Outlook → 캘린더 게시 → ICS 링크) 또는 서버의 <code>.ics</code> 파일을 등록하면 <b>캘린더조회</b> 스킬이 있는 Agent(PM·개발 계획 수립가·실적 보고서 작성자)가 기간 안의 일정을 읽습니다(반복 일정 펼침, 취소 일정 제외). ' +
+      '<p class="muted">업무 캘린더의 <b>iCal(ICS) 주소</b>(Google 캘린더 설정 → "비공개 iCal 주소", Outlook → 캘린더 게시 → ICS 링크) 또는 서버의 <code>.ics</code> 파일을 등록하면 <b>캘린더조회</b> 스킬이 있는 에이전트(PM·개발 계획 수립가·실적 보고서 작성자)가 기간 안의 일정을 읽습니다(반복 일정 펼침, 취소 일정 제외). ' +
       '<b>읽기 전용</b>이고 <b>공개 범위</b>로 누구의 요청일 때 읽을지 정합니다(기본 admin만). 조회마다 활동 기록(<code>calendar_read</code>)이 남습니다. ' +
       '비공개 iCal 주소는 그 자체가 비밀 키라 <b>저장하지 않습니다</b> — 서버 PC 환경변수에 넣고 그 이름만 적으세요(https만). 시간대는 환경변수 <code>HAIR_TIMEZONE</code>(예: Asia/Seoul), 없으면 서버 PC 시간대입니다.</p>' +
       '<form id="cf-form" class="inline" style="flex-wrap:wrap">' +
@@ -209,7 +209,7 @@ async function renderIntegrations(content) {
       '<select id="cf-kind" aria-label="캘린더 형식"><option value="url">iCal 주소(환경변수)</option><option value="file">서버의 .ics 파일</option></select>' +
       '<input id="cf-source" placeholder="환경변수 이름(예: HAIR_CAL_SALES_URL) 또는 .ics 경로" required style="min-width:18rem">' +
       '<select id="cf-vis" aria-label="볼 수 있는 사람"><option value="admin">admin만</option><option value="manager">manager 이상</option><option value="all">모든 사람</option></select>' +
-      '<input id="cf-desc" placeholder="설명(Agent가 어떤 캘린더인지 알 수 있게)" maxlength="500" style="min-width:14rem">' +
+      '<input id="cf-desc" placeholder="설명(에이전트가 어떤 캘린더인지 알 수 있게)" maxlength="500" style="min-width:14rem">' +
       '<button class="primary" type="submit">캘린더 등록</button></form>' +
       (cfRows ? '<div class="table-wrap"><table><thead><tr><th>이름</th><th>출처</th><th>공개 범위</th><th>상태</th><th>마지막 확인</th><th></th></tr></thead><tbody>' + cfRows + "</tbody></table></div>"
         : '<p class="muted">등록된 캘린더가 없습니다.</p>')

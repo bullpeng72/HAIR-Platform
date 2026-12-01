@@ -781,11 +781,11 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             )
         except ValueError as exc:
             raise HTTPException(
-                status_code=404, detail="Agent를 찾을 수 없습니다"
+                status_code=404, detail="에이전트를 찾을 수 없습니다"
             ) from exc
         except PermissionError as exc:
             raise HTTPException(
-                status_code=409, detail="온보딩(active)된 Agent만 실행할 수 있습니다"
+                status_code=409, detail="온보딩(active)된 에이전트만 실행할 수 있습니다"
             ) from exc
         # 언어 품질 검사(2026-11-22 점검 — 대화·산출물 경로와 달리 이 직접 실행 API만
         # 빠져 있었다, `language_qa.py`).
@@ -830,7 +830,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             )
         except ValueError as exc:
             raise HTTPException(
-                status_code=404, detail="Agent를 찾을 수 없습니다"
+                status_code=404, detail="에이전트를 찾을 수 없습니다"
             ) from exc
         return {
             "id": agent_id,
@@ -854,7 +854,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             )
         except ValueError as exc:
             raise HTTPException(
-                status_code=404, detail="Agent를 찾을 수 없습니다"
+                status_code=404, detail="에이전트를 찾을 수 없습니다"
             ) from exc
         return {"id": agent_id, "tuning_config": saved}
 
@@ -864,8 +864,17 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         from hair_platform import agent_changes
 
         if conn.execute("SELECT 1 FROM agent_pool WHERE id = ?", (agent_id,)).fetchone() is None:
-            raise HTTPException(status_code=404, detail="Agent를 찾을 수 없습니다")
+            raise HTTPException(status_code=404, detail="에이전트를 찾을 수 없습니다")
         return agent_changes.list_changes(conn, agent_id)
+
+    @app.get("/api/agent-pool/{agent_id}/trend")
+    def agent_trend_endpoint(agent_id: int, user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
+        """주별 품질 추이(2026-12-01, AI Native Phase M) — 최근 8주 결과물 수·승인률·자동 평가. 권한은 변경 기록과 같다."""
+        from hair_platform import agent_changes
+
+        if conn.execute("SELECT 1 FROM agent_pool WHERE id = ?", (agent_id,)).fetchone() is None:
+            raise HTTPException(status_code=404, detail="에이전트를 찾을 수 없습니다")
+        return agent_changes.weekly_trend(conn, agent_id)
 
     @app.get("/api/skill-pool/{skill_id}/changes")
     def list_skill_changes_endpoint(skill_id: int, user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
@@ -924,14 +933,14 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
 
     # Agent 테스트(2026-11-29, AI Agent 관점 Phase D) — 저장한 테스트 요청을 지금 설정으로 돌려 채점·비교(온보딩 전에도).
     _TEST_ERRORS = {"empty_prompt": (400, "테스트 요청 글을 입력하세요"),
-                    "too_many_cases": (400, "테스트 요청은 Agent마다 20개까지입니다"),
+                    "too_many_cases": (400, "테스트 요청은 에이전트마다 20개까지입니다"),
                     "no_cases": (400, "먼저 테스트 요청을 하나 이상 저장하세요"),
                     "test_running": (409, "이미 테스트가 진행 중입니다 — 끝난 뒤 다시 실행하세요"),
-                    "agent_deprecated": (409, "오프보딩된 Agent는 테스트할 수 없습니다")}
+                    "agent_deprecated": (409, "오프보딩된 에이전트는 테스트할 수 없습니다")}
 
     def _test_error(exc: Exception):
         if isinstance(exc, LookupError):
-            return HTTPException(status_code=404, detail="Agent 또는 테스트 요청을 찾을 수 없습니다")
+            return HTTPException(status_code=404, detail="에이전트 또는 테스트 요청을 찾을 수 없습니다")
         code, detail = _TEST_ERRORS.get(str(exc), (400, str(exc)))
         return HTTPException(status_code=code, detail=detail)
 
@@ -940,7 +949,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         from hair_platform import agent_tests
 
         if conn.execute("SELECT 1 FROM agent_pool WHERE id = ?", (agent_id,)).fetchone() is None:
-            raise HTTPException(status_code=404, detail="Agent를 찾을 수 없습니다")
+            raise HTTPException(status_code=404, detail="에이전트를 찾을 수 없습니다")
         return {"cases": agent_tests.list_cases(conn, agent_id), "runs": agent_tests.list_runs(conn, agent_id)}
 
     @app.post("/api/agent-pool/{agent_id}/test-cases", status_code=201)
@@ -995,7 +1004,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         except ValueError as exc:
             if str(exc) == "agent_not_found":
                 raise HTTPException(
-                    status_code=404, detail="Agent를 찾을 수 없습니다"
+                    status_code=404, detail="에이전트를 찾을 수 없습니다"
                 ) from exc
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return {"id": agent_id, **saved}
@@ -1011,7 +1020,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         포괄적인 값)으로 되돌린다. 권한은 persona/tuning과 같다."""
         row = conn.execute("SELECT id FROM agent_pool WHERE id = ?", (agent_id,)).fetchone()
         if row is None:
-            raise HTTPException(status_code=404, detail="Agent를 찾을 수 없습니다")
+            raise HTTPException(status_code=404, detail="에이전트를 찾을 수 없습니다")
         conn.execute(
             "UPDATE agent_pool SET history_mode = ?, use_attachments = ? WHERE id = ?",
             (
@@ -1050,7 +1059,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             return agent_optimizer.recommend_for_agent(conn, agent_id)
         except ValueError as exc:
             raise HTTPException(
-                status_code=404, detail="Agent를 찾을 수 없습니다"
+                status_code=404, detail="에이전트를 찾을 수 없습니다"
             ) from exc
 
     @app.post("/api/agent-pool/{agent_id}/optimize-recommendation/refine")
@@ -1066,7 +1075,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             return agent_optimizer.refine_with_llm(conn, agent_id)
         except ValueError as exc:
             raise HTTPException(
-                status_code=404, detail="Agent를 찾을 수 없습니다"
+                status_code=404, detail="에이전트를 찾을 수 없습니다"
             ) from exc
 
     @app.get("/api/agent-pool-optimization/recommendations")
@@ -1572,7 +1581,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                     status_code=404, detail="팀을 찾을 수 없습니다"
                 ) from exc
             detail = {
-                "manager_must_be_active_agent_member_of_team": "지정한 매니저가 이 팀의 온보딩(active)된 Agent 멤버가 아닙니다",
+                "manager_must_be_active_agent_member_of_team": "지정한 매니저가 이 팀의 온보딩(active)된 에이전트 멤버가 아닙니다",
                 "pipeline_template_not_found": "파이프라인 템플릿을 찾을 수 없습니다",
                 "pipeline_template_inactive": "비활성화된 파이프라인 템플릿입니다",
                 "use_graph_engine_requires_pipeline_template": "신규 실행엔진을 켜려면 먼저 파이프라인 템플릿을 연결해야 합니다",
@@ -1618,7 +1627,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                 raise HTTPException(
                     status_code=400,
                     detail=(
-                        '역할 라벨에 "매니저"가 들어간 Agent는 위임형(hierarchical) 매니저로 '
+                        '역할 라벨에 "매니저"가 들어간 에이전트는 위임형(hierarchical) 매니저로 '
                         "인식되는데, 위임형은 신뢰성 문제로 새 팀에 지정할 수 없습니다 — "
                         '"리드"·"PM"처럼 다른 라벨을 쓰세요(이미 위임형으로 쓰던 팀은 그대로 가능).'
                     ),
@@ -1668,7 +1677,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                     status_code=404, detail="팀을 찾을 수 없습니다"
                 ) from exc
             detail = {
-                "member_row_ids_mismatch": "이 팀의 현재 Agent 멤버 전체와 정확히 일치하지 않습니다",
+                "member_row_ids_mismatch": "이 팀의 현재 에이전트 멤버 전체와 정확히 일치하지 않습니다",
             }.get(str(exc), str(exc))
             raise HTTPException(status_code=400, detail=detail) from exc
         return teams.get_team(conn, team_id)
@@ -1713,6 +1722,32 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                 status_code=404, detail="파이프라인 템플릿을 찾을 수 없습니다"
             )
         return template
+
+    @app.get("/api/pipeline-templates/{template_id}/export")
+    def export_pipeline_template_endpoint(template_id: int, user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
+        """파이프라인 내보내기(2026-12-01, AI Native Phase M) — 다른 팀·다른 HAIR 설치에서 가져올 수 있는 JSON 파일."""
+        from hair_platform import pipeline_transfer
+
+        try:
+            data = pipeline_transfer.export_template(conn, template_id)
+        except LookupError:
+            raise HTTPException(status_code=404, detail="파이프라인 템플릿을 찾을 수 없습니다") from None
+        fname = urllib.parse.quote(f"hair-pipeline-{data['template']['name']}.json")
+        return PlainTextResponse(json.dumps(data, ensure_ascii=False, indent=2), media_type="application/json",
+                                 headers={"Content-Disposition": f"attachment; filename*=UTF-8''{fname}"})
+
+    @app.post("/api/pipeline-templates/import", status_code=201)
+    def import_pipeline_template_endpoint(
+        payload: dict = Body(...),  # noqa: B008 — FastAPI 본문 선언
+        user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER)),
+    ):
+        """파이프라인 가져오기 — 내보낸 파일 내용으로 **새** 파이프라인을 만든다(덮어쓰지 않음). 없는 역할·도구는 결과에 알린다."""
+        from hair_platform import pipeline_transfer
+
+        try:
+            return pipeline_transfer.import_template(conn, user["id"], payload)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from None
 
     @app.post("/api/pipeline-templates", status_code=201)
     def create_pipeline_template_endpoint(
@@ -1893,7 +1928,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             pool_registry.link_agent_tool(conn, user["id"], agent_id, tool_pool_id)
         except ValueError as exc:
             detail = (
-                "Agent를 찾을 수 없습니다"
+                "에이전트를 찾을 수 없습니다"
                 if str(exc) == "agent_not_found"
                 else "도구를 찾을 수 없습니다"
             )
@@ -1936,7 +1971,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         except PermissionError as exc:
             raise HTTPException(
                 status_code=409,
-                detail=f"온보딩(active)된 Agent만 참여할 수 있습니다: {exc}",
+                detail=f"온보딩(active)된 에이전트만 참여할 수 있습니다: {exc}",
             ) from exc
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -2026,7 +2061,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             detail = {
                 "run_not_found": "Crew 실행 이력을 찾을 수 없습니다",
                 "run_not_failed": "실패한 실행만 재시도할 수 있습니다",
-                "nothing_to_retry": "재시도할 Agent가 남아있지 않습니다(이미 전원 완료됨)",
+                "nothing_to_retry": "재시도할 에이전트가 남아있지 않습니다(이미 전원 완료됨)",
             }.get(str(exc), str(exc))
             raise HTTPException(status_code=400, detail=detail) from None
         job_queue.enqueue(
@@ -2058,7 +2093,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             "SELECT * FROM agent_pool WHERE id = ?", (agent_id,)
         ).fetchone()
         if agent is None:
-            raise HTTPException(status_code=404, detail="Agent를 찾을 수 없습니다")
+            raise HTTPException(status_code=404, detail="에이전트를 찾을 수 없습니다")
         conn.execute(
             "UPDATE agent_pool SET status = 'active' WHERE id = ?", (agent_id,)
         )
@@ -2084,7 +2119,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             "SELECT * FROM agent_pool WHERE id = ?", (agent_id,)
         ).fetchone()
         if agent is None:
-            raise HTTPException(status_code=404, detail="Agent를 찾을 수 없습니다")
+            raise HTTPException(status_code=404, detail="에이전트를 찾을 수 없습니다")
         conn.execute(
             "UPDATE agent_pool SET status = 'deprecated' WHERE id = ?", (agent_id,)
         )
@@ -2111,7 +2146,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             data_admin.delete_agent(conn, user["id"], agent_id)
         except ValueError as exc:
             raise HTTPException(
-                status_code=404, detail="Agent를 찾을 수 없습니다"
+                status_code=404, detail="에이전트를 찾을 수 없습니다"
             ) from exc
         except PermissionError as exc:
             # 무엇이 막는지(할 일·리소스)를 보여 준다(2026-11-25).
@@ -2247,7 +2282,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             "SELECT id FROM agent_pool WHERE id = ?", (agent_id,)
         ).fetchone()
         if row is None:
-            raise HTTPException(status_code=404, detail="Agent를 찾을 수 없습니다")
+            raise HTTPException(status_code=404, detail="에이전트를 찾을 수 없습니다")
         name = (payload.name.strip() if payload.name else "") or None
         conn.execute("UPDATE agent_pool SET name = ? WHERE id = ?", (name, agent_id))
         audit.record(

@@ -112,7 +112,7 @@ NOTIFY_EVENTS: dict[str, str] = {
     "pipeline_paused": "파이프라인 사람 승인 대기",
     "pipeline_completed": "파이프라인 완료",
     "pipeline_failed": "파이프라인 실패",
-    "agent_job_failed": "Agent 실행 실패",
+    "agent_job_failed": "에이전트 실행 실패",
     # 자동화 멈춤(2026-11-28) — 만든 사람의 계정이 꺼지거나 권한이 내려가 스스로 멈춘 정기 실행·트리거. 만든 사람은 이미
     # 없을 수 있어, 알리지 않으면 "매일 보고가 왜 안 오지"가 될 때까지 아무도 모른다.
     "automation_paused": "자동화 멈춤(만든 사람 점검)",
@@ -210,6 +210,7 @@ def set_notify_config(conn: sqlite3.Connection, actor_id: int, webhook_url: str,
 def collect_events(conn: sqlite3.Connection) -> list[tuple[str, str, str]]:
     """(event_key, 이벤트 종류, 알림 문장) — 아직 보내지 않은 것만이 아니라 현재 조건에 맞는 전부."""
     from hair_platform import approvals
+    from hair_platform import links  # 알림마다 "바로 열기"(2026-12-01, HAIR_PUBLIC_URL을 정했을 때만)
 
     events: list[tuple[str, str, str]] = []
     for a in conn.execute(
@@ -224,7 +225,7 @@ def collect_events(conn: sqlite3.Connection) -> list[tuple[str, str, str]]:
         task = desc.get("task_role_name") or ""
         who = f" — 승인자 {a['approver']}" if a["approver"] else " — admin/manager 누구나"
         events.append((f"approval:{a['id']}", "approval_pending",
-                       f"[HAIR] 결재 대기 #{a['id']}: {what}{f' ({task})' if task else ''}{who}"))
+                       f"[HAIR] 결재 대기 #{a['id']}: {what}{f' ({task})' if task else ''}{who}" + links.suffix("approval", a["id"])))
     for r in conn.execute(
         "SELECT r.id, r.status, r.current_stage_seq, r.task_id, t.name AS tpl FROM pipeline_runs r "
         "JOIN pipeline_templates t ON t.id = r.pipeline_template_id "
@@ -234,7 +235,7 @@ def collect_events(conn: sqlite3.Connection) -> list[tuple[str, str, str]]:
                 "failed": "pipeline_failed"}[r["status"]]
         stage = f" {r['current_stage_seq']}단계" if r["status"] == "paused_for_approval" else ""
         events.append((f"pipeline:{r['id']}:{r['status']}:{r['current_stage_seq']}", kind,
-                       f"[HAIR] {NOTIFY_EVENTS[kind]}: 「{r['tpl']}」 실행 #{r['id']}(할 일 #{r['task_id']}){stage}"))
+                       f"[HAIR] {NOTIFY_EVENTS[kind]}: 「{r['tpl']}」 실행 #{r['id']}(할 일 #{r['task_id']}){stage}" + links.suffix("task", r["task_id"])))
     from hair_platform import automation_owner
 
     for table, label in (("pipeline_schedules", "정기 실행"), ("automation_triggers", "이벤트 트리거"),
@@ -248,16 +249,16 @@ def collect_events(conn: sqlite3.Connection) -> list[tuple[str, str, str]]:
         for r in rows:  # 키에 만든 사람을 넣는다 — 넘긴 뒤 다시 멈추면 새로 알린다
             events.append((f"automation_paused:{table}:{r['id']}:{r['created_by']}", "automation_paused",
                            f"[HAIR] {label} 「{r['name']}」 멈춤 — "
-                           f"{r['last_error'][len(automation_owner.OWNER_PAUSED_PREFIX):].strip()[:200]}"))
+                           f"{r['last_error'][len(automation_owner.OWNER_PAUSED_PREFIX):].strip()[:200]}" + links.suffix("tab", "integrations")))
     from hair_platform import human_steps
 
     for t in human_steps.overdue_events(conn):  # 사람 작업 기한 지남·넘김(2026-11-29)
-        events.append(t)
+        events.append((t[0], t[1], t[2] + links.suffix("tab", "inbox")))
     for j in conn.execute(
         "SELECT id, task_id, error FROM agent_execution_jobs WHERE status = 'failed'"
     ).fetchall():
         events.append((f"agent_job:{j['id']}", "agent_job_failed",
-                       f"[HAIR] Agent 실행 실패(할 일 #{j['task_id']}): {(j['error'] or '')[:160]}"))
+                       f"[HAIR] 에이전트 실행 실패(할 일 #{j['task_id']}): {(j['error'] or '')[:160]}" + links.suffix("task", j["task_id"])))
     return events
 
 

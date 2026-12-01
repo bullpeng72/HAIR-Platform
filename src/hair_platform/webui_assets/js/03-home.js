@@ -76,7 +76,7 @@ async function renderHome(content) {
     if (!box) return;
     box.value = b.dataset.tryPrompt;
     box.focus();
-    box.scrollIntoView({ behavior: "smooth", block: "center" });
+    box.scrollIntoView({ behavior: scrollMotion(), block: "center" });
   }));
   const fdClose = content.querySelector("[data-firstday-close]");
   if (fdClose) fdClose.onclick = () => { _lsSet("hair.firstday.hidden", "1"); fdClose.closest("section").remove(); };
@@ -108,7 +108,7 @@ async function _runWizard(content) {
   try { rec = await api("POST", "/api/wizard/recommend", { text }); }
   catch (e) { showMsg("global-msg", e.message, "error"); return; }
   const icon = { chat: "💬", agent: "🤖", pipeline: "🔁", schedule: "⏰" };
-  const actionLabel = r => r.kind === "chat" ? "대화 열기" : r.kind === "agent" ? "이 Agent와 대화 열기"
+  const actionLabel = r => r.kind === "chat" ? "대화 열기" : r.kind === "agent" ? "이 에이전트와 대화 열기"
     : r.kind === "schedule" ? "정기 실행 설정으로" : (["admin", "manager"].includes(ME.role) ? "업무로 만들고 바로 실행" : "업무 요청으로 올리기");
   box.innerHTML = (rec.tip ? '<p class="wizard-tip">💡 ' + esc(rec.tip) + "</p>" : "") +
     '<div class="home-ways" style="margin-top:0.6rem">' + rec.recommendations.map((r, i) =>
@@ -198,10 +198,10 @@ async function _renderAgentDirectory(slot) {
   let list;
   try { list = await api("GET", "/api/agent-directory"); } catch (e) { slot.innerHTML = '<p class="msg error">' + esc(e.message || "") + "</p>"; return; }
   const devDefault = await _meIsDeveloper();  // 개발자는 개발 Agent도 기본으로 보인다(2026-11-28)
-  slot.innerHTML = '<div class="card agent-dir"><div class="ab-head"><b>누구에게 맡길까? — Agent ' + list.filter(a => devDefault || !a.dev).length + "명</b>" +
+  slot.innerHTML = '<div class="card agent-dir"><div class="ab-head"><b>누구에게 맡길까? — 에이전트 ' + list.filter(a => devDefault || !a.dev).length + "명</b>" +
     ' <button class="small" data-agent-dir-close>닫기</button></div>' +
-    '<input type="search" class="agent-dir-q" placeholder="하고 싶은 일이나 낱말로 찾기 — 예: 요약, 메일, 계약, 엑셀" aria-label="Agent 찾기">' +
-    (list.some(a => a.dev) ? '<label class="muted"><input type="checkbox" class="agent-dir-dev"' + (devDefault ? " checked" : "") + '> 개발 Agent도 보기(' + list.filter(a => a.dev).length + ")</label>" : "") +
+    '<input type="search" class="agent-dir-q" placeholder="하고 싶은 일이나 낱말로 찾기 — 예: 요약, 메일, 계약, 엑셀" aria-label="에이전트 찾기">' +
+    (list.some(a => a.dev) ? '<label class="muted"><input type="checkbox" class="agent-dir-dev"' + (devDefault ? " checked" : "") + '> 개발 에이전트도 보기(' + list.filter(a => a.dev).length + ")</label>" : "") +
     '<div class="agent-dir-list"></div></div>';
   const listEl = slot.querySelector(".agent-dir-list");
   const draw = (q) => {
@@ -212,7 +212,7 @@ async function _renderAgentDirectory(slot) {
       '<div class="agent-dir-item"><div><b>@' + esc(a.role_name) + "</b>" + (a.does ? '<div class="muted">' + esc(a.does) + "</div>" : "") +
       (a.skills.length ? '<div class="agent-dir-skills">' + a.skills.map(s => '<span class="chip">' + esc(s) + "</span>").join("") + "</div>" : "") +
       '</div><button class="small" data-agent-dir-open="' + a.id + '">대화 열기</button></div>').join("")
-      : '<p class="muted">맞는 Agent가 없습니다 — 다른 낱말로 찾거나, 대화의 기본 AI에 그냥 물어보세요.</p>';
+      : '<p class="muted">맞는 에이전트가 없습니다 — 다른 낱말로 찾거나, 대화의 기본 AI에 그냥 물어보세요.</p>';
     listEl.querySelectorAll("[data-agent-dir-open]").forEach(b => b.onclick = async () => {
       const a = list.find(x => x.id === Number(b.dataset.agentDirOpen));
       b.disabled = true;

@@ -73,7 +73,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
 
     # ---------- 코드 저장소 읽기 연동(2026-11-24, P0-3 1단계 — `code_repos.py`, admin) ----------
     _REPO_ERROR_KO = {
-        "invalid_name": "저장소 이름은 글자·숫자·._- 60자 이내로 입력하세요(Agent가 이 이름으로 부릅니다)",
+        "invalid_name": "저장소 이름은 글자·숫자·._- 60자 이내로 입력하세요(에이전트가 이 이름으로 부릅니다)",
         "path_not_found": "서버에 그 경로가 없습니다(이 서버 PC 안의 폴더 경로를 입력하세요)",
         "not_a_git_repository": "Git 저장소가 아닙니다",
         "name_already_exists": "같은 이름의 저장소가 이미 있습니다",

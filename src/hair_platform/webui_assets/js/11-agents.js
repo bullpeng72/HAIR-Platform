@@ -69,11 +69,11 @@ function _renderOptimizeRecommendation(agentId, rec, source) {
     html += '<div style="margin-top:0.3rem"><label>등록된 모델 중 선택: ' +
       '<select id="' + pickSelId + '" data-candidates="' + escAttr(JSON.stringify(candidates)) + '">' +
       candidates.map((c, i) => _optimizeCandidateOption(c, i, c.provider === target.provider && c.model === target.model)).join("") +
-      '</select> <span class="muted">(★ = 관리자가 이 tier에 매핑 · ✗ = 이 Agent에 쓸 수 없음 · ⚠ = 성능 테스트에서 문제)</span></label></div>' +
+      '</select> <span class="muted">(★ = 관리자가 이 tier에 매핑 · ✗ = 이 에이전트에 쓸 수 없음 · ⚠ = 성능 테스트에서 문제)</span></label></div>' +
       (rec.needs && rec.needs.tools && rec.needs.tools.length
-        ? '<p class="muted">이 Agent가 쓰는 도구: ' + esc(rec.needs.tools.join(", ")) + " — 도구 호출을 못 하는 모델은 고를 수 없습니다.</p>" : "") +
+        ? '<p class="muted">이 에이전트가 쓰는 도구: ' + esc(rec.needs.tools.join(", ")) + " — 도구 호출을 못 하는 모델은 고를 수 없습니다.</p>" : "") +
       (rec.current_fitness && rec.current_fitness.excluded
-        ? '<p class="gate-warn">⚠ 현재 모델은 이 Agent에 쓸 수 없습니다: ' + esc(rec.current_fitness.excluded_reason) + "</p>" : "");
+        ? '<p class="gate-warn">⚠ 현재 모델은 이 에이전트에 쓸 수 없습니다: ' + esc(rec.current_fitness.excluded_reason) + "</p>" : "");
   }
   html += '<button class="small" data-fill-optimize="' + agentId + '" data-optimize-payload="' +
     escAttr(JSON.stringify(target)) + '" data-optimize-pick-sel="' +
@@ -96,7 +96,7 @@ function _asSection(title, scopeBadges, intro, body) {
     (intro ? '<p class="muted">' + intro + '</p>' : '') + body + '</section>';
 }
 const _AS_SCOPE_ALL = '<span class="as-scope" title="대화 @멘션·업무 실행·실행 버튼(직접 호출)과 Crew 실행 모두">모든 실행</span>';
-const _AS_SCOPE_CREW = '<span class="as-scope" title="팀 Agent 실행·파이프라인·Crew 실행">Crew 실행 전용</span>';
+const _AS_SCOPE_CREW = '<span class="as-scope" title="팀 에이전트 실행·파이프라인·Crew 실행">Crew 실행 전용</span>';
 const _AS_SCOPE_MENTION = '<span class="as-scope" title="대화에서 @멘션했을 때">대화 @멘션</span>';
 
 function tuningFormHtml(a) {
@@ -119,7 +119,7 @@ function tuningFormHtml(a) {
       "켜면 Crew 실행에서 먼저 계획을 세우고, 직접 호출에서는 시간 제한을 넉넉하게 늘립니다(실행 시간 제한을 따로 정하면 그 값이 우선).") +
     _asRow("품질 검토(자체 개선)", "self_review",
       _tuneTriStateHtml("tune-selfreview-" + a.id, t.self_review ?? null),
-      "켜면 대화 @멘션·업무 실행에서 초안을 스킬 기준과 품질 기준으로 한 번 더 점검해 고친 최종본을 냅니다. LLM 호출이 한 번 더 들어가 응답이 그만큼 늦어집니다(Crew 실행에는 적용되지 않음). 보고서·제안서처럼 품질이 중요한 Agent에 권장합니다.");
+      "켜면 대화 @멘션·업무 실행에서 초안을 스킬 기준과 품질 기준으로 한 번 더 점검해 고친 최종본을 냅니다. LLM 호출이 한 번 더 들어가 응답이 그만큼 늦어집니다(Crew 실행에는 적용되지 않음). 보고서·제안서처럼 품질이 중요한 에이전트에 권장합니다.");
   const crewOnly =
     _asRow("분당 최대 호출 수", "max_rpm", num("tune-maxrpm-" + a.id, t.max_rpm, "무제한", 'min="1"'), "") +
     _asRow("재시도 횟수", "max_retry_limit", num("tune-maxretry-" + a.id, t.max_retry_limit, "기본값", 'min="0"'), "오류가 났을 때 다시 시도하는 횟수입니다.") +
@@ -141,7 +141,7 @@ function personaFormHtml(a) {
     _asRow(label, code,
       '<textarea id="' + id + '" rows="3" placeholder="비워두면 자동 생성: ' + escAttr(effective || "") + '">' + esc(stored || "") + '</textarea>', hint);
   return _asSection("역할/인격", _AS_SCOPE_ALL,
-    "직접 적은 값은 대화 @멘션·업무 실행에서는 시스템 프롬프트에, Crew 실행에서는 Agent·Task 정의에 들어갑니다. 빈 칸으로 저장하면 그 항목만 자동 생성으로 돌아갑니다.",
+    "직접 적은 값은 대화 @멘션·업무 실행에서는 시스템 프롬프트에, Crew 실행에서는 에이전트·Task 정의에 들어갑니다. 빈 칸으로 저장하면 그 항목만 자동 생성으로 돌아갑니다.",
     field("persona-goal-" + a.id, "목표", "goal", a.goal, a.effective_goal, "") +
     field("persona-backstory-" + a.id, "배경", "backstory", a.backstory, a.effective_backstory, "") +
     field("persona-expected-" + a.id, "기대 산출물", "expected_output", a.expected_output, a.effective_expected_output, "결과물의 형식·분량 지시(예: ‘HTML 발표자료로 작성’).") +
@@ -159,7 +159,7 @@ function contextPolicyFormHtml(a) {
     .map(([v, t]) => '<option value="' + v + '"' + (attachKey === v ? " selected" : "") + '>' + t + '</option>').join("");
   return _asSection("대화 컨텍스트", _AS_SCOPE_MENTION,
     '현재 적용: 이전 대화 <b>' + esc(_HISTORY_MODE_LABEL[eff.history]) + '</b> · 첨부 <b>' + (eff.attachments ? "사용" : "사용 안 함") + '</b>. ' +
-    '"스킬 기본"이면 이 Agent 스킬들 중 맥락이 가장 많이 필요한 쪽을 따릅니다. 대화에서 메시지마다 "이전 대화" 칩으로 바꿀 수도 있습니다(그 값이 가장 우선).',
+    '"스킬 기본"이면 이 에이전트 스킬들 중 맥락이 가장 많이 필요한 쪽을 따릅니다. 대화에서 메시지마다 "이전 대화" 칩으로 바꿀 수도 있습니다(그 값이 가장 우선).',
     _asRow("이전 대화", "", '<select id="ctx-history-' + a.id + '">' + historyOptions + '</select>', "") +
     _asRow("첨부 자료", "", '<select id="ctx-attach-' + a.id + '">' + attachOptions + '</select>', "") +
     '<div class="as-save"><button class="small" data-set-context-policy="' + a.id + '">대화 컨텍스트 저장</button></div>');
@@ -285,6 +285,14 @@ function _agentChangesHtml(rows, opts) {
       "</td></tr>").join("") +
     "</tbody></table></div>" + rerun;
 }
+function _agentTrendHtml(weeks) {
+  if (!weeks.some(w => w.results)) return '<p class="muted">최근 8주 동안 이 에이전트의 결과물이 없어 품질 추이를 그릴 수 없습니다.</p>';
+  const pct = v => v === null || v === undefined ? "—" : Math.round(v * 100) + "%";
+  return "<h4>최근 8주 품질 추이</h4>" + table(["주(시작일)", "결과물", "결재 승인률", "자동 평가(TCR)"],
+    weeks.map(w => [esc(w.week_start), String(w.results), pct(w.approval_rate), w.avg_tcr === null ? "—" : esc(String(w.avg_tcr))]),
+    { empty: "기록이 없습니다." });
+}
+
 async function _loadAgentChanges(box) {
   const body = box.querySelector(".agent-changes-body");
   body.textContent = "불러오는 중…";
@@ -292,10 +300,12 @@ async function _loadAgentChanges(box) {
   const id = isSkill ? box.dataset.skillChanges : box.dataset.agentChanges;
   try {
     const rows = await api("GET", (isSkill ? "/api/skill-pool/" : "/api/agent-pool/") + id + "/changes");
-    body.innerHTML = _agentChangesHtml(rows, isSkill
+    // 주별 품질 추이(2026-12-01, AI Native Phase M) — 변경 전후 판정만으로는 흐름이 보이지 않았다
+    const trend = isSkill ? null : await api("GET", "/api/agent-pool/" + id + "/trend").catch(() => null);
+    body.innerHTML = (trend ? _agentTrendHtml(trend) : "") + _agentChangesHtml(rows, isSkill
       ? { revertBase: "/api/skill-changes/",
-          rerunHtml: (r) => r.agents ? '<p><button class="small" data-rerun-tests="/api/skill-pool/' + id + '/rerun-tests">이 스킬을 가진 Agent ' + r.agents +
-            "개의 테스트 다시 실행(비용 발생 — 테스트 요청이 있는 Agent만)</button></p>" : "" }
+          rerunHtml: (r) => r.agents ? '<p><button class="small" data-rerun-tests="/api/skill-pool/' + id + '/rerun-tests">이 스킬을 가진 에이전트 ' + r.agents +
+            "개의 테스트 다시 실행(비용 발생 — 테스트 요청이 있는 에이전트만)</button></p>" : "" }
       : { revertBase: "/api/agent-changes/",
           rerunHtml: (r) => r.tests ? '<p><button class="small" data-rerun-tests="/api/agent-pool/' + id + '/test-runs">바꾼 설정으로 테스트 다시 실행(비용 발생)</button> ' +
             '<span class="muted">결과는 위 "테스트" 칸과 이 표에 보입니다.</span></p>' : "" });
@@ -315,7 +325,7 @@ document.addEventListener("click", async (ev) => {
     const r = await api("POST", btn.dataset.rerunTests);
     const n = r.started ? r.started.length : 1;
     showMsg(msgBox, "테스트 " + n + "건을 시작했습니다 — 끝나면 변경 기록에 결과가 보입니다." +
-      (r.skipped && r.skipped.length ? " (테스트 요청이 없거나 진행 중이라 건너뛴 Agent " + r.skipped.length + "개)" : ""), "ok");
+      (r.skipped && r.skipped.length ? " (테스트 요청이 없거나 진행 중이라 건너뛴 에이전트 " + r.skipped.length + "개)" : ""), "ok");
   } catch (e) { btn.disabled = false; showMsg(msgBox, e.message, "error"); }
 });
 document.addEventListener("click", async (ev) => {
@@ -329,6 +339,7 @@ document.addEventListener("click", async (ev) => {
     showMsg(msgBox, "되돌렸습니다 — 다시 열면 바뀐 값이 보입니다.", "ok");
     const box = btn.closest("[data-agent-changes],[data-skill-changes]");
     if (box) _loadAgentChanges(box);
+    else if (currentTab === "inbox") refresh();  // 인박스 카드에서 되돌렸으면 그 카드가 빠지게(2026-12-01)
   } catch (e) {
     btn.disabled = false;
     showMsg(document.getElementById("agent-settings-msg") ? "agent-settings-msg" : "global-msg", e.message, "error");
@@ -408,13 +419,13 @@ async function renderAgentPool(content) {
     helpBox(
       '<ul class="muted help-list">' +
       '<li>"생성방식" 열은 에이전트를 어떻게 만들었는지(도구를 쓰는 에이전트 · 가볍게 한 번 답하기 · 등록만 · 직접 생성) 보여줍니다 — "도구를 쓰는 에이전트"만 만들 때부터 스킬에 맞는 도구를 갖습니다.</li>' +
-    '<li>신규 Agent는 전부 pending_onboarding 상태로 생기고, <b>온보딩 승인</b>을 눌러야 active가 돼 "인력 검색"·매칭 후보로 노출됩니다.</li>' +
+    '<li>신규 에이전트는 전부 pending_onboarding 상태로 생기고, <b>온보딩 승인</b>을 눌러야 active가 돼 "인력 검색"·매칭 후보로 노출됩니다.</li>' +
     '<li><b>오프보딩</b>(active→deprecated)은 이 화면에서 되돌릴 버튼이 없습니다 — 다시 쓰려면 관리자가 API/DB를 직접 손대야 합니다.</li>' +
     '<li><b>모델 설정</b>은 이 에이전트가 기본으로 쓸 LLM provider/model을 저장만 합니다(비용 없음).</li>' +
     '<li><b>실행</b>은 온보딩된(활성) 에이전트에게 실제로 업무를 맡깁니다 — 설정해둔 모델(없으면 전역 기본값)로 실제 API를 호출하므로 비용이 발생합니다. 스킬에 내부지식검색이 있으면 내부지식검색(RAG), 조직배정관계조회가 있으면 관계분석 방식으로 자동 동작합니다.</li>' +
     '<li>에이전트 결과물을 지식베이스에 남기려면 <b>대화 메시지</b>나 <b>승인된 산출물</b>(갤러리·업무 화면)에서 "지식베이스로 보내기"를 누르세요 — admin 결재 후 등록됩니다.</li>' +
-    '<li><b>MCP 서버(JSON)</b>에 예: [{"url":"http://localhost:8000/mcp","transport":"streamable-http"}] 형태로 넣으면 "Crew 실행" 시 이 Agent에 실제 MCP 도구가 붙습니다 — 빈 칸으로 두고 저장하면 기존 설정을 그대로 둡니다.</li>' +
-    '<li><b>도구 연결</b>은 아래에서 "도구·스킬"에 등록된 도구를 골라 연결하면, 스킬 매칭과 무관하게 그 Agent에 도구가 하나 더 붙습니다.</li>' +
+    '<li><b>MCP 서버(JSON)</b>에 예: [{"url":"http://localhost:8000/mcp","transport":"streamable-http"}] 형태로 넣으면 "Crew 실행" 시 이 에이전트에 실제 MCP 도구가 붙습니다 — 빈 칸으로 두고 저장하면 기존 설정을 그대로 둡니다.</li>' +
+    '<li><b>도구 연결</b>은 아래에서 "도구·스킬"에 등록된 도구를 골라 연결하면, 스킬 매칭과 무관하게 그 에이전트에 도구가 하나 더 붙습니다.</li>' +
     // 사용자 요청(2026-10-13, "AI Agent에도 이름을 지정하고... AI
     // 에이전트 목록 포함 AI 에이전트 지정 항목이나 호출시(채팅 포함)에도
     // 활용될 수 있도록 개선") — "역할"(생성 당시 역할, 예: "백엔드
@@ -423,10 +434,10 @@ async function renderAgentPool(content) {
     // 이름이 매칭·Crew 선택·팀 멤버·결재·채팅 @멘션 전부에서 역할명보다
     // 우선 쓰이게 한다(지정 안 하면 기존처럼 역할명 그대로 — 100% 하위
     // 호환).
-    '<li><b>이름</b>은 선택 입력입니다 — 지정하면 매칭 결과·Crew 실행·팀 멤버·결재·인박스·채팅 @멘션 등 이 Agent가 보이는 모든 화면에서 역할명 대신 그 이름이 먼저 보입니다. 비워서 저장하면 다시 역할명으로 돌아갑니다.</li>' +
+    '<li><b>이름</b>은 선택 입력입니다 — 지정하면 매칭 결과·Crew 실행·팀 멤버·결재·인박스·채팅 @멘션 등 이 에이전트가 보이는 모든 화면에서 역할명 대신 그 이름이 먼저 보입니다. 비워서 저장하면 다시 역할명으로 돌아갑니다.</li>' +
     '<li><b>⚙ 설정</b>을 누르면 설정 창이 열립니다. 구역마다 적용 범위 표시가 있습니다 — <b>모든 실행</b>(대화 @멘션·업무 실행·실행 버튼과 Crew 실행), <b>Crew 실행 전용</b>, <b>대화 @멘션</b>.</li>' +
     '<li><b>파인튜닝</b>은 LLM 가중치 재학습이 아니라 실행 동작 설정입니다. 온도·실행 시간 제한·최대 반복 횟수·추론 모드는 모든 실행에, 분당 호출 수·재시도·코드 실행·컨텍스트 자동 축소는 Crew 실행에만 적용됩니다. 비워두면 기본값을 씁니다.</li>' +
-    '<li><b>역할/인격(목표·배경·기대 산출물)</b>은 역할명·스킬로 자동 생성되던 값을 Agent별로 직접 덮어씁니다 — 모든 실행에 적용되고, 비워두면 자동 생성으로 돌아갑니다.</li>' +
+    '<li><b>역할/인격(목표·배경·기대 산출물)</b>은 역할명·스킬로 자동 생성되던 값을 에이전트별로 직접 덮어씁니다 — 모든 실행에 적용되고, 비워두면 자동 생성으로 돌아갑니다.</li>' +
     '<li><b>삭제</b>(관리자 전용)는 레코드를 완전히 지웁니다(되돌릴 수 없음) — 확정된(confirmed) 배정이 있으면 막힙니다.</li>' +
     '</ul>'
     ) +
@@ -479,7 +490,7 @@ async function renderAgentPool(content) {
           _asRow("이름", "", '<input class="as-wide" placeholder="비우면 역할명으로 표시" id="name-' + a.id + '" value="' + escAttr(a.name || "") + '">' +
             '<button class="small" data-set-name="' + a.id + '">이름 저장</button>', "") +
           _asRow("LLM", "provider / model",
-            '<select id="provider-' + a.id + '">' +
+            '<select id="provider-' + a.id + '" aria-label="모델 회사">' +
             providers.map(p => '<option value="' + p + '"' + (p === a.llm_provider ? " selected" : "") + ">" + p + "</option>").join("") +
             "</select>" + modelSelectHtml("model-" + a.id),
             "현재: " + (a.llm_provider ? esc(a.llm_provider) + " / " + esc(a.llm_model || "") : "전역 기본값") +
@@ -487,7 +498,7 @@ async function renderAgentPool(content) {
           _asRow("MCP 서버", "JSON",
             '<input class="as-wide" placeholder="예: [{&quot;url&quot;:&quot;http://localhost:8000/mcp&quot;,&quot;transport&quot;:&quot;streamable-http&quot;}]" id="mcp-' + a.id + '" value="' +
             esc(a.mcp_servers && a.mcp_servers.length ? JSON.stringify(a.mcp_servers) : "").replace(/"/g, "&quot;") + '">',
-            "비우고 저장하면 기존 설정을 유지합니다. Crew 실행 때 이 Agent에 MCP 도구가 붙습니다.") +
+            "비우고 저장하면 기존 설정을 유지합니다. Crew 실행 때 이 에이전트에 MCP 도구가 붙습니다.") +
           '<div class="as-save"><button class="small" data-set-model="' + a.id + '">모델 설정 저장</button></div>');
         const toolOptions = tools.length
           ? tools.map(t => '<option value="' + t.id + '">' + esc(t.name) + " (#" + t.id + ")" +
@@ -495,7 +506,7 @@ async function renderAgentPool(content) {
           : '<option value="">(등록된 도구 없음)</option>';
         settings += _asSection("도구 연결", "", "",
           _asRow("도구", "",
-            '<select id="linktool-' + a.id + '">' + toolOptions + '</select>' +
+            '<select id="linktool-' + a.id + '" aria-label="연결할 도구">' + toolOptions + '</select>' +
             '<button class="small" data-link-tool="' + a.id + '">연결</button>' +
             '<button class="small" data-unlink-tool="' + a.id + '">해제</button>',
             "연결됨: " + (a.linked_tool_ids.length
@@ -508,7 +519,7 @@ async function renderAgentPool(content) {
         settings += _asSection("테스트", "", "자주 맡길 요청을 몇 개 저장해 두고 지금 설정으로 실제 실행해 봅니다. 결과마다 자동 평가(Gate·TCR)와 꼭 들어가야 할 낱말을 확인하고, 지난 테스트와 비교합니다. 온보딩 전에도 돌릴 수 있습니다. 실제 모델을 부르므로 비용이 들고, 메일 보내기 같은 쓰기·실행 도구는 테스트에서 실행하지 않습니다. 결과는 결과물·성과 기록에 넣지 않습니다.",
           '<details class="agent-tests" data-agent-tests="' + a.id + '"><summary>테스트 요청·결과 보기</summary><div class="agent-tests-body muted">펼치면 불러옵니다.</div></details>');
         // 변경 기록(2026-11-29, AI Agent 관점 Phase D) — 설정을 바꾼 뒤 결과가 좋아졌는지, 되돌리기.
-        settings += _asSection("변경 기록", "", "역할/인격·모델·파인튜닝·도구 연결을 바꾼 기록입니다. 변경마다 그 전 30일과 그 뒤(다음 변경까지, 최대 30일) 이 Agent 결과물의 결재 승인률·자동 평가(TCR)를 비교합니다. 양쪽 모두 결과물이 3건 이상이어야 판정합니다.",
+        settings += _asSection("변경 기록", "", "역할/인격·모델·파인튜닝·도구 연결을 바꾼 기록입니다. 변경마다 그 전 30일과 그 뒤(다음 변경까지, 최대 30일) 이 에이전트 결과물의 결재 승인률·자동 평가(TCR)를 비교합니다. 양쪽 모두 결과물이 3건 이상이어야 판정합니다.",
           '<details class="agent-changes" data-agent-changes="' + a.id + '"><summary>변경 기록 보기</summary><div class="agent-changes-body muted">펼치면 불러옵니다.</div></details>');
       }
       if (isAdmin) {
@@ -524,7 +535,7 @@ async function renderAgentPool(content) {
           '<div><button class="small" data-recommend-optimize="' + a.id + '">⚡ 최적화 추천</button><div id="optimize-result-' + a.id + '"></div></div>');
       }
       if (danger) {
-        settings += _asSection("위험 구역", "", "되돌리기 어려운 동작입니다. 오프보딩은 새 일에 배정·실행되지 않게 멈추고(기록은 남음), 삭제는 이 Agent 기록을 지웁니다.",
+        settings += _asSection("위험 구역", "", "되돌리기 어려운 동작입니다. 오프보딩은 새 일에 배정·실행되지 않게 멈추고(기록은 남음), 삭제는 이 에이전트 기록을 지웁니다.",
           '<div class="as-danger">' + danger + "</div>");
       }
       if (settings) {
@@ -545,7 +556,7 @@ async function renderAgentPool(content) {
       const output = a.last_output
         ? renderContent(a.last_output, _looksLikeFullHtmlDocument(a.last_output) ? "html" : undefined)
         : '<span class="muted">-</span>';
-      const llmInfo = a.llm_provider ? esc(a.llm_provider) + "/" + esc(a.llm_model || "") : '<span class="muted" title="Agent별 모델을 정하지 않아 플랫폼 기본 모델(모델 관리 → 모델 추천·최적화)을 씁니다">기본 모델</span>';
+      const llmInfo = a.llm_provider ? esc(a.llm_provider) + "/" + esc(a.llm_model || "") : '<span class="muted" title="에이전트별 모델을 정하지 않아 플랫폼 기본 모델(모델 관리 → 모델 추천·최적화)을 씁니다">기본 모델</span>';
       // Phase 3 aggregate_agent_score() — 관리자 수동 점수와 별도로,
       // 이 Agent가 만든 산출물들의 실측 Gate A-G/TCR 평균을 보여준다
       // (사용자 요청, 2026-09-28, "Phase1~4까지... 분석하고 개선해줘"
@@ -577,7 +588,7 @@ async function renderAgentPool(content) {
         '<div class="muted">' + esc(a.code || "") + "</div>";
       return [who, esc(a.skill_tags.join(", ")),
         esc(label(a.status)), esc(label(a.framework)), llmInfo, detail, '<div class="actions">' + actions + "</div>"];
-    })) + '<div id="execute-result"></div></section>';
+    }), { cap: true }) + '<div id="execute-result"></div></section>';  // 20줄 + 더 보기(2026-11-30, Phase J)
 
   if (canExecute) {
     agents.forEach(a => wireProviderModelSelect("provider-" + a.id, "model-" + a.id, modelsByProvider, a.llm_model));
@@ -596,7 +607,7 @@ async function renderAgentPool(content) {
     // 이 화면 안내문 자체가 "되돌릴 버튼이 없다"고 명시하는 되돌리기
     // 어려운 동작인데도 한 번의 클릭만으로 실행됐다.
     btn.onclick = async () => {
-      if (!(await confirmModal("이 Agent를 오프보딩합니다(active→deprecated, 이 화면엔 되돌리는 버튼이 없습니다). 계속할까요?"))) return;
+      if (!(await confirmModal("이 에이전트를 오프보딩합니다(active→deprecated, 이 화면엔 되돌리는 버튼이 없습니다). 계속할까요?"))) return;
       closeAgentSettings();
       try {
         await api("POST", "/api/agent-pool/" + btn.dataset.deprecate + "/deprecate");

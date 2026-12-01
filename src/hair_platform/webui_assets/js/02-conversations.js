@@ -47,7 +47,7 @@ function _stopConversationPolling() {
 function _conversationJobLabel(triggered, participants) {
   if (triggered.trigger_type === "agent_mention") {
     const p = participants.find(p => p.participant_type === "agent" && p.participant_id === triggered.agent_id);
-    return { icon: "🤖", text: (p && p.display_name) ? p.display_name : "Agent #" + triggered.agent_id };
+    return { icon: "🤖", text: (p && p.display_name) ? p.display_name : "에이전트 #" + triggered.agent_id };
   }
   if (triggered.trigger_type === "team_mention") {
     const p = participants.find(p => p.participant_type === "team" && p.participant_id === triggered.team_id);
@@ -70,7 +70,7 @@ function _renderConversationPendingPanel(jobMeta) {
   indicator.innerHTML =
     '<details class="pending-indicator-panel" open>' +
     '<summary><span class="spinner"></span>응답 생성 중(' + jobMeta.length +
-    '건)… Agent/Team 호출은 몇 분 걸릴 수 있습니다</summary>' +
+    '건)… 에이전트/Team 호출은 몇 분 걸릴 수 있습니다</summary>' +
     '<ul class="job-progress-list">' + rows + '</ul>' +
     '</details>';
   const sendBtn = document.querySelector('#conv-message-form button[type="submit"]');
@@ -899,8 +899,8 @@ async function renderConversationDetail(conversationId, containerId) {
     // 메시지 요약(`_ensure_context_summary` — @Agent·@Team 응답의 맥락에도 들어감)과 "업무 요청으로 전환"의 AI
     // 정리(`brief_draft_from_conversation`)에 쓰인다. 메시지마다 실제 모델은 작성자 줄(`_conversationAuthorLabel`).
     '<p class="muted">⚠️ 이 모델 설정은 <b>멘션 없는 기본 AI 응답</b>에 쓰입니다(비워 두면 "모델 추천·최적화 → 공통 모델 설정"의 플랫폼 공통 기본 LLM). ' +
-    '<code>@Agent이름</code>으로 부르면 그 Agent에 저장된 모델이, ' +
-    '<code>@Team이름</code>으로 부르면 팀 전체가 한 모델(매니저가 있는 팀은 매니저 Agent의 모델, 없으면 플랫폼 공통 기본 LLM)을 씁니다. ' +
+    '<code>@에이전트이름</code>으로 부르면 그 에이전트에 저장된 모델이, ' +
+    '<code>@Team이름</code>으로 부르면 팀 전체가 한 모델(매니저가 있는 팀은 매니저 에이전트의 모델, 없으면 플랫폼 공통 기본 LLM)을 씁니다. ' +
     '다만 대화가 10건을 넘으면 오래된 메시지를 요약하는 데와 "업무 요청으로 전환"의 AI 정리에는 멘션과 관계없이 이 설정이 쓰입니다. ' +
     '각 메시지에 실제로 쓰인 모델은 메시지 작성자 줄에 표시됩니다.</p>' +
     // 개발업무 스킬 보기(2026-11-28 — 입력줄에서 이리로: 개발자용 선택이라 대화 설정 안에)
@@ -971,7 +971,7 @@ async function renderConversationDetail(conversationId, containerId) {
     'title="이 메시지에 대한 응답에서 이전 대화를 얼마나 참고할지 — 클릭해 바꾸기"></button>' +
     '<div class="mention-wrap" style="position:relative;flex:1;min-width:200px">' +
     '<div id="conv-message-highlight" aria-hidden="true"></div>' +
-    '<textarea id="conv-message-input" rows="2" placeholder="메시지 — Enter 보내기 · Shift+Enter 줄바꿈 · @로 사람·Agent 부르기" style="width:100%;box-sizing:border-box" autocomplete="off"></textarea>' +
+    '<textarea id="conv-message-input" rows="2" placeholder="메시지 — Enter 보내기 · Shift+Enter 줄바꿈 · @로 사람·에이전트 부르기" style="width:100%;box-sizing:border-box" autocomplete="off"></textarea>' +
     '<ul class="mention-dropdown" id="conv-mention-dropdown" style="display:none"></ul>' +
     '</div>' +
     // 사용자 보고(2026-11-12, "자료 선택 시 대화입력·전송버튼 클릭

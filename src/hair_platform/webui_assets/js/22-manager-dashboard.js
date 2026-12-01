@@ -154,21 +154,21 @@ async function renderDashboard(content) {
   const agentBottleneckRows = (d.agent_bottlenecks || []).map(a =>
     '<li>' + esc(a.agent_code || ("#" + a.agent_id)) + " " + esc(a.role_name) + " — 최근 " + a.recent_evaluation_count +
     '건 연속 품질 점검 미달</li>'
-  ).join("") || '<p class="muted">최근 품질 점검에서 연속으로 미달한 Agent가 없습니다.</p>';
+  ).join("") || '<p class="muted">최근 품질 점검에서 연속으로 미달한 에이전트가 없습니다.</p>';
 
   content.innerHTML =
     '<section class="card"><h2>매니저 대시보드</h2>' +
     helpBox(
       '<ul class="muted help-list">' +
-      '<li>팀 전체 Agent Gate 점수 평균·대기 승인 건수·비용 변경 이력·팀 부하·주의 필요 업무를 한 화면에 모았습니다.</li>' +
+      '<li>팀 전체 에이전트 Gate 점수 평균·대기 승인 건수·비용 변경 이력·팀 부하·주의 필요 업무를 한 화면에 모았습니다.</li>' +
       '<li>Gate 점수는 실제로 측정된 산출물이 있을 때만 값이 나옵니다(not_measured는 평균에서 제외).</li>' +
       '<li>비용 추이는 "AI 에이전트 관리"·"사람 인력 관리" 탭에서 단가를 바꿀 때마다 남는 감사로그 이력이라, 지금까지 아무도 단가를 바꾼 적이 없으면 비어 있습니다.</li>' +
       '<li>"주의 필요"는 마감일 개념이 이 플랫폼에 없어 "선행 작업 미완료로 막힘"·"결과물 2회 이상 반려"만 신호로 씁니다.</li>' +
-      '<li>"Agent 주의 필요"는 한 Agent의 가장 최근 Gate 평가 3건이 전부 하나 이상의 Gate에서 실패한 경우입니다(평가가 3건 미만이면 표본 부족으로 판단하지 않습니다) — 자동으로 오프보딩하지는 않고 신호만 띄웁니다.</li>' +
+      '<li>"에이전트 주의 필요"는 한 에이전트의 가장 최근 Gate 평가 3건이 전부 하나 이상의 Gate에서 실패한 경우입니다(평가가 3건 미만이면 표본 부족으로 판단하지 않습니다) — 자동으로 오프보딩하지는 않고 신호만 띄웁니다.</li>' +
       '</ul>'
     ) +
     '<div class="dashboard-grid">' +
-    '<div class="card"><h3>팀 Agent 평균 Gate 점수(표본 ' + gs.sample_count + '건)</h3>' +
+    '<div class="card"><h3>팀 에이전트 평균 Gate 점수(표본 ' + gs.sample_count + '건)</h3>' +
     '<div style="text-align:center">' + renderGateRadarChart() + '</div>' +
     '<details class="muted"><summary>숫자로 보기</summary>' + gateRow + '</details>' +
     '<div class="stat-row"><span>평균 TCR</span><span>' + (gs.avg_tcr === null ? "-" : gs.avg_tcr.toFixed(1) + "%") + '</span></div></div>' +
@@ -177,7 +177,7 @@ async function renderDashboard(content) {
     '</div>' +
     '<h3>팀 부하(진행 중인 업무 수)</h3>' + workloadRows +
     '<h3>주의 필요(' + d.bottlenecks.length + '건)</h3><ul>' + bottleneckRows + '</ul>' +
-    '<h3>Agent 주의 필요(' + (d.agent_bottlenecks || []).length + '건)</h3><ul>' + agentBottleneckRows + '</ul>' +
+    '<h3>에이전트 주의 필요(' + (d.agent_bottlenecks || []).length + '건)</h3><ul>' + agentBottleneckRows + '</ul>' +
     '<h3>비용 변경 이력(최근 ' + d.cost_trend.length + '건)</h3>' +
     renderCostTrendChart(d.cost_trend) +
     '<details class="muted"><summary>표로 보기</summary>' +
@@ -740,8 +740,8 @@ function _adWayBar(r) {
   const p = r.pipeline || 0, a = r.agent || 0, m = r.manual || 0, total = p + a + m;
   if (!total) return '<span class="muted">—</span>';
   const seg = (v, cls, label) => v > 0 ? '<span class="pm-seg ' + cls + '" style="width:' + (v / total * 100).toFixed(1) + '%" title="' + label + " " + v + '건"></span>' : "";
-  return '<span class="pm-bar" role="img" aria-label="파이프라인 ' + p + "건, Agent 직접 " + a + "건, AI 없이 " + m + '건">' +
-    seg(p, "pm-ai", "파이프라인") + seg(a, "ad-agent", "Agent 직접") + seg(m, "pm-other", "AI 없이") + "</span>";
+  return '<span class="pm-bar" role="img" aria-label="파이프라인 ' + p + "건, 에이전트 직접 " + a + "건, AI 없이 " + m + '건">' +
+    seg(p, "pm-ai", "파이프라인") + seg(a, "ad-agent", "에이전트 직접") + seg(m, "pm-other", "AI 없이") + "</span>";
 }
 function _adMoney(v) { return v ? "$" + (v < 10 ? v.toFixed(2) : Math.round(v).toLocaleString()) : "—"; }
 async function renderAiAdoption(content) {
@@ -752,7 +752,7 @@ async function renderAiAdoption(content) {
     '<section class="card"><h2>AI 활용 현황</h2>' +
     helpBox('<ul class="muted help-list">' +
       "<li>회사 전체와 <b>부서별</b>로 얼마나 AI와 함께 일하는지 봅니다. 부서는 <b>사람 인력</b> 화면에서 사람마다 정합니다(비어 있으면 “부서 미지정”).</li>" +
-      "<li><b>활동한 사람</b> = 기간 안에 업무를 요청했거나 AI와 대화한 사람(열람 전용 계정 제외). <b>일하는 방식</b> = 기간 안에 들어온 업무 요청이 파이프라인으로·Agent에게 바로·AI 없이 처리된 비율.</li>" +
+      "<li><b>활동한 사람</b> = 기간 안에 업무를 요청했거나 AI와 대화한 사람(열람 전용 계정 제외). <b>일하는 방식</b> = 기간 안에 들어온 업무 요청이 파이프라인으로·에이전트에게 바로·AI 없이 처리된 비율.</li>" +
       "<li><b>AI가 맡은 작업량</b> = 완료된 파이프라인 실행마다 그 프로세스의 기준 시간(예전 방식으로 걸리던 시간)을 더한 추정치. 기준 시간은 프로세스 성과 화면에서 넣습니다.</li>" +
       "<li><b>AI 비용</b> = 그 부서 사람이 시작한 모델 호출 금액(단가가 등록된 모델만). 로컬 모델은 0입니다.</li>" +
       "</ul>") +
@@ -763,7 +763,7 @@ async function renderAiAdoption(content) {
         (lv ? lv + "단계까지 합쳐" : "적은 그대로") + "</button>").join("") + "</div>" : "") + "</div>" +
     '<div class="pm-tiles">' +
       _pmTile("활동한 사람", t.active_people + " / " + t.people, "채택률 " + _pmPct(t.adoption_rate)) +
-      _pmTile("AI로 처리된 업무", _pmPct(t.ai_share), "업무 요청 " + t.requests + "건 중 파이프라인 " + t.pipeline + " · Agent " + t.agent) +
+      _pmTile("AI로 처리된 업무", _pmPct(t.ai_share), "업무 요청 " + t.requests + "건 중 파이프라인 " + t.pipeline + " · 에이전트 " + t.agent) +
       _pmTile("프로세스로 처리", _pmPct(t.pipeline_share), "완료된 파이프라인 실행 " + t.runs_completed + "건") +
       _pmTile("AI 대화", String(t.chats), "AI가 답한 대화") +
       _pmTile("AI가 맡은 작업량", t.baseline_hours ? t.baseline_hours.toFixed(1) + "시간" : "—", t.baseline_hours ? "기준 시간 × 완료 건수(추정)" : "기준 시간을 넣으면 계산됩니다") +
@@ -777,7 +777,7 @@ async function renderAiAdoption(content) {
       d.trend.map(w => '<div class="ad-trend-col"><span class="ad-trend-n">' + w.active_people + '</span><span class="ad-trend-bar" style="height:' +
         Math.round(w.active_people / peak * 100) + '%"></span><span class="ad-trend-w">' + esc(w.week_start.slice(5)) + "</span></div>").join("") + "</div>" +
     "<h3>부서별</h3>" +
-    '<div class="pm-legend muted"><span aria-hidden="true" class="pm-seg pm-ai"></span> 파이프라인 <span aria-hidden="true" class="pm-seg ad-agent"></span> Agent 직접 <span aria-hidden="true" class="pm-seg pm-other"></span> AI 없이</div>' +
+    '<div class="pm-legend muted"><span aria-hidden="true" class="pm-seg pm-ai"></span> 파이프라인 <span aria-hidden="true" class="pm-seg ad-agent"></span> 에이전트 직접 <span aria-hidden="true" class="pm-seg pm-other"></span> AI 없이</div>' +
     '<div class="pm-wide">' + table(["부서", "사람", "활동한 사람", "업무 요청", "일하는 방식", "AI 대화", "완료 실행", "AI가 맡은 작업량", "AI 비용"],
       d.departments.map(r => [
         esc(r.department.split("/").join(" › ")) + (r.not_started ? ' <span class="gate-badge gate-warn">시작 안 함</span>' : ""),
@@ -802,7 +802,7 @@ function _pmExpArmRow(label, a) {
     _pmPct(a.stage_rework_rate), String(a.stage_rejections), a.cost_per_run ? "$" + a.cost_per_run.toFixed(3) : "—"];
 }
 function _pmExpShow(field, v) {
-  if (field === "model") return v ? esc(v.replace("|", " · ")) : "대표 Agent의 모델";
+  if (field === "model") return v ? esc(v.replace("|", " · ")) : "대표 에이전트의 모델";
   return '<span class="pm-exp-text">' + esc(v || "(비어 있음)") + "</span>";
 }
 async function _pmLoadExperiments(slot, templateId) {

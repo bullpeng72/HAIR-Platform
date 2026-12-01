@@ -240,14 +240,14 @@ async function _renderResourceLoad(slot) {
       "<li><b>진행 중/용량</b> = 확정 배정 중 아직 끝나지 않은 할 일 수 / 동시에 맡을 수 있는 할 일 수(비우면 기본 " + load.default_capacity + "). 매칭은 남은 용량이 많을수록 가용성 점수를 높게 주고, 꽉 찬 사람은 후보 뒤로 보내며 '용량 초과'로 표시합니다.</li>" +
       "<li><b>부재</b>(휴가·출장·교육 등)를 적어 두면 그 기간에는 매칭에서 '불가'가 되고, 2주 안에 시작하는 부재는 후보 옆에 미리 알려 줍니다. 구성원은 \"내 업무\"에서 자기 부재를 직접 적을 수 있습니다.</li>" +
       "<li>배정 요청은 막지 않습니다 — 용량을 넘기거나 부재 중인 사람에게 요청하면 경고가 뜨고 활동 기록(<code>assignment_requested_with_warning</code>)에 남습니다.</li>" +
-      "<li><b>Agent</b>는 맡은 할 일 수와, 로컬 모델(Ollama)을 쓰면 지금 맡길 때 예상 대기가 매칭에 반영됩니다. 적합도는 관리자 입력이 없으면 목표 달성 평균과 사람이 그 Agent 결과물을 승인한 비율로 자동 계산합니다(근거가 모자라면 비움).</li>" +
+      "<li><b>에이전트</b>는 맡은 할 일 수와, 로컬 모델(Ollama)을 쓰면 지금 맡길 때 예상 대기가 매칭에 반영됩니다. 적합도는 관리자 입력이 없으면 목표 달성 평균과 사람이 그 에이전트 결과물을 승인한 비율로 자동 계산합니다(근거가 모자라면 비움).</li>" +
       "</ul>") +
     "<h3>사람</h3>" + '<div class="pm-wide">' + table(["이름", "역할", "진행 중/용량", "부재", "설정"], hRows, { empty: "등록된 사람이 없습니다." }) + "</div>" +
     "<h3>예정된 부재</h3>" + table(["이름", "기간", "사유", ""], absRows, { empty: "예정된 부재가 없습니다." }) +
-    '<details class="rm-agents"><summary><h3 style="display:inline">Agent ' + agents.length + "개</h3> " +
+    '<details class="rm-agents"><summary><h3 style="display:inline">에이전트 ' + agents.length + "개</h3> " +
       '<span class="muted">맡은 할 일 ' + agents.reduce((a, r) => a + (r.active_tasks || 0), 0) + "건 · 자동 적합도 근거 있음 " +
       agents.filter(r => r.performance_score !== null && r.performance_score !== undefined).length + "개</span></summary>" +
-      '<div class="pm-wide-sm">' + table(["Agent", "맡은 할 일", "모델 대기", "적합도"], aRows, { empty: "온보딩된 Agent가 없습니다." }) + "</div></details>" +
+      '<div class="pm-wide-sm">' + table(["에이전트", "맡은 할 일", "모델 대기", "적합도"], aRows, { empty: "온보딩된 에이전트가 없습니다." }) + "</div></details>" +
     '<p class="muted" id="rm-msg"></p><div id="rm-skills" data-closable="1"></div><div id="rm-handover"></div></section>';
   const msg = t => { slot.querySelector("#rm-msg").textContent = t; };
   slot.querySelectorAll("[data-rm-rate]").forEach(b => b.onclick = async () => {
@@ -300,7 +300,7 @@ async function renderResourcePlanning(content) {
     p.cells.map(heat).join("") +
     "<td>" + (p.overdue_tasks ? '<span class="gate-badge gate-warn">지연 ' + p.overdue_tasks + "</span> " : "") +
     (p.unscheduled_tasks ? '<span class="muted">기한·추정 없음 ' + p.unscheduled_tasks + "건</span>" : "") + "</td></tr>").join("");
-  const dl = (list, overdue) => table(["할 일", "역할", "기한", "상태", "맡은 사람·Agent", "예상"], list.map(t => [
+  const dl = (list, overdue) => table(["할 일", "역할", "기한", "상태", "맡은 사람·에이전트", "예상"], list.map(t => [
     "#" + t.id, esc(t.role_name), esc(t.due_date) + ' <span class="gate-badge ' + (overdue ? "gate-warn" : "gate-info") + '">' +
       (overdue ? (-t.days_left) + "일 지남" : t.days_left === 0 ? "오늘" : t.days_left + "일 남음") + "</span>",
     esc(label(t.status)), t.assignees ? esc(t.assignees) : '<span class="gate-badge gate-warn">배정 없음</span>', t.estimate_hours ? t.estimate_hours + "h" : "-"]),
@@ -328,7 +328,7 @@ async function renderResourcePlanning(content) {
     "<h3>인원 부족</h3>" + '<div class="pm-wide-sm">' + table(["할 일", "역할", "필요", "확정", "요청 중", "부족", "기한"], d.headcount_gaps.map(g => [
       "#" + g.id, esc(g.role_name), String(g.headcount || 1), String(g.assigned), String(g.requested), "<b>" + g.short + "</b>", g.due_date ? esc(g.due_date) : "-"]),
       { empty: "인원이 모자란 할 일이 없습니다." }) + "</div>" +
-    "<h3>역할별 수요와 공급</h3>" + '<div class="pm-wide-sm">' + table(["역할", "열린 할 일", "배정 안 됨", "예상 시간 합", "최근 4주 시작(주당)", "정기 실행 예정(4주)", "외부 입력 예상(4주)", "가용 사람", "Agent"], d.demand.map(r => [
+    "<h3>역할별 수요와 공급</h3>" + '<div class="pm-wide-sm">' + table(["역할", "열린 할 일", "배정 안 됨", "예상 시간 합", "최근 4주 시작(주당)", "정기 실행 예정(4주)", "외부 입력 예상(4주)", "가용 사람", "에이전트"], d.demand.map(r => [
       esc(r.role) + (r.no_supply ? ' <span class="gate-badge gate-warn">맡을 자원 없음</span>' : ""), String(r.open), r.unassigned ? "<b>" + r.unassigned + "</b>" : "0",
       r.open_hours ? r.open_hours + "h" : "-", r.recent_per_week ? r.recent_per_week.toFixed(1) : "0", String(r.scheduled_next), String(r.inbound_next || 0), String(r.people), String(r.agents)]),
       { empty: "열린 할 일이 없습니다." }) + "</div>" +
@@ -431,7 +431,7 @@ async function _renderHandover(box, humanId) {
       _renderHandover(box, humanId);
     } catch (e) { box.querySelector("#ho-msg").textContent = e.message || String(e); }
   };
-  box.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  box.scrollIntoView({ behavior: scrollMotion(), block: "nearest" });
 }
 
 /* ---------- 자원 분석(2026-11-27, Resource Management Phase D — 6·8·9·10번) ---------- */
@@ -447,26 +447,26 @@ async function renderResourceInsights(content) {
   const skillSt = { none: '<span class="gate-badge gate-warn sys-error">공급 없음</span>', thin: '<span class="gate-badge gate-warn">얇음</span>', ok: '<span class="gate-badge gate-ok">충분</span>' };
   content.innerHTML = '<section class="card"><h2>자원 분석</h2>' +
     helpBox('<ul class="muted help-list">' +
-      "<li><b>사람 vs AI</b>: 같은 역할을 사람에게 맡겼을 때와 Agent에게 맡겼을 때, <b>사람이 결재한 결과물만</b>(자동 승인 제외) 비교합니다 — 승인율, 처음 결정된 결과물이 승인된 비율(한 번에), 배정 확정부터 첫 승인까지 시간, 할 일당 비용(사람은 추정 인건비, Agent는 실제 AI 금액). 양쪽 모두 결재 " + hv.min_decisions + "건 이상일 때만 추천합니다.</li>" +
+      "<li><b>사람 vs AI</b>: 같은 역할을 사람에게 맡겼을 때와 에이전트에게 맡겼을 때, <b>사람이 결재한 결과물만</b>(자동 승인 제외) 비교합니다 — 승인율, 처음 결정된 결과물이 승인된 비율(한 번에), 배정 확정부터 첫 승인까지 시간, 할 일당 비용(사람은 추정 인건비, 에이전트는 실제 AI 금액). 양쪽 모두 결재 " + hv.min_decisions + "건 이상일 때만 추천합니다.</li>" +
       "<li><b>채워지지 않은 수요</b>: 최근 30일 매칭이 맞는 후보를 하나도 못 찾은 역할(같은 할 일은 하루 한 번만 셈).</li>" +
-      "<li><b>스킬 수요·공급</b>: 끝나지 않은 할 일의 필요 스킬 ↔ 가용 사람·활성 Agent가 가진 스킬. 공급 없음·얇음(1곳뿐인데 할 일 3건 이상)을 먼저.</li>" +
+      "<li><b>스킬 수요·공급</b>: 끝나지 않은 할 일의 필요 스킬 ↔ 가용 사람·활성 에이전트가 가진 스킬. 공급 없음·얇음(1곳뿐인데 할 일 3건 이상)을 먼저.</li>" +
       "<li><b>팀</b>: 사람 구성원의 부하 합(끝나지 않은 할 일/용량), 다른 팀과 겹치는 사람(3팀 이상이면 경고), 팀에 배정된 열린 할 일, 팀 Crew 실행 결과.</li>" +
       "<li><b>업무 분배</b>: 같은 역할의 사람 2명 이상일 때, 끝나지 않은 할 일이 고르게 나뉘는지(지니 계수 0 = 고름, 1에 가까울수록 한쪽에 몰림)와 긴급·높음 일의 집중. 성과 점수는 쓰지 않습니다.</li>" +
       "</ul>") +
-    "<h3>역할별 사람 vs AI</h3>" + '<div class="pm-wide">' + table(["역할", "사람", "Agent", "추천"], hv.roles.map(r => [
+    "<h3>역할별 사람 vs AI</h3>" + '<div class="pm-wide">' + table(["역할", "사람", "에이전트", "추천"], hv.roles.map(r => [
       esc(r.role), side(r.human), side(r.agent),
       '<span class="gate-badge ' + (lv[r.recommendation.level] || "") + '">' + esc(r.recommendation.label) + '</span><div class="muted pm-note">' + esc(r.recommendation.why) + "</div>"]),
       { empty: "사람이 결재한 결과물이 아직 없습니다." }) + "</div>" +
     "<h3>채워지지 않은 수요(최근 30일)</h3>" + '<div class="pm-wide-sm">' + table(["역할", "매칭 실패", "할 일", "자주 요구된 스킬", "제안"], hv.unmet.map(u => [
       esc(u.role), String(u.misses), String(u.tasks), esc(u.skills.join(", ") || "-"), esc(u.suggestion)]),
       { empty: "매칭이 후보를 못 찾은 기록이 없습니다." }) + "</div>" +
-    "<h3>스킬 수요·공급</h3>" + '<div class="pm-wide">' + table(["스킬", "상태", "열린 할 일", "예상 시간", "숙련 이상", "사람", "Agent", "제안"], d.skills.map(s => [
+    "<h3>스킬 수요·공급</h3>" + '<div class="pm-wide">' + table(["스킬", "상태", "열린 할 일", "예상 시간", "숙련 이상", "사람", "에이전트", "제안"], d.skills.map(s => [
       esc(s.skill), skillSt[s.status], String(s.open_tasks), s.hours ? s.hours + "h" : "-",
       s.supply ? s.skilled + "/" + s.supply : '<span class="muted">-</span>',
       s.people.length ? esc(s.people.join(", ")) : '<span class="muted">-</span>', s.agents.length ? esc(s.agents.join(", ")) : '<span class="muted">-</span>',
       s.suggestion ? esc(s.suggestion) : '<span class="muted">-</span>']), { empty: "열린 할 일에 필요 스킬이 적혀 있지 않습니다." }) + "</div>" +
     "<h3>팀</h3>" + '<div class="pm-wide">' + table(["팀", "구성", "구성원 부하", "팀 열린 할 일", "Crew 실행", "겹침"], d.teams.map(t => [
-      esc(t.name) + '<div class="muted pm-note">' + esc(t.member_names.join(", ")) + "</div>", "사람 " + t.humans + " · Agent " + t.agents,
+      esc(t.name) + '<div class="muted pm-note">' + esc(t.member_names.join(", ")) + "</div>", "사람 " + t.humans + " · 에이전트 " + t.agents,
       t.member_capacity ? t.member_active_tasks + "/" + t.member_capacity + " (" + pct(t.utilization) + ")" : '<span class="muted">-</span>',
       String(t.open_team_tasks), t.crew_runs ? "완료 " + t.crew_completed + " · 실패 " + t.crew_failed + " / " + t.crew_runs : '<span class="muted">-</span>',
       t.overlaps.length ? (t.overlap_warning ? '<span class="gate-badge gate-warn">3팀 이상</span> ' : "") + esc(t.overlaps.map(o => o.name + "(" + o.teams + "팀)").join(", ")) : '<span class="muted">-</span>']),

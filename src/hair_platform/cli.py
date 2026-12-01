@@ -73,7 +73,7 @@ _EPILOG_TOP = """\
   hair serve --no-browser                 브라우저 자동 열기 끄기(서버만 실행)
   hair worker                             작업 프로세스 실행(HAIR_WORKER_MODE=external일 때 — 웹 서버를 재시작해도 AI 실행 유지)
   hair bootstrap-admin -u admin -p ***    최초 관리자 계정 생성(최초 1회만)
-  hair reset-data                         운영 데이터 전부 초기화(Agent·도구·스킬·파이프라인은 유지, 팀은 '초기화 시 보호' 팀만 유지 — 지우기 전 자동 백업)
+  hair reset-data                         운영 데이터 전부 초기화(에이전트·도구·스킬·파이프라인은 유지, 팀은 '초기화 시 보호' 팀만 유지 — 지우기 전 자동 백업)
   hair backup                             지금 데이터 백업(DB+지식 벡터, .tar.gz 한 파일 — 서버가 켜져 있어도 됨)
   hair backup --list                      백업 목록
   hair restore backups/hair-backup-….tar.gz   백업으로 되돌리기(서버를 끄고 실행 — 지금 데이터는 옆에 남겨 둠)
@@ -90,7 +90,7 @@ _EPILOG_TOP = """\
 # 있는지 짧게 보여주는 게 맞다 — `hair --help`(아래 _EPILOG_TOP 포함,
 # 상세 도움말)와는 분량을 다르게 둔다.
 _BRIEF_HELP = """\
-HAIR-Platform 통합 CLI — 사람과 AI Agent를 하나의 조직도에서 관리한다.
+HAIR-Platform 통합 CLI — 사람과 AI 에이전트를 하나의 조직도에서 관리한다.
 
 명령어:
   init              .env 환경변수 설정(최초 1회, 대화형)
@@ -98,7 +98,7 @@ HAIR-Platform 통합 CLI — 사람과 AI Agent를 하나의 조직도에서 관
   serve             Web UI + API 서버 실행
   worker            작업 프로세스 실행(HAIR_WORKER_MODE=external — 웹 서버를 재시작해도 AI 실행 유지)
   bootstrap-admin   최초 ADMIN 계정 생성(콜드스타트 전용)
-  reset-data        운영 데이터 초기화(Agent·도구·스킬·파이프라인은 유지, 팀은 '초기화 시 보호' 팀만 유지)
+  reset-data        운영 데이터 초기화(에이전트·도구·스킬·파이프라인은 유지, 팀은 '초기화 시 보호' 팀만 유지)
   backup            데이터 백업(.tar.gz 한 파일) · --list로 목록
   restore           백업으로 되돌리기(서버를 끄고 실행)
   eval              Gate A/B/D/E/G 측정 1회 + HTML 리포트 생성(results/)
@@ -215,7 +215,7 @@ def _build_parser() -> argparse.ArgumentParser:
             "  HAIR_PLATFORM_SECRET_KEY      세션 서명 키(사내망 공개 시 필수)\n"
             "  HAIR_EVAL_HTML_REPORT=0       평가마다 만드는 Gate A-G HTML 리포트(결과물 카드 "
             "\"평가 리포트\") 끄기\n"
-            "  HAIR_OLLAMA_AGENT_PLANNING=1  로컬(Ollama) 모델에서도 Agent 작업 전 계획 켜기"
+            "  HAIR_OLLAMA_AGENT_PLANNING=1  로컬(Ollama) 모델에서도 에이전트 작업 전 계획 켜기"
             "(기본 꺼짐)\n"
             "  HAIR_OLLAMA_MAX_CONCURRENT=1  Ollama 모델에 한 번에 보내는 호출 수(기본 1 — 넘으면 대화 응답이 먼저,\n"
             "                                0이면 상한 없음, 모델별 값은 모델 목록 '동시 실행 상한')\n"
@@ -259,9 +259,9 @@ def _build_parser() -> argparse.ArgumentParser:
     # 별도 작업 프로세스(2026-11-26, P1-6 2단계 — `job_queue.py`).
     p_worker = sub.add_parser(
         "worker",
-        help="작업 프로세스 실행 — 웹 서버를 재시작해도 파이프라인·Agent 실행이 계속 돈다",
+        help="작업 프로세스 실행 — 웹 서버를 재시작해도 파이프라인·에이전트 실행이 계속 돈다",
         description=(
-            "대화 응답·Agent/Crew 실행·파이프라인·지식 등록을 웹 서버와 다른 프로세스에서 실행한다.\n"
+            "대화 응답·에이전트/Crew 실행·파이프라인·지식 등록을 웹 서버와 다른 프로세스에서 실행한다.\n"
             "웹 서버를 HAIR_WORKER_MODE=external로 띄우면 서버는 작업을 기록만 하고 이 프로세스가 가져가 실행한다.\n"
             "작업 프로세스는 하나만 실행한다(살아 있는 다른 작업 프로세스가 있으면 시작을 거부)."
         ),
@@ -324,7 +324,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
     p_reset = sub.add_parser(
         "reset-data",
-        help="운영 데이터 전부 초기화(Agent·도구·스킬·파이프라인 템플릿은 유지, '초기화 시 보호' 팀만 유지)",
+        help="운영 데이터 전부 초기화(에이전트·도구·스킬·파이프라인 템플릿은 유지, '초기화 시 보호' 팀만 유지)",
         # 지우는 범위는 data_admin._FACTORY_RESET_WIPE_TABLES와 맞춘다(테이블을 추가하면 여기도 갱신).
         description=(
             "운영 중 쌓인 데이터를 지운다. 되돌릴 수 없다.\n"
@@ -336,19 +336,19 @@ def _build_parser() -> argparse.ArgumentParser:
             "  - AI 에이전트 만들기 작업·Crew/파이프라인 실행 이력(실행 버전·피드백·비교 실행)·실행 작업\n"
             "  - 사람 작업 단계의 할 일·파일, 도구 실행 요청·호출 기록, 로컬 전용 표시, OpenTelemetry 내보내기 기록\n"
             "  - 프로세스 학습(배운 점·좋은 예시·변경 기록)·결재 도우미 추천·업무 안내서 확인·자동화 후보 숨김\n"
-            "  - 부재·결재 위임·스킬 수준·작업 시간 기록·배정 못 한 기록, Agent 시험 실행 기록\n"
+            "  - 부재·결재 위임·스킬 수준·작업 시간 기록·배정 못 한 기록, 에이전트 시험 실행 기록\n"
             "  - 인박스 숨김·개인 메일 알림 설정\n"
             "  - Gate 평가 기록·평가 HTML 리포트·LLM 사용량 기록\n"
             "  - 모델 목록(단가·생성 옵션)·모델 성능 테스트 기록·임베딩 설정\n"
-            "  - 코드 저장소·사내 DB·메일 수신함·캘린더 연동, 도구-Agent 연결, 정기 실행·이벤트 트리거·\n"
+            "  - 코드 저장소·사내 DB·메일 수신함·캘린더 연동, 도구-에이전트 연결, 정기 실행·이벤트 트리거·\n"
             "    외부 입력 트리거·결재 후 실행 동작, 알림 기록, 연결 상태 기록\n"
             "  - 활동 기록(audit_log), 팀/팀원('초기화 시 보호'를 켠 팀은 남김)\n"
             "\n"
             "남김:\n"
-            "  - Agent(기본 39종)·도구·스킬·파이프라인 템플릿 — 재기동 시 다시\n"
-            "    채워지는 레퍼런스 데이터. 단 Agent의 비용·성과점수·LLM provider/model\n"
-            "    지정·마지막 산출물은 비우고, 기본 Agent는 활성으로 되돌린다(관리자가\n"
-            "    만든 Agent는 상태 유지). Agent 시험 문항과 Agent·스킬 변경 기록도 남긴다.\n"
+            "  - 에이전트(기본 39종)·도구·스킬·파이프라인 템플릿 — 재기동 시 다시\n"
+            "    채워지는 레퍼런스 데이터. 단 에이전트의 비용·성과점수·LLM provider/model\n"
+            "    지정·마지막 산출물은 비우고, 기본 에이전트는 활성으로 되돌린다(관리자가\n"
+            "    만든 에이전트는 상태 유지). 에이전트 시험 문항과 에이전트·스킬 변경 기록도 남긴다.\n"
             "  - 조직 정책(사번 형식·결과물 언어·알림 설정)·플랫폼 기본/보조/백업 모델·검색 설정\n"
             "  - 평가 기준 설정(Gate별 통과 기준·SLA)·AI 사용 한도·사람 1시간 비용·결재 에스컬레이션 설정\n"
             "  - 세션 서명 키·보호 팀"
@@ -611,10 +611,10 @@ def _cmd_reset_data(args: argparse.Namespace) -> int:
             f"'{args.db_path}'의 운영 데이터를 전부 지웁니다 — 되돌릴 수 없습니다.\n"
             "  지움: 사용자·업무·결재·대화·결과물·실행 이력·평가 기록/리포트·지식 베이스·정기 실행·트리거·API 키·"
             "모델 목록·활동 기록·AI 사용량, 팀('초기화 시 보호' 팀 제외)\n"
-            "  남김: Agent·스킬·도구·파이프라인 템플릿, 조직 정책(사번 형식·결과물 언어·알림 설정), "
+            "  남김: 에이전트·스킬·도구·파이프라인 템플릿, 조직 정책(사번 형식·결과물 언어·알림 설정), "
             "플랫폼 기본·보조·백업 모델 설정, 평가 기준·AI 사용 한도 설정, 보호 팀\n"
-            "  Agent는 모델 지정·비용·성과점수가 비워지고, 기본 Agent는 활성으로 돌아갑니다"
-            "(관리자가 만든 Agent는 상태 유지).\n"
+            "  에이전트는 모델 지정·비용·성과점수가 비워지고, 기본 에이전트는 활성으로 돌아갑니다"
+            "(관리자가 만든 에이전트는 상태 유지).\n"
             "계속할까요? [y/N] "
         )
         if answer.strip().lower() != "y":
@@ -640,7 +640,7 @@ def _cmd_reset_data(args: argparse.Namespace) -> int:
     total = sum(counts.values())
     print(
         f"초기화 완료 — {total}건 삭제(팀 {counts.get('teams', 0)}개 포함). "
-        "Agent·스킬·도구·파이프라인 템플릿·조직 정책·보호 팀은 그대로입니다."
+        "에이전트·스킬·도구·파이프라인 템플릿·조직 정책·보호 팀은 그대로입니다."
     )
     print(
         f"다음 단계(필요하면): hair bootstrap-admin -u <계정명> -p <비밀번호> --db-path {args.db_path}"

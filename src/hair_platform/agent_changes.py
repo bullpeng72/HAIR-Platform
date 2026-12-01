@@ -61,6 +61,7 @@ def record(conn: sqlite3.Connection, actor_id: int, agent_id: int, kind: str, be
         )
     except sqlite3.OperationalError:
         return None
+    _worse_cache.clear()  # 새 변경 — 나빠짐 판정을 다시 센다
     return cur.lastrowid
 
 
@@ -206,6 +207,7 @@ def revert(conn: sqlite3.Connection, actor_id: int, change_id: int) -> dict:
     if new_id is not None and new_id != change_id:
         conn.execute("UPDATE agent_changes SET kind = 'revert', summary = ? WHERE id = ?", ("되돌리기 — " + ch["summary"], new_id))
         conn.execute("UPDATE agent_changes SET reverted_by = ? WHERE id = ?", (new_id, change_id))
+        _worse_cache.clear()  # 되돌린 변경은 인박스에서 바로 빠지게
     conn.commit()
     return {"reverted": change_id, "revert_change_id": new_id}
 
@@ -359,3 +361,65 @@ def revert_skill(conn: sqlite3.Connection, actor_id: int, change_id: int) -> dic
         conn.execute("UPDATE skill_changes SET reverted_by = ? WHERE id = ?", (new_id, change_id))
     conn.commit()
     return {"reverted": change_id, "revert_change_id": new_id}
+
+
+# ================================================================== 품질 추이·나빠진 변경 알림(2026-12-01, AI Native Phase M — 3번)
+# 변경 한 건의 전후 판정은 있었지만, 주별로 어떻게 움직이는지 보이지 않았고 "나빠짐"이 나와도 그 Agent의 변경 기록을 열어 봐야만
+# 알았다. 같은 지표(`window_summary` — 결재 승인률·자동 평가 TCR·결과물 수)를 주별로 잇고, 최근 30일 안의 변경이 "나빠짐"이면
+# 바꾼 사람과 admin의 인박스에 되돌리기와 함께 띄운다.
+TREND_WEEKS = 8
+
+
+def weekly_trend(conn: sqlite3.Connection, agent_id: int, weeks: int = TREND_WEEKS) -> list[dict]:
+    """오래된 주부터 — 각 주(월~일이 아니라 오늘부터 7일씩 거슬러)의 결과물 수·승인률·TCR."""
+    now = _now()
+    out = []
+    for k in range(weeks, 0, -1):
+        start, end = now - timedelta(days=7 * k), now - timedelta(days=7 * (k - 1))
+        s = window_summary(conn, agent_id, _fmt(start), _fmt(end))
+        out.append({"week_start": _fmt(start)[:10], **s})
+    return out
+
+
+# 인박스는 20초마다 불린다 — 변경마다 전후 지표를 다시 세지 않도록 2분 동안 재사용(기록·되돌리기 때 비움).
+_WORSE_TTL = 120.0
+_worse_cache: dict[int, tuple[float, list[dict]]] = {}
+
+
+def worse_changes(conn: sqlite3.Connection, days: int = EFFECT_WINDOW_DAYS) -> list[dict]:
+    """최근 `days`일 안의 변경 중 "나빠짐"으로 판정됐고 아직 되돌리지 않은 것(되돌리기 자체는 빼고)."""
+    import time
+
+    hit = _worse_cache.get(days)
+    if hit and time.monotonic() - hit[0] < _WORSE_TTL:
+        return hit[1]
+    result = _worse_changes(conn, days)
+    _worse_cache[days] = (time.monotonic(), result)
+    return result
+
+
+def _worse_changes(conn: sqlite3.Connection, days: int) -> list[dict]:
+    since = _fmt(_now() - timedelta(days=days))
+    try:
+        rows = conn.execute(
+            "SELECT c.id, c.agent_id, c.kind, c.summary, c.actor_id, c.created_at, a.role_name, a.name AS agent_name "
+            "FROM agent_changes c JOIN agent_pool a ON a.id = c.agent_id "
+            "WHERE c.created_at >= ? AND c.reverted_by IS NULL AND c.kind != 'revert' ORDER BY c.id DESC LIMIT 200", (since,)
+        ).fetchall()
+    except sqlite3.OperationalError:
+        return []
+    out = []
+    for r in rows:
+        ch = next((c for c in list_changes(conn, r["agent_id"]) if c["id"] == r["id"]), None)
+        if ch and ch["verdict"]["label"] == "나빠짐":
+            out.append({"change_id": r["id"], "agent_id": r["agent_id"], "actor_id": r["actor_id"],
+                        "role_name": r["agent_name"] or r["role_name"], "kind_label": KINDS.get(r["kind"], r["kind"]),
+                        "summary": r["summary"], "created_at": r["created_at"], "note": ch["verdict"]["note"]})
+    return out
+
+
+def inbox_items(conn: sqlite3.Connection, user_id: int, role: str) -> list[dict]:
+    """나빠진 변경 — 바꾼 사람(admin·manager일 때)과 admin에게. 되돌리기는 Agent 설정 창의 변경 기록에서."""
+    if role not in ("admin", "manager"):
+        return []
+    return [{"type": "agent_change_worse", **c} for c in worse_changes(conn) if role == "admin" or c["actor_id"] == user_id]

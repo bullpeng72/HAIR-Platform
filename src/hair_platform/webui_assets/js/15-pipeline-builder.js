@@ -71,7 +71,7 @@ let _pipelineToolNames = [];
 let _pipelineModels = { anthropic: [], openai: [], ollama: [] };
 function _stageModelHtml(stage) {
   const cur = stage.llm_provider ? stage.llm_provider + "|" + (stage.llm_model || "") : "";
-  const opts = ['<option value="">대표 Agent의 모델</option>'];
+  const opts = ['<option value="">대표 에이전트의 모델</option>'];
   Object.entries(_pipelineModels).forEach(([prov, names]) => (names || []).forEach(n => {
     const v = prov + "|" + n;
     opts.push('<option value="' + escAttr(v) + '"' + (v === cur ? " selected" : "") + ">" + esc(prov + " · " + n) + "</option>");
@@ -79,7 +79,7 @@ function _stageModelHtml(stage) {
   if (cur && !opts.some(o => o.includes('value="' + escAttr(cur) + '"'))) {
     opts.push('<option value="' + escAttr(cur) + '" selected>' + esc(cur.replace("|", " · ")) + "(모델 목록에 없음)</option>");
   }
-  return '<p class="muted"><span title="이 단계만 다른 모델로 실행합니다. 여러 파이프라인이 같은 Agent를 쓰므로 Agent 설정을 바꾸지 않고 가벼운 단계(요구사항 정리·형식 검토)만 작은 모델로 보낼 때 씁니다.">이 단계 모델:</span> ' +
+  return '<p class="muted"><span title="이 단계만 다른 모델로 실행합니다. 여러 파이프라인이 같은 에이전트를 쓰므로 에이전트 설정을 바꾸지 않고 가벼운 단계(요구사항 정리·형식 검토)만 작은 모델로 보낼 때 씁니다.">이 단계 모델:</span> ' +
     '<select data-stage-model="' + stage.id + '">' + opts.join("") + "</select></p>";
 }
 function _stageRequiredToolsHtml(stage) {
@@ -90,7 +90,7 @@ function _stageRequiredToolsHtml(stage) {
   const options = _pipelineToolNames.filter(n => !req.includes(n))
     .map(n => '<option value="' + escAttr(n) + '">' + esc(n) + "</option>").join("");
   return '<p class="muted" data-required-tools="' + escAttr(JSON.stringify(req)) + '" data-stage-id="' + stage.id + '">' +
-    '<span title="이 단계에서 Agent가 반드시 실제로 불러야 하는 도구 — 부르지 않고 결과만 적으면 미통과로 다시 시도합니다(호출 기록으로 확인).">필수 도구:</span> ' +
+    '<span title="이 단계에서 에이전트가 반드시 실제로 불러야 하는 도구 — 부르지 않고 결과만 적으면 미통과로 다시 시도합니다(호출 기록으로 확인).">필수 도구:</span> ' +
     (chips || "없음") +
     (options ? ' <select data-add-required-tool="' + stage.id + '"><option value="">+ 필수 도구 추가</option>' + options + "</select>" : "") +
     "</p>";
@@ -233,9 +233,10 @@ function pipelineTemplateCardHtml(t, detail, activeAgents) {
     '<div class="pl-summary">' +
     '<div class="pl-title"><h3>' + esc(t.name) +
     (t.is_active ? "" : ' <span class="gate-badge gate-warn">비활성</span>') + "</h3>" +
-    '<span class="muted">' + stages.length + "단계 · 사람 승인 " + approvals + "곳" + (t.domain && t.domain !== "general" ? " · " + esc(t.domain) : "") + "</span></div>" +
+    '<span class="muted">' + stages.length + "단계 · 사람 승인 " + approvals + "곳" + (t.domain && t.domain !== "general" ? " · " + esc(PL_DOMAIN_LABEL[t.domain] || t.domain) : "") + "</span></div>" +
     '<button class="small" data-open-guide="' + t.id + '" title="이 프로세스에서 누가 무엇을 하는지">업무 안내서</button> ' +
-    '<button class="small" aria-expanded="' + open + '" data-pl-toggle="' + t.id + '">' + (open ? "닫기" : "편집") + "</button></div>" +
+    '<button class="small" aria-expanded="' + open + '" data-pl-toggle="' + t.id + '">' + (open ? "닫기" : "편집") + "</button>" +
+    '<button class="small" data-pl-export="' + t.id + '" title="다른 팀·다른 HAIR 설치에서 가져올 수 있는 파일로 내려받기">내보내기</button></div>' +
     (flow ? '<p class="pl-flow muted" title="' + escAttr(flow) + '">' + esc(flow) + "</p>" : "") +
     '<div class="pl-body"' + (open ? "" : " hidden") + ">" +
     (t.description ? '<p class="muted">' + esc(t.description) + "</p>" : "") +
@@ -269,7 +270,7 @@ async function renderPipelines(content) {
   templates.forEach((t, i) => { detailById[t.id] = details[i]; });
 
   content.innerHTML =
-    '<section class="card"><h2>파이프라인 관리 — 단계형 개발/업무 Agent 팀</h2>' +
+    '<section class="card"><h2>파이프라인 관리 — 단계형 개발/업무 에이전트 팀</h2>' +
     helpBox(
       '<ul class="muted help-list">' +
       '<li>"단계(stage)"를 순서대로 쌓아 파이프라인을 만듭니다 — 각 단계는 <b>단독(1명)</b>, <b>순차 릴레이(N명이 순서대로 이어받음)</b>, <b>계획 분담(리드가 팀원별 하위 작업을 나누고, 팀원이 각자 맡은 뒤, 리드가 하나로 합침)</b> 중 하나로 동작합니다.</li>' +
@@ -283,8 +284,11 @@ async function renderPipelines(content) {
     '<form class="inline" id="pipeline-template-create-form">' +
     '<input id="pipeline-template-name" placeholder="파이프라인 이름" required>' +
     '<input id="pipeline-template-description" placeholder="설명(선택)" style="flex:1;min-width:160px">' +
-    '<input id="pipeline-template-domain" placeholder="도메인(선택, 예: software_dev)" style="width:180px">' +
-    '<button class="primary" type="submit">파이프라인 등록</button></form>' +
+    '<label>업무 영역 <select id="pipeline-template-domain">' + _plDomainOptions("general") + "</select></label>" +
+    '<button class="primary" type="submit">파이프라인 만들기</button>' +
+    // 가져오기(2026-12-01, AI Native Phase M) — 다른 팀·설치에서 내보낸 파일로 새 파이프라인(덮어쓰지 않음). 같은 줄에 둔다.
+    '<label class="pl-import">또는 내보낸 파일에서 가져오기 <input type="file" id="pl-import-file" accept=".json,application/json"></label>' +
+    ' <span class="muted" id="pl-import-msg" role="status"></span></form>' +
     "</section>" +
     _plDraftCardHtml() +
     (templates.length
@@ -304,8 +308,48 @@ async function renderPipelines(content) {
         tb.textContent = open ? "닫기" : "편집";
         tb.setAttribute("aria-expanded", String(open));  // 줄마다 파란 "편집" 대신 보통 버튼(2026-11-30, Phase E)
       });
-      if (_plOpenTemplateId) btn.closest(".pl-card").scrollIntoView({ block: "start", behavior: "smooth" });
+      if (_plOpenTemplateId) btn.closest(".pl-card").scrollIntoView({ block: "start", behavior: scrollMotion() });
     };
+  });
+
+  content.querySelectorAll("[data-pl-export]").forEach(btn => {
+    btn.onclick = async () => {
+      try {
+        const token = sessionStorage.getItem("hair_token");
+        const resp = await fetch("/api/pipeline-templates/" + btn.dataset.plExport + "/export",
+          { headers: token ? { Authorization: "Bearer " + token } : {}, credentials: "same-origin" });
+        if (!resp.ok) throw new Error(resp.status + " " + resp.statusText);
+        const text = await resp.text();
+        const name = (JSON.parse(text).template || {}).name || "pipeline";
+        const url = URL.createObjectURL(new Blob([text], { type: "application/json;charset=utf-8" }));
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = "hair-pipeline-" + name + ".json";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        showMsg("global-msg", "「" + name + "」를 파일로 내보냈습니다 — 다른 HAIR의 파이프라인 관리에서 가져올 수 있습니다.", "ok");
+      } catch (e) { showMsg("global-msg", "내보내지 못했습니다: " + e.message, "error"); }
+    };
+  });
+  const importInput = document.getElementById("pl-import-file");
+  if (importInput) importInput.addEventListener("change", async () => {
+    const file = importInput.files && importInput.files[0];
+    const msg = document.getElementById("pl-import-msg");
+    if (!file) return;
+    let data;
+    try { data = JSON.parse(await file.text()); } catch (e) { msg.textContent = "JSON 파일이 아닙니다."; return; }
+    try {
+      const r = await api("POST", "/api/pipeline-templates/import", data);
+      const notes = [];
+      if (r.missing_roles.length) notes.push("이 HAIR에 없는 에이전트 역할 " + r.missing_roles.length + "개(" + r.missing_roles.join(", ") + ") — 새 AI 에이전트 만들기에서 만들면 그 단계가 바로 씁니다");
+      if (r.dropped_tools.length) notes.push("없는 도구 " + r.dropped_tools.length + "개는 뺐습니다(" + r.dropped_tools.join(", ") + ")");
+      _plOpenTemplateId = r.template_id;
+      showMsg("global-msg", "「" + r.name + "」 " + r.stages + "단계를 가져왔습니다." + (notes.length ? " " + notes.join(" · ") : ""), notes.length ? "warn" : "ok");
+      refresh();
+    } catch (e) { msg.textContent = e.message; }
+    importInput.value = "";
   });
 
   document.getElementById("pipeline-template-create-form").addEventListener("submit", async (ev) => {
@@ -506,7 +550,7 @@ async function renderPipelines(content) {
       const [prov, model] = sel.value ? sel.value.split("|") : ["", ""];
       try {
         await api("PATCH", "/api/pipeline-templates/" + templateId + "/stages/" + sel.dataset.stageModel, { llm_provider: prov, llm_model: model });
-        showMsg("global-msg", sel.value ? "이 단계 모델을 " + prov + " · " + model + "(으)로 바꿨습니다." : "이 단계는 대표 Agent의 모델을 씁니다.", "ok");
+        showMsg("global-msg", sel.value ? "이 단계 모델을 " + prov + " · " + model + "(으)로 바꿨습니다." : "이 단계는 대표 에이전트의 모델을 씁니다.", "ok");
         refresh();
       } catch (e) { showMsg("global-msg", e.message, "error"); }
     };
@@ -568,7 +612,7 @@ let _plDraft = null;
 
 function _plDraftCardHtml() {
   return '<section class="card" id="pl-draft-card"><h2>업무 설명으로 초안 만들기</h2>' +
-    '<p class="muted">하는 일을 글로 적으면 AI가 단계·담당 Agent·검토 단계·사람 승인 위치를 제안합니다. 고친 뒤 <b>이대로 만들기</b>를 눌러야 저장됩니다(마지막 단계는 기본으로 사람 승인).</p>' +
+    '<p class="muted">하는 일을 글로 적으면 AI가 단계·담당 에이전트·검토 단계·사람 승인 위치를 제안합니다. 고친 뒤 <b>이대로 만들기</b>를 눌러야 저장됩니다(마지막 단계는 기본으로 사람 승인).</p>' +
     '<label for="pl-draft-desc">업무 설명</label>' +
     '<textarea id="pl-draft-desc" rows="4" placeholder="예: 거래처에서 계약서 초안을 받으면 위험 조항(위약금·해지·책임 제한)을 찾아 표로 정리하고, 수정 제안 문구와 함께 법무 담당자에게 검토 의견서를 보낸다."></textarea>' +
     '<details><summary class="muted">예시 결과물 붙이기(선택)</summary><textarea id="pl-draft-example" rows="4" placeholder="이런 형태의 결과가 나와야 한다는 예시"></textarea></details>' +
@@ -576,11 +620,17 @@ function _plDraftCardHtml() {
     '<div id="pl-draft-result"></div></section>';
 }
 
+// 업무 영역 이름(2026-11-30, 사용성 Phase I — 목록·초안에 software_dev 같은 코드가 그대로 보였다). 값은 코드 그대로 보낸다.
+const PL_DOMAIN_LABEL = { general: "일반", software_dev: "소프트웨어 개발", business_planning: "사업·기획", proposal_writing: "제안서 작성",
+  performance_reporting: "실적 보고", finance: "재무", sales: "영업", legal: "법무", hr: "인사" };
+function _plDomainOptions(sel) {
+  return Object.entries(PL_DOMAIN_LABEL).map(([v, l]) => '<option value="' + v + '"' + (v === sel ? " selected" : "") + ">" + esc(l) + "</option>").join("");
+}
+
 function _plDraftResultHtml(res) {
   const d = res.draft;
   const roleOpts = (sel) => '<option value="">— 역할 고르기 —</option>' + res.available_roles.map(r =>
     '<option' + (r === sel ? " selected" : "") + ">" + esc(r) + "</option>").join("");
-  const domains = ["general", "software_dev", "business_planning", "proposal_writing", "performance_reporting", "finance", "sales", "legal", "hr"];
   let html = "";
   if (res.note) html += '<p class="msg warn">' + esc(res.note) + "</p>";
   if (res.similar.length) {
@@ -588,7 +638,7 @@ function _plDraftResultHtml(res) {
       " — 새로 만들기 전에 이걸 써도 되는지 확인하세요.</p>";
   }
   html += '<div class="pl-draft-meta"><label>이름 <input id="pl-dr-name" value="' + escAttr(d.name) + '"></label> ' +
-    '<label>업무 영역 <select id="pl-dr-domain">' + domains.map(x => "<option" + (x === d.domain ? " selected" : "") + ">" + x + "</option>").join("") + "</select></label></div>";
+    '<label>업무 영역 <select id="pl-dr-domain">' + _plDomainOptions(d.domain) + "</select></label></div>";
   html += '<ol class="pl-draft-stages">' + d.stages.map((s, i) =>
     '<li class="pl-draft-stage" data-i="' + i + '"><div class="pl-draft-row"><input class="pl-dr-sname" value="' + escAttr(s.name) + '" aria-label="단계 이름"> ' +
     s.roles.map((r, j) => '<select class="pl-dr-role" data-j="' + j + '" aria-label="담당 역할">' + roleOpts(r) + "</select>").join(" ") +
@@ -613,7 +663,7 @@ function _plBindDraft(content) {
     content.querySelector("#pl-draft-desc").value = window._plDraftPrefill;
     window._plDraftPrefill = null;
     const card = content.querySelector("#pl-draft-card");
-    if (card) card.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (card) card.scrollIntoView({ behavior: scrollMotion(), block: "start" });
     const msg0 = content.querySelector("#pl-draft-msg");
     if (msg0) msg0.textContent = "자동화 후보의 요청 예시를 채웠습니다 — 고친 뒤 '초안 만들기'를 누르세요.";
   }
