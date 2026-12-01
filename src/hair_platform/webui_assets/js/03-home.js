@@ -2,7 +2,7 @@
 async function renderHome(content) {
   const role = ME.role;
   const canManage = ["admin", "manager"].includes(role);
-  const [inbox, cfg, notify, usage, worker, health, codeRun, myWork, briefs, started] = await Promise.all([
+  const [inbox, cfg, notify, usage, worker, health, codeRun, myWork, briefs, started, aiValue] = await Promise.all([
     api("GET", "/api/inbox").catch(() => []),
     role === "admin" ? api("GET", "/api/admin/config-check").catch(() => null) : Promise.resolve(null),
     role === "admin" ? api("GET", "/api/integrations/notify").catch(() => null) : Promise.resolve(null),
@@ -13,6 +13,7 @@ async function renderHome(content) {
     api("GET", "/api/my-work").catch(() => []),  // 오늘 내 일(2026-11-28)
     api("GET", "/api/briefs?mine=true&limit=4").catch(() => []),  // 내가 낸 요청 네 건만(2026-11-28 — 예전엔 전체 목록)
     role === "member" ? api("GET", "/api/me/getting-started").catch(() => null) : Promise.resolve(null),  // 첫날 점검표는 구성원에게
+    role !== "viewer" ? api("GET", "/api/me/ai-value?days=30").catch(() => null) : Promise.resolve(null),  // 내가 AI로 얻은 것(2026-12-01)
   ]);
   const count = type => inbox.filter(i => i.type === type).length;
   const todo = [
@@ -64,6 +65,7 @@ async function renderHome(content) {
     (canManage || count("execution_failed") + count("pipeline_failed") + count("low_gate_score")
       ? '<section class="card"><h3>' + (canManage ? "AI 처리 현황" : "확인이 필요한 AI 작업") + '</h3><div class="home-stats">' + todo + "</div></section>"
       : "") +
+    _homeAiValueBlock(aiValue) +
     '<section class="card"><h3>AI에게 일을 맡기는 방법</h3><div class="home-ways">' + ways + "</div>" +
     '<div id="home-agent-dir"></div>' +
     '<p class="muted">자세한 절차는 <button class="small" data-go="manual">이용 가이드</button>에 있습니다.</p></section>' +
@@ -247,4 +249,22 @@ function _homeFirstDayBlock(started) {
     step(saved, "결과를 내 문서로", "AI 답변 옆 <b>Word로 받기</b>나 <b>복사</b>(서식째)로 메일·보고서에 바로 쓰세요.") +
     '</ol><p class="muted">예시를 누르면 입력창에 채워집니다: ' +
     examples.map(e => '<button class="small" data-try-prompt="' + escAttr(e) + '">' + esc(e) + "</button>").join(" ") + "</p></section>";
+}
+
+
+// 내가 AI로 얻은 것(2026-12-01, AI Native Phase P — `my_ai_value.py`) — 목표별 성과·AI 활용 현황은 관리자 화면이라 구성원은
+// 자기 몫을 볼 곳이 없었다. 쓴 적이 없으면 상자를 그리지 않는다(빈 0 줄로 홈을 채우지 않게).
+function _homeAiValueBlock(v) {
+  if (!v || (!v.requests && !v.chats && !v.runs_completed)) return "";
+  const money = x => x ? "$" + (x < 10 ? x.toFixed(2) : Math.round(x).toLocaleString()) : "$0";
+  const stat = (n, label) => '<div class="home-stat"><b>' + n + "</b><span>" + label + "</span></div>";
+  return '<section class="card"><h3>최근 ' + v.period_days + "일 내가 AI로 얻은 것</h3>" +
+    '<div class="home-stats">' +
+    stat(v.ai_requests + " / " + v.requests, "AI가 맡은 내 업무 요청") +
+    stat(v.chats, "AI와 나눈 대화") +
+    stat(v.hours_saved ? "약 " + v.hours_saved + "시간" : "—", "아낀 시간(끝난 실행 " + v.runs_completed + "건)") +
+    stat(money(v.cost), "쓴 AI 비용") + "</div>" +
+    '<p class="muted">아낀 시간은 파이프라인마다 적은 기준 시간(사람이 직접 하면 걸리는 시간)으로 셉니다' +
+    (v.runs_without_baseline ? " — 기준 시간이 없는 실행 " + v.runs_without_baseline + "건은 빠졌습니다" : "") +
+    (v.unpriced_calls ? " · 단가를 모르는 AI 호출 " + v.unpriced_calls + "건은 비용에서 빠졌습니다" : "") + ".</p></section>";
 }

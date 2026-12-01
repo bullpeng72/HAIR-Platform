@@ -89,6 +89,10 @@ def item_key(i: dict) -> str:
         return f"{t}:{i.get('change_id')}"
     if t == "helper_share_request":
         return f"{t}:{i.get('helper_id')}"
+    if t == "knowledge_candidates":
+        return f"{t}:" + ",".join(str(c.get("id")) for c in i.get("candidates") or [])
+    if t == "knowledge_review_due":  # 묶음이 바뀌면(새로 기한이 지난 문서) 다시
+        return f"{t}:" + ",".join(str(d.get("document_id")) for d in i.get("documents") or [])
     if t == "feedback_pending":  # 기다리는 실행 묶음이 바뀌면 다시
         return f"{t}:" + ",".join(str(r.get("run_id")) for r in i.get("runs") or [])
     if t == "process_weekly":
@@ -128,6 +132,10 @@ def item_line(i: dict) -> str:
         return f"📌 새로 맡은 일: {role}"
     if t == "due_soon":
         return f"📅 기한 {'지남' if i.get('overdue') else '다가옴'}: {role} ({i.get('due_date')})"
+    if t == "knowledge_candidates":
+        return f"💡 지식으로 남길 만한 결과 {i.get('count', 0)}건 — " + ", ".join(c.get("template_name", "") for c in (i.get("candidates") or [])[:3])
+    if t == "knowledge_review_due":
+        return f"📚 검토할 때가 된 지식 문서 {i.get('count', 0)}건 — " + ", ".join(d.get("filename", "") for d in (i.get("documents") or [])[:3])
     if t == "helper_share_request":
         return f"🤝 함께 쓰자는 도우미: {i.get('name') or ''} — {i.get('owner_name') or ''}님"
     if t == "agent_change_worse":

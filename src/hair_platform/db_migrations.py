@@ -666,6 +666,12 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
     from hair_platform import helpers  # 내 도우미(2026-12-01, AI Native Phase N)
 
     helpers.ensure_schema(conn)
+    from hair_platform import knowledge_freshness  # 지식 검토 주기(2026-12-01, AI Native Phase O)
+
+    knowledge_freshness.ensure_schema(conn)
+    from hair_platform import knowledge_candidates  # 끝난 결과를 지식 후보로(2026-12-01, AI Native Phase P)
+
+    knowledge_candidates.ensure_schema(conn)
     from hair_platform import run_outcomes  # 쓸 만했나·기준 시간 출처(2026-11-30)
 
     run_outcomes.ensure_schema(conn)

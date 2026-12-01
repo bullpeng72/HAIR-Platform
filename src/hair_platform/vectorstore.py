@@ -550,12 +550,14 @@ def _knowledge_source_label(conn: sqlite3.Connection, hit: dict) -> str:
 
 
 def format_hits_with_sources(conn: sqlite3.Connection, hits: list[dict]) -> str:
+    from hair_platform import knowledge_freshness  # 검토 기한 지난 문서 표시(2026-12-01, AI Native Phase O)
+
     blocks = []
     for h in hits:
         indexed_on = (h.get("created_at") or "")[:10] or "날짜 미상"
         blocks.append(
             f"### [청크#{h['id']}] 출처: {_knowledge_source_label(conn, h)} "
-            f"(색인일 {indexed_on})\n{h['text']}"
+            f"(색인일 {indexed_on}{knowledge_freshness.label_for_chunk(conn, h)})\n{h['text']}"
         )
     return (
         _KNOWLEDGE_CITATION_GUIDE

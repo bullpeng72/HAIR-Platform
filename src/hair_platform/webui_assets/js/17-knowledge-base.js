@@ -171,7 +171,7 @@ async function renderKnowledgeBase(content) {
         '</form>'
       : '<p class="muted">자료 직접 등록·삭제는 admin만 할 수 있습니다 — 지식을 추가하려면 대화 메시지나 승인된 산출물에서 "지식베이스로 보내기"를 쓰세요(admin 결재 후 등록).</p>') +
     '<p class="muted">🔒 <b>공개 범위</b> — 그 문서를 검색 근거로 쓸 수 있는 사람(요청한 사람 기준)입니다. 기본은 전체 공개이고, admin은 늘 전부 봅니다. "admin만"은 admin만 정할 수 있습니다.</p>' +
-    table(["파일명", "출처", "업로더", "글자수", "조각수", "업로드일", "공개 범위", "동작"], knowledgeDocs.map(d => [
+    table(["파일명", "출처", "업로더", "글자수", "조각수", "업로드일", "공개 범위", "검토", "동작"], knowledgeDocs.map(d => [
       esc(d.filename),
       d.source_type === "submission"
         ? "결재 등록(요청 #" + esc(d.submission_id) + ")"
@@ -181,6 +181,7 @@ async function renderKnowledgeBase(content) {
       String(d.chunk_count),
       esc(fmtTime(d.created_at)),
       _kbVisibilitySelectHtml(d, kbTeams),
+      _kbReviewCellHtml(d),
       ME.role === "admin"
         ? '<button class="small danger" data-delete-document="' + d.id + '">삭제</button>'
         : '<span class="muted">-</span>',
@@ -400,3 +401,36 @@ async function renderKnowledgeBase(content) {
   });
 }
 
+
+
+// 지식 검토 주기(2026-12-01, AI Native Phase O — `knowledge_freshness.py`) — 지난 규정·가격표가 언제까지나 근거로 쓰이지 않게.
+const _KB_REVIEW_DAYS = [[30, "30일"], [90, "90일"], [180, "180일"], [365, "1년"], [0, "검토 안 함"]];
+function _kbReviewCellHtml(d) {
+  const r = d.review || {};
+  const state = !r.every_days ? '<span class="muted">검토 안 함</span>'
+    : r.stale ? '<span class="gate-badge gate-warn">⚠️ 검토 필요</span> <span class="muted">마지막 ' + esc(r.last_reviewed || "") + "</span>"
+    : '<span class="muted">다음 ' + esc(r.due_on || "") + "</span>";
+  return '<div class="kb-review">' + state +
+    (r.every_days ? ' <button class="small" data-kb-reviewed="' + d.id + '">검토함</button>' : "") +
+    ' <select data-kb-review-cycle="' + d.id + '" aria-label="' + escAttr(d.filename + " — 검토 주기") + '">' +
+    _KB_REVIEW_DAYS.map(([v, l]) => '<option value="' + v + '"' + (v === r.every_days ? " selected" : "") + ">" + l + "</option>").join("") +
+    "</select></div>";
+}
+document.addEventListener("click", async ev => {
+  const b = ev.target.closest && ev.target.closest("[data-kb-reviewed]");
+  if (!b) return;
+  try {
+    await api("POST", "/api/documents/" + b.dataset.kbReviewed + "/review");
+    showMsg("global-msg", "검토했습니다 — 다음 검토 기한이 새로 시작됩니다.", "ok");
+    refresh();
+  } catch (e) { showMsg("global-msg", e.message, "error"); }
+});
+document.addEventListener("change", async ev => {
+  const sel = ev.target.closest && ev.target.closest("[data-kb-review-cycle]");
+  if (!sel) return;
+  try {
+    await api("PUT", "/api/documents/" + sel.dataset.kbReviewCycle + "/review-cycle", { days: Number(sel.value) });
+    showMsg("global-msg", "검토 주기를 바꿨습니다.", "ok");
+    refresh();
+  } catch (e) { showMsg("global-msg", e.message, "error"); }
+});

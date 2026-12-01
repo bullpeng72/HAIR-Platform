@@ -252,9 +252,10 @@ def tick(conn: sqlite3.Connection) -> None:
 
     from hair_platform import automation_candidates  # 자동화 후보 뜻으로 묶기 임베딩(2026-11-30, 켰을 때만 — 기본 끔)
     from hair_platform import personal_notify  # 개인 알림 메일(2026-11-30) — 기한 지남 표시 뒤라 같은 차례에 보낸다
+    from hair_platform import knowledge_candidates  # 끝난 결과를 지식 후보로(2026-12-01) — 알림 앞에서 훑어 같은 차례에 알린다
 
     for step in (run_due_schedules, triggers.run_triggers, inbound.run_inbound, human_steps.check_overdue,
-                 automation_candidates.embed_pending,
+                 automation_candidates.embed_pending, knowledge_candidates.sweep,
                  integrations.run_notifications, personal_notify.run, resource_lifecycle.escalate_overdue,
                  backup.run_scheduled_backup):
         try:

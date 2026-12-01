@@ -49,6 +49,10 @@ def for_inbox_item(item: dict) -> str | None:
         return link("task", item["task_id"])
     if t == "agent_change_worse":
         return link("tab", "agentpool")
+    if t == "knowledge_review_due":
+        return link("tab", "knowledgebase")
+    if t == "knowledge_candidates":
+        return link("tab", "inbox")
     if t in ("process_weekly", "experiment_ready", "process_review", "process_attention"):
         return link("tab", "processmetrics")
     return link("tab", "inbox")

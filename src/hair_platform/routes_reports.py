@@ -450,7 +450,12 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
     ):
         """파이프라인 하나의 성과 + 단계별 흐름(어디서 시간을 쓰고 되돌아가는지·지금 몇 건이 걸려 있는지)."""
         try:
-            return process_metrics.template_detail(conn, template_id, days)
+            detail = process_metrics.template_detail(conn, template_id, days)
+            # 끝난 결과를 지식 후보로(2026-12-01, AI Native Phase P) — 켜짐 여부·쌓인 후보 수
+            row = conn.execute("SELECT results_to_knowledge FROM pipeline_templates WHERE id = ?", (template_id,)).fetchone()
+            pending = conn.execute("SELECT COUNT(*) FROM knowledge_candidates WHERE template_id = ? AND status = 'candidate'",
+                                   (template_id,)).fetchone()[0]
+            return {**detail, "results_to_knowledge": bool(row and row[0]), "knowledge_candidates_pending": pending}
         except LookupError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except ValueError as exc:

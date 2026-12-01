@@ -547,7 +547,7 @@ async function renderProcessMetricsDetail(content, templateId) {
     '<div id="pm-outcomes"></div>' +  // 쓸 만했나·잰 시간(2026-11-30)
     '<div id="pm-exp"></div>' +  // 비교 실행(2026-11-29, AI Native Phase D)
     _pmExamplesHtml(d.examples) +
-    _pmPolicyHtml(d.policy) +
+    _pmPolicyHtml(d.policy) + _pmKnowledgeHtml(d) +
     _pmChangesHtml(d.changes) +
     "<h3>최근 실행</h3>" +
 '<div class="pm-wide">' + table(["실행", "상태", "시작", "완료까지", "시간 구성", "다시 작성", "사람 결정", "토큰"],
@@ -589,6 +589,7 @@ async function renderProcessMetricsDetail(content, templateId) {
   _pmBindLearning(content);
   _pmBindExamples(content);
   _pmBindPolicy(content, templateId);
+  _pmBindKnowledge(content, templateId);
   _pmInitTrend(d.trend);
 }
 
@@ -648,10 +649,35 @@ function _pmBindPolicy(content, templateId) {
   };
 }
 
+/* ---------- 끝난 결과를 지식 후보로(2026-12-01, AI Native Phase P — `knowledge_candidates.py`) ---------- */
+function _pmKnowledgeHtml(d) {
+  return "<h3>끝난 결과를 지식 후보로</h3>" +
+    '<p class="muted">켜 두면 그 뒤에 끝난 실행의 마지막 결과(승인된 것)가 <b>지식 후보</b>로 모여, 프로세스 책임자의 인박스에 뜹니다. ' +
+    "<b>지식으로 보내기</b>를 누르면 결과물의 \"지식베이스로 보내기\"와 같은 길로 갑니다(admin이면 바로 등록, 아니면 admin 결재). 저절로 등록하지는 않습니다.</p>" +
+    '<p><label><input type="checkbox" id="pm-results-knowledge"' + (d.results_to_knowledge ? " checked" : "") + "> 끝난 결과를 지식 후보로 올리기</label>" +
+    (d.knowledge_candidates_pending ? ' <span class="muted">· 아직 정하지 않은 후보 ' + d.knowledge_candidates_pending + "건(인박스)</span>" : "") +
+    ' <span class="muted" id="pm-results-knowledge-msg" role="status"></span></p>';
+}
+
+function _pmBindKnowledge(content, templateId) {
+  const box = content.querySelector("#pm-results-knowledge");
+  if (!box) return;
+  box.onchange = async () => {
+    try {
+      await api("PUT", "/api/pipeline-templates/" + templateId + "/results-to-knowledge", { on: box.checked });
+      document.getElementById("pm-results-knowledge-msg").textContent = box.checked ? "켰습니다 — 이제부터 끝나는 실행부터 후보가 됩니다." : "껐습니다.";
+    } catch (e) {
+      box.checked = !box.checked;
+      document.getElementById("pm-results-knowledge-msg").textContent = "바꾸지 못했습니다: " + (e.message || e);
+    }
+  };
+}
+
 /* ---------- 배운 점·변경 기록(2026-11-27, AI Native 분석 2단계 — 2번 학습 루프·10번 변경 효과) ---------- */
 function _pmLessonSource(l) {
   const ev = l.evidence || {};
   if (l.source === "human_rejection") return "사람 반려 사유" + (l.hits > 1 ? " · " + l.hits + "번" : "");
+  if (l.source === "human_edit") return "사람이 고친 결과에서 · " + (ev.repeats || l.hits) + "번 / 고친 결과 " + (ev.edits || "") + "건(최근 " + (ev.days || 60) + "일)";  // 2026-12-01
   if (l.source === "gate_pattern") return "품질 기준 '" + esc(ev.gate_name || ev.gate || "") + "' 미달 " + (ev.failures || l.hits) + "번 / 시도 " + (ev.attempts || "?") + "번(최근 " + (ev.days || 60) + "일)";
   return "직접 입력";
 }

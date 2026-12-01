@@ -691,7 +691,13 @@ def list_documents(conn: sqlite3.Connection) -> list[dict]:
         "FROM documents d JOIN users u ON u.id = d.uploaded_by "
         "ORDER BY d.id DESC"
     ).fetchall()
-    return [dict(row) for row in rows]
+    from hair_platform import knowledge_freshness  # 검토 주기·기한(2026-12-01)
+
+    out = []
+    for row in rows:
+        full = conn.execute("SELECT * FROM documents WHERE id = ?", (row["id"],)).fetchone()
+        out.append({**dict(row), "review": knowledge_freshness.status(full)})
+    return out
 
 
 def delete_document(conn: sqlite3.Connection, actor_id: int, document_id: int) -> None:

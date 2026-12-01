@@ -563,6 +563,7 @@ _FACTORY_RESET_WIPE_TABLES: tuple[str, ...] = (
     "inbox_dismissals",
     "user_notify_prefs",
     "goals",  # 목표(2026-12-01)
+    "knowledge_candidates",  # 지식 후보(2026-12-01) — 실행이 지워지므로 함께
     "personal_helpers",  # 내 도우미(2026-12-01) — 사용자를 지우므로 함께 — 업무 요청·파이프라인의 goal_id는 번호만(외래 키 없음)
     "tool_call_requests",
     "local_only_marks",

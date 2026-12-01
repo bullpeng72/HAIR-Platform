@@ -1731,3 +1731,96 @@ def test_home_title_inside_card(login, live_server):
         if admin.evaluate("(() => { const h = document.querySelector('#content h2'); return h && !h.closest('.card, details, .confirm-modal-box'); })()"):
             outside.append(tid)
     assert not outside, outside
+
+
+def test_knowledge_doc_review_cycle(login, live_server):
+    """지식 검토 주기(2026-12-01, AI Native Phase O) — 기한 지난 문서에 "검토 필요", 검토함·주기 바꾸기."""
+    conn = live_server["conn"]
+    admin = _uid(conn, "e2e_admin")
+    doc = conn.execute("INSERT INTO documents (filename, mime_type, uploaded_by, char_count, chunk_count, created_at) "
+                       "VALUES ('E2E출장규정.md', 'text/plain', ?, 10, 0, datetime('now', '-200 days'))", (admin,)).lastrowid
+    conn.commit()
+
+    def wait_db(sql, value):
+        for _ in range(50):
+            if conn.execute(sql, (doc,)).fetchone()[0] == value:
+                return True
+            page.wait_for_timeout(100)
+        return False
+
+    try:
+        page = login("admin")
+        _tab(page, "knowledgebase")
+        cell = page.locator(f"[data-kb-review-cycle='{doc}']").locator("xpath=..")
+        cell.wait_for()
+        assert "검토 필요" in cell.inner_text()
+        page.locator(f"[data-kb-reviewed='{doc}']").first.click()
+        assert wait_db("SELECT reviewed_at IS NOT NULL FROM documents WHERE id = ?", 1)
+        page.wait_for_load_state("networkidle")
+        page.locator(f"[data-kb-review-cycle='{doc}']").wait_for()
+        assert "검토 필요" not in page.locator(f"[data-kb-review-cycle='{doc}']").locator("xpath=..").inner_text()
+        page.locator(f"[data-kb-review-cycle='{doc}']").select_option("0")
+        assert wait_db("SELECT review_every_days FROM documents WHERE id = ?", 0)
+        page.set_viewport_size({"width": 390, "height": 800})
+        assert _overflow(page) <= 1
+        assert not page.errors  # type: ignore[attr-defined]
+    finally:
+        conn.execute("DE" "LETE FROM documents WHERE id = ?", (doc,))
+        conn.commit()
+
+
+def test_results_to_knowledge_and_my_ai_value(login, live_server):
+    """끝난 결과를 지식 후보로·내가 AI로 얻은 것(2026-12-01, AI Native Phase P) — 책임자가 켜고, 인박스에서 보내고, 구성원 홈에 카드."""
+    conn = live_server["conn"]
+    tid, _ = _seed_pipeline(conn, "kc")
+    manager, member = _uid(conn, "e2e_manager"), _uid(conn, "e2e_member")
+    conn.execute("UPDATE pipeline_templates SET owner_id = ?, baseline_minutes = 60 WHERE id = ?", (manager, tid))
+    sid = conn.execute("SELECT id FROM pipeline_stages WHERE pipeline_template_id = ? ORDER BY seq_order DESC LIMIT 1", (tid,)).fetchone()[0]
+    conn.commit()
+
+    def wait_db(sql, args, value):
+        for _ in range(50):
+            if conn.execute(sql, args).fetchone()[0] == value:
+                return True
+            page.wait_for_timeout(100)
+        return False
+
+    try:
+        page = login("manager")
+        _tab(page, "processmetrics")
+        page.click(f'button[data-pm-open="{tid}"]')
+        page.wait_for_selector("#pm-results-knowledge")
+        page.check("#pm-results-knowledge")
+        assert wait_db("SELECT results_to_knowledge FROM pipeline_templates WHERE id = ?", (tid,), 1)
+        # 켠 뒤에 끝난 실행 하나
+        agent = conn.execute("SELECT id FROM agent_pool LIMIT 1").fetchone()[0]
+        b = conn.execute("INSERT INTO briefs (submitted_by, raw_text) VALUES (?, 'E2E 주간 보고')", (member,)).lastrowid
+        task = conn.execute("INSERT INTO tasks (brief_id, role_name) VALUES (?, '보고서')", (b,)).lastrowid
+        run = conn.execute("INSERT INTO pipeline_runs (pipeline_template_id, task_id, actor_id, status, current_stage_seq, finished_at) "
+                           "VALUES (?, ?, ?, 'completed', 2, datetime('now', '+1 second'))", (tid, task, member)).lastrowid
+        d = conn.execute("INSERT INTO deliverables (task_id, author_type, author_id, content, status) "
+                         "VALUES (?, 'agent', ?, '## E2E 지식 후보\n매출 3% 증가', 'approved')", (task, agent)).lastrowid
+        conn.execute("INSERT INTO pipeline_run_stages (pipeline_run_id, stage_id, attempt, status, deliverable_id) VALUES (?, ?, 1, 'approved', ?)",
+                     (run, sid, d))
+        conn.commit()
+        _tab(page, "inbox")
+        send = page.locator("[data-kc-send]").first
+        send.wait_for()
+        assert "E2E 계약 검토 kc" in page.locator(".deliverable-card", has=send).inner_text()
+        send.click()
+        assert wait_db("SELECT COUNT(*) FROM knowledge_submissions WHERE source_type = 'deliverable' AND source_id = ?", (d,), 1)
+        page.set_viewport_size({"width": 390, "height": 800})
+        assert _overflow(page) <= 1
+        assert not page.errors  # type: ignore[attr-defined]
+
+        page = login("member")
+        card = page.locator("section.card", has_text="내가 AI로 얻은 것")
+        card.wait_for()
+        assert "아낀 시간" in card.inner_text()
+        page.set_viewport_size({"width": 390, "height": 800})
+        assert _overflow(page) <= 1
+        assert not page.errors  # type: ignore[attr-defined]
+    finally:
+        conn.execute("UPDATE pipeline_templates SET results_to_knowledge = 0 WHERE id = ?", (tid,))
+        conn.execute("DE" "LETE FROM knowledge_candidates WHERE template_id = ?", (tid,))
+        conn.commit()

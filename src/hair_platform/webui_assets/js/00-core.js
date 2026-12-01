@@ -1558,6 +1558,11 @@ document.addEventListener("toggle", async (ev) => {
 // 서버가 낼 수 있는 모든 코드가 사람 말로 바뀌는지 확인한다.
 const ERROR_TEXT = {
   goal_name_taken: "같은 이름의 목표가 이미 있습니다 — 다른 이름을 쓰거나 그 목표를 쓰세요",
+  invalid_review_cycle: "검토 주기는 30·90·180·365일 또는 \"검토 안 함\" 중에서 고르세요",
+  pipeline_template_not_found: "그 파이프라인을 찾을 수 없습니다 — 화면을 새로 고쳐 보세요",
+  knowledge_candidate_not_found: "그 지식 후보를 찾을 수 없습니다 — 화면을 새로 고쳐 보세요",
+  knowledge_candidate_decided: "이미 보냈거나 넘긴 지식 후보입니다",
+  invalid_review_owner: "검토 책임자는 활성 admin·manager 계정이어야 합니다",
   empty_helper_name: "도우미 이름을 적어 주세요",
   empty_helper_instructions: "도우미가 어떻게 일할지(지시)를 적어 주세요",
   too_many_helpers: "도우미는 한 사람당 20개까지 만들 수 있습니다 — 안 쓰는 것을 지운 뒤 다시 만드세요",

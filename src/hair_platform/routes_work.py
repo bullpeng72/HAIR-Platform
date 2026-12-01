@@ -191,6 +191,56 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             raise HTTPException(status_code=404, detail=str(exc)) from None
         return {"template_id": template_id, "goal_id": int(gid) if gid else None}
 
+    @app.put("/api/pipeline-templates/{template_id}/results-to-knowledge")
+    def set_results_to_knowledge_endpoint(template_id: int, payload: dict = Body(...),  # noqa: B008
+                                          user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
+        """끝난 결과를 지식 후보로(2026-12-01, AI Native Phase P) — 켜면 그 뒤에 끝난 실행의 마지막 결과가 지식 후보가 된다."""
+        from hair_platform import knowledge_candidates
+
+        try:
+            return knowledge_candidates.set_option(conn, user["id"], template_id, bool(payload.get("on")))
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from None
+
+    @app.post("/api/knowledge-candidates/{candidate_id}/send")
+    def send_knowledge_candidate_endpoint(candidate_id: int, background_tasks: BackgroundTasks,
+                                          user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
+        """지식 후보를 "지식베이스로 보내기"와 같은 길로 제출한다(admin이면 바로 등록, 아니면 admin 결재)."""
+        from hair_platform import knowledge_candidates
+        from hair_platform.routes_common import _knowledge_submission_http_error
+
+        try:
+            result = knowledge_candidates.send(conn, user["id"], user["role"], candidate_id)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from None
+        except (ValueError, PermissionError) as exc:
+            if str(exc) == "knowledge_candidate_decided":
+                raise HTTPException(status_code=409, detail=str(exc)) from None
+            raise _knowledge_submission_http_error(exc) from None
+        if result.pop("needs_registration"):
+            job_queue.enqueue(conn, "knowledge.register_submission", result["id"], background_tasks=background_tasks)
+        return result
+
+    @app.post("/api/knowledge-candidates/{candidate_id}/dismiss")
+    def dismiss_knowledge_candidate_endpoint(candidate_id: int,
+                                             user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
+        from hair_platform import knowledge_candidates
+
+        try:
+            knowledge_candidates.dismiss(conn, user["id"], candidate_id)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from None
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from None
+        return {"ok": True}
+
+    @app.get("/api/me/ai-value")
+    def my_ai_value_endpoint(days: int = 30, user: sqlite3.Row = Depends(get_current_user)):
+        """내가 AI로 얻은 것(2026-12-01, AI Native Phase P) — 홈 카드. 내 것만, AI 활용 현황과 같은 셈법."""
+        from hair_platform import my_ai_value
+
+        return my_ai_value.summary(conn, user["id"], days)
+
     @app.get("/api/find")
     def find_content(q: str = "", user: sqlite3.Row = Depends(get_current_user)):
         """메뉴 찾기(Ctrl+K)의 "내용으로 찾기"(2026-11-30) — 대화·업무 요청·결과물에서 글자를 찾는다. 각 목록과 같은

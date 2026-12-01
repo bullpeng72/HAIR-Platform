@@ -58,7 +58,7 @@ CREATE TABLE IF NOT EXISTS stage_lessons (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     stage_id INTEGER NOT NULL,  -- FK 없음: 기본 구성 동기화·단계 삭제가 이 표 때문에 막히지 않게(삭제 때 함께 정리)
     text TEXT NOT NULL,
-    source TEXT NOT NULL CHECK (source IN ('human_rejection', 'gate_pattern', 'manual')),
+    source TEXT NOT NULL CHECK (source IN ('human_rejection', 'gate_pattern', 'manual', 'human_edit')),
     pattern_key TEXT,
     evidence TEXT,
     hits INTEGER NOT NULL DEFAULT 1,
@@ -102,6 +102,29 @@ CREATE INDEX IF NOT EXISTS idx_stage_examples_stage ON stage_examples(stage_id, 
 
 def ensure_schema(conn: sqlite3.Connection) -> None:
     conn.executescript(SCHEMA)
+    _allow_human_edit_source(conn)
+
+
+def _allow_human_edit_source(conn: sqlite3.Connection) -> None:
+    """사람이 고친 내용에서 배우기(2026-12-01, AI Native Phase O) — 출처 'human_edit'를 받도록 예전 표를 새 정의로 옮긴다
+    (SQLite는 CHECK를 바꿀 수 없다). 같은 열·같은 값 그대로 옮기고 이름을 되돌린다."""
+    row = conn.execute("SELECT sql FROM sqlite_master WHERE name = 'stage_lessons'").fetchone()
+    sql = (row[0] if row else "") or ""
+    if not sql or "human_edit" in sql:
+        return
+    new_sql = sql.replace("'manual')", "'manual', 'human_edit')").replace("CREATE TABLE stage_lessons", "CREATE TABLE stage_lessons_v2", 1)
+    if "stage_lessons_v2" not in new_sql or "human_edit" not in new_sql:
+        return
+    conn.execute("PRAGMA foreign_keys=OFF")
+    try:
+        conn.execute(new_sql)
+        conn.execute("INSERT INTO stage_lessons_v2 SELECT * FROM stage_lessons")
+        conn.execute("DROP " + "TABLE stage_lessons")
+        conn.execute("ALTER TABLE stage_lessons_v2 RENAME TO stage_lessons")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_stage_lessons_stage ON stage_lessons(stage_id, status)")
+        conn.commit()
+    finally:
+        conn.execute("PRAGMA foreign_keys=ON")
 
 
 def _norm_text(text: str) -> str:
@@ -192,6 +215,100 @@ def refresh_gate_patterns(conn: sqlite3.Connection, template_id: int | None = No
             conn.execute("UPDATE stage_lessons SET hits = ?, evidence = ?, last_seen_at = datetime('now') WHERE id = ?",
                          (n, evidence, existing["id"]))
             changed = True
+    if changed:
+        conn.commit()
+
+
+# ---------------------------------------------------------------- 학습: 사람이 고친 내용(2026-12-01, AI Native Phase O — 2번)
+# 반려 사유·품질 미달만 배웠고, 사람이 AI 결과물을 고쳐서 승인한 것(결과물 수정 이력 `deliverable_revisions`)은 배우지 않아 다음
+# 실행이 같은 손질을 또 받았다. 단계마다 AI가 처음 쓴 것(가장 오래된 수정 이력)과 사람이 고친 마지막 것(지금 내용)을 견줘, 같은
+# 손질이 되풀이되면(3번 이상·고친 결과의 30% 이상) 개선 제안으로 올린다 — LLM 없이 규칙으로(비용 없음). 적용은 늘 사람이 한다.
+EDIT_MIN_REPEATS = 3
+EDIT_MIN_SHARE = 0.3
+_HEADING = re.compile(r"^\s{0,3}#{1,4}\s+(.+?)\s*#*\s*$", re.M)
+
+
+def _headings(text: str) -> dict[str, str]:
+    """정규화한 제목 → 처음 보인 그대로의 제목."""
+    out: dict[str, str] = {}
+    for m in _HEADING.finditer(text or ""):
+        raw = m.group(1).strip()[:60]
+        key = _norm_text(raw)
+        if key and key not in out:
+            out[key] = raw
+    return out
+
+
+def _edit_findings(pairs: list) -> list[tuple[str, str, int]]:
+    added: dict[str, list] = {}
+    removed: dict[str, list] = {}
+    ratios = []
+    for r in pairs:
+        ho, hf = _headings(r["original"]), _headings(r["final"])
+        for k, raw in hf.items():
+            if k not in ho:
+                added.setdefault(k, []).append(raw)
+        for k, raw in ho.items():
+            if k not in hf:
+                removed.setdefault(k, []).append(raw)
+        if r["original"]:
+            ratios.append(len(r["final"] or "") / max(len(r["original"]), 1))
+    found = []
+    for k, raws in added.items():
+        if len(raws) >= EDIT_MIN_REPEATS:
+            found.append((f"edit:add:{k}", f"결과에 「{raws[0]}」 절을 넣는다(사람이 고칠 때 {len(raws)}번 더했다).", len(raws)))
+    for k, raws in removed.items():
+        if len(raws) >= EDIT_MIN_REPEATS:
+            found.append((f"edit:remove:{k}", f"「{raws[0]}」 절은 넣지 않는다(사람이 고칠 때 {len(raws)}번 뺐다).", len(raws)))
+    # 길이 변화는 절을 더하거나 빼서 생긴 것이면 따로 제안하지 않는다(같은 손질을 두 번 세지 않게).
+    if len(ratios) >= EDIT_MIN_REPEATS and not found:
+        mid = sorted(ratios)[len(ratios) // 2]
+        if mid <= 0.7:
+            found.append(("edit:shorter", f"결과를 더 짧게 쓴다(사람이 고친 결과는 처음의 약 {round(mid * 100)}% 길이).", len(ratios)))
+        elif mid >= 1.3:
+            found.append(("edit:longer", f"결과를 더 자세히 쓴다(사람이 고친 결과는 처음의 약 {round(mid * 100)}% 길이).", len(ratios)))
+    return found
+
+
+def refresh_edit_patterns(conn: sqlite3.Connection, template_id: int | None = None) -> None:
+    where = "rs.created_at >= datetime('now', ?) AND rs.deliverable_id IS NOT NULL"
+    params: list = [f"-{PATTERN_LOOKBACK_DAYS} days"]
+    if template_id is not None:
+        where += " AND s.pipeline_template_id = ?"
+        params.append(template_id)
+    try:
+        rows = conn.execute(
+            "SELECT rs.stage_id, d.id AS deliverable_id, d.content AS final, "
+            "(SELECT r.content FROM deliverable_revisions r WHERE r.deliverable_id = d.id ORDER BY r.id LIMIT 1) AS original "
+            "FROM pipeline_run_stages rs JOIN pipeline_stages s ON s.id = rs.stage_id "
+            f"JOIN deliverables d ON d.id = rs.deliverable_id AND d.author_type = 'agent' WHERE {where}",  # noqa: S608 — 고정 조건
+            params,
+        ).fetchall()
+    except sqlite3.OperationalError:
+        return
+    totals: dict[int, int] = {}
+    edited: dict[int, list] = {}
+    for r in rows:
+        totals[r["stage_id"]] = totals.get(r["stage_id"], 0) + 1
+        if r["original"] is not None and r["original"] != r["final"]:
+            edited.setdefault(r["stage_id"], []).append(r)
+    changed = False
+    for stage_id, pairs in edited.items():
+        n = len(pairs)
+        if n < EDIT_MIN_REPEATS or n / max(totals.get(stage_id, 1), 1) < EDIT_MIN_SHARE:
+            continue
+        for key, text, hits in _edit_findings(pairs):
+            evidence = json.dumps({"kind": "human_edit", "edits": n, "results": totals.get(stage_id, 0), "repeats": hits,
+                                   "days": PATTERN_LOOKBACK_DAYS}, ensure_ascii=False)
+            existing = conn.execute("SELECT id, status FROM stage_lessons WHERE stage_id = ? AND pattern_key = ?", (stage_id, key)).fetchone()
+            if existing is None:
+                conn.execute("INSERT INTO stage_lessons (stage_id, text, source, pattern_key, evidence, hits) VALUES (?, ?, 'human_edit', ?, ?, ?)",
+                             (stage_id, text[:MAX_LESSON_CHARS], key, evidence, hits))
+                changed = True
+            elif existing["status"] == "candidate":
+                conn.execute("UPDATE stage_lessons SET text = ?, hits = ?, evidence = ?, last_seen_at = datetime('now') WHERE id = ?",
+                             (text[:MAX_LESSON_CHARS], hits, evidence, existing["id"]))
+                changed = True
     if changed:
         conn.commit()
 
@@ -403,6 +520,7 @@ def examples_prompt(conn: sqlite3.Connection, stage_id: int) -> str:
 
 def list_lessons(conn: sqlite3.Connection, template_id: int) -> dict:
     refresh_gate_patterns(conn, template_id)
+    refresh_edit_patterns(conn, template_id)
     rows = conn.execute(
         "SELECT l.*, s.name AS stage_name, s.seq_order, u.username AS decided_by_name FROM stage_lessons l "
         "JOIN pipeline_stages s ON s.id = l.stage_id LEFT JOIN users u ON u.id = l.decided_by "
@@ -427,6 +545,7 @@ def candidate_counts(conn: sqlite3.Connection) -> dict[int, int]:
     """파이프라인별 아직 결정하지 않은 개선 제안 수(프로세스 성과 표)."""
     try:
         refresh_gate_patterns(conn)
+        refresh_edit_patterns(conn)
         rows = conn.execute(
             "SELECT s.pipeline_template_id AS tid, COUNT(*) AS n FROM stage_lessons l "
             "JOIN pipeline_stages s ON s.id = l.stage_id WHERE l.status = 'candidate' GROUP BY s.pipeline_template_id"

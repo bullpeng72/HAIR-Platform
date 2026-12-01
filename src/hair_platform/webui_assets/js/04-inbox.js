@@ -22,6 +22,8 @@ async function renderInbox(content) {
     feedback_pending: "🗳 결과 평가를 기다리는 실행",
     agent_change_worse: "📉 바꾼 뒤 나빠진 에이전트",
     helper_share_request: "🤝 함께 쓰자는 도우미",
+    knowledge_review_due: "📚 검토할 때가 된 지식 문서",
+    knowledge_candidates: "💡 지식으로 남길 만한 결과",
   };
   const cardOf = item => {
     if (item.type === "approval_pending") {
@@ -121,6 +123,21 @@ async function renderInbox(content) {
         "<ul>" + item.changes.map(c => "<li>" + esc(c) + "</li>").join("") + "</ul>" +
         '<div class="actions"><button class="small primary" data-open-guide="' + item.template_id + '">업무 안내서 보기</button>' +
         '<button class="small" data-notice-ack="guide" data-notice-key="' + item.template_id + '">확인</button></div></div>';
+    }
+    if (item.type === "knowledge_candidates") {  // 2026-12-01, AI Native Phase P — 끝난 좋은 결과를 다음 일에서 다시 쓰게
+      return '<div class="deliverable-card"><div><b>' + labelOf[item.type] + "</b> · " + item.count + "건</div>" +
+        '<p class="muted">끝난 실행의 마지막 결과입니다. 다른 일에서도 근거로 쓸 만하면 보내세요(admin이면 바로 등록, 아니면 admin 결재).</p>' +
+        '<ul class="ab-list">' + item.candidates.map(c => "<li><b>" + esc(c.template_name) + "</b> 실행 #" + c.run_id +
+          ' <span class="muted">' + esc((c.excerpt || "").replace(/\s+/g, " ").slice(0, 80)) + "</span> " +
+          '<button class="small" data-kc-open-task="' + c.task_id + '">결과 보기</button> ' +
+          '<button class="small primary" data-kc-send="' + c.id + '">지식으로 보내기</button> ' +
+          '<button class="small" data-kc-dismiss="' + c.id + '">넘기기</button></li>').join("") + "</ul></div>";
+    }
+    if (item.type === "knowledge_review_due") {  // 2026-12-01, AI Native Phase O — 지난 내용이 AI 답의 근거로 쓰이지 않게
+      return '<div class="deliverable-card"><div><b>' + labelOf[item.type] + "</b> · " + item.count + "건</div>" +
+        '<ul class="ab-list">' + item.documents.map(d => "<li>" + esc(d.filename) + ' <span class="muted">마지막 검토 ' + esc(d.last_reviewed || "") +
+          '</span> <button class="small" data-kb-reviewed="' + d.document_id + '">검토함</button></li>').join("") + "</ul>" +
+        '<button class="small" data-go-tab="knowledgebase">지식 베이스에서 보기</button></div>';
     }
     if (item.type === "helper_share_request") {  // 2026-12-01, AI Native Phase N — 구성원이 만든 내 도우미를 함께 쓰자는 요청
       return '<div class="deliverable-card"><div><b>' + labelOf[item.type] + "</b> · " + esc(item.name) + ' <span class="muted">— ' +
@@ -418,3 +435,23 @@ function _hsFormValues(box) {
   box.querySelectorAll("[data-hs-key]").forEach(el => { if (el.value !== "") out[el.dataset.hsKey] = el.value; });
   return out;
 }
+
+
+// 지식 후보 보내기·넘기기(2026-12-01, AI Native Phase P)
+document.addEventListener("click", async ev => {
+  const send = ev.target.closest && ev.target.closest("[data-kc-send]");
+  const skip = ev.target.closest && ev.target.closest("[data-kc-dismiss]");
+  const open = ev.target.closest && ev.target.closest("[data-kc-open-task]");
+  if (open) { openDeepLink("#task-" + open.dataset.kcOpenTask); return; }
+  if (!send && !skip) return;
+  try {
+    if (send) {
+      const r = await api("POST", "/api/knowledge-candidates/" + send.dataset.kcSend + "/send");
+      showMsg("global-msg", r.status === "pending" ? "보냈습니다 — admin이 결재하면 지식 베이스에 등록됩니다." : "보냈습니다 — 지식 베이스에 등록하는 중입니다.", "ok");
+    } else {
+      await api("POST", "/api/knowledge-candidates/" + skip.dataset.kcDismiss + "/dismiss");
+      showMsg("global-msg", "후보에서 뺐습니다.", "ok");
+    }
+    refresh();
+  } catch (e) { showMsg("global-msg", e.message, "error"); }
+});

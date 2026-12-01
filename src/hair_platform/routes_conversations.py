@@ -767,6 +767,31 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
     ):
         return documents.list_documents(conn)
 
+    @app.post("/api/documents/{document_id}/review")
+    def review_document_endpoint(document_id: int, user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
+        """지식 문서 검토함(2026-12-01, AI Native Phase O) — 내용이 지금도 맞음을 확인, 다음 검토 기한이 새로 시작된다."""
+        from hair_platform import knowledge_freshness
+
+        try:
+            return knowledge_freshness.mark_reviewed(conn, user["id"], document_id)
+        except LookupError:
+            raise HTTPException(status_code=404, detail="document_not_found") from None
+
+    @app.put("/api/documents/{document_id}/review-cycle")
+    def review_cycle_endpoint(document_id: int, payload: dict = Body(...),  # noqa: B008
+                              user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
+        """검토 주기(0·30·90·180·365일)와 책임자(admin·manager 계정)."""
+        from hair_platform import knowledge_freshness
+
+        try:
+            owner = payload.get("owner_id")
+            return knowledge_freshness.set_cycle(conn, user["id"], document_id, int(payload.get("days", -1)),
+                                                 int(owner) if owner else None)
+        except LookupError:
+            raise HTTPException(status_code=404, detail="document_not_found") from None
+        except (ValueError, TypeError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from None
+
     @app.patch("/api/documents/{document_id}/visibility")
     def set_document_visibility_endpoint(
         document_id: int,
