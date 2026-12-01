@@ -1172,6 +1172,14 @@ def _run_default_ai_job(
         work_context = work_status.context_for_question(conn, actor_id, question)
         if work_context:
             system = system + "\n\n" + work_context
+        # 내 도우미(2026-12-01, AI Native Phase N) — 이 메시지에 고른 도우미의 일하는 방식(쓴 사람의 도우미일 때만)
+        if last_human is not None:
+            from hair_platform import helpers
+
+            full = conn.execute("SELECT * FROM conversation_messages WHERE id = ?", (last_human["id"],)).fetchone()
+            helper = helpers.helper_for_message(conn, full) if full is not None else None
+            if helper:
+                system = system + "\n\n" + helpers.instructions_block(helper)
         # 버그 수정(2026-11-13, 사용자 보고 — "제안서작성" 스킬로
         # 요청했는데 이 대화의 직전 메시지(다른 Agent가 만든 프레젠테이션
         # HTML)의 색상표·구조를 그대로 베낀 결과가 나옴) — "기본 AI"

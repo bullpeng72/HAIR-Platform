@@ -219,6 +219,7 @@ def list_pipeline_templates(conn: sqlite3.Connection) -> list[dict]:
             "is_active": bool(r["is_active"]),
             "stage_count": r["stage_count"],
             "created_at": r["created_at"],
+            "goal_id": r["goal_id"] if "goal_id" in r.keys() else None,  # 목표(2026-12-01, `goals.py`)
         }
         for r in rows
     ]

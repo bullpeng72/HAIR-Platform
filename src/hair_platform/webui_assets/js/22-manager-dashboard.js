@@ -932,3 +932,59 @@ async function _pmLoadOutcomes(slot, templateId) {
     } catch (e) { showMsg("global-msg", e.message, "error"); }
   });
 }
+
+/* ---------- 목표별 성과(2026-12-01, AI Native Phase N — `goals.py`) ----------
+   업무 요청·파이프라인을 회사 목표에 이어, 목표마다 아낀 시간·비용·순가치를 본다. 값은 프로세스 성과·자원 운용의 계산을 그대로 더한다. */
+async function renderGoals(content) {
+  const [rep, templates] = await Promise.all([api("GET", "/api/goals/report"), api("GET", "/api/pipeline-templates")]);
+  const goals = rep.goals;
+  const active = goals.filter(g => g.is_active);
+  const hours = v => v === null || v === undefined ? "—" : v + "시간";
+  const goalOpts = sel => '<option value="">— 목표 없음 —</option>' + active.map(g =>
+    '<option value="' + g.id + '"' + (g.id === sel ? " selected" : "") + ">" + esc(g.name) + "</option>").join("");
+  content.innerHTML =
+    '<section class="card"><h2>목표별 성과</h2>' +
+    helpBox('<ul class="muted help-list">' +
+      "<li>회사 목표(예: 고객 응대 시간 30% 단축)를 만들고 <b>업무 요청</b>(업무 요청 목록의 \"목표\" 칸)과 <b>파이프라인</b>(아래 표)을 이으면, 목표마다 요청·끝난 일·아낀 시간·비용이 모입니다.</li>" +
+      "<li><b>아낀 시간·순가치</b>는 이은 파이프라인의 프로세스 성과(기준 시간 × 끝난 실행, 최근 " + rep.period_days + "일), <b>비용</b>은 이은 업무 요청 할 일들의 AI 실측·인건비입니다.</li>" +
+      "<li>다 끝난 목표는 <b>보관</b>하면 고르는 목록에서 빠지고 이 표에는 흐리게 남습니다.</li></ul>") +
+    '<form class="inline" id="goal-form">' +
+    '<input id="goal-name" placeholder="목표 이름(예: 고객 응대 시간 단축)" required maxlength="80" style="min-width:16rem">' +
+    '<input id="goal-target" placeholder="목표치(선택 — 예: 2027년 상반기까지 30% 단축)" maxlength="200" style="min-width:16rem">' +
+    '<button class="primary" type="submit">목표 만들기</button></form>' +
+    table(["목표", "목표치", "업무 요청", "할 일(끝남/진행)", "파이프라인(실행)", "아낀 시간", "순가치", "비용(AI / 인건비)", "동작"],
+      goals.map(g => [
+        "<b>" + esc(g.name) + "</b>" + (g.is_active ? "" : ' <span class="gate-badge">보관됨</span>'),
+        esc(g.target_note || "—"), String(g.briefs), g.tasks_done + " / " + g.tasks_open,
+        g.pipelines + "개 (" + g.pipeline_runs + "건)", hours(g.hours_saved), _adMoney(g.net_value),
+        _adMoney(g.ai_cost) + " / " + _adMoney(g.labor_cost),
+        '<button class="small" data-goal-active="' + g.id + '" data-active="' + (g.is_active ? 0 : 1) + '">' + (g.is_active ? "보관" : "다시 쓰기") + "</button>",
+      ]), { empty: "아직 목표가 없습니다 — 위에 이름을 적고 <b>목표 만들기</b>를 누르세요. 그다음 업무 요청과 파이프라인을 이으면 여기에 성과가 모입니다." }) +
+    "</section>" +
+    '<section class="card"><h3>파이프라인을 목표에 잇기</h3>' +
+    (active.length
+      ? table(["파이프라인", "목표"], templates.filter(t => t.is_active).map(t => [esc(t.name),
+          '<select data-tpl-goal="' + t.id + '" aria-label="' + escAttr(t.name + " — 목표") + '">' + goalOpts(t.goal_id) + "</select>"]),
+          { empty: "파이프라인이 없습니다." })
+      : '<p class="muted">목표를 먼저 만들면 여기서 파이프라인을 이을 수 있습니다.</p>') +
+    "</section>";
+
+  document.getElementById("goal-form").addEventListener("submit", async ev => {
+    ev.preventDefault();
+    try {
+      await api("POST", "/api/goals", { name: document.getElementById("goal-name").value, target_note: document.getElementById("goal-target").value });
+      showMsg("global-msg", "목표를 만들었습니다 — 업무 요청 목록과 아래 표에서 이을 수 있습니다.", "ok");
+      refresh();
+    } catch (e) { showMsg("global-msg", e.message, "error"); }
+  });
+  content.querySelectorAll("[data-goal-active]").forEach(btn => btn.onclick = async () => {
+    try { await api("PATCH", "/api/goals/" + btn.dataset.goalActive, { is_active: btn.dataset.active === "1" }); refresh(); }
+    catch (e) { showMsg("global-msg", e.message, "error"); }
+  });
+  content.querySelectorAll("[data-tpl-goal]").forEach(sel => sel.onchange = async () => {
+    try {
+      await api("PUT", "/api/pipeline-templates/" + sel.dataset.tplGoal + "/goal", { goal_id: sel.value ? Number(sel.value) : null });
+      showMsg("global-msg", "파이프라인의 목표를 바꿨습니다.", "ok");
+    } catch (e) { showMsg("global-msg", e.message, "error"); }
+  });
+}

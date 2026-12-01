@@ -89,6 +89,59 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                 detail="이 업무의 참가자만 이 업무에 대화를 연결할 수 있습니다",
             ) from None
 
+    # ------------------------------------------------------------ 내 도우미(2026-12-01, AI Native Phase N — `helpers.py`)
+    def _helper_errors(fn):
+        try:
+            return fn()
+        except LookupError:
+            raise HTTPException(status_code=404, detail="helper_not_found") from None
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from None
+
+    @app.get("/api/my-helpers")
+    def list_my_helpers(user: sqlite3.Row = Depends(get_current_user)):
+        from hair_platform import helpers
+
+        return helpers.list_mine(conn, user["id"])
+
+    @app.post("/api/my-helpers", status_code=201)
+    def create_my_helper(payload: dict = Body(...),  # noqa: B008
+                         user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER, Role.MEMBER))):
+        from hair_platform import helpers
+
+        return _helper_errors(lambda: helpers.create(conn, user["id"], str(payload.get("name") or ""),
+                                                     str(payload.get("instructions") or ""), payload.get("skill")))
+
+    @app.put("/api/my-helpers/{helper_id}")
+    def update_my_helper(helper_id: int, payload: dict = Body(...),  # noqa: B008
+                         user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER, Role.MEMBER))):
+        from hair_platform import helpers
+
+        return _helper_errors(lambda: helpers.update(conn, user["id"], helper_id, str(payload.get("name") or ""),
+                                                     str(payload.get("instructions") or ""), payload.get("skill")))
+
+    @app.delete("/api/my-helpers/{helper_id}")
+    def delete_my_helper(helper_id: int, user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER, Role.MEMBER))):
+        from hair_platform import helpers
+
+        _helper_errors(lambda: helpers.delete(conn, user["id"], helper_id))
+        return {"deleted": helper_id}
+
+    @app.post("/api/my-helpers/{helper_id}/share")
+    def request_helper_share(helper_id: int, user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER, Role.MEMBER))):
+        """함께 쓰자고 요청 — admin 인박스에 뜨고, admin이 에이전트로 만든다."""
+        from hair_platform import helpers
+
+        _helper_errors(lambda: helpers.request_share(conn, user["id"], helper_id))
+        return {"helper_id": helper_id, "share_status": "requested"}
+
+    @app.post("/api/helpers/{helper_id}/promote")
+    def promote_helper(helper_id: int, user: sqlite3.Row = Depends(require_role(Role.ADMIN))):
+        """admin — 공유 요청된 도우미를 에이전트로(온보딩 승인 대기로 시작)."""
+        from hair_platform import helpers
+
+        return _helper_errors(lambda: helpers.promote(conn, user["id"], helper_id))
+
     @app.get("/api/conversations")
     def list_conversations_endpoint(user: sqlite3.Row = Depends(get_current_user)):
         return conversations.list_conversations_for_user(conn, user["id"])
@@ -386,6 +439,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                 payload.content,
                 payload.skill,
                 context_override=payload.context_override,
+                helper_id=payload.helper_id,
             )
         except ValueError as exc:
             if str(exc) == "conversation_not_found":
@@ -396,6 +450,8 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                 raise HTTPException(
                     status_code=404, detail="스킬을 찾을 수 없습니다"
                 ) from None
+            if str(exc) == "helper_not_found":
+                raise HTTPException(status_code=404, detail="helper_not_found") from None
             raise HTTPException(
                 status_code=400, detail="내용을 입력해야 합니다"
             ) from None

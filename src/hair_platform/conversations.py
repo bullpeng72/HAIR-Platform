@@ -1290,6 +1290,7 @@ def create_message(
     content: str,
     skill: str | None = None,
     context_override: str | None = None,
+    helper_id: int | None = None,
 ) -> dict:
     """사용자 메시지를 저장하고, 어떤 트리거가 필요한지 판정까지만
     한다(실제 LLM 호출은 `app.py`가 `BackgroundTasks`로 스케줄 —
@@ -1315,10 +1316,14 @@ def create_message(
         if found_skill is None:
             raise ValueError("skill_not_found")
 
+    if helper_id is not None and not conn.execute(  # 내 도우미(2026-12-01) — 자기 것만
+        "SELECT 1 FROM personal_helpers WHERE id = ? AND user_id = ?", (helper_id, actor_id)
+    ).fetchone():
+        raise ValueError("helper_not_found")
     cur = conn.execute(
         "INSERT INTO conversation_messages (conversation_id, author_type, author_id, "
-        "content, used_skill, context_override) VALUES (?, 'human', ?, ?, ?, ?)",
-        (conversation_id, actor_id, content, skill, context_override),
+        "content, used_skill, context_override, helper_id) VALUES (?, 'human', ?, ?, ?, ?, ?)",
+        (conversation_id, actor_id, content, skill, context_override, helper_id),
     )
     message_id = cur.lastrowid
     assert message_id is not None

@@ -1215,6 +1215,7 @@ class ConversationMessageCreate(BaseModel):
     # 대화 컨텍스트 정책(2026-11-20, `context_policy.py`) — 이 메시지에
     # 대한 응답에서만 스킬 기본값 대신 쓸 "이전 대화" 범위. 생략하면 기본값.
     context_override: Literal["full", "recent", "none"] | None = None
+    helper_id: int | None = None  # 내 도우미(2026-12-01) — 자기 도우미 번호만
 
 
 class AgentContextPolicyUpdate(BaseModel):

@@ -87,6 +87,8 @@ def item_key(i: dict) -> str:
         return f"{t}:{i.get('task_id')}:{i.get('completed_at')}"
     if t == "agent_change_worse":
         return f"{t}:{i.get('change_id')}"
+    if t == "helper_share_request":
+        return f"{t}:{i.get('helper_id')}"
     if t == "feedback_pending":  # 기다리는 실행 묶음이 바뀌면 다시
         return f"{t}:" + ",".join(str(r.get("run_id")) for r in i.get("runs") or [])
     if t == "process_weekly":
@@ -126,6 +128,8 @@ def item_line(i: dict) -> str:
         return f"📌 새로 맡은 일: {role}"
     if t == "due_soon":
         return f"📅 기한 {'지남' if i.get('overdue') else '다가옴'}: {role} ({i.get('due_date')})"
+    if t == "helper_share_request":
+        return f"🤝 함께 쓰자는 도우미: {i.get('name') or ''} — {i.get('owner_name') or ''}님"
     if t == "agent_change_worse":
         return f"📉 바꾼 뒤 나빠진 에이전트: {i.get('role_name') or ''} — {i.get('kind_label') or ''} 변경({i.get('note') or ''})"
     if t == "experiment_ready":

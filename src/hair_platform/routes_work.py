@@ -126,6 +126,71 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         except ValueError as exc:
             raise HTTPException(status_code=400, detail="맡길 일을 한 문장 이상 적어 주세요") from exc
 
+    # ------------------------------------------------------------ 목표(2026-12-01, AI Native Phase N — `goals.py`)
+    @app.get("/api/goals")
+    def list_goals_endpoint(include_inactive: bool = False, user: sqlite3.Row = Depends(get_current_user)):
+        """업무 요청에 목표를 고를 수 있게 누구나 목록을 본다(보관한 목표는 admin·manager만)."""
+        from hair_platform import goals
+
+        return goals.list_goals(conn, include_inactive and user["role"] in (Role.ADMIN.value, Role.MANAGER.value))
+
+    @app.post("/api/goals", status_code=201)
+    def create_goal_endpoint(payload: dict = Body(...), user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):  # noqa: B008
+        from hair_platform import goals
+
+        try:
+            return goals.create_goal(conn, user["id"], str(payload.get("name") or ""), str(payload.get("description") or ""),
+                                     str(payload.get("target_note") or ""))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from None
+
+    @app.patch("/api/goals/{goal_id}")
+    def update_goal_endpoint(goal_id: int, payload: dict = Body(...),  # noqa: B008
+                             user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
+        from hair_platform import goals
+
+        try:
+            return goals.update_goal(conn, user["id"], goal_id, **{k: payload.get(k) for k in ("name", "description", "target_note", "is_active")})
+        except LookupError:
+            raise HTTPException(status_code=404, detail="goal_not_found") from None
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from None
+
+    @app.get("/api/goals/report")
+    def goals_report_endpoint(days: int = 90, user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
+        from hair_platform import goals
+
+        return goals.report(conn, days)
+
+    @app.put("/api/briefs/{brief_id}/goal")
+    def set_brief_goal_endpoint(brief_id: int, payload: dict = Body(...), user: sqlite3.Row = Depends(get_current_user)):  # noqa: B008
+        """업무 요청의 목표 — 낸 사람이나 admin·manager만(viewer는 바꾸지 못한다)."""
+        from hair_platform import goals
+
+        row = conn.execute("SELECT submitted_by FROM briefs WHERE id = ?", (brief_id,)).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="brief_not_found")
+        if user["role"] == Role.VIEWER.value or (user["role"] not in (Role.ADMIN.value, Role.MANAGER.value) and row["submitted_by"] != user["id"]):
+            raise HTTPException(status_code=403, detail="forbidden")
+        gid = payload.get("goal_id")
+        try:
+            goals.set_brief_goal(conn, user["id"], brief_id, int(gid) if gid else None)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from None
+        return {"brief_id": brief_id, "goal_id": int(gid) if gid else None}
+
+    @app.put("/api/pipeline-templates/{template_id}/goal")
+    def set_template_goal_endpoint(template_id: int, payload: dict = Body(...),  # noqa: B008
+                                   user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
+        from hair_platform import goals
+
+        gid = payload.get("goal_id")
+        try:
+            goals.set_template_goal(conn, user["id"], template_id, int(gid) if gid else None)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from None
+        return {"template_id": template_id, "goal_id": int(gid) if gid else None}
+
     @app.get("/api/find")
     def find_content(q: str = "", user: sqlite3.Row = Depends(get_current_user)):
         """메뉴 찾기(Ctrl+K)의 "내용으로 찾기"(2026-11-30) — 대화·업무 요청·결과물에서 글자를 찾는다. 각 목록과 같은

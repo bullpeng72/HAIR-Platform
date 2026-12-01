@@ -232,6 +232,10 @@ def _collect(conn: sqlite3.Connection, user_id: int, role: str) -> list[dict]:
     from hair_platform import agent_changes
 
     items.extend(agent_changes.inbox_items(conn, user_id, role))
+    # 함께 쓰자고 요청한 내 도우미(2026-12-01, AI Native Phase N — `helpers`) — admin만
+    from hair_platform import helpers
+
+    items.extend(helpers.inbox_items(conn, role))
     # 내가 맡은 사람 작업 단계(2026-11-29, AI Native 프로세스 혁신 Phase B — `human_steps`) — 가장 먼저 보이게 앞에 둔다
     from hair_platform import human_steps
 
@@ -246,7 +250,7 @@ SECTIONS = ("act", "wait", "info")
 _ORDER = {
     "human_step_escalated": ("act", 0), "human_step": ("act", 1), "approval_pending": ("act", 2), "experiment_ready": ("act", 3),
     "run_deadline_risk": ("act", 4), "pipeline_failed": ("act", 5), "execution_failed": ("act", 6), "due_soon": ("act", 7),
-    "assigned_to_me": ("act", 8), "low_gate_score": ("act", 9), "agent_change_worse": ("act", 10),
+    "assigned_to_me": ("act", 8), "low_gate_score": ("act", 9), "agent_change_worse": ("act", 10), "helper_share_request": ("act", 11),
     "pipeline_waiting": ("wait", 20),
     "feedback_pending": ("info", 30), "pipeline_completed": ("info", 31), "completed": ("info", 32),
     "process_attention": ("info", 33), "process_weekly": ("info", 34), "guide_changed": ("info", 35),

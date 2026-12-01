@@ -1557,6 +1557,12 @@ document.addEventListener("toggle", async (ev) => {
 // 원래 코드는 끝에 작게 붙인다(문의할 때). 이미 한국어 문장이면 그대로 둔다. `tests/unit/test_phase214_friendly_errors.py`가
 // 서버가 낼 수 있는 모든 코드가 사람 말로 바뀌는지 확인한다.
 const ERROR_TEXT = {
+  goal_name_taken: "같은 이름의 목표가 이미 있습니다 — 다른 이름을 쓰거나 그 목표를 쓰세요",
+  empty_helper_name: "도우미 이름을 적어 주세요",
+  empty_helper_instructions: "도우미가 어떻게 일할지(지시)를 적어 주세요",
+  too_many_helpers: "도우미는 한 사람당 20개까지 만들 수 있습니다 — 안 쓰는 것을 지운 뒤 다시 만드세요",
+  helper_already_shared: "이미 에이전트로 만들어진 도우미입니다",
+  helper_not_requested: "함께 쓰자는 요청이 없는 도우미입니다",
   agent_already_running: "이미 실행 중인 작업이 있습니다 — 끝날 때까지 기다려 주세요",
   pipeline_already_running_for_task: "이 할 일에 이미 진행 중인 파이프라인 실행이 있습니다",
   pipeline_stage_has_run_history: "이미 실행 기록이 있는 단계라 지울 수 없습니다 — 끄거나 새 파이프라인을 만드세요",
@@ -1912,6 +1918,7 @@ async function openMyAccount() {
     '<div class="acct-actions">' +
       '<button type="button" class="small" id="acct-notify">📧 메일 주소·알림 받기</button>' +
       '<button type="button" class="small" id="acct-password">🔑 비밀번호 바꾸기</button>' +
+      (ME.role !== "viewer" ? '<button type="button" class="small" id="acct-helpers">🤖 내 도우미</button>' : "") +
       (canIntegrations ? '<button type="button" class="small" id="acct-integrations">🔌 개인 API 키·정기 실행·연동</button>' : "") +
     "</div>" +
     '<div class="confirm-modal-actions"><button type="button" class="small" id="acct-close">닫기</button></div></div>';
@@ -1923,6 +1930,8 @@ async function openMyAccount() {
   overlay.querySelector("#acct-close").onclick = close;
   overlay.querySelector("#acct-notify").onclick = () => { close(); openMyNotifyDialog(); };
   overlay.querySelector("#acct-password").onclick = () => { close(); openMyPasswordDialog(); };
+  const helpersBtn = overlay.querySelector("#acct-helpers");
+  if (helpersBtn) helpersBtn.onclick = () => { close(); openMyHelpersDialog(); };
   const integ = overlay.querySelector("#acct-integrations");
   if (integ) integ.onclick = () => { close(); selectTab("integrations"); };
   overlay.querySelector("#acct-notify").focus();
@@ -1986,3 +1995,75 @@ function confirmModal(message, { danger = false, okText = "확인", cancelText =
   });
 }
 
+
+
+// 내 도우미(2026-12-01, AI Native Phase N — `helpers.py`) — 이름 + 일하는 방식 지시 + 스킬 하나. 내 대화에서만 쓰고(대화창 "내 도우미"),
+// 함께 쓰고 싶으면 요청 → admin이 에이전트로 만든다.
+async function openMyHelpersDialog() {
+  const [list, skills] = await Promise.all([api("GET", "/api/my-helpers"), api("GET", "/api/skill-pool/names?conversation=true").catch(() => [])]);
+  const statusText = { private: "나만", requested: "함께 쓰자고 요청함", shared: "에이전트로 만들어짐" };
+  const overlay = document.createElement("div");
+  overlay.className = "confirm-modal-overlay";
+  overlay.id = "my-helpers-overlay";
+  overlay.innerHTML =
+    '<div class="confirm-modal-box acct-box" role="dialog" aria-modal="true" aria-labelledby="hlp-title">' +
+    '<h3 id="hlp-title" style="margin-top:0">내 도우미</h3>' +
+    '<p class="muted">내 일에 맞춘 AI — 대화창에서 <b>내 도우미</b>를 고르면 그 방식으로 답합니다. 다른 사람에게는 보이지 않습니다.</p>' +
+    (list.length
+      ? '<ul class="hlp-list">' + list.map(h => "<li><b>" + esc(h.name) + "</b>" + (h.skill ? ' <span class="muted">· ' + esc(h.skill) + "</span>" : "") +
+          ' <span class="gate-badge">' + esc(statusText[h.share_status] || h.share_status) + "</span> " +
+          '<button type="button" class="small" data-hlp-edit="' + h.id + '">수정</button>' +
+          '<button type="button" class="small" data-hlp-del="' + h.id + '">지우기</button>' +
+          (h.share_status === "private" ? '<button type="button" class="small" data-hlp-share="' + h.id + '">함께 쓰자고 요청</button>' : "") + "</li>").join("") + "</ul>"
+      : '<p class="muted">아직 도우미가 없습니다 — 아래에서 만들어 보세요(예: "회의록을 결정·할 일·담당자로 정리").</p>') +
+    '<form id="hlp-form"><input type="hidden" id="hlp-id" value="">' +
+    '<label style="display:block">이름<br><input id="hlp-name" maxlength="60" required style="width:100%" placeholder="예: 회의록 정리 도우미"></label>' +
+    '<label style="display:block;margin-top:0.4rem">스킬(선택)<br><select id="hlp-skill" style="width:100%"><option value="">스킬 없이</option>' +
+      skills.map(n => '<option value="' + escAttr(n) + '">' + esc(n) + "</option>").join("") + "</select></label>" +
+    '<label style="display:block;margin-top:0.4rem">일하는 방식(지시)<br><textarea id="hlp-instr" rows="5" maxlength="4000" required style="width:100%" ' +
+      'placeholder="예: 회의록을 받으면 ① 결정 사항 ② 할 일(담당자·기한) ③ 남은 질문으로 나눠 표로 정리한다. 추측은 하지 않는다."></textarea></label>' +
+    '<p class="msg error" id="hlp-msg" hidden></p>' +
+    '<div class="confirm-modal-actions"><button type="button" class="small" id="hlp-close">닫기</button>' +
+    '<button type="submit" class="small primary" id="hlp-save">도우미 만들기</button></div></form></div>';
+  document.body.appendChild(overlay);
+  const close = () => { overlay.remove(); document.removeEventListener("keydown", onKey); };
+  const onKey = e => { if (e.key === "Escape") close(); };
+  document.addEventListener("keydown", onKey);
+  overlay.onclick = ev => { if (ev.target === overlay) close(); };
+  overlay.querySelector("#hlp-close").onclick = close;
+  const msg = overlay.querySelector("#hlp-msg");
+  const reopen = () => { close(); openMyHelpersDialog(); };
+  overlay.querySelectorAll("[data-hlp-edit]").forEach(b => b.onclick = () => {
+    const h = list.find(x => String(x.id) === b.dataset.hlpEdit);
+    overlay.querySelector("#hlp-id").value = h.id;
+    overlay.querySelector("#hlp-name").value = h.name;
+    overlay.querySelector("#hlp-skill").value = h.skill || "";
+    overlay.querySelector("#hlp-instr").value = h.instructions;
+    overlay.querySelector("#hlp-save").textContent = "저장";
+    overlay.querySelector("#hlp-name").focus();
+  });
+  overlay.querySelectorAll("[data-hlp-del]").forEach(b => b.onclick = async () => {
+    if (!(await confirmModal("이 도우미를 지웁니다. 계속할까요?", { danger: true }))) return;
+    try { await api("DELETE", "/api/my-helpers/" + b.dataset.hlpDel); reopen(); } catch (e) { msg.hidden = false; msg.textContent = e.message; }
+  });
+  overlay.querySelectorAll("[data-hlp-share]").forEach(b => b.onclick = async () => {
+    try {
+      await api("POST", "/api/my-helpers/" + b.dataset.hlpShare + "/share");
+      showMsg("global-msg", "함께 쓰자고 요청했습니다 — admin이 에이전트로 만들면 모두가 쓸 수 있습니다.", "ok");
+      reopen();
+    } catch (e) { msg.hidden = false; msg.textContent = e.message; }
+  });
+  overlay.querySelector("#hlp-form").addEventListener("submit", async ev => {
+    ev.preventDefault();
+    const id = overlay.querySelector("#hlp-id").value;
+    const body = { name: overlay.querySelector("#hlp-name").value, skill: overlay.querySelector("#hlp-skill").value || null,
+                   instructions: overlay.querySelector("#hlp-instr").value };
+    try {
+      await api(id ? "PUT" : "POST", "/api/my-helpers" + (id ? "/" + id : ""), body);
+      showMsg("global-msg", id ? "도우미를 고쳤습니다." : "도우미를 만들었습니다 — 대화창의 \"내 도우미\"에서 고르세요.", "ok");
+      reopen();
+      if (currentTab === "conversations") refresh();
+    } catch (e) { msg.hidden = false; msg.textContent = e.message; }
+  });
+  overlay.querySelector("#hlp-name").focus();
+}

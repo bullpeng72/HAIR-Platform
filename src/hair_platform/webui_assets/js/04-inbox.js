@@ -21,6 +21,7 @@ async function renderInbox(content) {
     run_deadline_risk: "⏳ 기한 안에 못 끝날 수 있음",
     feedback_pending: "🗳 결과 평가를 기다리는 실행",
     agent_change_worse: "📉 바꾼 뒤 나빠진 에이전트",
+    helper_share_request: "🤝 함께 쓰자는 도우미",
   };
   const cardOf = item => {
     if (item.type === "approval_pending") {
@@ -120,6 +121,12 @@ async function renderInbox(content) {
         "<ul>" + item.changes.map(c => "<li>" + esc(c) + "</li>").join("") + "</ul>" +
         '<div class="actions"><button class="small primary" data-open-guide="' + item.template_id + '">업무 안내서 보기</button>' +
         '<button class="small" data-notice-ack="guide" data-notice-key="' + item.template_id + '">확인</button></div></div>';
+    }
+    if (item.type === "helper_share_request") {  // 2026-12-01, AI Native Phase N — 구성원이 만든 내 도우미를 함께 쓰자는 요청
+      return '<div class="deliverable-card"><div><b>' + labelOf[item.type] + "</b> · " + esc(item.name) + ' <span class="muted">— ' +
+        esc(item.owner_name || "") + "님" + (item.skill ? " · 스킬 " + esc(item.skill) : "") + "</span></div>" +
+        '<div class="muted">' + esc(item.summary || "") + "</div>" +
+        '<div class="actions"><button class="small" data-promote-helper="' + item.helper_id + '">에이전트로 만들기</button></div></div>';
     }
     if (item.type === "agent_change_worse") {  // 2026-12-01, AI Native Phase M — 설정을 바꾼 뒤 결과가 나빠졌다
       return '<div class="deliverable-card"><div><b>' + labelOf[item.type] + "</b> · " + esc(item.role_name) + " — " + esc(item.kind_label) +
@@ -258,6 +265,16 @@ async function renderInbox(content) {
           refresh();
         } catch (e) { showMsg("global-msg", e.message, "error"); }
       };
+    };
+  });
+  content.querySelectorAll("[data-promote-helper]").forEach(btn => {
+    btn.onclick = async () => {
+      if (!(await confirmModal("이 도우미로 에이전트를 만듭니다(온보딩 승인 대기로 시작 — AI 에이전트 관리에서 승인하면 모두가 씁니다). 계속할까요?"))) return;
+      try {
+        await api("POST", "/api/helpers/" + btn.dataset.promoteHelper + "/promote");
+        showMsg("global-msg", "에이전트를 만들었습니다 — AI 에이전트 관리에서 온보딩 승인하면 모두가 쓸 수 있습니다.", "ok");
+        refresh();
+      } catch (e) { showMsg("global-msg", e.message, "error"); }
     };
   });
   content.querySelectorAll("[data-open-agent-from-inbox]").forEach(btn => {  // 2026-12-01 — 에이전트 관리에서 그 설정 창을 연다

@@ -660,6 +660,12 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
     from hair_platform import personal_notify  # 개인 알림 — 계정 메일·받는 방식(2026-11-30)
 
     personal_notify.ensure_schema(conn)
+    from hair_platform import goals  # 업무를 목표에 잇기(2026-12-01, AI Native Phase N)
+
+    goals.ensure_schema(conn)
+    from hair_platform import helpers  # 내 도우미(2026-12-01, AI Native Phase N)
+
+    helpers.ensure_schema(conn)
     from hair_platform import run_outcomes  # 쓸 만했나·기준 시간 출처(2026-11-30)
 
     run_outcomes.ensure_schema(conn)

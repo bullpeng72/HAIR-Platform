@@ -3,7 +3,15 @@
 async function renderBriefs(content) {
   const canWrite = ["admin", "manager", "member"].includes(ME.role);
   const isAdmin = ME.role === "admin";
-  const briefs = await api("GET", "/api/briefs");
+  const [briefs, goals] = await Promise.all([api("GET", "/api/briefs"), api("GET", "/api/goals").catch(() => [])]);
+  // 목표(2026-12-01, AI Native Phase N) — 목표가 하나라도 있으면 "목표" 칸. 낸 사람·admin·manager는 바로 고른다(viewer는 보기만).
+  const goalName = id => (goals.find(g => g.id === id) || {}).name || "";
+  const goalCell = b => {
+    const canSet = ME.role !== "viewer" && (["admin", "manager"].includes(ME.role) || b.submitted_by === ME.id);
+    if (!canSet) return esc(goalName(b.goal_id) || "—");
+    return '<select data-brief-goal="' + b.id + '" aria-label="' + escAttr("업무 요청 #" + b.id + " — 목표") + '"><option value="">— 없음 —</option>' +
+      goals.map(g => '<option value="' + g.id + '"' + (g.id === b.goal_id ? " selected" : "") + ">" + esc(g.name) + "</option>").join("") + "</select>";
+  };
   // 일 맡기는 입구는 홈 하나로(2026-11-27, 사용성 평가 2번) — 홈·대화·업무 요청 세 곳이 같은 일을 다른 방식으로 받아
   // 무엇부터 할지 헷갈렸고, 여기 입력칸은 "한 줄에 역할 하나씩"처럼 시스템 구조를 먼저 알라고 했다. 새 일은 홈에서
   // 방식(빠른 질문·정식 업무·여러 단계·정기)을 추천받아 시작하고, 이 화면은 목록·진행 확인 중심으로 둔다. 역할을 이미 아는
@@ -31,7 +39,7 @@ async function renderBriefs(content) {
       '<li><b>삭제</b>(관리자 전용)는 이 업무 요청과 그 아래 할 일·배정·이력까지 전부 되돌릴 수 없게 지웁니다 — 확정된(confirmed) 배정이 하나라도 있으면 막힙니다. 이땐 "할 일 보기 → 상세"에서 그 배정을 먼저 <b>"배정 취소"</b>하세요.</li>' +
       '</ul>'
     );
-  html += table(["ID", "요청자", "내용", "상태", "제안된 역할", "동작"], briefs.map(b => {
+  html += table(["ID", "요청자", "내용", "상태", "제안된 역할"].concat(goals.length ? ["목표"] : [], ["동작"]), briefs.map(b => {
     // 할 일로 나누기는 admin·manager 기능이라(서버도 막는다) 구성원에게는 누르면 실패하는 단추였다(2026-11-28)
     let actions = (["admin", "manager"].includes(ME.role) ? '<button class="small" data-decompose="' + b.id + '">할 일로 나누기</button>' : "") +
       '<button class="small" data-viewtasks="' + b.id + '">진행 보기</button>';
@@ -42,11 +50,18 @@ async function renderBriefs(content) {
     const nextHint = !b.task_count
       ? '<div class="muted pm-note">' + (["admin", "manager"].includes(ME.role) ? "아직 할 일로 나누지 않음" : "매니저가 할 일로 나누는 중") + "</div>"
       : '<div class="muted pm-note">할 일 ' + b.task_count + '개 — 진행 보기</div>';
-    return [b.id, esc(b.submitted_by_username || ("#" + b.submitted_by)), esc(b.raw_text), esc(label(b.status)) + nextHint, esc(b.stub_roles.join(", ")),
-      canWrite ? '<div class="actions">' + actions + "</div>" : ""];
+    return [b.id, esc(b.submitted_by_username || ("#" + b.submitted_by)), esc(b.raw_text), esc(label(b.status)) + nextHint, esc(b.stub_roles.join(", "))]
+      .concat(goals.length ? [goalCell(b)] : [], [canWrite ? '<div class="actions">' + actions + "</div>" : ""]);
   }), { empty: "아직 업무 요청이 없습니다. 홈의 \"AI에게 일 맡기기\"에 할 일을 적으면 맞는 방식을 추천받아 바로 요청할 수 있습니다(필요한 역할을 이미 알면 위 \"직접 등록(고급)\"). " + _homeWizardLink() + "" });
   html += '<div id="brief-detail"></div></section>';
   content.innerHTML = html;
+
+  content.querySelectorAll("[data-brief-goal]").forEach(sel => sel.onchange = async () => {
+    try {
+      await api("PUT", "/api/briefs/" + sel.dataset.briefGoal + "/goal", { goal_id: sel.value ? Number(sel.value) : null });
+      showMsg("global-msg", sel.value ? "업무 요청을 목표 「" + goalName(Number(sel.value)) + "」에 이었습니다." : "목표 연결을 풀었습니다.", "ok");
+    } catch (e) { showMsg("global-msg", e.message, "error"); }
+  });
 
   const form = document.getElementById("brief-form");
   if (form) {

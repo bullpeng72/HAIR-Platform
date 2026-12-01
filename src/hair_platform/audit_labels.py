@@ -10,6 +10,8 @@ from __future__ import annotations
 
 WORDS: dict[str, str] = {
     # 대상
+    "goal": "목표",  # 목표별 성과(2026-12-01)
+    "helper": "내 도우미", "promoted": "에이전트로 만듦",  # 내 도우미(2026-12-01)
     "pipeline": "파이프라인", "agent": "에이전트", "conversation": "대화", "team": "팀", "stage": "단계", "model": "모델",
     "task": "할 일", "deliverable": "결과물", "pool": "", "human": "사람", "config": "설정", "trigger": "트리거",
     "registry": "레지스트리", "run": "실행", "execution": "실행", "approval": "결재", "user": "사용자", "tool": "도구",
@@ -88,6 +90,7 @@ ACTION_OVERRIDES: dict[str, str] = {
 }
 
 SUBJECT_LABELS: dict[str, str] = {
+    "goal": "목표", "personal_helpers": "내 도우미",
     "agent_pool": "에이전트", "agent_execution_jobs": "에이전트 실행 작업", "ai_budget_config": "AI 사용 한도",
     "api_keys": "API 키", "approval": "결재", "assignment": "배정", "automation_triggers": "이벤트 트리거",
     "auxiliary_llm_config": "보조 모델 설정", "fallback_llm_config": "백업 모델 설정", "briefs": "업무 요청", "calendar_feeds": "캘린더",

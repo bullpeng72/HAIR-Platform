@@ -18,6 +18,7 @@ let _conversationPollTimer = null;
 // 다시 들어와도 유지되도록 모듈 스코프에 둔다(기본값 false — 개발업무
 // 스킬은 default-off, 체크박스로 켜면 그 세션 동안 유지).
 let _convShowDevSkills = false;
+let _convHelpers = [];  // 내 도우미(2026-12-01) — 지금 대화 화면에서 고를 수 있는 내 도우미
 let _convDevSkillsUserSet = false;  // 사용자가 직접 켜고 끄면 그 선택을 따른다(2026-11-28)
 
 function _stopConversationPolling() {
@@ -827,6 +828,7 @@ async function renderConversationDetail(conversationId, containerId) {
       "GET",
       "/api/skill-pool/names?conversation=true" + (_convShowDevSkills ? "&include_dev=true" : "")
     );
+    _convHelpers = ME.role === "viewer" ? [] : await api("GET", "/api/my-helpers").catch(() => []);  // 내 도우미(2026-12-01)
     // 대화 컨텍스트 정책(2026-11-20) — "이전 대화" 칩이 스킬 기본값을 보여준다.
     try {
       _skillContextPolicies = await api("GET", "/api/skill-pool/context-policies");
@@ -962,6 +964,11 @@ async function renderConversationDetail(conversationId, containerId) {
     skillNames.map(s => '<li data-skill-select-option="' + esc(s) + '">' + esc(s) + '</li>').join("") +
     '</ul>' +
     '</div>' +
+    // 내 도우미(2026-12-01, AI Native Phase N) — 내가 만든 도우미의 일하는 방식으로 답하게. 고르면 스킬도 그 도우미 것으로.
+    (_convHelpers.length
+      ? '<select id="conv-helper-select" aria-label="내 도우미"><option value="">도우미 없이</option>' +
+        _convHelpers.map(h => '<option value="' + h.id + '">🤖 ' + esc(h.name) + "</option>").join("") + "</select>"
+      : "") +
     // 대화 컨텍스트 정책(2026-11-20) — 이번 메시지에만 적용되는 "이전
     // 대화" 범위. 기본은 스킬 기본값(내부지식검색 = 사용 안 함 등), 클릭할
     // 때마다 기본 → 전체 → 최근 → 사용 안 함으로 바뀐다. 전송하면 다시
@@ -1143,6 +1150,11 @@ async function renderConversationDetail(conversationId, containerId) {
     document.getElementById("conv-message-form").requestSubmit();
   });
   let isSubmittingConvMessage = false;
+  const helperSelect = document.getElementById("conv-helper-select");
+  if (helperSelect) helperSelect.addEventListener("change", () => {
+    const h = _convHelpers.find(x => String(x.id) === helperSelect.value);
+    if (h && h.skill) _setSkillSelectDisplay(h.skill, h.skill);
+  });
   document.getElementById("conv-message-form").addEventListener("submit", async (ev) => {
     ev.preventDefault();
     if (isSubmittingConvMessage) return;
@@ -1173,6 +1185,8 @@ async function renderConversationDetail(conversationId, containerId) {
       if (content) {
         const payload = { content };
         if (skill) payload.skill = skill;
+        const helperSel = document.getElementById("conv-helper-select");
+        if (helperSel && helperSel.value) payload.helper_id = Number(helperSel.value);
         const contextOverride = document.getElementById("conv-context-select").value;
         if (contextOverride) payload.context_override = contextOverride;
         result = await api("POST", "/api/conversations/" + conversationId + "/messages", payload);
