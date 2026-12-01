@@ -11,7 +11,7 @@ async function renderSearch(content) {
       '<ul class="muted help-list">' +
       '<li>이 화면은 매칭 알고리즘 없이 필터로 후보를 훑어보는 용도입니다(실제 배정 점수·순위를 보려면 "사람·AI 배정" 탭을 쓰세요).</li>' +
       '<li>AI 에이전트는 온보딩 승인(active) 안 된 것(pending_onboarding/deprecated)은 여기 안 뜹니다 — "AI 에이전트 관리" 탭에서 상태 무관 전체 목록을 볼 수 있습니다. 오프보딩된 사람도 마찬가지로 빠집니다.</li>' +
-      '<li>"부서" 필터는 없습니다 — 이 시스템엔 부서 데이터가 없고, "역할"이 사실상 같은 구실을 합니다.</li>' +
+      '<li>부서 필터는 아직 없습니다 — 역할로 좁혀 보세요. 부서는 "사람 인력 관리"에서 사람마다 정하고, 부서별 AI 활용은 "AI 활용 현황"에서 봅니다.</li>' +
       '</ul>'
     ) +
     '<form class="inline" id="search-form" data-no-dirty>' +
