@@ -1032,6 +1032,9 @@ async function selectTab(id, opts) {
   // 시작하는 게 맞지만 "같은 탭을 제자리에서 새로고침"할 때는 아니다 —
   // `refresh()`만 `preserveScroll: true`로 불러 이 둘을 구분한다.
   const isTabSwitch = currentTab !== id;
+  // 저장 뒤 같은 화면을 다시 그리면 초점이 페이지 맨 처음으로 갔다(2026-12-01, 접근성 6차 — WCAG 2.4.3). 다시 그리기 전에
+  // 초점 받은 요소를 id나 data-* 속성으로 기억해 두고, 다시 그린 뒤 같은 것을 찾아 돌려준다(없으면 화면 제목).
+  const focusKey = isTabSwitch ? null : _focusKeyOf(document.activeElement);
   const scrollY = opts && opts.preserveScroll ? window.scrollY : 0;
   currentTab = id;
   const navId = (_subTabGroup(id) || { tabs: [[id]] }).tabs[0][0];  // 화면 안 탭이면 메뉴에서는 그 묶음의 첫 화면을 표시
@@ -1071,6 +1074,7 @@ async function selectTab(id, opts) {
   if (opts && opts.preserveScroll) {
     window.scrollTo(0, scrollY);
   }
+  if (focusKey && content.isConnected) _restoreFocusKey(content, focusKey);
   // 화면을 옮기면(2026-11-30, 접근성 3차) 브라우저 탭 제목을 그 화면 이름으로(WCAG 2.4.2), 키보드·화면 읽기 사용자의
   // 위치를 새 화면 제목으로 옮긴다 — 예전엔 메뉴 단추에 머물러 내용이 바뀐 줄 몰랐다. 같은 화면 새로고침(저장 뒤)은 그대로.
   if (isTabSwitch && content.isConnected && tab) {
@@ -1078,6 +1082,21 @@ async function selectTab(id, opts) {
     document.title = tab.label + " — HAIR-Platform";
     _focusScreenTitle(content);
   }
+}
+
+function _focusKeyOf(el) {
+  const content = document.getElementById("content");
+  if (!el || el === document.body || !content || !content.contains(el)) return null;
+  if (el.id) return "#" + CSS.escape(el.id);
+  const attr = Array.from(el.attributes).find(a => a.name.startsWith("data-") && a.value && a.value.length < 80);
+  return attr ? el.tagName.toLowerCase() + "[" + attr.name + '="' + CSS.escape(attr.value) + '"]' : "title";
+}
+function _restoreFocusKey(content, key) {
+  const a = document.activeElement;
+  if (a && a !== document.body && content.contains(a)) return;  // 화면 코드가 이미 초점을 정했다
+  const el = key !== "title" ? content.querySelector(key) : null;
+  if (el && el.offsetParent !== null) el.focus({ preventScroll: true });
+  else _focusScreenTitle(content);
 }
 
 function _focusScreenTitle(content) {

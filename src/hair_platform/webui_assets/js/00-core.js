@@ -1786,6 +1786,29 @@ function _a11yNameFields(root) {
     if (label) el.setAttribute("aria-label", label);
   });
 }
+// 창을 닫으면 연 자리로 초점을 돌려준다(2026-12-01, 접근성 6차 — WCAG 2.4.3). 예전엔 내 계정·메뉴 찾기·에이전트 설정 창을
+// 닫으면 초점이 페이지 맨 처음(body)으로 가, 키보드 사용자가 보던 줄을 잃었다. 창 바깥에서 마지막으로 초점을 받은 요소를 늘 기억해
+// 두고, 창이 사라졌는데 초점이 갈 곳을 잃었으면(body) 그리로 돌린다.
+const _DIALOG_SEL = ".confirm-modal-overlay, #menu-search";
+let _lastFocusOutsideDialog = null;
+document.addEventListener("focusin", e => {
+  const t = e.target;
+  if (t && t.closest && !t.closest(_DIALOG_SEL) && t !== document.body) _lastFocusOutsideDialog = t;
+}, true);
+function restoreFocusAfterDialog() {
+  setTimeout(() => {
+    const a = document.activeElement;
+    if (a && a !== document.body && a.isConnected && !a.closest(_DIALOG_SEL)) return;  // 이미 어딘가에 있다(화면 이동 등)
+    const back = _lastFocusOutsideDialog;
+    if (back && back.isConnected && back.offsetParent !== null) back.focus({ preventScroll: true });
+    else if (typeof _focusScreenTitle === "function") _focusScreenTitle(document.getElementById("content"));
+  }, 0);
+}
+new MutationObserver(muts => {
+  for (const m of muts) for (const n of m.removedNodes) {
+    if (n.nodeType === 1 && n.classList && n.classList.contains("confirm-modal-overlay")) restoreFocusAfterDialog();
+  }
+}).observe(document.body, { childList: true });
 new MutationObserver(muts => {
   for (const m of muts) for (const n of m.addedNodes) {
     if (n.nodeType !== 1) continue;

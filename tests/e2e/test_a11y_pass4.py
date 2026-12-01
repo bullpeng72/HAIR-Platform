@@ -117,3 +117,31 @@ def test_menu_search_is_an_accessible_combobox(login, live_server):
     second = inp.get_attribute("aria-activedescendant")
     assert first != second and page.get_attribute("#" + second, "aria-selected") == "true"
     assert page.get_attribute("#" + first, "aria-selected") == "false"
+
+
+def test_focus_survives_redraw_and_dialog_close(login, live_server):
+    """접근성 6차(2026-12-01, WCAG 2.4.3) — 저장 뒤 같은 화면을 다시 그려도, 창을 닫아도 초점이 페이지 맨 처음(body)으로 가지 않는다."""
+    page = login("admin")
+    _tab(page, "admin")
+    btn = page.locator("#content [data-set-manager]").first
+    key = btn.get_attribute("data-set-manager")
+    btn.focus()
+    page.evaluate("() => selectTab(currentTab, { preserveScroll: true })")  # 저장 뒤의 refresh()와 같다
+    assert page.evaluate("document.activeElement.dataset.setManager") == key
+    # 창 — 연 버튼으로 돌아간다
+    page.click("#whoami")
+    page.wait_for_selector("#my-account-overlay")
+    page.keyboard.press("Escape")
+    page.wait_for_function("document.activeElement && document.activeElement.id === 'whoami'")
+    page.click("#menu-search-btn")
+    page.wait_for_selector("#menu-search-input")
+    page.keyboard.press("Escape")
+    page.wait_for_function("document.activeElement && document.activeElement.id === 'menu-search-btn'")
+    _tab(page, "agentpool")
+    opener = page.locator("[data-open-agent-settings]").first
+    aid = opener.get_attribute("data-open-agent-settings")
+    opener.click()
+    page.wait_for_selector(".confirm-modal-overlay")
+    page.keyboard.press("Escape")
+    page.wait_for_function("aid => document.activeElement && document.activeElement.dataset.openAgentSettings === aid", arg=aid)
+    assert not page.errors  # type: ignore[attr-defined]

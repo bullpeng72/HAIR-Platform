@@ -245,7 +245,10 @@ function openMenuSearch() {
 
 function closeMenuSearch() {
   const overlay = document.getElementById("menu-search");
-  if (overlay) overlay.hidden = true;
+  if (overlay && !overlay.hidden) {
+    overlay.hidden = true;
+    restoreFocusAfterDialog();  // 닫으면 연 자리로(2026-12-01, 접근성 6차)
+  }
 }
 
 document.addEventListener("keydown", ev => {
