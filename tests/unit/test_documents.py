@@ -11,7 +11,7 @@ html) 등을 입력받을 수 있도록 개선해줘 — 대화에 바로 로컬
 (이 파일 위쪽 테스트들)는 이제 "지식 베이스"(admin/manager 전용 공통·
 영구 지식) 하나만 다룬다. 대화/업무 1회성 첨부는 저장을 안 하는 별도
 경로(`conversations.create_attachment_message()`,
-`deliverables.start_agent_execution(attachment_text=...)`)를 쓴다 —
+`deliverable_execution.start_agent_execution(attachment_text=...)`)를 쓴다 —
 아래쪽 테스트들이 검증한다."""
 
 from __future__ import annotations
@@ -21,7 +21,8 @@ from unittest.mock import patch
 
 import pytest
 
-from hair_platform import conversations, deliverables, documents, vectorstore
+from hair_platform import deliverable_execution
+from hair_platform import conversations, documents, vectorstore
 
 
 def _login(client, username, password):
@@ -582,7 +583,7 @@ def test_start_agent_execution_includes_attachment_text_in_prompt_but_not_in_db(
     admin_id = _admin_id(conn)
     task_id, _agent_id = _make_confirmed_agent_task(conn, admin_id)
 
-    job = deliverables.start_agent_execution(
+    job = deliverable_execution.start_agent_execution(
         conn,
         task_id,
         admin_id,

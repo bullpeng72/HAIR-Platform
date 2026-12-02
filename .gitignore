@@ -27,3 +27,7 @@ build/
 backups/
 hair-backup-*.tar.gz
 *.before-restore-*
+
+# 웹 화면 JS 검사 도구(npm, 2026-12-02 — package.json)
+node_modules/
+.jslint/

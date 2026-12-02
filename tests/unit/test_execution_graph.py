@@ -612,7 +612,7 @@ def test_team_mention_with_graph_engine_completes_and_notifies(client_and_conn):
 
 def test_team_mention_with_graph_engine_escalation_resumes_via_approval(client_and_conn):
     """에스컬레이션된 그래프 엔진 run을 실제 결재함 API로 승인하면
-    `conversations.resume_pipeline_graph_from_approval_and_notify()`를
+    `conversation_jobs.resume_pipeline_graph_from_approval_and_notify()`를
     거쳐 재개되고, 완료 후 진행 메시지가 대화에 다시 올라가는지."""
     client, conn = client_and_conn
     admin_id = _admin_id(conn)

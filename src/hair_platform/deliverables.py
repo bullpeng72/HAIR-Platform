@@ -1774,15 +1774,7 @@ def deliverable_history(conn: sqlite3.Connection, deliverable_id: int) -> dict:
             "versions": versions, "edits": edits}
 
 
-# ---------- 실행 작업은 `deliverable_execution.py`로(2026-11-27 분리) ----------
-# 예전 이름으로도 그대로 쓸 수 있게 넘겨 준다(작업 큐 경로 "hair_platform.deliverables:run_team_crew_job"·호출부·테스트 패치).
-_MOVED_TO_EXECUTION = frozenset(['_persist_partial_crew_outputs', '_prompt_snapshot_json', '_run_agent_execution_job', 'execution_eligibility', 'list_execution_jobs', 'reap_orphaned_execution_jobs', 'run_adhoc_crew_job', 'run_agent_execution_job', 'run_team_crew_job', 'start_adhoc_crew_execution', 'start_agent_execution', 'start_crew_run_retry', 'start_team_crew_execution'])
-
-
-def __getattr__(name: str):
-    if name in _MOVED_TO_EXECUTION:
-        from hair_platform import deliverable_execution
-
-        return getattr(deliverable_execution, name)
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+#  실행 작업은 `deliverable_execution.py`로(2026-11-27 분리)
+# 예전 이름을 넘겨 주던 `__getattr__`은 지웠다(2026-12-02, 계층 정리 #4 — 두 모듈이 서로를 부르던 마지막 이유).
+# 호출부·테스트·작업 큐 경로(`job_queue`)는 모두 `deliverable_execution`을 직접 쓴다.
 

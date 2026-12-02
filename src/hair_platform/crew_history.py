@@ -2,8 +2,8 @@
 끌어내고... Crew 빌더" 로드맵 3단계, "실행 이력 + 진행 가시성").
 
 지금까지 파이프라인 실행(`pipeline_runtime.py`의 `pipeline_runs`)만
-DB에 영구 기록이 남았다. 팀 Crew 실행(`deliverables.run_team_crew_job()`)
-·즉석 Crew 실행(`deliverables.run_adhoc_crew_job()`)은 실행이 끝나는
+DB에 영구 기록이 남았다. 팀 Crew 실행(`deliverable_execution.run_team_crew_job()`)
+·즉석 Crew 실행(`deliverable_execution.run_adhoc_crew_job()`)은 실행이 끝나는
 순간 협업 다이어그램·토큰 사용량·Gate 점수가 전부 흩어져 사라졌다 —
 `deliverables` 테이블엔 최종 텍스트만 남고, "이 Crew가 언제 누구랑 무슨
 설정으로 돌았는지"는 그 순간 이후 영원히 조회할 수 없었다(admin 전용

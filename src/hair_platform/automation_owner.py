@@ -88,8 +88,8 @@ def transfer(conn: sqlite3.Connection, actor_id: int, from_user: int, to_user: i
 def _reschedule(conn: sqlite3.Connection, schedule_id: int) -> None:
     import datetime as dt
 
-    from hair_platform import automation
+    from hair_platform import schedule_calc
 
     r = conn.execute("SELECT interval, time_hhmm, weekday FROM pipeline_schedules WHERE id = ?", (schedule_id,)).fetchone()
-    nxt = automation.next_run_after(dt.datetime.now(), r["interval"], r["time_hhmm"], r["weekday"])
+    nxt = schedule_calc.next_run_after(dt.datetime.now(), r["interval"], r["time_hhmm"], r["weekday"])
     conn.execute("UPDATE pipeline_schedules SET next_run_at = ? WHERE id = ?", (nxt.isoformat(timespec="minutes"), schedule_id))

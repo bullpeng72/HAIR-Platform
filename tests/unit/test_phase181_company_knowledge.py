@@ -30,11 +30,11 @@ def test_auto_skill_only_for_company_questions_with_indexed_knowledge(client_and
 
 
 def _run(conn, conv_id, admin):
-    job_id = conversations.start_default_ai_job(conn, conv_id, admin)
+    job_id = conversation_jobs.start_default_ai_job(conn, conv_id, admin)
     with patch("hair_platform.agent_runtime.retrieve_context", return_value="[근거1] 국내 출장비 일비는 하루 3만 원") as rc, \
             patch("hair_platform.llm.call_llm", return_value="하루 3만 원입니다 [근거1]") as plain, \
             patch("hair_platform.llm.call_llm_with_tools", return_value="하루 3만 원입니다 [근거1]") as tools:
-        conversations.run_default_ai_job(conn, job_id, conv_id, admin)
+        conversation_jobs.run_default_ai_job(conn, job_id, conv_id, admin)
     call = plain if plain.call_count else tools
     reply = conn.execute("SELECT used_skill FROM conversation_messages WHERE conversation_id = ? AND author_type = 'agent' "
                          "ORDER BY id DESC LIMIT 1", (conv_id,)).fetchone()

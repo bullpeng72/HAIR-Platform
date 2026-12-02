@@ -68,7 +68,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=7.0.0", "black>=23.0.0", "ruff>=0.5.0"]
+dev = ["pytest>=7.0.0", "pytest-cov>=5.0", "black>=23.0.0", "ruff>=0.5.0"]  # pytest-cov: CI 커버리지(2026-12-02, #7)
 # 화면 자동 테스트(2026-11-26, 개선 계획 2-1 — tests/e2e). 개발용 선택 설치라 pip 설치·배포에는 영향이 없다.
 # 설치 뒤 브라우저도 받는다: python -m playwright install chromium (없으면 tests/e2e는 건너뛴다)
 # 서버에 설치하면 HTML 결과물 화면실행 점검(browser_check.py, 2026-11-27)도 켜진다.

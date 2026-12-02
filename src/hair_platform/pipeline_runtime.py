@@ -52,7 +52,7 @@ record_evaluation()`을 그대로 재사용한다. 이 모듈 자체(단계 실�
 ("'자율 개발 크루'의 경우 파이프라인을 참조해 실제 개발 품질을
 보장하며 수행될 수 있도록 재구성")으로 이제 그 팀도
 `teams.pipeline_template_id`를 통해 이 엔진에 연결돼 있다 —
-`conversations.run_team_mention_job()`/`_run_team_mention_via_
+`conversation_jobs.run_team_mention_job()`/`_run_team_mention_via_
 pipeline()` 참고. 연결 안 된 다른 팀은 여전히 기존 단발 Crew 실행
 그대로다.)"""
 
@@ -603,7 +603,7 @@ def reap_orphaned_pipeline_runs(conn: sqlite3.Connection, keep: frozenset[int] |
     에스컬레이션도 전혀 없었다 — 직접 DB를 찾아 수동으로 'failed'로
     고쳐야 했다).
 
-    `deliverables.reap_orphaned_execution_jobs()`와 같은 전제(이 앱은
+    `deliverable_execution.reap_orphaned_execution_jobs()`와 같은 전제(이 앱은
     단일 프로세스 — 기동 시점에 `running`으로 남은 행은 전부 이전
     프로세스의 잔재로 확정할 수 있다)로, 서버 재기동 시 이런 멈춘 실행을
     전부 정리한다. 프로세스가 살아있는 동안의 실시간 복구(타임아웃

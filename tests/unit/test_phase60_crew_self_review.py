@@ -330,9 +330,9 @@ def test_start_adhoc_crew_execution_creates_job_for_manager_not_workers(
     worker1 = _make_active_agent(conn, "백엔드 개발자")
     worker2 = _make_active_agent(conn, "프론트엔드 개발자")
 
-    from hair_platform import deliverables
+    from hair_platform import deliverable_execution
 
-    job = deliverables.start_adhoc_crew_execution(
+    job = deliverable_execution.start_adhoc_crew_execution(
         conn,
         task_id,
         admin_id,
@@ -360,9 +360,9 @@ def test_run_adhoc_crew_job_hierarchical_with_manager_creates_exactly_one_delive
     manager = _make_active_agent(conn, "개발 계획 수립가")
     worker1 = _make_active_agent(conn, "백엔드 개발자")
 
-    from hair_platform import deliverables
+    from hair_platform import deliverable_execution
 
-    job = deliverables.start_adhoc_crew_execution(
+    job = deliverable_execution.start_adhoc_crew_execution(
         conn,
         task_id,
         admin_id,
@@ -375,7 +375,7 @@ def test_run_adhoc_crew_job_hierarchical_with_manager_creates_exactly_one_delive
         return _crew_output("매니저가 통합한 최종 산출물", ["매니저가 통합한 최종 산출물"])
 
     with patch("crewai.Crew.kickoff", new=_kickoff_capture):
-        deliverables.run_adhoc_crew_job(
+        deliverable_execution.run_adhoc_crew_job(
             conn,
             job["job_by_agent_id"],
             task_id,
@@ -411,9 +411,9 @@ def test_run_adhoc_crew_job_creates_only_one_deliverable_per_agent_when_self_rev
     agent1 = _make_active_agent(conn, "백엔드 개발자")
     agent2 = _make_active_agent(conn, "프론트엔드 개발자")
 
-    from hair_platform import crew_history, deliverables
+    from hair_platform import crew_history, deliverable_execution
 
-    job = deliverables.start_adhoc_crew_execution(
+    job = deliverable_execution.start_adhoc_crew_execution(
         conn, task_id, admin_id, [agent1, agent2], allow_supervisor_override=True
     )
 
@@ -423,7 +423,7 @@ def test_run_adhoc_crew_job_creates_only_one_deliverable_per_agent_when_self_rev
         )
 
     with patch("crewai.Crew.kickoff", new=_kickoff_capture):
-        deliverables.run_adhoc_crew_job(
+        deliverable_execution.run_adhoc_crew_job(
             conn,
             job["job_by_agent_id"],
             task_id,

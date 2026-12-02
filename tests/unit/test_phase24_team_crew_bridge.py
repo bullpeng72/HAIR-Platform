@@ -664,7 +664,7 @@ def test_gc250_run_crew_for_team_auto_detects_manager_when_hierarchical_and_unse
     으로 확인한 gap: 이 함수는 `manager_agent_id`를 호출자가 명시적으로
     넘겨야만 썼는데, Task 협업 워크스페이스의 "팀 Agent 실행(Crew)"
     화면에는 매니저를 고르는 UI가 없어 항상 `None`으로 호출돼
-    `conversations.run_team_mention_job()` 쪽에서 이미 고친 "매니저가
+    `conversation_jobs.run_team_mention_job()` 쪽에서 이미 고친 "매니저가
     실제로 역할별 하위 과업을 쪼개 위임"하는 경로를 전혀 못 탔다.
     `teams.manager_agent_id_for_team()`으로 자동 탐지하도록 고친 뒤의
     동작을 확인한다."""
@@ -950,7 +950,7 @@ def test_execute_team_crew_endpoint_falls_back_to_team_default_process_and_manag
         conn.commit()
 
     with patch(
-        "hair_platform.deliverables.run_team_crew_job",
+        "hair_platform.deliverable_execution.run_team_crew_job",
         side_effect=_capture_run_team_crew_job,
     ):
         resp = client.post(
@@ -963,7 +963,7 @@ def test_execute_team_crew_endpoint_falls_back_to_team_default_process_and_manag
 
     # 명시적으로 보내면 팀 기본값보다 우선한다.
     with patch(
-        "hair_platform.deliverables.run_team_crew_job",
+        "hair_platform.deliverable_execution.run_team_crew_job",
         side_effect=_capture_run_team_crew_job,
     ):
         resp = client.post(
@@ -1428,7 +1428,7 @@ def test_start_crew_run_retry_builds_adhoc_execution_for_remaining_agents_only(
         (task_id,),
     ).fetchone()
 
-    from hair_platform import deliverables as deliverables_mod
+    from hair_platform import deliverable_execution as deliverables_mod
 
     retry = deliverables_mod.start_crew_run_retry(
         conn, run["id"], admin_id, allow_supervisor_override=True
@@ -1444,7 +1444,7 @@ def test_start_crew_run_retry_rejects_non_failed_or_fully_completed(client_and_c
     admin_id = conn.execute("SELECT id FROM users WHERE username='admin1'").fetchone()[
         "id"
     ]
-    from hair_platform import deliverables as deliverables_mod
+    from hair_platform import deliverable_execution as deliverables_mod
 
     with pytest.raises(ValueError, match="run_not_found"):
         deliverables_mod.start_crew_run_retry(conn, 999999, admin_id, True)

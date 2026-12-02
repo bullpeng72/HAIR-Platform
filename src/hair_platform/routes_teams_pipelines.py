@@ -17,6 +17,7 @@ from fastapi import (
 )
 from fastapi.responses import PlainTextResponse
 
+from hair_platform import deliverable_execution
 from hair_platform import job_queue  # 백그라운드 작업 큐(2026-11-26, P1-6 2단계)
 from hair_platform import (
     crew_history,
@@ -603,7 +604,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                 detail="이 업무의 협업 워크스페이스에 접근할 권한이 없습니다",
             )
         try:
-            retry = deliverables.start_crew_run_retry(
+            retry = deliverable_execution.start_crew_run_retry(
                 conn,
                 run_id,
                 user["id"],

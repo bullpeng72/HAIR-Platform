@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 import pytest
 
+from hair_platform import conversation_jobs
 from hair_platform import conversations, language_qa
 
 _KO = "사람과 AI가 같은 결재 흐름으로 일한다. 파일럿은 실무 한 영역에서 먼저 가동한다. " * 3
@@ -82,12 +83,12 @@ def test_default_ai_reply_is_repaired_before_saving(client_and_conn):
     admin_id = _admin_id(conn)
     conv_id = conversations.create_conversation(conn, admin_id, "언어 QA")["id"]
     conversations.create_message(conn, conv_id, admin_id, "파일럿 계획을 알려줘")
-    job_id = conversations.start_default_ai_job(conn, conv_id, admin_id)
+    job_id = conversation_jobs.start_default_ai_job(conn, conv_id, admin_id)
     answers = iter([_KO + "\n3个月内 파일럿을 완료한다.", json.dumps(["3개월 내 파일럿을 완료한다."])])
     with patch(
         "hair_platform.llm.resolve_provider_and_model", return_value=("ollama", "m")
     ), patch("hair_platform.llm.call_llm", side_effect=lambda *a, **k: next(answers)):
-        conversations.run_default_ai_job(conn, job_id, conv_id, admin_id)
+        conversation_jobs.run_default_ai_job(conn, job_id, conv_id, admin_id)
 
     reply = conn.execute(
         "SELECT content FROM conversation_messages WHERE conversation_id = ? "

@@ -108,7 +108,7 @@ def retrieve_context(
 ) -> str | None:
     """`augment_with_retrieval()`의 실제 조회 부분만 떼어낸 것 — 사용자
     요청(2026-10-22, "대화창 기본 AI 경로에 실제 검색 연결")으로
-    `conversations.run_default_ai_job()`(멀티턴 transcript를 그대로
+    `conversation_jobs.run_default_ai_job()`(멀티턴 transcript를 그대로
     프롬프트로 써야 해서 `augment_with_retrieval()`의 "요청: {prompt}"
     포맷을 그대로 못 쓰는 호출부)도 같은 조회 로직을 쓸 수 있도록
     공용화했다. 매칭되는 native 도구가 하나도 없거나, 전부 결과가

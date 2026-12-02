@@ -18,6 +18,7 @@ from fastapi import (
     UploadFile,
 )
 
+from hair_platform import conversation_jobs
 from hair_platform import job_queue  # 백그라운드 작업 큐(2026-11-26, P1-6 2단계)
 from hair_platform import (
     conversations,
@@ -315,7 +316,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             raise HTTPException(
                 status_code=403, detail="이 대화의 참가자만 볼 수 있습니다"
             )
-        return conversations.list_jobs(conn, conversation_id)
+        return conversation_jobs.list_jobs(conn, conversation_id)
 
     @app.get("/api/conversations/{conversation_id}/messages")
     def list_conversation_messages_endpoint(
@@ -462,7 +463,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
 
         triggered_jobs = []
         for agent in result["mentioned_agents"]:
-            job_id = conversations.start_agent_mention_job(
+            job_id = conversation_jobs.start_agent_mention_job(
                 conn, conversation_id, agent["id"], user["id"]
             )
             job_queue.enqueue(
@@ -481,7 +482,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                 }
             )
         for team in result["mentioned_teams"]:
-            job_id = conversations.start_team_mention_job(
+            job_id = conversation_jobs.start_team_mention_job(
                 conn, conversation_id, team["id"], user["id"]
             )
             job_queue.enqueue(
@@ -500,7 +501,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                 }
             )
         if not result["has_mentions"] and (result["skill"] or result["ai_auto_reply"]):
-            job_id = conversations.start_default_ai_job(
+            job_id = conversation_jobs.start_default_ai_job(
                 conn, conversation_id, user["id"], result["skill"]
             )
             job_queue.enqueue(

@@ -602,7 +602,7 @@ def ingest_document(
     임베딩 API를 호출한다). "지식 베이스"(admin/manager 전용 공통·영구
     지식) 전용 경로다 — 대화/업무 1회성 첨부는 저장을 거치지 않는
     별도 경로(`conversations.create_attachment_message()`,
-    `deliverables.start_agent_execution(attachment_text=...)`)를 쓴다
+    `deliverable_execution.start_agent_execution(attachment_text=...)`)를 쓴다
     (2026-10-26, "A안 + B안" 결정)."""
     text = extract_text(filename, raw_bytes)
     return _ingest(conn, actor_id, filename, text, provider, model)

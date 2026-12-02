@@ -51,8 +51,12 @@ def _database(conn: sqlite3.Connection) -> list[dict]:
     path = _db_file(conn)
     size = os.path.getsize(path) if path and os.path.exists(path) else 0
     wal = os.path.getsize(path + "-wal") if path and os.path.exists(path + "-wal") else 0
+    from hair_platform import schema_versions
+
+    version = schema_versions.current_version(conn)
     items.append(_item("db", "데이터베이스", "ok" if ok else "error",
                        ("정상" if ok else "무결성 점검 실패 — 백업에서 복원이 필요할 수 있습니다") +
+                       f" · 스키마 버전 {version}" +
                        (f" · 크기 {_fmt_bytes(size)}" + (f"(쓰기 대기 {_fmt_bytes(wal)})" if wal else "") if path else " · 메모리 DB"),
                        path=path))
     if path:

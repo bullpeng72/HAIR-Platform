@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
+from hair_platform import conversation_jobs
 from hair_platform import conversations, integrations, links, personal_notify, work_status
 from hair_platform import pipeline_runtime as pr
 
@@ -87,10 +88,10 @@ def test_default_ai_gets_work_context_only_for_work_questions(client_and_conn):
     def run(question):
         conv_id = conversations.create_conversation(conn, member, "현황")["id"]
         conversations.create_message(conn, conv_id, member, question)
-        job_id = conversations.start_default_ai_job(conn, conv_id, member)
+        job_id = conversation_jobs.start_default_ai_job(conn, conv_id, member)
         with patch("hair_platform.llm.call_llm", return_value="답") as plain, \
                 patch("hair_platform.llm.call_llm_with_tools", return_value="답") as tools:
-            conversations.run_default_ai_job(conn, job_id, conv_id, member)
+            conversation_jobs.run_default_ai_job(conn, job_id, conv_id, member)
         call = plain if plain.call_count else tools
         return call.call_args[0][2]
 

@@ -474,7 +474,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                 # `approvals.approved_by`에 이미 따로 남는다.
                 # 대화 `@팀이름` 멘션이 띄운 run이면 다음 단계 진행
                 # 후 그 대화에도 진행 상황을 올려야 하므로
-                # `conversations.run_pipeline_stage_job_and_notify()`가
+                # `conversation_jobs.run_pipeline_stage_job_and_notify()`가
                 # 감싼다(Task 기원 run은 평소와 동일하게 동작).
                 job_queue.enqueue(
                     conn, "conversation.pipeline_stage_and_notify",

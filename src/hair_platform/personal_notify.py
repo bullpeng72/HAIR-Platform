@@ -65,44 +65,10 @@ def _types(categories: list[str]) -> set[str]:
 
 
 def item_key(i: dict) -> str:
-    """인박스 항목의 알림 키 — 브라우저 알림(`02-conversations.js`)과 같은 기준."""
-    t = i.get("type", "")
-    if t == "human_step":
-        return f"{t}:{i.get('human_step_id')}:{'late' if i.get('overdue') else ''}"
-    if t == "human_step_escalated":
-        return f"{t}:{i.get('human_step_id')}:{i.get('escalated_at') or ''}"
-    if t == "approval_pending":
-        return f"{t}:{i.get('approval_id')}"
-    if t in ("pipeline_completed", "pipeline_failed", "pipeline_waiting"):
-        return f"{t}:{i.get('run_id')}:{i.get('stage_seq') or ''}"
-    if t in ("assigned_to_me", "due_soon"):
-        return f"{t}:{i.get('task_id')}:{i.get('due_date') or ''}:{'late' if i.get('overdue') else ''}"
-    if t == "experiment_ready":
-        return f"{t}:{i.get('experiment_id')}:{i.get('verdict_state')}"
-    if t == "run_deadline_risk":
-        return f"{t}:{i.get('run_id')}:{'over' if i.get('overdue') else 'risk'}"
-    if t == "low_gate_score":  # 인박스 "확인"으로 숨기는 키이기도 하다(2026-11-30) — 결과물마다
-        return f"{t}:{i.get('task_id')}:{i.get('deliverable_id')}"
-    if t == "completed":
-        return f"{t}:{i.get('task_id')}:{i.get('completed_at')}"
-    if t == "agent_change_worse":
-        return f"{t}:{i.get('change_id')}"
-    if t == "helper_share_request":
-        return f"{t}:{i.get('helper_id')}"
-    if t == "knowledge_candidates":
-        return f"{t}:" + ",".join(str(c.get("id")) for c in i.get("candidates") or [])
-    if t == "knowledge_review_due":  # 묶음이 바뀌면(새로 기한이 지난 문서) 다시
-        return f"{t}:" + ",".join(str(d.get("document_id")) for d in i.get("documents") or [])
-    if t == "feedback_pending":  # 기다리는 실행 묶음이 바뀌면 다시
-        return f"{t}:" + ",".join(str(r.get("run_id")) for r in i.get("runs") or [])
-    if t == "process_weekly":
-        return f"{t}:{i.get('week')}"
-    if t == "guide_changed":
-        return f"{t}:{i.get('template_id')}:{i.get('changed_at')}"
-    if t == "process_attention":
-        return f"{t}:{i.get('template_id')}:{len(i.get('signals') or [])}:{i.get('lesson_candidates')}:{i.get('review_due')}"
-    return f"{t}:{i.get('task_id') or i.get('id') or ''}"
+    """인박스 항목의 알림 키 — `inbox.item_key`로 옮겼다(2026-12-02, 계층 정리 #4 2단계 — 서로 부르던 두 모듈의 순환 제거). 예전 이름은 그대로 쓴다."""
+    from hair_platform import inbox
 
+    return inbox.item_key(i)
 
 def _with_link(i: dict) -> str:
     """메일 한 줄 + 바로 열기 링크(2026-12-01 — HAIR_PUBLIC_URL을 정했을 때만)."""

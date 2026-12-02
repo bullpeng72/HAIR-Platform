@@ -15,7 +15,7 @@ Gate A-G는 순수 휴리스틱이라 "구현" 산출물이 실제로 파싱 가
    임계값)의 통과/차단 판정을 조용히 바꾸지 않아야 한다 — 그래서
    `requirements_traceability`는 항상 `not_measured`를 강제하고,
    `code_syntax`는 "구현" 단계(`min_gate_pass_ratio=0.0`)에만 둔다.
-4. `deliverables.run_adhoc_crew_job()` — Agent별 산출물 내용이 다르므로
+4. `deliverable_execution.run_adhoc_crew_job()` — Agent별 산출물 내용이 다르므로
    `code_syntax`는 crew 전체가 공유하는 dict가 아니라 deliverable별
    복사본에 들어가야 한다.
 
@@ -464,7 +464,7 @@ def test_requirements_traceability_applies_to_any_flagged_stage_regardless_of_na
     assert gate_scores["requirements_traceability"]["not_measured"] is True
 
 
-# ---------- deliverables.run_adhoc_crew_job() — 에이전트별 code_syntax ----------
+# ---------- deliverable_execution.run_adhoc_crew_job() — 에이전트별 code_syntax ----------
 
 
 def _crew_output(raw: str, task_raws: list[str]):
@@ -506,9 +506,9 @@ def test_run_adhoc_crew_job_adds_per_agent_code_syntax(client_and_conn):
     agent1 = _make_active_agent(conn, "백엔드 개발자")
     agent2 = _make_active_agent(conn, "프론트엔드 개발자")
 
-    from hair_platform import deliverables
+    from hair_platform import deliverable_execution
 
-    job = deliverables.start_adhoc_crew_execution(
+    job = deliverable_execution.start_adhoc_crew_execution(
         conn, task_id, admin_id, [agent1, agent2], allow_supervisor_override=True
     )
 
@@ -519,7 +519,7 @@ def test_run_adhoc_crew_job_adds_per_agent_code_syntax(client_and_conn):
         return _crew_output("최종", [good_code, broken_code])
 
     with patch("crewai.Crew.kickoff", new=_kickoff_capture):
-        deliverables.run_adhoc_crew_job(
+        deliverable_execution.run_adhoc_crew_job(
             conn,
             job["job_by_agent_id"],
             task_id,

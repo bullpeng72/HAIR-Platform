@@ -1052,7 +1052,7 @@ def test_gc151_orphaned_running_jobs_are_reaped_on_startup(client_and_conn):
     job이 영원히 남아 해당 task의 실행 버튼이 복구 불가능하게 막힌다.
     `create_app()`이 기동 시점에 `reap_orphaned_execution_jobs()`로
     이걸 정리해야 한다."""
-    from hair_platform import deliverables
+    from hair_platform import deliverable_execution
     from hair_platform.app import create_app
 
     client, conn = client_and_conn
@@ -1067,7 +1067,7 @@ def test_gc151_orphaned_running_jobs_are_reaped_on_startup(client_and_conn):
     conn.commit()
 
     # 직접 호출로도 확인.
-    reaped = deliverables.reap_orphaned_execution_jobs(conn)
+    reaped = deliverable_execution.reap_orphaned_execution_jobs(conn)
     assert reaped == 1
     row = conn.execute(
         "SELECT status, error FROM agent_execution_jobs WHERE task_id = ?", (task_id,)
@@ -1171,7 +1171,7 @@ def test_gc155_failed_job_shows_friendly_message_for_known_errors(client_and_con
     실행 전에 오프보딩되면 `agent_runtime.execute_agent()`가 내부 코드
     문자열("agent_not_active")을 그대로 던진다. 그게 그대로 Web UI에
     노출되지 않고 사람이 읽을 수 있는 문구로 바뀌어야 한다."""
-    from hair_platform import deliverables
+    from hair_platform import deliverable_execution
 
     client, conn = client_and_conn
     _brief_id, task_id, agent_id = _setup_agent_requester_task(client)
@@ -1180,7 +1180,7 @@ def test_gc155_failed_job_shows_friendly_message_for_known_errors(client_and_con
     manager1_id = conn.execute(
         "SELECT id FROM users WHERE username = 'manager1'"
     ).fetchone()["id"]
-    job = deliverables.start_agent_execution(
+    job = deliverable_execution.start_agent_execution(
         conn, task_id, manager1_id, allow_supervisor_override=True
     )
 
@@ -1190,7 +1190,7 @@ def test_gc155_failed_job_shows_friendly_message_for_known_errors(client_and_con
     )
     conn.commit()
 
-    deliverables.run_agent_execution_job(
+    deliverable_execution.run_agent_execution_job(
         conn,
         job["job_id"],
         task_id,
@@ -1369,7 +1369,7 @@ def test_gc189_execute_agent_records_and_exposes_retrieved_context(client_and_co
     # 사용자 요청(2026-11-03, "RAG 검색 품질 향상... 우선순위를 정해
     # 진행해줘")으로 `vectorstore.search()`가 관련성 임계값(기본
     # min_score=0.2, 원시 코사인 기준)을 도입했다 — 실제 실행 경로의
-    # 검색 쿼리(`deliverables.start_agent_execution()`이 만드는
+    # 검색 쿼리(`deliverable_execution.start_agent_execution()`이 만드는
     # "'{role_name}' 업무를 수행하세요(필요 스킬: ...)." 프롬프트)에도
     # 가짜 임베딩을 등록해둬야 한다. 등록 안 된 입력은 `_fake_openai_
     # embeddings()`가 0벡터로 반환해(아래 helper 주석 참고) 코사인이

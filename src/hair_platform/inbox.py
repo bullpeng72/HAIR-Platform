@@ -36,6 +36,7 @@ from __future__ import annotations
 import sqlite3
 from datetime import UTC, datetime, timedelta
 
+from hair_platform import deliverable_execution
 from hair_platform import agent_evaluation, deliverables
 from hair_platform import approvals as approvals_mod
 
@@ -156,7 +157,7 @@ def _collect(conn: sqlite3.Connection, user_id: int, role: str) -> list[dict]:
                     "failed_at": last_run["finished_at"],
                 }
             )
-        jobs = deliverables.list_execution_jobs(conn, task_id)
+        jobs = deliverable_execution.list_execution_jobs(conn, task_id)
         if jobs and jobs[0]["status"] == "failed":
             execution_failed.append(
                 {
@@ -286,7 +287,6 @@ def dismiss(conn: sqlite3.Connection, user_id: int, key: str) -> None:
 
 
 def get_inbox(conn: sqlite3.Connection, user_id: int, role: str) -> list[dict]:
-    from hair_platform import personal_notify
 
     items = _collect(conn, user_id, role)
     try:
@@ -295,7 +295,7 @@ def get_inbox(conn: sqlite3.Connection, user_id: int, role: str) -> list[dict]:
         hidden = set()
     out = []
     for i in items:
-        key = personal_notify.item_key(i)
+        key = item_key(i)
         t = i.get("type", "")
         if t in DISMISSABLE and key in hidden:
             continue
@@ -304,3 +304,44 @@ def get_inbox(conn: sqlite3.Connection, user_id: int, role: str) -> list[dict]:
         out.append({**i, "key": key, "section": section, "priority": rank - (0.5 if late else 0), "dismissable": t in DISMISSABLE})
     out.sort(key=lambda x: (SECTIONS.index(x["section"]), x["priority"]))  # 같은 순위 안에서는 원래 순서(안정 정렬)
     return out
+
+
+# 알림 키 — `personal_notify`에서 옮겨 왔다(2026-12-02, 계층 정리 #4 2단계 — 서로 부르던 두 모듈의 순환 제거).
+def item_key(i: dict) -> str:
+    """인박스 항목의 알림 키 — 브라우저 알림(`02-conversations.js`)과 같은 기준."""
+    t = i.get("type", "")
+    if t == "human_step":
+        return f"{t}:{i.get('human_step_id')}:{'late' if i.get('overdue') else ''}"
+    if t == "human_step_escalated":
+        return f"{t}:{i.get('human_step_id')}:{i.get('escalated_at') or ''}"
+    if t == "approval_pending":
+        return f"{t}:{i.get('approval_id')}"
+    if t in ("pipeline_completed", "pipeline_failed", "pipeline_waiting"):
+        return f"{t}:{i.get('run_id')}:{i.get('stage_seq') or ''}"
+    if t in ("assigned_to_me", "due_soon"):
+        return f"{t}:{i.get('task_id')}:{i.get('due_date') or ''}:{'late' if i.get('overdue') else ''}"
+    if t == "experiment_ready":
+        return f"{t}:{i.get('experiment_id')}:{i.get('verdict_state')}"
+    if t == "run_deadline_risk":
+        return f"{t}:{i.get('run_id')}:{'over' if i.get('overdue') else 'risk'}"
+    if t == "low_gate_score":  # 인박스 "확인"으로 숨기는 키이기도 하다(2026-11-30) — 결과물마다
+        return f"{t}:{i.get('task_id')}:{i.get('deliverable_id')}"
+    if t == "completed":
+        return f"{t}:{i.get('task_id')}:{i.get('completed_at')}"
+    if t == "agent_change_worse":
+        return f"{t}:{i.get('change_id')}"
+    if t == "helper_share_request":
+        return f"{t}:{i.get('helper_id')}"
+    if t == "knowledge_candidates":
+        return f"{t}:" + ",".join(str(c.get("id")) for c in i.get("candidates") or [])
+    if t == "knowledge_review_due":  # 묶음이 바뀌면(새로 기한이 지난 문서) 다시
+        return f"{t}:" + ",".join(str(d.get("document_id")) for d in i.get("documents") or [])
+    if t == "feedback_pending":  # 기다리는 실행 묶음이 바뀌면 다시
+        return f"{t}:" + ",".join(str(r.get("run_id")) for r in i.get("runs") or [])
+    if t == "process_weekly":
+        return f"{t}:{i.get('week')}"
+    if t == "guide_changed":
+        return f"{t}:{i.get('template_id')}:{i.get('changed_at')}"
+    if t == "process_attention":
+        return f"{t}:{i.get('template_id')}:{len(i.get('signals') or [])}:{i.get('lesson_candidates')}:{i.get('review_due')}"
+    return f"{t}:{i.get('task_id') or i.get('id') or ''}"

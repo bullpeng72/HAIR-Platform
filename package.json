@@ -1,0 +1,9 @@
+{
+  "name": "hair-platform-webui-lint",
+  "private": true,
+  "description": "웹 화면 JS 정적 검사 전용(2026-12-02, #10) — 배포·실행에는 쓰지 않는다. scripts/lint_js.py가 부른다.",
+  "devDependencies": {
+    "eslint": "9.39.5",
+    "globals": "16.5.0"
+  }
+}

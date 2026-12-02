@@ -290,7 +290,7 @@ def test_gc_dev_crew_approval_resume_posts_followup_message_to_conversation(
     """1단계 승인 → 나머지 단계(2~7단계, 전부 승인 불필요)가 자동으로
     이어서 진행되고, 그 결과가 같은 대화에 단계별로 매번 진행
     메시지로 올라오는지 확인한다(`app.py`의 `decide_approval()` →
-    `conversations.run_pipeline_stage_job_and_notify()` 경로).
+    `conversation_jobs.run_pipeline_stage_job_and_notify()` 경로).
 
     사용자 보고(2026-10-28, "결재 승인 되었으나, 대화창의 경우 이후
     진행 확인되지 않음") 수정 확인 — 예전엔 전체가 다 끝난 뒤 메시지

@@ -6,8 +6,11 @@
 1. API 계층(`app`·`cli`·`webui`·`routes_*`)은 다른 모듈이 부르지 않는다(위 계층 → 아래 계층 한 방향).
 2. 모듈 맨 위 import끼리의 순환은 하나도 없다(기동 시 순환 — 지금 0).
 3. 서로 부르는 두 모듈 짝은 아래 목록에 있는 것만 — 새 짝이 생기면 실패한다. 하나를 풀면 목록에서 지운다(줄어들기만 한다).
-   2026-12-02에 3쌍을 풀었다(`schema_util`·`browser_check.HTML_DOC_RE`로 옮김): 19 → 16.
-4. 기반 모듈(`schema_util`·`diagnostics`·`browser_check`)은 다른 hair_platform 모듈을 부르지 않는다.
+   2026-12-02에 3쌍을 풀었다(`schema_util`·`browser_check.HTML_DOC_RE`로 옮김): 19 → 16. 같은 날 2단계로 4쌍 더
+   (`inbox.item_key`·`schedule_calc`·`tool_meta`·비교 실행 변경 횟수): 16 → 12, 공유 실행 문맥을 `run_context`로 옮겨
+   3쌍 더(`llm_usage`·`tool_audit`·`data_policy`): 12 → 9, 예전 이름을 넘겨 주던 `conversations`·`deliverables`의
+   `__getattr__`을 지우고 호출부를 새 모듈로 옮겨 2쌍 더: 9 → 7.
+4. 기반 모듈(`schema_util`·`diagnostics`·`browser_check`·`schedule_calc`·`tool_meta`·`run_context`)은 다른 hair_platform 모듈을 부르지 않는다.
 """
 
 from __future__ import annotations
@@ -34,22 +37,13 @@ KNOWN_MUTUAL_PAIRS = {
     ("agent_changes", "agent_runtime"),
     ("agent_changes", "pool_registry"),
     ("approval_assist", "process_learning"),
-    ("automation", "automation_owner"),
-    ("conversation_jobs", "conversations"),
-    ("data_policy", "llm_usage"),
-    ("data_policy", "tool_audit"),
-    ("deliverable_execution", "deliverables"),
     ("execution_graph", "pipeline_runtime"),
-    ("inbox", "personal_notify"),
     ("job_queue", "pipeline_runtime"),
-    ("llm_usage", "tool_audit"),
     ("pipeline_runtime", "process_learning"),
-    ("pool_registry", "tool_audit"),
-    ("process_experiments", "process_notices"),
     ("tool_audit", "tool_requests"),
 }
 
-FOUNDATION = ("schema_util", "diagnostics", "browser_check")
+FOUNDATION = ("schema_util", "diagnostics", "browser_check", "schedule_calc", "tool_meta", "run_context", "schema_versions")
 
 
 def _edges() -> tuple[dict[str, set[str]], dict[str, set[str]]]:

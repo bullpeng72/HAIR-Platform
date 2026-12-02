@@ -1530,7 +1530,7 @@ def test_gc_agent_mention_response_is_gate_scored(client_and_conn):
 def test_reap_orphaned_conversation_jobs_marks_stuck_running_jobs_as_failed(
     client_and_conn,
 ):
-    """`deliverables.reap_orphaned_execution_jobs()`/`pipeline_runtime.
+    """`deliverable_execution.reap_orphaned_execution_jobs()`/`pipeline_runtime.
     reap_orphaned_pipeline_runs()`와 같은 갭 — 서버가 실행 도중 죽으면
     (강제 재시작 등) `run_default_ai_job()` 등의 예외 핸들러 자체가
     프로세스와 함께 죽어 `conversation_jobs.status='running'`이 영원히

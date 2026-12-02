@@ -195,13 +195,13 @@ def test_embedded_startup_runs_queued_jobs_left_by_previous_server(file_db, fake
 
 
 def test_real_kinds_resolve_and_monkeypatched_targets_are_used(client_and_conn, monkeypatch):
-    from hair_platform import conversations
+    from hair_platform import conversation_jobs
 
     _client, conn = client_and_conn
     for kind in job_queue.KINDS:
         assert callable(job_queue._resolve(kind)), kind
     got = []
-    monkeypatch.setattr(conversations, "run_default_ai_job", lambda c, *a, **k: got.append((a, k)))
+    monkeypatch.setattr(conversation_jobs, "run_default_ai_job", lambda c, *a, **k: got.append((a, k)))
     bt = FakeBackgroundTasks()
     jid = job_queue.enqueue(conn, "conversation.default_ai", 5, 6, 7, "요약", background_tasks=bt)
     bt.run()

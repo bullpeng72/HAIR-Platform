@@ -21,8 +21,8 @@ function _homeWizardLink() {
 // 스크립트 끝을 잘못 찾아 화면 전체가 뜨지 않는다(2026-11-28 실측). 정규식에서는 \x3c로 쓴다.
 function _hasPathedCode(text) {
   if (!text || text.indexOf("```") < 0) return false;
-  return /```[^\n]*\n\s*(#|\/\/|\x3c!--)\s*[\w.\-\/]+\.\w+/.test(text) ||
-    /(`[\w.\-\/]+\.\w+`|\*\*[\w.\-\/]+\.\w+\*\*|#{1,6}\s+[\w.\-\/]+\.\w+|파일:\s*[\w.\-\/]+\.\w+)\s*\n```/.test(text);
+  return /```[^\n]*\n\s*(#|\/\/|\x3c!--)\s*[\w.\-/]+\.\w+/.test(text) ||
+    /(`[\w.\-/]+\.\w+`|\*\*[\w.\-/]+\.\w+\*\*|#{1,6}\s+[\w.\-/]+\.\w+|파일:\s*[\w.\-/]+\.\w+)\s*\n```/.test(text);
 }
 
 // 개발 역할인가(2026-11-28, 개발 신입 관점) — 사람 인력의 역할이 개발 계열이면 개발 Agent·스킬을 기본으로 보여 준다.
@@ -522,7 +522,7 @@ function _injectSlideshowController(html) {
     'if(ev.key==="ArrowRight"||ev.key===" "||ev.key==="PageDown"){show(idx+1);ev.preventDefault()}' +
     'else if(ev.key==="ArrowLeft"||ev.key==="PageUp"){show(idx-1);ev.preventDefault()}' +
     '});' +
-    '})();<\/script>';
+    '})();<\/script>';  // eslint-disable-line no-useless-escape -- 인라인 스크립트 안에 닫는 script 태그를 그대로 쓰면 블록이 끝난다
   return /<\/body>/i.test(html) ? html.replace(/<\/body>/i, controller + "</body>") : html + controller;
 }
 

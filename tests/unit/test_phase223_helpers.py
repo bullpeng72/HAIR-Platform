@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
+from hair_platform import conversation_jobs
 from hair_platform import conversations, data_admin, inbox
 
 
@@ -54,10 +55,10 @@ def test_default_ai_uses_only_the_authors_helper(client_and_conn):
 
     def run(helper_id):
         conversations.create_message(conn, conv_id, member, "이 회의록 정리해줘", helper_id=helper_id)
-        job_id = conversations.start_default_ai_job(conn, conv_id, member)
+        job_id = conversation_jobs.start_default_ai_job(conn, conv_id, member)
         with patch("hair_platform.llm.call_llm", return_value="답") as plain, \
                 patch("hair_platform.llm.call_llm_with_tools", return_value="답") as tools:
-            conversations.run_default_ai_job(conn, job_id, conv_id, member)
+            conversation_jobs.run_default_ai_job(conn, job_id, conv_id, member)
         return (plain if plain.call_count else tools).call_args[0][2]
 
     assert "[내 도우미 「회의록 정리」" in run(hid) and "결정·할 일·담당자" in run(hid)

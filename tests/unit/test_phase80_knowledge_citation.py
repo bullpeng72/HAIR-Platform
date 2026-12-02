@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 from unittest.mock import patch
 
+from hair_platform import conversation_jobs
 from hair_platform import (
     conversation_memory,
     conversations,
@@ -79,12 +80,12 @@ def test_default_ai_keeps_question_when_knowledge_and_memory_fill_budget(
     question = "HITL 개념을 설명해줘"
     with patch("hair_platform.vectorstore.embed_text", side_effect=_fake_embed):
         conversations.create_message(conn, conv_id, admin_id, question, skill="내부지식검색")
-        job_id = conversations.start_default_ai_job(conn, conv_id, admin_id)
+        job_id = conversation_jobs.start_default_ai_job(conn, conv_id, admin_id)
         with patch(
             "hair_platform.llm.resolve_provider_and_model",
             return_value=("ollama", "test-model"),
         ), patch("hair_platform.llm.call_llm", return_value="답변") as mock_call:
-            conversations.run_default_ai_job(
+            conversation_jobs.run_default_ai_job(
                 conn, job_id, conv_id, admin_id, skill="내부지식검색"
             )
 

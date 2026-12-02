@@ -9,7 +9,7 @@ append-only 트리거(`db.py`의 `audit_log_no_delete`)가 모든 DELETE를
 다시 세우는(에러가 나도 `finally`로 보장) 통제된 경로다 — 애플리케이션의
 다른 코드는 여전히 audit_log를 지울 수 없다.
 
-`create_app()` 기동 시 자동 실행한다(`deliverables.reap_orphaned_execution_jobs()`
+`create_app()` 기동 시 자동 실행한다(`deliverable_execution.reap_orphaned_execution_jobs()`
 와 같은 자리, 같은 패턴) — 별도 스케줄러 없이도 "오래된 프로세스가 오래
 켜져 있으면 정리된다"는 정도의 보장이면 충분하다.
 """

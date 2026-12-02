@@ -24,6 +24,8 @@ import contextvars
 import os
 import re
 import sqlite3
+
+from hair_platform import run_context
 from collections.abc import Generator
 from typing import Any, TypeVar, cast
 
@@ -32,7 +34,7 @@ SOURCE_TABLES = {"document": "documents", "mailbox": "mail_inboxes", "database":
 SOURCE_LABELS = {"document": "지식 문서", "mailbox": "메일함", "database": "사내 DB", "calendar": "캘린더"}
 
 # 지금 실행 중인 모델의 provider(데이터를 넘기기 전 판단용) — 모델을 고른 곳에서 정한다. 다른 스레드(CrewAI 도구)는 `bind`로.
-_MODEL: contextvars.ContextVar[str | None] = contextvars.ContextVar("data_policy_model", default=None)
+_MODEL = run_context.MODEL  # 공유 상태는 `run_context`(2026-12-02 순환 제거) — 같은 객체
 _BOUND: contextvars.ContextVar[dict | None] = contextvars.ContextVar("data_policy_ctx", default=None)
 _MASKED: contextvars.ContextVar[list | None] = contextvars.ContextVar("data_policy_masked", default=None)
 
@@ -123,12 +125,11 @@ def _ctx() -> dict:
 
 # ------------------------------------------------------------------ 자료가 들어가는 곳
 def _record(conn: sqlite3.Connection, kind: str, source: str, provider: str | None) -> None:
-    from hair_platform import llm_usage
 
     cap = _ctx()
     scope, st, job = cap["scope"], cap["stage"], cap["job"]
     try:
-        with llm_usage._LOCK:
+        with run_context.LOCK:
             conn.execute(
                 "INSERT INTO local_only_marks (kind, source, model_provider, task_id, pipeline_run_id, stage_id, stage_attempt, "
                 "conversation_id, job_table, job_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -189,9 +190,8 @@ def filter_document_rows(conn: sqlite3.Connection, rows: list) -> list:
 
 # ------------------------------------------------------------------ 이 일이 로컬 전용인가
 def is_marked(ctx: dict | None = None) -> bool:
-    from hair_platform import llm_usage
 
-    conn = llm_usage._CONN
+    conn = run_context.CONN
     if conn is None:
         return False
     cap = ctx or _ctx()
@@ -207,7 +207,7 @@ def is_marked(ctx: dict | None = None) -> bool:
     if not clauses:
         return False
     try:
-        with llm_usage._LOCK:
+        with run_context.LOCK:
             return conn.execute(f"SELECT 1 FROM local_only_marks WHERE kind = 'used' AND ({' OR '.join(clauses)}) LIMIT 1",  # noqa: S608
                                 params).fetchone() is not None
     except sqlite3.Error:

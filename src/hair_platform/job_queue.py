@@ -34,15 +34,15 @@ log = logging.getLogger(__name__)
 
 # 이름 → "모듈:함수". 지연 import(순환 import 방지·안 쓰는 모듈은 불러오지 않음).
 KINDS: dict[str, str] = {
-    "conversation.agent_mention": "hair_platform.conversations:run_agent_mention_job",
-    "conversation.team_mention": "hair_platform.conversations:run_team_mention_job",
-    "conversation.default_ai": "hair_platform.conversations:run_default_ai_job",
-    "conversation.resume_graph_from_approval": "hair_platform.conversations:resume_pipeline_graph_from_approval_and_notify",
-    "conversation.pipeline_stage_and_notify": "hair_platform.conversations:run_pipeline_stage_job_and_notify",
+    "conversation.agent_mention": "hair_platform.conversation_jobs:run_agent_mention_job",
+    "conversation.team_mention": "hair_platform.conversation_jobs:run_team_mention_job",
+    "conversation.default_ai": "hair_platform.conversation_jobs:run_default_ai_job",
+    "conversation.resume_graph_from_approval": "hair_platform.conversation_jobs:resume_pipeline_graph_from_approval_and_notify",
+    "conversation.pipeline_stage_and_notify": "hair_platform.conversation_jobs:run_pipeline_stage_job_and_notify",
     "knowledge.register_submission": "hair_platform.knowledge_submissions:register_submission",
-    "deliverable.agent_execution": "hair_platform.deliverables:run_agent_execution_job",
-    "deliverable.team_crew": "hair_platform.deliverables:run_team_crew_job",
-    "deliverable.adhoc_crew": "hair_platform.deliverables:run_adhoc_crew_job",
+    "deliverable.agent_execution": "hair_platform.deliverable_execution:run_agent_execution_job",
+    "deliverable.team_crew": "hair_platform.deliverable_execution:run_team_crew_job",
+    "deliverable.adhoc_crew": "hair_platform.deliverable_execution:run_adhoc_crew_job",
     "deliverable.comment_execution": "hair_platform.deliverables:run_comment_triggered_execution_job",
     "pipeline.stage": "hair_platform.pipeline_runtime:run_pipeline_stage_job",
     "pipeline.graph": "hair_platform.execution_graph:run_pipeline_graph_job",
@@ -329,13 +329,13 @@ class Worker:
             raise RuntimeError(f"다른 작업 프로세스가 이미 실행 중입니다({w['worker']}, pid {w['pid']}) — 하나만 실행하세요")
         self._beat()
         # 이전 작업 프로세스가 죽으며 남긴 것 정리 — 각 실행 행은 1단계와 같은 "중단됨 → 이어서 실행" 상태가 된다.
-        from hair_platform import conversations, deliverables, pipeline_runtime
+        from hair_platform import conversations, deliverable_execution, pipeline_runtime
 
         # 작업 프로세스가 꺼져 있는 동안 쌓인 대기 작업(queued)은 정리하지 않고 이어서 실행한다 — 그 실행 행도 남긴다.
         keep = protected_ids(self.conn)
         cleaned = {
             "jobs": mark_interrupted(self.conn, "worker-"),
-            "execution_jobs": deliverables.reap_orphaned_execution_jobs(self.conn, keep["agent_execution_jobs"]),
+            "execution_jobs": deliverable_execution.reap_orphaned_execution_jobs(self.conn, keep["agent_execution_jobs"]),
             "pipeline_runs": pipeline_runtime.reap_orphaned_pipeline_runs(self.conn, keep["pipeline_runs"]),
             "conversation_jobs": conversations.reap_orphaned_conversation_jobs(self.conn, keep["conversation_jobs"]),
         }

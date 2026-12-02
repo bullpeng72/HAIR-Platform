@@ -41,10 +41,10 @@ from fastapi import (
 from fastapi.responses import HTMLResponse
 from starlette.middleware.sessions import SessionMiddleware
 
+from hair_platform import deliverable_execution
 from hair_platform import (
     conversations,
     db,
-    deliverables,
     pipeline_runtime,
     retention,
     webui,
@@ -124,7 +124,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
     keep = job_queue.protected_ids(conn) if not external_worker else {}
     if not external_worker:
         job_queue.mark_interrupted(conn, "server-")
-        deliverables.reap_orphaned_execution_jobs(conn, keep["agent_execution_jobs"])
+        deliverable_execution.reap_orphaned_execution_jobs(conn, keep["agent_execution_jobs"])
     # 실측(2026-11-06, park_member 로드러너 게임 데모) — CrewAI 매니저가
     # 위임 반복 중 LLM 컨텍스트 윈도우를 초과하면 그 예외가 CrewAI/
     # LiteLLM 내부에서 로그만 남기고 우리 코드까지 안 올라와,

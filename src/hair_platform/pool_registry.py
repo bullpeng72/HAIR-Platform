@@ -48,7 +48,7 @@ from hair_platform import (
 # 쓰기 도구를 막는다. MCP 도구는 서버가 무엇을 돌려줄지 모르므로 모두 외부 데이터로 본다.
 EXTERNAL_NATIVE_IDS = frozenset({"tavily_search", "tavily_news_search", "database_query", "mail_inbox_read", "calendar_read"})
 # 호출 이름 → {"pool": 도구 Pool 이름, "external": bool, "side_effects": bool} — 도구를 만들 때 채운다.
-TOOL_META: dict[str, dict] = {}
+from hair_platform.tool_meta import TOOL_META  # noqa: E402 — 표는 `tool_meta`(같은 객체, 2026-12-02 순환 제거)
 
 
 def register_tool_meta(row, tools: list) -> None:
@@ -918,7 +918,7 @@ def unsupported_realtime_skill_names(
     사용자 요청(2026-10-22, "일반웹검색 스킬 점검해줘" 조사 결과) —
     `resolve_static_augmentation_targets()`는 그런 스킬을 조용히
     건너뛴다(native만 정적 텍스트 주입이 가능하다, 주석 참고). 그 결과
-    CrewAI Agent 루프가 없는 호출부(`conversations.run_default_ai_job()`)
+    CrewAI Agent 루프가 없는 호출부(`conversation_jobs.run_default_ai_job()`)
     에서 이런 스킬을 고르면 모델이 "검색하겠습니다"라고 의도만 서술하고
     끝나는 것처럼 보인다(실측 확인된 버그 리포트) — 호출부가 이 함수로
     해당 여부를 미리 알아 사용자에게 "이 스킬은 대화창에서 그 도구가

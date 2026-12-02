@@ -98,7 +98,7 @@ def test_agent_run_takes_folder_as_reference(client_and_conn):
         return {"job_id": 1, "agent_id": 1, "role_name": "검토", "prompt": "p"}
 
     client.post("/login", json={"username": "admin1", "password": "adminpass"})
-    with patch("hair_platform.deliverables.start_agent_execution", side_effect=fake_start), patch("hair_platform.job_queue.enqueue"):
+    with patch("hair_platform.deliverable_execution.start_agent_execution", side_effect=fake_start), patch("hair_platform.job_queue.enqueue"):
         r = client.post(f"/api/tasks/{task}/execute-agent", data={"content_type": "text"},
                         files=[("folder", ("svc/main.py", b"import os\n")), ("folder", ("svc/id_rsa", b"KEY"))])
     assert r.status_code in (200, 202), r.text

@@ -27,6 +27,7 @@ GUIDE_RECENT_DAYS = 14
 PARTICIPANT_DAYS = 30
 _cache: dict[int, tuple[float, dict | None]] = {}
 _lock = threading.Lock()
+_seen_counter = 0  # 마지막으로 본 `process_experiments.change_counter()`
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS process_notice_acks (
@@ -72,7 +73,11 @@ def _experiment(conn: sqlite3.Connection, experiment_id: int) -> dict | None:
     from hair_platform import process_experiments
 
     now = time.monotonic()
+    global _seen_counter
     with _lock:
+        if process_experiments.change_counter() != _seen_counter:  # 비교 실행을 끝냈으면 캐시를 버린다(2026-12-02)
+            _cache.clear()
+            _seen_counter = process_experiments.change_counter()
         hit = _cache.get(experiment_id)
         if hit and now - hit[0] < CACHE_SECONDS:
             return hit[1]

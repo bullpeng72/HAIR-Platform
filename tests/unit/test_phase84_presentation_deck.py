@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
+from hair_platform import conversation_jobs
 from hair_platform import conversations, presentation_deck
 
 _DECK_BODY = (
@@ -94,11 +95,11 @@ def test_conversation_reply_with_skill_is_finalized_and_prompt_grounded(client_a
     conversations.create_message(
         conn, conv_id, admin_id, "HITL 도입 제안 발표자료 만들어줘", skill="프레젠테이션작성"
     )
-    job_id = conversations.start_default_ai_job(conn, conv_id, admin_id)
+    job_id = conversation_jobs.start_default_ai_job(conn, conv_id, admin_id)
     with patch(
         "hair_platform.llm.call_llm", return_value="발표자료입니다.\n" + _DECK_BODY
     ) as mock_call:
-        conversations.run_default_ai_job(conn, job_id, conv_id, admin_id, skill="프레젠테이션작성")
+        conversation_jobs.run_default_ai_job(conn, job_id, conv_id, admin_id, skill="프레젠테이션작성")
 
     system_arg = mock_call.call_args[0][2]
     assert 'class="hair-deck"' in system_arg  # 출력 골격이 프롬프트에 들어간다

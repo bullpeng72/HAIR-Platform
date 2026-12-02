@@ -79,16 +79,16 @@ def test_conversation_default_ai_reply_gets_report_and_clean_gate_scores(client_
     메시지에 Gate 점수를 바로 저장해, 예전 구현은 리포트를 버리고 토큰만 메시지 점수에 남겼다."""
     from unittest.mock import patch
 
-    from hair_platform import conversations
+    from hair_platform import conversations, conversation_jobs
 
     client, conn = client_and_conn
     admin = conn.execute("SELECT id FROM users WHERE username = 'admin1'").fetchone()[0]
     conv = conversations.create_conversation(conn, admin, "리포트 확인")["id"]
     conversations.create_message(conn, conv, admin, "3분기 실적을 요약해줘")
-    job = conversations.start_default_ai_job(conn, conv, admin)
+    job = conversation_jobs.start_default_ai_job(conn, conv, admin)
     with patch("hair_platform.llm.resolve_provider_and_model", return_value=("ollama", "m")), \
             patch("hair_platform.llm.call_llm", return_value="3분기 매출은 55억 원으로 목표 대비 105.8%이므로 달성했다."):
-        conversations.run_default_ai_job(conn, job, conv, admin)
+        conversation_jobs.run_default_ai_job(conn, job, conv, admin)
     msg = [m for m in conversations.list_messages(conn, conv) if m["author_type"] == "agent"][-1]
     assert msg["has_report"] is True
     assert evaluation_reports.REPORT_KEY not in (msg["gate_scores"] or {})  # 토큰은 메시지 점수에 안 남는다

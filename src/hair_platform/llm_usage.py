@@ -25,11 +25,11 @@ import contextvars
 import functools
 import inspect
 import sqlite3
-import threading
 from typing import Any
 from hair_platform import diagnostics  # 삼킨 오류 기록(2026-12-02)
+from hair_platform import run_context
 
-_LOCK = threading.Lock()
+_LOCK = run_context.LOCK  # 공유 상태는 `run_context`(2026-12-02 순환 제거) — 같은 객체
 _CONN: sqlite3.Connection | None = None
 
 # 업무 맥락(2026-11-23, "P2 진행해줘" — P2-11 업무별 효율·비용). 지금까지는 provider·모델별 합계뿐이라
@@ -66,7 +66,7 @@ def fallback(note: str):
         yield
     finally:
         _FALLBACK_NOTE.reset(token)
-_SCOPE: contextvars.ContextVar[dict] = contextvars.ContextVar("llm_usage_scope", default={})  # noqa: B039 — 읽기 전용(항상 복사해 새 dict로 set)
+_SCOPE = run_context.SCOPE  # 읽기 전용(항상 복사해 새 dict로 set) — 같은 객체(`run_context`)
 
 
 @contextlib.contextmanager
@@ -127,6 +127,7 @@ def configure(conn: sqlite3.Connection | None) -> None:
     global _CONN
     with _LOCK:
         _CONN = conn
+        run_context.set_conn(conn)  # 도구 감사·데이터 정책도 같은 연결(2026-12-02)
 
 
 # 평가 중 실제 호출 기록(2026-11-25, P1-10) — `track_calls()` 블록 안의 모든 LLM 호출(provider, model)을 모은다.
@@ -162,9 +163,7 @@ def elapsed_ms(started: float | None) -> int | None:
 
 def _stage() -> dict:
     """지금 단계·시도(파이프라인 단계 실행 중일 때 — `tool_audit.stage`가 세운다). 실행 추적(2026-11-29)."""
-    from hair_platform import tool_audit
-
-    return dict(tool_audit._STAGE.get() or {})
+    return dict(run_context.STAGE.get() or {})
 
 
 def record(provider: str, model: str, prompt_tokens: Any, completion_tokens: Any, source: str = "direct",

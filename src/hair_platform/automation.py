@@ -20,6 +20,8 @@ import sqlite3
 import threading
 
 from hair_platform import audit
+from hair_platform.schedule_calc import next_run_after  # noqa: F401 — 예전 이름 그대로(일정 계산은 `schedule_calc`)
+from hair_platform.schedule_calc import parse_hhmm as _parse_hhmm
 
 log = logging.getLogger(__name__)
 
@@ -48,30 +50,6 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
     )
 
 
-def _parse_hhmm(value: str) -> tuple[int, int]:
-    try:
-        hh, mm = (int(x) for x in value.strip().split(":"))
-    except (ValueError, AttributeError):
-        raise ValueError("invalid_time") from None
-    if not (0 <= hh <= 23 and 0 <= mm <= 59):
-        raise ValueError("invalid_time")
-    return hh, mm
-
-
-def next_run_after(now: dt.datetime, interval: str, time_hhmm: str, weekday: int | None) -> dt.datetime:
-    """`now` 이후(같은 시각 제외) 첫 실행 시각 — 현지 시각 기준."""
-    hh, mm = _parse_hhmm(time_hhmm)
-    candidate = now.replace(hour=hh, minute=mm, second=0, microsecond=0)
-    for _ in range(8):
-        if candidate > now:
-            wd = candidate.weekday()
-            if interval == "daily" or (interval == "weekdays" and wd < 5) or (
-                interval == "weekly" and wd == weekday
-            ):
-                return candidate
-        candidate += dt.timedelta(days=1)
-        candidate = candidate.replace(hour=hh, minute=mm)
-    raise ValueError("no_next_run")  # 도달하지 않는다(8일 안에 반드시 한 번 맞는다)
 
 
 def describe(row: dict) -> str:

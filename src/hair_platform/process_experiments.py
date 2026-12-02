@@ -185,6 +185,20 @@ def _verdict(cur: dict, var: dict) -> dict:
     return {"state": "similar", "text": "뚜렷한 차이가 없습니다(한 번에 완료 10%p·완료까지 20% 미만). 더 쌓거나, 비용·품질을 보고 정하세요."}
 
 
+# 변경 횟수(2026-12-02, 계층 정리 #4 2단계 — 서로 부르던 두 모듈의 순환 제거) — 예전엔 끝낼 때 `process_notices.clear_cache()`를 직접 불러 두 모듈이 서로를 불렀다. 이제
+# 이 값만 올리고, 알림 쪽이 값이 바뀐 걸 보고 캐시를 버린다(한 방향: process_notices → process_experiments).
+_CHANGE_COUNTER = 0
+
+
+def _bump_change_counter() -> None:
+    global _CHANGE_COUNTER
+    _CHANGE_COUNTER += 1
+
+
+def change_counter() -> int:
+    return _CHANGE_COUNTER
+
+
 def get(conn: sqlite3.Connection, experiment_id: int) -> dict | None:
     row = conn.execute("SELECT e.*, s.name AS stage_name, u.username AS created_by_name FROM process_experiments e "
                        "JOIN pipeline_stages s ON s.id = e.stage_id LEFT JOIN users u ON u.id = e.created_by WHERE e.id = ?",
@@ -235,9 +249,7 @@ def end(conn: sqlite3.Connection, actor_id: int, experiment_id: int, adopt: bool
             pr.update_stage(conn, actor_id, e["stage_id"], llm_provider=provider, llm_model=model)
         else:
             pr.update_stage(conn, actor_id, e["stage_id"], **{e["field"]: e["variant_value"]})
-    from hair_platform import process_notices
-
-    process_notices.clear_cache()  # 판정 알림이 바로 사라지게
+    _bump_change_counter()  # 판정 알림이 바로 사라지게(`process_notices`가 이 값이 바뀌면 캐시를 버린다)
     conn.execute("UPDATE process_experiments SET status = ?, ended_at = datetime('now'), ended_by = ? WHERE id = ?",
                  ("adopted" if adopt else "stopped", actor_id, experiment_id))
     audit.record(conn, actor_id, "process_experiment_adopted" if adopt else "process_experiment_stopped", "pipeline_templates",

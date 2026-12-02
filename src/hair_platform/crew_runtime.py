@@ -1575,7 +1575,7 @@ def run_crew_for_team(
 
     `task_descriptions`는 팀의 Agent 멤버 전원에게 **같은 내용**을 준다
     — 할 일의 `role_name`과 최신 사람 작성 deliverable(있으면)을
-    맥락으로 묶은 것으로, `deliverables.start_agent_execution()`의
+    맥락으로 묶은 것으로, `deliverable_execution.start_agent_execution()`의
     단일-Agent 프롬프트와 같은 패턴이다(일관성 유지). CrewAI의
     sequential/hierarchical 프로세스가 그 공통 맥락을 agent들에게 어떻게
     나눠 처리할지는 평소처럼 Crew 자체가 정한다 — 여기서 Agent별로 다른
@@ -1583,7 +1583,7 @@ def run_crew_for_team(
     활용해야 하는데, 이는 스코프 밖의 더 큰 설계 변경이다).
 
     사람-에이전트 연동: 이 함수가 반환하는 `agents`(Agent별 산출물)는
-    호출자(`deliverables.run_team_crew_job()`)가 각각 `deliverables`
+    호출자(`deliverable_execution.run_team_crew_job()`)가 각각 `deliverables`
     (author_type='agent') + 결재 체인으로 저장한다 — 그 순간부터
     팀 리더·팀원(사람)이 같은 할 일의 협업 워크스페이스에서 결과물을
     보고, 댓글을 달고, 승인/반려할 수 있다. 즉 "즉석 실행"이던 Crew가
@@ -1611,7 +1611,7 @@ def run_crew_for_team(
     # 넘겨야만 쓰는데, Task 협업 워크스페이스의 "팀 Agent 실행(Crew)"
     # 화면에는 매니저를 고르는 UI 자체가 없어서 늘 `None`으로 호출됐다
     # — hierarchical을 선택해도 CrewAI 자신의 익명 매니저(`manager_llm`)
-    # 로 떨어져, `conversations.run_team_mention_job()` 쪽에서 이미 고친
+    # 로 떨어져, `conversation_jobs.run_team_mention_job()` 쪽에서 이미 고친
     # "매니저가 실제로 역할별 하위 과업을 쪼개 위임"하는 경로를 전혀 못
     # 탔다. 그 함수와 똑같이 `teams.manager_agent_id_for_team()`(팀
     # 멤버의 `role_label`에 "매니저"가 들어간 활성 Agent)으로 자동

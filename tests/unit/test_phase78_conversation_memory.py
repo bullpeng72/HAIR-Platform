@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 from unittest.mock import patch
 
+from hair_platform import conversation_jobs
 from hair_platform import conversation_memory, conversations, data_admin, documents
 
 
@@ -302,11 +303,11 @@ def test_default_ai_job_injects_memory_context_into_system_prompt(client_and_con
             conn, admin_id, conv_id, None, "fruit.txt", "사과는 빨갛다."
         )
         conversations.create_message(conn, conv_id, admin_id, "사과 색깔이 뭐야")
-        job_id = conversations.start_default_ai_job(conn, conv_id, admin_id)
+        job_id = conversation_jobs.start_default_ai_job(conn, conv_id, admin_id)
         with patch(
             "hair_platform.llm.call_llm", return_value="빨간색입니다"
         ) as mock_call:
-            conversations.run_default_ai_job(conn, job_id, conv_id, admin_id)
+            conversation_jobs.run_default_ai_job(conn, job_id, conv_id, admin_id)
 
     mock_call.assert_called_once()
     system_arg = mock_call.call_args[0][2]
@@ -338,13 +339,13 @@ def test_agent_mention_job_injects_memory_context_into_prompt(client_and_conn):
             conn, admin_id, conv_id, None, "fruit.txt", "사과는 빨갛다."
         )
         conversations.create_message(conn, conv_id, admin_id, "사과 색깔이 뭐야")
-        job_id = conversations.start_agent_mention_job(
+        job_id = conversation_jobs.start_agent_mention_job(
             conn, conv_id, agent_id, admin_id
         )
         with patch(
             "hair_platform.agent_runtime.execute_agent", return_value="답변"
         ) as mock_exec:
-            conversations.run_agent_mention_job(
+            conversation_jobs.run_agent_mention_job(
                 conn, job_id, conv_id, agent_id, admin_id
             )
 
@@ -386,11 +387,11 @@ def test_team_mention_job_injects_memory_context_into_task_description(
             conn, admin_id, conv_id, None, "fruit.txt", "사과는 빨갛다."
         )
         conversations.create_message(conn, conv_id, admin_id, "사과 색깔이 뭐야")
-        job_id = conversations.start_team_mention_job(conn, conv_id, team_id, admin_id)
+        job_id = conversation_jobs.start_team_mention_job(conn, conv_id, team_id, admin_id)
         with patch(
             "hair_platform.crew_runtime.run_crew", return_value=crew_result
         ) as mock_crew:
-            conversations.run_team_mention_job(conn, job_id, conv_id, team_id, admin_id)
+            conversation_jobs.run_team_mention_job(conn, job_id, conv_id, team_id, admin_id)
 
     mock_crew.assert_called_once()
     task_descriptions_arg = mock_crew.call_args[0][2]

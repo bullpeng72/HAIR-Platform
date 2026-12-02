@@ -397,6 +397,7 @@ pytest tests/unit -q            # 단위·통합 테스트(오프라인 — 실�
 pip install -e ".[e2e]" && python -m playwright install chromium
 pytest tests/e2e -q -m e2e      # 화면 테스트(실제 서버 + Chromium — 모든 화면 JS 오류 0건·폰 폭·역할별 메뉴·접근성)
 ruff check src tests            # CI와 같은 정적 검사
+npm ci && python scripts/lint_js.py   # 웹 화면 JS 검사(ESLint — 파일 사이 이름 충돌·정의 안 된 이름)
 ```
 
 - **테스트 격리**(`tests/conftest.py`): `.env`를 읽지 않고, 셸의 API 키·provider·SMTP 설정을 지우고 가짜 키를 넣으며, 외부
@@ -404,8 +405,8 @@ ruff check src tests            # CI와 같은 정적 검사
 - **의존성 고정**: `constraints.txt`는 전체 테스트를 통과한 버전 조합입니다(CI도 같은 조합). 올릴 때는 새 버전 설치 → 전체
   테스트 통과 → `python scripts/update_constraints.py`로 `constraints.txt`와 `verified_versions.py`를 다시 만들어 함께 커밋합니다.
   `hair check`가 핵심 패키지 버전 차이를 경고합니다.
-- **CI**(`.github/workflows/ci.yml`): 단위 테스트를 파일별 실행 시간으로 4묶음에 나눠 병렬로(`scripts/ci_shard.py`), 화면 테스트,
-  ruff.
+- **CI**(`.github/workflows/ci.yml`): 단위 테스트를 파일별 실행 시간으로 4묶음에 나눠 병렬로(`scripts/ci_shard.py`) Python 3.11·3.12·3.13
+  모두에서, 커버리지 합계(실행 요약에 표), 의존성 충돌 검사(`pip check` — 충돌이 있으면 실패), 화면 테스트, ruff.
 - **화면 코드**: 빌드 없는 바닐라 JS. `webui_assets/js/NN-화면.js` 30개를 `js/ORDER` 순서로 이어 붙여 `index.html`에 넣습니다 —
   JS 안에 `<!--`·`</script`를 쓰지 마세요. 이용 가이드는 `webui_assets/manual.md`(화면의 ❓ 도움말이 절 제목으로 찾음).
 - **권한 확인**: 새 API를 만들면 허용·불허 역할을 테스트로 확인합니다(`.claude/skills/rbac-permission-audit`).
@@ -426,6 +427,7 @@ src/hair_platform/          # 모듈 154개 — 각 파일 맨 위에 하는 일
   webui.py, webui_assets/   # 단일 페이지 화면(36개) — index.html·app.css·js/30개·manual.md(이용 가이드)
   cli.py, env_setup.py      # hair 명령 10개, .env 정의·점검
   db.py, db_migrations.py, db_seed.py, reference_pipeline_seeds.py, domain_packs.py   # 스키마·마이그레이션·기본 데이터
+  schema_versions.py        # 스키마 버전(PRAGMA user_version) — 새 스키마 변경은 여기 번호를 붙여 더한다
 docs/OVERVIEW.md            # 개념·설계 이유·아키텍처
 tests/unit/, tests/e2e/     # 단위·통합 테스트, 화면 테스트
 scripts/                    # constraints 갱신·CI 묶음 나누기
@@ -450,7 +452,7 @@ constraints.txt             # 테스트를 통과한 의존성 조합
 | 스킬·도구·모델 | `pool_registry`·`skill_catalog`·`skill_markdown`·`skill_prompting`·`pool_catalog`·`presentation_deck`·`websearch`·`model_registry`·`model_benchmark`·`model_recommend`·`model_options` |
 | 연동·자동화 | `integrations`·`automation`·`automation_owner`·`triggers`·`inbound`·`stage_actions`·`personal_notify`·`links`·`data_connectors`·`mail_inbox`·`calendar_feeds`·`code_repos`·`repo_commit`·`tls` |
 | 화면 지원·운영 | `inbox`·`dashboard`·`content_find`·`system_status`·`connection_health`·`config_check`·`backup`·`data_admin`·`ai_budget`·`otel_export`·`eval_wiring`·`diagnostics`(넘어간 오류 기록·로깅)·`sandbox`(도구 격리 실행) |
-| 기반(다른 플랫폼 모듈을 부르지 않음) | `db`(스레드별 연결·트랜잭션)·`schema_util`·`diagnostics`·`browser_check` — 의존 방향은 `test_phase235_layering`이 지킨다(API 계층은 아래 계층이 부르지 않음, 기동 시 순환 0, 서로 부르는 모듈 짝은 줄어들기만) |
+| 기반(다른 플랫폼 모듈을 부르지 않음) | `db`(스레드별 연결·트랜잭션)·`schema_util`·`diagnostics`·`browser_check`·`schedule_calc`(자동 실행 일정)·`tool_meta`(도구 보안 속성 표)·`run_context`(사용량·도구 감사·데이터 정책이 함께 쓰는 실행 문맥) — 의존 방향은 `test_phase235_layering`이 지킨다(API 계층은 아래 계층이 부르지 않음, 기동 시 순환 0, 서로 부르는 모듈 짝은 줄어들기만) |
 
 ## 10. 알려진 한계
 

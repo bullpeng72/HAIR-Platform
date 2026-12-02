@@ -23,9 +23,10 @@ import sqlite3
 from collections.abc import Iterator
 from typing import Any
 from hair_platform import diagnostics  # 삼킨 오류 기록(2026-12-02)
+from hair_platform import run_context
 
 PREVIEW_CHARS = 600
-_STAGE: contextvars.ContextVar[dict | None] = contextvars.ContextVar("tool_audit_stage", default=None)
+_STAGE = run_context.STAGE  # 공유 상태는 `run_context`(2026-12-02 순환 제거) — 같은 객체
 _TEST_MODE: contextvars.ContextVar[bool] = contextvars.ContextVar("tool_audit_test_mode", default=False)
 # 도구가 실패했을 때 `run_tool`이 돌려주는 문구의 앞부분 — 성공/실패 구분용.
 FAILURE_PREFIXES = ("알 수 없는 도구입니다", "도구 실행 중 오류가 발생했습니다")
@@ -87,17 +88,15 @@ def _preview(value: Any) -> str:
 
 def capture() -> dict:
     """지금 실행 문맥 — 다른 스레드에서 도는 처리기(CrewAI 이벤트)가 `record(..., ctx=)`로 넘긴다."""
-    from hair_platform import knowledge_access, llm_usage, progress
+    from hair_platform import knowledge_access, progress
 
-    return {"scope": dict(llm_usage._SCOPE.get()), "stage": dict(_STAGE.get() or {}),
+    return {"scope": dict(run_context.SCOPE.get()), "stage": dict(_STAGE.get() or {}),
             "job": progress.current_job() or (None, None), "user_id": knowledge_access.current_viewer(),
             "test": _TEST_MODE.get(), "model": _current_model()}
 
 
 def _current_model() -> str | None:
-    from hair_platform import data_policy  # 지금 모델(로컬 전용 자료 판단, 2026-11-29)
-
-    return data_policy.current_model()
+    return run_context.MODEL.get()  # 지금 모델(로컬 전용 자료 판단 — `data_policy`가 세운다)
 
 
 def guard(name: str, label: str, arguments: Any, ctx: dict | None = None) -> str | None:
@@ -105,9 +104,9 @@ def guard(name: str, label: str, arguments: Any, ctx: dict | None = None) -> str
     돌려주고 그 사실을 기록한다, 실행해도 되면 None.
     1) 테스트 중 쓰기·실행 도구 → 실행 안 함  2) 외부 데이터를 읽은 실행의 쓰기·실행 도구 → 막음(사람 승인으로)
     3) 사람 확인('ask')으로 정한 도구 → 실행 요청으로 보관(`tool_requests`)."""
-    from hair_platform import pool_registry, tool_requests
+    from hair_platform import tool_meta, tool_requests
 
-    meta = pool_registry.TOOL_META.get(name, {})
+    meta = tool_meta.TOOL_META.get(name, {})
     cap = ctx or capture()
     if meta.get("side_effects") and (cap.get("test") or _TEST_MODE.get()):
         result = TEST_BLOCKED_MESSAGE.format(label=label)
@@ -123,9 +122,8 @@ def guard(name: str, label: str, arguments: Any, ctx: dict | None = None) -> str
 
 def record(name: str, label: str, arguments: Any, result: str, duration_ms: int | None, *, ok: bool | None = None,
            ctx: dict | None = None, external: bool = False, blocked: bool = False) -> None:
-    from hair_platform import llm_usage
 
-    conn = llm_usage._CONN
+    conn = run_context.CONN
     if conn is None:
         return
     try:
@@ -133,7 +131,7 @@ def record(name: str, label: str, arguments: Any, result: str, duration_ms: int 
         ctx_scope, st, job = cap["scope"], cap["stage"], cap["job"]
         if ok is None:
             ok = not str(result).startswith(FAILURE_PREFIXES)
-        with llm_usage._LOCK:
+        with run_context.LOCK:
             conn.execute(
                 "INSERT INTO tool_calls (tool_name, tool_label, ok, duration_ms, args_preview, result_preview, task_id, "
                 "agent_id, pipeline_run_id, stage_id, stage_attempt, conversation_id, job_table, job_id, user_id, "
@@ -189,9 +187,8 @@ def wrap_external(text: str, source: str) -> str:
 def is_tainted(ctx: dict | None = None) -> bool:
     """이 실행(같은 파이프라인 실행·대화·작업 행)에서 외부 데이터를 이미 읽었는지 — 기록(DB)으로 판단해 단계·턴을
     넘어서도 이어진다(앞 단계에서 읽은 메일이 산출물을 타고 다음 단계로 넘어가므로)."""
-    from hair_platform import llm_usage
 
-    conn = llm_usage._CONN
+    conn = run_context.CONN
     if conn is None:
         return False
     cap = ctx or capture()
@@ -209,7 +206,7 @@ def is_tainted(ctx: dict | None = None) -> bool:
     if not clauses:
         return False
     try:
-        with llm_usage._LOCK:
+        with run_context.LOCK:
             row = conn.execute(
                 f"SELECT 1 FROM tool_calls WHERE external = 1 AND ok = 1 AND ({' OR '.join(clauses)}) LIMIT 1", params  # noqa: S608
             ).fetchone()

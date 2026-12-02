@@ -176,7 +176,7 @@ def test_validate_unknown_content_type_falls_back_to_base():
     assert via_registry == direct
 
 
-# ---------- deliverables.run_adhoc_crew_job() 종단 — content_type="html" ----------
+# ---------- deliverable_execution.run_adhoc_crew_job() 종단 — content_type="html" ----------
 
 
 def _crew_output(raw: str, task_raws: list[str]):
@@ -220,9 +220,9 @@ def test_run_adhoc_crew_job_html_content_type_measures_unfenced_document(
 
     agent1 = _make_active_agent(conn, "프론트엔드 개발자")
 
-    from hair_platform import deliverables
+    from hair_platform import deliverable_execution
 
-    job = deliverables.start_adhoc_crew_execution(
+    job = deliverable_execution.start_adhoc_crew_execution(
         conn, task_id, admin_id, [agent1], allow_supervisor_override=True
     )
 
@@ -230,7 +230,7 @@ def test_run_adhoc_crew_job_html_content_type_measures_unfenced_document(
         return _crew_output("최종", [_VALID_SCRIPT_HTML])
 
     with patch("crewai.Crew.kickoff", new=_kickoff_capture):
-        deliverables.run_adhoc_crew_job(
+        deliverable_execution.run_adhoc_crew_job(
             conn,
             job["job_by_agent_id"],
             task_id,

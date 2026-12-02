@@ -70,7 +70,7 @@ def test_graph_engine_records_tool_against_run_and_passes(client_and_conn):
 
 
 def test_graph_engine_after_approval_resume_keeps_run_context(client_and_conn):
-    from hair_platform import conversations
+    from hair_platform import conversation_jobs
 
     _, conn = client_and_conn
     admin, tid, sid, task = _setup(conn, approval_first=True)
@@ -78,7 +78,7 @@ def test_graph_engine_after_approval_resume_keeps_run_context(client_and_conn):
     with patch("hair_platform.crew_runtime.run_crew", side_effect=_fake_run_crew):
         execution_graph.run_pipeline_graph_job(conn, run_id, admin)
         assert conn.execute("SELECT status FROM pipeline_runs WHERE id = ?", (run_id,)).fetchone()[0] == "paused_for_approval"
-        conversations.resume_pipeline_graph_from_approval_and_notify(conn, run_id, {"decision": "approve", "reason": None})
+        conversation_jobs.resume_pipeline_graph_from_approval_and_notify(conn, run_id, {"decision": "approve", "reason": None})
     rows = [r for r in _tool_rows(conn, run_id) if r[1] == sid or r[0] is None]
     assert rows == [(run_id, sid, 1)]  # 결재 뒤 단계의 도구 호출도 이 실행에 묶인다
     assert _required_gate(conn, run_id, sid)["passed"] is True

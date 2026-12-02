@@ -235,6 +235,49 @@ def eval_task_type_for(content_type: str | None) -> str:
     return EVAL_TASK_TYPE_BY_CONTENT.get(content_type or "", DEFAULT_EVAL_TASK_TYPE)
 
 
+# 과업 완료 점수(2026-12-02, #8 평가 신뢰도 — 골든셋 `tests/unit/test_phase238_eval_golden.py`). 예전엔 늘 1.0이라 Gate A가
+# 아무 출력에나 0.4를 먼저 주고(0.4×TCR), 길기만 하면 완전성 휴리스틱으로 0.3을 더 받아 기준(0.7)에 닿았다 — 실측: 출장비
+# 질문에 회의록 작성 요령을 답해도, 한 문장을 40번 되풀이해도 Gate A 0.70 통과였다. "실제로 답을 냈는가"를 잰다:
+# 비었거나·반복 루프·작업 메모뿐이면 0, 질문이 있는데 질문의 핵심 낱말이 답에 하나도 없으면(다른 주제·다른 언어) 0.
+_REQUEST_PARTICLES = ("에서는", "으로는", "에서", "으로", "에게", "까지", "부터", "하고", "이랑", "처럼", "은", "는", "이", "가",
+                      "을", "를", "에", "로", "와", "과", "의", "도", "만", "요", "야", "께")
+_REQUEST_STOPWORDS = frozenset({"각각", "얼마", "얼마야", "무엇", "어떻게", "해줘", "주세요", "계산해줘", "계산하고", "작성해",
+                                "포함하세요", "대해", "아래", "그리고", "있는", "하는", "같은", "이번", "지금"})
+
+
+def request_keywords(request: str) -> list[str]:
+    """질문의 핵심 낱말(2자 이상, 조사·흔한 지시어 제외) — 한국어는 띄어쓰기 낱말에 조사가 붙어 있어 떼어 낸다."""
+    words: list[str] = []
+    for w in re.findall(r"[가-힣A-Za-z0-9]{2,}", request or ""):
+        for p in _REQUEST_PARTICLES:
+            if w.endswith(p) and len(w) - len(p) >= 2:
+                w = w[: -len(p)]
+                break
+        if w not in _REQUEST_STOPWORDS and not w.isdigit():
+            words.append(w)
+    return list(dict.fromkeys(words))
+
+
+def request_coverage(request: str | None, output: str) -> float | None:
+    """질문 핵심 낱말 가운데 답에 들어 있는 비율(부분 문자열 — 조사가 붙어도 잡힌다). 질문이 없거나 낱말이 없으면 None."""
+    words = request_keywords(request or "")
+    if not words:
+        return None
+    return sum(1 for w in words if w in (output or "")) / len(words)
+
+
+def completion_score(output: str | None, request: str | None = None) -> float:
+    from hair_platform import model_output
+
+    text = (output or "").strip()
+    if not text or model_output.repetition_loop(text) or model_output.work_in_progress(text):
+        return 0.0
+    coverage = request_coverage(request, text)
+    if coverage is not None and coverage == 0.0 and len(request_keywords(request or "")) >= 3:
+        return 0.0
+    return 1.0
+
+
 def run_and_score(
     role_name: str,
     call_fn: Callable[[], str],
@@ -275,7 +318,7 @@ def run_and_score(
     def _run(role_name: str, question: str) -> tuple[str, EvalMetadata]:
         response = call_fn()
         metadata = EvalMetadata(
-            completion_score=1.0,
+            completion_score=completion_score(response, request),
             tool_calls=[],
             extra={"role_name": role_name},
         )

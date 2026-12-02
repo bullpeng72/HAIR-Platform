@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 from unittest.mock import patch
 
+from hair_platform import conversation_jobs
 from hair_platform import context_policy, conversation_memory, conversations
 
 
@@ -41,13 +42,13 @@ def _conv_with_history(conn, admin_id, title="정책 테스트"):
 
 
 def _run_default_ai(conn, conv_id, admin_id, skill=None):
-    job_id = conversations.start_default_ai_job(conn, conv_id, admin_id)
+    job_id = conversation_jobs.start_default_ai_job(conn, conv_id, admin_id)
     # 도구가 연결된 스킬(예: 데이터분석)은 `call_llm_with_tools`를 탄다 —
     # 두 경로 모두 (provider, model, system, transcript, ...) 순서다.
     with patch("hair_platform.llm.call_llm", return_value="답변") as plain, patch(
         "hair_platform.llm.call_llm_with_tools", return_value="답변"
     ) as with_tools:
-        conversations.run_default_ai_job(conn, job_id, conv_id, admin_id, skill=skill)
+        conversation_jobs.run_default_ai_job(conn, job_id, conv_id, admin_id, skill=skill)
     assert plain.call_count + with_tools.call_count == 1
     mock_call = plain if plain.call_count else with_tools
     reply = conn.execute(
@@ -210,9 +211,9 @@ def _run_agent_mention(conn, conv_id, agent_id, admin_id):
         (conv_id, agent_id, admin_id),
     )
     conn.commit()
-    job_id = conversations.start_agent_mention_job(conn, conv_id, agent_id, admin_id)
+    job_id = conversation_jobs.start_agent_mention_job(conn, conv_id, agent_id, admin_id)
     with patch("hair_platform.agent_runtime.execute_agent", return_value="답변") as mock_exec:
-        conversations.run_agent_mention_job(conn, job_id, conv_id, agent_id, admin_id)
+        conversation_jobs.run_agent_mention_job(conn, job_id, conv_id, agent_id, admin_id)
     mock_exec.assert_called_once()
     return mock_exec.call_args
 

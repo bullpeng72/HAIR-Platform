@@ -543,7 +543,7 @@ def manager_agent_id_for_team(conn: sqlite3.Connection, team_id: int) -> int | N
     매니저 1 + 워커 11)은 `test_phase47_autonomous_dev_crew.py`가 검증하는
     hierarchical 구조(매니저가 `team_members.role_label`에 "매니저"를
     달고 등록됨, `reference_pipeline_seeds.py` 시드 참고)로 설계됐는데도
-    `conversations.run_team_mention_job()`은 이 구분 없이 항상
+    `conversation_jobs.run_team_mention_job()`은 이 구분 없이 항상
     `crew_runtime.run_crew()`를 `process="sequential"` 기본값으로
     호출했다 — 매니저까지 포함한 12명 전원이 **동일한 전체 대화록을
     각자 처음부터 끝까지 수행**하며 서로 자유롭게 위임/질의할 수 있는

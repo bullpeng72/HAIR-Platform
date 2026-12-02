@@ -320,7 +320,7 @@ CREATE TABLE IF NOT EXISTS agent_pool (
 -- 있도록 재구성") — 연결돼 있으면 `@팀이름` 멘션이 `crew_runtime.
 -- run_crew()` 단발 실행 대신 그 파이프라인(Gate 기준 자동 재시도·
 -- 사람 승인 에스컬레이션까지 갖춘 엔진)을 탄다. NULL이면 기존 단발
--- 실행 그대로(하위 호환) — `conversations.run_team_mention_job()`
+-- 실행 그대로(하위 호환) — `conversation_jobs.run_team_mention_job()`
 -- 참고.
 -- `status`/`task_id`/`brief_id`/`completed_at`(2026-10-29, 사용자 요청
 -- "TF팀을 teams의 확장으로") — `task_id`/`brief_id`가 주어지면 그
@@ -1030,6 +1030,10 @@ from hair_platform.db_seed import _seed_default_pools  # noqa: E402, F401
 
 
 def init_schema(conn: sqlite3.Connection) -> None:
+    # 스키마 버전(2026-12-02, #5 — `schema_versions`): 더 새 DB면 아무것도 바꾸기 전에 멈춘다.
+    from hair_platform import schema_versions
+
+    schema_versions.check_not_newer(conn)
     # 사용자 요청(2026-10-22, "skill에 대화창 표시 속성 추가, 가능한
     # 것들만 표시되도록 개선") — `show_in_conversation`이 이번 호출에서
     # 처음 생기는지를 스키마/시드 전에 미리 기록해둔다. 시드(아래
@@ -1111,6 +1115,8 @@ def init_schema(conn: sqlite3.Connection) -> None:
         ),
     )
     conn.commit()
+    # 기준선(버전 1, 위 단계 전부) 뒤에 번호 붙은 단계를 순서대로(2026-12-02, #5 — `schema_versions`).
+    schema_versions.apply_pending(conn, transaction)
 
 
 def session_secret(conn: sqlite3.Connection) -> str:

@@ -965,7 +965,7 @@ DEV_CREW_TEAM_DESCRIPTION = (
     '요청, 2026-10-28, "파이프라인의 에이전트 구성과 흐름을 참조해 '
     "구성과 업무 흐름을 실제 개발 품질을 보장하며 수행될 수 있도록 "
     '재구성"). 대화에서 `@자율 개발 크루`로 멘션하면 이 파이프라인이 '
-    "그대로 실행된다(`conversations.run_team_mention_job()` 참고) — "
+    "그대로 실행된다(`conversation_jobs.run_team_mention_job()` 참고) — "
     "아래 멤버 구성은 그 7단계 전체에 참여하는 13개 역할이다. "
     "7단계 전부 `single`/`sequential_relay` 모드라(2026-11-07, '구현' "
     "단계도 전환 완료) `teams.use_graph_engine=1`로 설정하면 신규 "

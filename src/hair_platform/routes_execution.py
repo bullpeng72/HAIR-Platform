@@ -18,6 +18,7 @@ from fastapi import (
     UploadFile,
 )
 
+from hair_platform import deliverable_execution
 from hair_platform import job_queue  # 백그라운드 작업 큐(2026-11-26, P1-6 2단계)
 from hair_platform import (
     audit,
@@ -68,7 +69,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
 
         사용자 요청(2026-10-26, "A안 + B안")으로 멀티파트로 전환했다 —
         `attachment`(선택)는 이번 1회 실행에만 쓸 참고자료다. 추출한
-        텍스트만 `deliverables.start_agent_execution()`에 넘기고 그
+        텍스트만 `deliverable_execution.start_agent_execution()`에 넘기고 그
         원본 파일이나 텍스트는 어디에도 저장하지 않는다(감사 로그엔
         파일명·글자수만 남김). "AI 에이전트 관리" 화면의 전역 "자료
         업로드" 버튼(지난 설계)은 업무 맥락이 없어 폐지했고, 그 자리를
@@ -95,7 +96,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             attachment_filename, attachment_text = await read_folder_upload([f for f in folder if f.filename])
 
         try:
-            job = deliverables.start_agent_execution(
+            job = deliverable_execution.start_agent_execution(
                 conn,
                 task_id,
                 user["id"],
@@ -175,7 +176,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                 detail="팀원은 provider/model/매니저 LLM/planning을 직접 선택할 수 없습니다",
             )
         try:
-            job = deliverables.start_team_crew_execution(
+            job = deliverable_execution.start_team_crew_execution(
                 conn,
                 task_id,
                 payload.team_id,
@@ -247,7 +248,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         팀 사전 등록·배정·승인 없이, 이 Task의 참가자가 Agent를 즉석으로
         골라 바로 CrewAI Crew로 실행하고 결과를 이 Task의 deliverable+
         결재 체인에 연결한다(`execute-team-crew`와 같은 비동기 패턴,
-        `deliverables.start_adhoc_crew_execution()` 참고)."""
+        `deliverable_execution.start_adhoc_crew_execution()` 참고)."""
         if user["role"] not in ("admin", "manager") and (
             payload.provider
             or payload.model
@@ -288,7 +289,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                 detail="자기 검토(self_review)는 process='sequential'이고 parallel_agent_ids가 비어 있을 때만 사용할 수 있습니다",
             )
         try:
-            job = deliverables.start_adhoc_crew_execution(
+            job = deliverable_execution.start_adhoc_crew_execution(
                 conn,
                 task_id,
                 user["id"],
@@ -377,7 +378,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                 status_code=403,
                 detail="이 업무의 협업 워크스페이스에 접근할 권한이 없습니다",
             )
-        return deliverables.list_execution_jobs(conn, task_id)
+        return deliverable_execution.list_execution_jobs(conn, task_id)
 
     @app.post("/api/tasks/{task_id}/execute-pipeline", status_code=202)
     def trigger_pipeline_execution(
@@ -688,7 +689,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         워크스페이스에 접근할 권한이 없습니다") 보완 — 웹 UI가 "이 업무의
         AI 에이전트 실행" 버튼을 실제로 보여주기 전에 먼저 확인한다."""
         try:
-            return deliverables.execution_eligibility(
+            return deliverable_execution.execution_eligibility(
                 conn, task_id, user["id"], user["role"] in ("admin", "manager")
             )
         except ValueError:

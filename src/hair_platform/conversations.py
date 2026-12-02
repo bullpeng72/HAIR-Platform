@@ -1705,15 +1705,7 @@ def record_brief_transfer(conn: sqlite3.Connection, conversation_id: int, actor_
     conn.commit()
 
 
-# ---------- 응답 작업 실행은 `conversation_jobs.py`로(2026-11-27 분리) ----------
-# 예전 이름으로도 그대로 쓸 수 있게 넘겨 준다(작업 큐 경로 "hair_platform.conversations:run_default_ai_job"·호출부·테스트).
-_MOVED_TO_JOBS = frozenset(['_PIPELINE_RUN_STATUS_LABEL', '_PIPELINE_STAGE_STATUS_LABEL', '_describe_job_failure', '_fail_job', '_finish_job_with_message', '_run_agent_mention_job', '_run_default_ai_job', '_run_team_mention_via_pipeline', 'list_jobs', 'post_pipeline_run_status_message', 'resume_pipeline_graph_from_approval_and_notify', 'run_agent_mention_job', 'run_default_ai_job', 'run_pipeline_stage_job_and_notify', 'run_team_mention_job', 'start_agent_mention_job', 'start_default_ai_job', 'start_team_mention_job'])
-
-
-def __getattr__(name: str):
-    if name in _MOVED_TO_JOBS:
-        from hair_platform import conversation_jobs
-
-        return getattr(conversation_jobs, name)
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+#  응답 작업 실행은 `conversation_jobs.py`로(2026-11-27 분리)
+# 예전 이름을 넘겨 주던 `__getattr__`은 지웠다(2026-12-02, 계층 정리 #4 — 두 모듈이 서로를 부르던 마지막 이유).
+# 호출부·테스트·작업 큐 경로(`job_queue`)는 모두 `conversation_jobs`을 직접 쓴다.
 
