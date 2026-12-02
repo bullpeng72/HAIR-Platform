@@ -13,7 +13,8 @@ results/
 *.db.bak-*
 hair.db.backup-*
 server.log
-.claude/.agent-evaluator/
+# agent-evaluator 가드레일 세션 기록 — 명령을 실행한 폴더마다 생긴다(하위 폴더 포함, 2026-12-03)
+**/.claude/.agent-evaluator/
 .vscode/
 uv.lock
 dist/
