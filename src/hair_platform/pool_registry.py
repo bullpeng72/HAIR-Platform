@@ -15,11 +15,9 @@ skill_pool 테이블도 실제로 구현해줘").
   수 있는 N:M 연결(스킬 매칭과 무관하게 개별 Agent에 도구를 하나 더
   붙이고 싶을 때 쓴다).
 
-`resolve_pool_tools()`가 이 셋을 합쳐 실제 CrewAI `Tool` 인스턴스 목록을
-만든다 — `crew_runtime.py`가 `run_crew()`/`crewai_agent_generator()`에서
-그대로 쓴다. MCP 접속(`connect_mcp_tools`)은 `crew_runtime._mcp_tools()`
-(`AgentModelConfig.mcp_servers` 경로)와도 공유한다 — 같은 접속 로직을
-두 곳에 중복시키지 않는다.
+`resolve_pool_tools()`가 이 셋을 합쳐 실제 도구 목록(`tool_shim` 도구)을 만든다 — 대화·팀·크루·
+파이프라인의 직접 호출 엔진(`tool_calling`)이 그대로 쓴다. MCP 접속(`connect_mcp_tools` → `mcp_client`)은
+Agent별 MCP 서버(`AgentModelConfig.mcp_servers`) 경로와도 공유한다 — 같은 접속 로직을 두 곳에 중복시키지 않는다.
 """
 
 from __future__ import annotations

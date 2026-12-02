@@ -55,24 +55,17 @@ def test_set_agent_tuning_config_requires_admin_or_manager_and_persists(
         f"/api/agent-pool/{agent_id}/tuning",
         json={
             "max_iter": 5,
-            "max_rpm": 10,
+            "max_rpm": 10,  # CrewAI 전용이던 설정(2026-12-02 제거) — 보내도 저장되지 않는다
             "max_execution_time": 120,
-            "max_retry_limit": 1,
             "reasoning": True,
-            "allow_code_execution": False,
-            "respect_context_window": True,
             "temperature": 0.3,
         },
     )
     assert resp.status_code == 200, resp.text
     assert resp.json()["tuning_config"] == {
         "max_iter": 5,
-        "max_rpm": 10,
         "max_execution_time": 120,
-        "max_retry_limit": 1,
         "reasoning": True,
-        "allow_code_execution": False,
-        "respect_context_window": True,
         "temperature": 0.3,
     }
 
@@ -81,12 +74,12 @@ def test_set_agent_tuning_config_requires_admin_or_manager_and_persists(
     assert row["tuning_config"]["max_iter"] == 5
     assert row["tuning_config"]["temperature"] == 0.3
 
-    # None으로 보낸 필드는 저장에서 빠진다(지정 안 함 = CrewAI 기본값).
+    # None으로 보낸 필드는 저장에서 빠진다(지정 안 함 = 기본값).
     resp = client.patch(
-        f"/api/agent-pool/{agent_id}/tuning", json={"max_iter": None, "max_rpm": 7}
+        f"/api/agent-pool/{agent_id}/tuning", json={"max_iter": None, "temperature": 0.7}
     )
     assert resp.status_code == 200, resp.text
-    assert resp.json()["tuning_config"] == {"max_rpm": 7}
+    assert resp.json()["tuning_config"] == {"temperature": 0.7}
 
 
 def test_set_agent_tuning_config_404_for_missing_agent(client_and_conn):

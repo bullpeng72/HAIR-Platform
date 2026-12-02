@@ -95,8 +95,7 @@ function _asSection(title, scopeBadges, intro, body) {
   return '<section class="as-section"><h4>' + title + (scopeBadges || "") + '</h4>' +
     (intro ? '<p class="muted">' + intro + '</p>' : '') + body + '</section>';
 }
-const _AS_SCOPE_ALL = '<span class="as-scope" title="대화 @멘션·업무 실행·실행 버튼(직접 호출)과 Crew 실행 모두">모든 실행</span>';
-const _AS_SCOPE_CREW = '<span class="as-scope" title="팀 에이전트 실행·파이프라인·Crew 실행">Crew 실행 전용</span>';
+const _AS_SCOPE_ALL = '<span class="as-scope" title="대화 @멘션·업무 실행·팀·Crew 실행·파이프라인 모두(실행 엔진은 하나)">모든 실행</span>';
 const _AS_SCOPE_MENTION = '<span class="as-scope" title="대화에서 @멘션했을 때">대화 @멘션</span>';
 
 function tuningFormHtml(a) {
@@ -113,24 +112,16 @@ function tuningFormHtml(a) {
       "한 번 실행에 쓸 수 있는 최대 시간입니다. 직접 호출에서는 LLM 응답 대기 한도로 쓰입니다.") +
     _asRow("최대 반복 횟수", "max_iter",
       num("tune-maxiter-" + a.id, t.max_iter, "기본값", 'min="1"'),
-      "직접 호출에서는 도구 호출을 주고받는 최대 횟수, Crew 실행에서는 생각·행동 반복 상한입니다.") +
+      "도구 호출을 주고받는 최대 횟수입니다.") +
     _asRow("추론 모드", "reasoning",
       _tuneTriStateHtml("tune-reasoning-" + a.id, t.reasoning ?? null),
-      "켜면 Crew 실행에서 먼저 계획을 세우고, 직접 호출에서는 시간 제한을 넉넉하게 늘립니다(실행 시간 제한을 따로 정하면 그 값이 우선).") +
+      "켜면 모델의 추론(생각) 단계를 쓰고 시간 제한을 넉넉하게 늘립니다(실행 시간 제한을 따로 정하면 그 값이 우선).") +
     _asRow("품질 검토(자체 개선)", "self_review",
       _tuneTriStateHtml("tune-selfreview-" + a.id, t.self_review ?? null),
-      "켜면 대화 @멘션·업무 실행에서 초안을 스킬 기준과 품질 기준으로 한 번 더 점검해 고친 최종본을 냅니다. LLM 호출이 한 번 더 들어가 응답이 그만큼 늦어집니다(Crew 실행에는 적용되지 않음). 보고서·제안서처럼 품질이 중요한 에이전트에 권장합니다.");
-  const crewOnly =
-    _asRow("분당 최대 호출 수", "max_rpm", num("tune-maxrpm-" + a.id, t.max_rpm, "무제한", 'min="1"'), "") +
-    _asRow("재시도 횟수", "max_retry_limit", num("tune-maxretry-" + a.id, t.max_retry_limit, "기본값", 'min="0"'), "오류가 났을 때 다시 시도하는 횟수입니다.") +
-    _asRow("추론 시도 횟수", "max_reasoning_attempts", num("tune-maxreasonattempts-" + a.id, t.max_reasoning_attempts, "무제한", 'min="1"'), "추론 모드를 켰을 때만 의미가 있습니다.") +
-    _asRow("코드 실행 허용", "allow_code_execution", _tuneTriStateHtml("tune-codeexec-" + a.id, t.allow_code_execution ?? null), "") +
-    _asRow("컨텍스트 자동 축소", "respect_context_window", _tuneTriStateHtml("tune-respectctx-" + a.id, t.respect_context_window ?? null),
-      "실행 도중 모델 한도를 넘으면 앞부분을 요약해 계속합니다. 보내기 전에 자르는 기준은 모델 목록의 ‘컨텍스트 한도’입니다.");
+      "켜면 대화 @멘션·업무 실행에서 초안을 스킬 기준과 품질 기준으로 한 번 더 점검해 고친 최종본을 냅니다. LLM 호출이 한 번 더 들어가 응답이 그만큼 늦어집니다. 보고서·제안서처럼 품질이 중요한 에이전트에 권장합니다.");
   return _asSection("파인튜닝", "",
     "모델을 다시 학습시키는 것이 아니라 실행 동작 설정입니다. 비워 두면 기본값을 씁니다. 같은 항목을 모델 목록에서도 정했다면 여기(에이전트) 값이 우선합니다.",
-    '<div class="as-sub">공통 설정' + _AS_SCOPE_ALL + '</div>' + common +
-    '<div class="as-sub">Crew 실행 설정' + _AS_SCOPE_CREW + '</div>' + crewOnly +
+    common +
     '<div class="as-save"><button class="small" data-set-tuning="' + a.id + '">파인튜닝 저장</button></div>');
 }
 
@@ -674,14 +665,9 @@ async function renderAgentPool(content) {
       };
       const payload = {
         max_iter: numOrNull("tune-maxiter-" + id),
-        max_rpm: numOrNull("tune-maxrpm-" + id),
         max_execution_time: numOrNull("tune-maxtime-" + id),
-        max_retry_limit: numOrNull("tune-maxretry-" + id),
         temperature: numOrNull("tune-temp-" + id),
         reasoning: triOrNull("tune-reasoning-" + id),
-        max_reasoning_attempts: numOrNull("tune-maxreasonattempts-" + id),
-        allow_code_execution: triOrNull("tune-codeexec-" + id),
-        respect_context_window: triOrNull("tune-respectctx-" + id),
         self_review: triOrNull("tune-selfreview-" + id),
       };
       try {

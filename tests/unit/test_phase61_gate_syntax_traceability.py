@@ -468,17 +468,6 @@ def test_requirements_traceability_applies_to_any_flagged_stage_regardless_of_na
 # ---------- deliverable_execution.run_adhoc_crew_job() — 에이전트별 code_syntax ----------
 
 
-def _crew_output(raw: str, task_raws: list[str]):
-    from crewai.crews.crew_output import CrewOutput
-    from crewai.tasks.task_output import TaskOutput
-
-    tasks_output = [
-        TaskOutput(description=f"task-{i}", agent="agent", raw=r)
-        for i, r in enumerate(task_raws)
-    ]
-    return CrewOutput(raw=raw, tasks_output=tasks_output)
-
-
 def _make_active_agent(conn, role_name):
     cur = conn.execute(
         "INSERT INTO agent_pool (role_name, skill_tags, status) VALUES (?, '[]', 'active')",

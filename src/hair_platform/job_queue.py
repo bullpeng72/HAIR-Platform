@@ -119,12 +119,26 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
     )
 
 
+def _load(target: str) -> Callable[..., Any]:
+    module, _, func = target.partition(":")
+    return getattr(importlib.import_module(module), func)
+
+
 def _resolve(kind: str) -> Callable[..., Any]:
     target = KINDS.get(kind)
     if target is None:
         raise KeyError(f"등록되지 않은 작업 종류: {kind}")
-    module, _, func = target.partition(":")
-    return getattr(importlib.import_module(module), func)
+    return _load(target)
+
+
+# 작업 프로세스 기동 정리(이전 프로세스가 죽으며 남긴 실행 행) — 작업 종류(`KINDS`)처럼 "모듈:함수" 이름으로 둔다(2026-12-02,
+# #4 순환 제거: 예전엔 이 모듈이 `pipeline_runtime` 등을 직접 import했고, 그 모듈들은 작업을 넣으려 이 모듈을 import했다).
+# (정리 결과 이름, 정리 함수, `protected_ids`의 보호할 행 키)
+_REAPERS: tuple[tuple[str, str, str], ...] = (
+    ("execution_jobs", "hair_platform.deliverable_execution:reap_orphaned_execution_jobs", "agent_execution_jobs"),
+    ("pipeline_runs", "hair_platform.pipeline_runtime:reap_orphaned_pipeline_runs", "pipeline_runs"),
+    ("conversation_jobs", "hair_platform.conversations:reap_orphaned_conversation_jobs", "conversation_jobs"),
+)
 
 
 # ------------------------------------------------------------------ 넣기(웹 서버)
@@ -325,16 +339,11 @@ class Worker:
             raise RuntimeError(f"다른 작업 프로세스가 이미 실행 중입니다({w['worker']}, pid {w['pid']}) — 하나만 실행하세요")
         self._beat()
         # 이전 작업 프로세스가 죽으며 남긴 것 정리 — 각 실행 행은 1단계와 같은 "중단됨 → 이어서 실행" 상태가 된다.
-        from hair_platform import conversations, deliverable_execution, pipeline_runtime
-
         # 작업 프로세스가 꺼져 있는 동안 쌓인 대기 작업(queued)은 정리하지 않고 이어서 실행한다 — 그 실행 행도 남긴다.
         keep = protected_ids(self.conn)
-        cleaned = {
-            "jobs": mark_interrupted(self.conn, "worker-"),
-            "execution_jobs": deliverable_execution.reap_orphaned_execution_jobs(self.conn, keep["agent_execution_jobs"]),
-            "pipeline_runs": pipeline_runtime.reap_orphaned_pipeline_runs(self.conn, keep["pipeline_runs"]),
-            "conversation_jobs": conversations.reap_orphaned_conversation_jobs(self.conn, keep["conversation_jobs"]),
-        }
+        cleaned = {"jobs": mark_interrupted(self.conn, "worker-")}
+        for key, target, keep_key in _REAPERS:
+            cleaned[key] = _load(target)(self.conn, keep[keep_key])
         threading.Thread(target=self._beat_loop, name="hair-worker-heartbeat", daemon=True).start()
         return cleaned
 

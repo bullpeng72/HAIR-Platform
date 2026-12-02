@@ -52,10 +52,31 @@ def _v2_engine_unification_texts(conn: sqlite3.Connection) -> None:
     conn.execute("UPDATE agent_pool SET framework = 'tools' WHERE framework = 'crewai'")
 
 
+# CrewAI 실행 루프 전용이던 Agent 동작 설정(2026-12-02, #14 후속) — 실행 엔진이 하나가 된 뒤 아무 데서도 읽지 않았는데
+# 설정 화면·AI 추천이 계속 보여 주고 저장했다. 저장된 값에서 지운다(나머지 설정은 그대로).
+_DEAD_TUNING_KEYS = ("max_rpm", "max_retry_limit", "max_reasoning_attempts", "allow_code_execution", "respect_context_window")
+
+
+def _v3_drop_dead_tuning_keys(conn: sqlite3.Connection) -> None:
+    """버전 3 — `agent_pool.tuning_config`에서 쓰이지 않는 CrewAI 전용 설정 키를 지운다."""
+    import json
+
+    for row in conn.execute("SELECT id, tuning_config FROM agent_pool WHERE tuning_config IS NOT NULL").fetchall():
+        try:
+            tuning = json.loads(row[1] or "{}")
+        except ValueError:
+            continue
+        if not isinstance(tuning, dict) or not any(k in tuning for k in _DEAD_TUNING_KEYS):
+            continue
+        cleaned = {k: v for k, v in tuning.items() if k not in _DEAD_TUNING_KEYS}
+        conn.execute("UPDATE agent_pool SET tuning_config = ? WHERE id = ?", (json.dumps(cleaned, ensure_ascii=False), row[0]))
+
+
 # (버전, 이름, 적용 함수). 번호는 1부터 빠짐없이 늘어난다 — 지운 단계의 번호를 다시 쓰지 않는다.
 MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (BASELINE_VERSION, "baseline-2026-12-02", _baseline),
     (2, "engine-unification-texts-2026-12-02", _v2_engine_unification_texts),
+    (3, "drop-dead-tuning-keys-2026-12-02", _v3_drop_dead_tuning_keys),
 ]
 
 

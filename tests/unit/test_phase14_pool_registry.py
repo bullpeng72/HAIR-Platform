@@ -394,13 +394,9 @@ class _FakeGeneralWebSearchMCPAdapter:
         self.serverparams = serverparams
 
     def __enter__(self):
-        from crewai.tools import BaseTool
+        from hair_platform import tool_shim
 
-        class _FakeTool(BaseTool):
-            def _run(self, **kwargs):
-                return "ok"
-
-        return [_FakeTool(name="web_search", description="가짜 일반 웹 검색 도구")]
+        return [tool_shim.SimpleTool("web_search", lambda **kwargs: "ok", "가짜 일반 웹 검색 도구")]
 
     def __exit__(self, *exc):
         return False

@@ -1363,14 +1363,9 @@ document.addEventListener("click", async (ev) => {
       if (el && v !== undefined && v !== null) el.value = String(v);
     };
     setVal("tune-maxiter-" + id, t.max_iter);
-    setVal("tune-maxrpm-" + id, t.max_rpm);
     setVal("tune-maxtime-" + id, t.max_execution_time);
-    setVal("tune-maxretry-" + id, t.max_retry_limit);
     setVal("tune-temp-" + id, t.temperature);
     setVal("tune-reasoning-" + id, t.reasoning);
-    setVal("tune-maxreasonattempts-" + id, t.max_reasoning_attempts);
-    setVal("tune-codeexec-" + id, t.allow_code_execution);
-    setVal("tune-respectctx-" + id, t.respect_context_window);
     showMsg("global-msg", "추천값을 입력란에 채웠습니다 — '모델 설정'/'파인튜닝 저장' 버튼을 눌러야 실제로 적용됩니다.", "ok");
     return;
   }

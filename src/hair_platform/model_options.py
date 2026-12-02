@@ -11,11 +11,10 @@ provider별 변환:
 - ollama: `options`(top_k, top_p, num_predict ← max_output_tokens, 미등록 시 기본 한도)
 - anthropic: Messages API 인자(top_k, top_p)
 - openai: Chat Completions 인자(top_p, max_completion_tokens — top_k는 지원하지 않는다)
-- CrewAI(litellm): 위와 같은 규칙의 키워드 인자
 
 `llm.py`(호출 지점)는 DB 연결 없이 불리므로, 값은 기동 시(`db.init_schema`)와
 변경 시(`model_registry.set_sampling_options`)에 이 모듈의 캐시로 올린다.
-의존성이 없는 모듈이라 `llm`·`crew_runtime`·`model_registry` 어디서 import해도
+의존성이 없는 모듈이라 `llm`·`language_qa`·`model_registry` 어디서 import해도
 순환이 생기지 않는다.
 """
 

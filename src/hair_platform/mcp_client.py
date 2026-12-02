@@ -6,8 +6,8 @@
 (예전 어댑터와 같다 — 한 번의 실행 동안 열어 두고 끝나면 닫는다).
 
 - 접속 방식: `command`가 있으면 stdio(로컬 프로세스), 없으면 `url` + `transport`(`sse` 기본·`streamable-http`).
-- 도구: 서버가 알려 주는 이름·설명·입력 형식(JSON Schema)을 그대로 쓴다. CrewAI가 깔려 있으면 CrewAI 도구로, 아니면
-  가벼운 도구로 만든다(`tool_shim.make_tool`) — 직접 호출 경로와 팀·크루 실행이 같은 도구를 쓴다.
+- 도구: 서버가 알려 주는 이름·설명·입력 형식(JSON Schema)을 그대로 쓴 가벼운 도구(`tool_shim.make_tool`) — 대화·팀·크루·
+  파이프라인이 모두 같은 도구를 쓴다.
 """
 
 from __future__ import annotations

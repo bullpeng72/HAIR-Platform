@@ -164,54 +164,6 @@ def _current(conn: sqlite3.Connection, agent_id: int) -> dict:
             "tuning_config": json.loads(a["tuning_config"]) if a["tuning_config"] else {}}
 
 
-def revert(conn: sqlite3.Connection, actor_id: int, change_id: int) -> dict:
-    """바꾸기 전 값으로 되돌린다. 그 뒤 같은 항목이 다시 바뀌었으면 `ValueError("change_superseded")`."""
-    from hair_platform import agent_runtime, pool_registry  # 순환 import 방지(둘 다 이 모듈을 쓴다)
-
-    ch = conn.execute("SELECT * FROM agent_changes WHERE id = ?", (change_id,)).fetchone()
-    if ch is None:
-        raise LookupError("change_not_found")
-    if ch["reverted_by"] is not None:
-        raise ValueError("change_already_reverted")
-    if ch["kind"] == "revert":
-        raise ValueError("change_not_revertible")
-    agent_id = ch["agent_id"]
-    before = json.loads(ch["before_value"] or "{}")
-    after = json.loads(ch["after_value"] or "{}")
-    if ch["kind"] in ("tool_link", "tool_unlink"):
-        tool_id = after.get("tool_pool_id") or before.get("tool_pool_id")
-        linked = conn.execute("SELECT 1 FROM agent_tool_links WHERE agent_id = ? AND tool_pool_id = ?",
-                              (agent_id, tool_id)).fetchone() is not None
-        if linked != (ch["kind"] == "tool_link"):
-            raise ValueError("change_superseded")
-        if ch["kind"] == "tool_link":
-            pool_registry.unlink_agent_tool(conn, actor_id, agent_id, tool_id)
-        else:
-            pool_registry.link_agent_tool(conn, actor_id, agent_id, tool_id)
-    else:
-        current = _current(conn, agent_id)
-        if any(current.get(k) != v for k, v in after.items()):
-            raise ValueError("change_superseded")
-        if ch["kind"] == "persona":
-            agent_runtime.set_persona(conn, agent_id, actor_id, **{k: before.get(k) or "" for k in after})
-        elif ch["kind"] == "tuning":
-            agent_runtime.set_tuning_config(conn, agent_id, actor_id, before.get("tuning_config") or {})
-        elif ch["kind"] == "model":
-            agent_runtime.set_model_config(conn, agent_id, actor_id, before.get("llm_provider", current["llm_provider"]),
-                                           before.get("llm_model", current["llm_model"]),
-                                           before.get("mcp_servers") if "mcp_servers" in after else None,
-                                           exact=True)
-        else:
-            raise ValueError("change_not_revertible")
-    new_id = conn.execute("SELECT MAX(id) FROM agent_changes WHERE agent_id = ?", (agent_id,)).fetchone()[0]
-    if new_id is not None and new_id != change_id:
-        conn.execute("UPDATE agent_changes SET kind = 'revert', summary = ? WHERE id = ?", ("되돌리기 — " + ch["summary"], new_id))
-        conn.execute("UPDATE agent_changes SET reverted_by = ? WHERE id = ?", (new_id, change_id))
-        _worse_cache.clear()  # 되돌린 변경은 인박스에서 바로 빠지게
-    conn.commit()
-    return {"reverted": change_id, "revert_change_id": new_id}
-
-
 def purge_agent(conn: sqlite3.Connection, agent_id: int) -> None:
     try:
         conn.execute("DE" "LETE FROM agent_changes WHERE agent_id = ?", (agent_id,))
@@ -336,31 +288,6 @@ def list_skill_changes(conn: sqlite3.Connection, skill_id: int, limit: int = 30)
             "agents": len(agents), "before": before, "after": after, "verdict": verdict(before, after),
         })
     return out
-
-
-def revert_skill(conn: sqlite3.Connection, actor_id: int, change_id: int) -> dict:
-    from hair_platform import pool_registry
-
-    ch = conn.execute("SELECT * FROM skill_changes WHERE id = ?", (change_id,)).fetchone()
-    if ch is None:
-        raise LookupError("change_not_found")
-    if ch["reverted_by"] is not None:
-        raise ValueError("change_already_reverted")
-    if ch["summary"].startswith("되돌리기 — "):
-        raise ValueError("change_not_revertible")
-    row = conn.execute("SELECT * FROM skill_pool WHERE id = ?", (ch["skill_id"],)).fetchone()
-    if row is None:
-        raise ValueError("change_superseded")
-    after = json.loads(ch["after_value"] or "{}")
-    if any(_skill_value(k, row[k]) != v for k, v in after.items()):
-        raise ValueError("change_superseded")
-    pool_registry.update_skill(conn, actor_id, ch["skill_id"], **json.loads(ch["before_value"] or "{}"))
-    new_id = conn.execute("SELECT MAX(id) FROM skill_changes WHERE skill_id = ?", (ch["skill_id"],)).fetchone()[0]
-    if new_id is not None and new_id != change_id:
-        conn.execute("UPDATE skill_changes SET summary = ? WHERE id = ?", ("되돌리기 — " + ch["summary"], new_id))
-        conn.execute("UPDATE skill_changes SET reverted_by = ? WHERE id = ?", (new_id, change_id))
-    conn.commit()
-    return {"reverted": change_id, "revert_change_id": new_id}
 
 
 # ================================================================== 품질 추이·나빠진 변경 알림(2026-12-01, AI Native Phase M — 3번)

@@ -6,7 +6,7 @@
 - 끝난 파이프라인 실행(완료·실패·취소)을 한 번씩 트레이스 하나로 보낸다: 실행 → 단계·시도 → 모델·도구 호출 span.
   속성은 OpenTelemetry GenAI 관례(`gen_ai.system`·`gen_ai.request.model`·`gen_ai.usage.input_tokens`/`output_tokens`)와
   `hair.*`(단계·시도·금액·외부 데이터·막힘·로컬 전용 자료 기록). **요청·결과물 본문은 보내지 않는다**(자료 유출 방지).
-- CrewAI도 OpenTelemetry를 쓰므로 전역 TracerProvider를 건드리지 않고 이 모듈 전용 provider를 만든다.
+- 다른 라이브러리의 OpenTelemetry 설정과 섞이지 않게 전역 TracerProvider를 건드리지 않고 이 모듈 전용 provider를 만든다.
 - 웹 서버(또는 `hair worker`) 프로세스에서 1분마다 보낼 실행을 찾는다(`start_exporter`). 보낸 실행은 `otel_exports`에 남겨 다시
   보내지 않는다. 켠 직후 예전 실행이 한꺼번에 몰리지 않게 최근 1일 안에 끝난 실행만 보낸다.
 - `HAIR_OTEL_HEADERS`: 수집기 인증 헤더(`이름=값`을 쉼표로, 예: `x-api-key=...`).

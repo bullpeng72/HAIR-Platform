@@ -589,17 +589,12 @@ class AgentTuningConfig(BaseModel):
     Agent에는 적용되지 않는다(그 경로엔 애초에 CrewAI Agent 루프가 없다)."""
 
     max_iter: int | None = None
-    max_rpm: int | None = None
     max_execution_time: int | None = None
-    max_retry_limit: int | None = None
     reasoning: bool | None = None
     # `reasoning=True`의 짝 필드(2026-10-13, "CrewAI Agent가 최대 효과를
     # 발휘하도록 추가로 필요한 부분 분석·개선") — CrewAI 기본값(`None`)은
     # "준비됐다고 판단할 때까지 무제한 재시도"라, `reasoning`만 켜고 이걸
     # 지정하지 않으면 계획 수립 단계가 끝없이 반복될 수 있다.
-    max_reasoning_attempts: int | None = None
-    allow_code_execution: bool | None = None
-    respect_context_window: bool | None = None
     temperature: float | None = None
     # 품질 검토(자체 개선, 2026-11-21) — 직접 호출 경로(대화 @멘션·업무 실행)에서
     # 초안을 스킬 기준·결과 품질 기준으로 한 번 더 점검해 고친 최종본을 낸다.

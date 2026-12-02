@@ -101,17 +101,6 @@ def _make_active_agent(conn, role_name):
     return cur.lastrowid
 
 
-def _crew_output(raw: str, task_raws: list[str]):
-    from crewai.crews.crew_output import CrewOutput
-    from crewai.tasks.task_output import TaskOutput
-
-    tasks_output = [
-        TaskOutput(description=f"task-{i}", agent="agent", raw=r)
-        for i, r in enumerate(task_raws)
-    ]
-    return CrewOutput(raw=raw, tasks_output=tasks_output)
-
-
 def _make_team_confirmed_on_task(client, conn, task_id, agent_ids, team_name="팀"):
     _login(client, "manager1", "managerpass")
     resp = client.post("/api/teams", json={"name": team_name})

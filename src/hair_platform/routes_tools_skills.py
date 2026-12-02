@@ -66,10 +66,10 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
 
     @app.post("/api/skill-changes/{change_id}/revert")
     def revert_skill_change_endpoint(change_id: int, user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
-        from hair_platform import agent_changes
+        from hair_platform import change_revert  # 되돌리기(2026-12-02, #4 — 순환 제거)
 
         try:
-            return agent_changes.revert_skill(conn, user["id"], change_id)
+            return change_revert.revert_skill_change(conn, user["id"], change_id)
         except LookupError as exc:
             raise HTTPException(status_code=404, detail="변경 기록을 찾을 수 없습니다") from exc
         except ValueError as exc:

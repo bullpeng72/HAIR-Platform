@@ -642,11 +642,12 @@ function _pmPolicyHtml(p) {
 function _pmBindPolicy(content, templateId) {
   const b = content.querySelector("#pm-policy-toggle");
   if (!b) return;
+  const msg = content.querySelector("#pm-policy-msg");  // 기다리기 전에(위 `_pmBindKnowledge`와 같은 이유)
   b.onclick = async () => {
     try {
       await api("PUT", "/api/process-metrics/templates/" + templateId + "/approval-policy", { auto_approve_low_risk: b.dataset.on === "1" });
       refresh();
-    } catch (e) { document.getElementById("pm-policy-msg").textContent = "바꾸지 못했습니다: " + (e.message || e); }
+    } catch (e) { if (msg) msg.textContent = "바꾸지 못했습니다: " + (e.message || e); }
   };
 }
 
@@ -663,13 +664,16 @@ function _pmKnowledgeHtml(d) {
 function _pmBindKnowledge(content, templateId) {
   const box = content.querySelector("#pm-results-knowledge");
   if (!box) return;
+  // 메시지 칸은 기다리기 전에 잡아 둔다(2026-12-02, CI 실측) — 응답 전에 다른 화면으로 가면 id로 다시 찾을 때 없어
+  // "Cannot set properties of null"이 났다. 떨어져 나간 칸에 쓰는 것은 무해하다.
+  const msg = content.querySelector("#pm-results-knowledge-msg");
   box.onchange = async () => {
     try {
       await api("PUT", "/api/pipeline-templates/" + templateId + "/results-to-knowledge", { on: box.checked });
-      document.getElementById("pm-results-knowledge-msg").textContent = box.checked ? "켰습니다 — 이제부터 끝나는 실행부터 후보가 됩니다." : "껐습니다.";
+      if (msg) msg.textContent = box.checked ? "켰습니다 — 이제부터 끝나는 실행부터 후보가 됩니다." : "껐습니다.";
     } catch (e) {
       box.checked = !box.checked;
-      document.getElementById("pm-results-knowledge-msg").textContent = "바꾸지 못했습니다: " + (e.message || e);
+      if (msg) msg.textContent = "바꾸지 못했습니다: " + (e.message || e);
     }
   };
 }

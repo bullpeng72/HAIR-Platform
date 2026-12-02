@@ -33,14 +33,10 @@ API_IMPORT_EXCEPTIONS = {
 }
 
 # 서로 부르는 두 모듈 짝(모두 함수 안 import로 시점을 늦춤). 풀면 지운다 — 추가하지 않는다.
+# 2026-12-02(#4 2단계): 되돌리기를 `change_revert`로, 도구 실행 전 판단을 `tool_requests.guard`로, 작업 프로세스 기동 정리를
+# 이름 등록(`job_queue._REAPERS`)으로 옮겨 6쌍을 풀었다. 남은 한 쌍은 파이프라인 엔진의 두 반쪽(단계 실행·LangGraph 흐름)이다.
 KNOWN_MUTUAL_PAIRS = {
-    ("agent_changes", "agent_runtime"),
-    ("agent_changes", "pool_registry"),
-    ("approval_assist", "process_learning"),
     ("execution_graph", "pipeline_runtime"),
-    ("job_queue", "pipeline_runtime"),
-    ("pipeline_runtime", "process_learning"),
-    ("tool_audit", "tool_requests"),
 }
 
 FOUNDATION = ("schema_util", "diagnostics", "browser_check", "schedule_calc", "tool_meta", "run_context", "schema_versions")

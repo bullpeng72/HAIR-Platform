@@ -438,7 +438,7 @@ constraints.txt             # 테스트를 통과한 의존성 조합
 | 조직·배정·결재 | `pool`·`assignment`(매칭)·`match_llm_judge`·`assignments`·`approvals`·`teams`·`performance`·`fairness`·`cost` |
 | 대화 | `conversations`·`conversation_jobs`·`conversation_memory`·`context_policy`·`wizard`(AI에게 일 맡기기)·`work_status`(업무 현황 묻기)·`helpers`(내 도우미) |
 | 업무·결과물 | `deliverables`·`deliverable_execution`·`edit_proposals`·`exports`·`brief_decompose_llm`·`goals`·`time_entries` |
-| 에이전트 실행 | `agent_runtime`·`crew_runtime`·`crew_history`·`llm`·`llm_gate`(모델별 동시 호출)·`llm_usage`·`tool_calling`·`token_budget`·`model_output`·`progress`·`jobs`·`job_queue` |
+| 에이전트 실행 | `agent_runtime`·`team_runtime`(팀·크루·파이프라인 단계)·`stage_runner`·`plan_merge`·`mcp_client`·`agent_profile`·`change_revert`·`crew_history`·`llm`·`llm_gate`(모델별 동시 호출)·`llm_usage`·`tool_calling`·`token_budget`·`model_output`·`progress`·`jobs`·`job_queue` |
 | 에이전트 관리 | `agent_optimizer`·`agent_changes`(변경 기록)·`agent_tests`·`id_scheme`·`data_policy`(로컬 전용·개인정보 가리기) |
 | 파이프라인 | `pipeline_runtime`·`execution_graph`(LangGraph)·`stage_runner`·`plan_merge`·`human_steps`·`run_versions`·`pipeline_drafting`·`pipeline_transfer` |
 | 품질 검증 | `agent_evaluation`·`evaluation_config`·`evaluation_reports`·`numeric_check`·`text_checks`·`language_qa`·`korean_lexicon`·`code_tests`·`browser_check`·`content_validators`·`requirements_traceability_llm`·`checker_crosscheck`·`tool_audit`·`tool_requests`·`sandbox` |

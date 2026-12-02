@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 import pytest
 
-from hair_platform import llm_usage, pool_registry, tool_audit, tool_calling, tool_requests
+from hair_platform import llm_usage, pool_registry, tool_calling, tool_requests
 from hair_platform import pipeline_runtime as pr
 
 
@@ -85,7 +85,7 @@ def _pipeline(conn):
 
 
 def _crew_that_sends(conn, agent_ids, task_descriptions, actor_id, **kwargs):
-    tool_audit.guard("send_mail", "메일발송", {"to": "kim@example.com", "body": "회신"})
+    tool_requests.guard("send_mail", "메일발송", {"to": "kim@example.com", "body": "회신"})
     return {"final_output": "회신 초안", "agents": [{"agent_id": a, "role_name": "r", "output": "o"} for a in agent_ids],
             "gate_scores": {"A": {"score": 0.9, "passed": True}}, "tcr": 90.0, "delegations": []}
 

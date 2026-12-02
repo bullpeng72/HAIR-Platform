@@ -85,3 +85,18 @@ def test_legacy_ensure_layer_does_not_grow():
 
     src = (pathlib.Path(db.__file__).parent / "db_migrations.py").read_text()
     assert src.count("_ensure_column(conn") <= 69
+
+
+def test_v3_drops_crewai_only_tuning_keys(conn):
+    """버전 3(2026-12-02) — CrewAI 실행 루프 전용이던 설정은 저장값에서 지우고 나머지는 그대로 둔다."""
+    import json
+
+    db.init_schema(conn)
+    agent = conn.execute("SELECT id FROM agent_pool LIMIT 1").fetchone()[0]
+    conn.execute("UPDATE agent_pool SET tuning_config = ? WHERE id = ?",
+                 (json.dumps({"max_rpm": 5, "max_reasoning_attempts": 2, "temperature": 0.3, "reasoning": True}), agent))
+    conn.commit()
+    schema_versions._v3_drop_dead_tuning_keys(conn)
+    stored = json.loads(conn.execute("SELECT tuning_config FROM agent_pool WHERE id = ?", (agent,)).fetchone()[0])
+    assert stored == {"temperature": 0.3, "reasoning": True}
+    assert schema_versions.current_version(conn) >= 3

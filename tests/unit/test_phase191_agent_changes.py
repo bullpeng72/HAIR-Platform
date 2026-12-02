@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from hair_platform import agent_changes, agent_runtime, data_admin, pool_registry
+from hair_platform import agent_changes, agent_runtime, data_admin, pool_registry, change_revert
 
 
 def _ids(conn):
@@ -66,16 +66,16 @@ def test_revert_restores_previous_values_and_refuses_when_superseded(client_and_
     agent_runtime.set_tuning_config(conn, agent, admin, {"temperature": 0.9})
     first, second = sorted(agent_changes.list_changes(conn, agent), key=lambda r: r["id"])
     try:
-        agent_changes.revert(conn, admin, first["id"])
+        change_revert.revert_agent_change(conn, admin, first["id"])
         raise AssertionError("뒤에 같은 항목이 바뀌었는데 되돌렸다")
     except ValueError as exc:
         assert str(exc) == "change_superseded"
-    agent_changes.revert(conn, admin, second["id"])
+    change_revert.revert_agent_change(conn, admin, second["id"])
     assert json.loads(conn.execute("SELECT tuning_config FROM agent_pool WHERE id = ?", (agent,)).fetchone()[0]) == {"temperature": 0.2}
     rows = agent_changes.list_changes(conn, agent)
     assert rows[0]["kind"] == "revert" and rows[0]["summary"].startswith("되돌리기 — 파인튜닝") and not rows[0]["revertible"]
     assert next(r for r in rows if r["id"] == second["id"])["reverted_by"] == rows[0]["id"]
-    agent_changes.revert(conn, admin, first["id"])  # 이제 최신이 아니던 첫 변경도 되돌릴 수 있다(값이 첫 변경 직후와 같다)
+    change_revert.revert_agent_change(conn, admin, first["id"])  # 이제 최신이 아니던 첫 변경도 되돌릴 수 있다(값이 첫 변경 직후와 같다)
     assert json.loads(conn.execute("SELECT tuning_config FROM agent_pool WHERE id = ?", (agent,)).fetchone()[0]) == {}
 
 
@@ -84,13 +84,13 @@ def test_revert_model_keeps_unset_model_unset_and_tool_link(client_and_conn):
     admin, agent = _ids(conn)
     agent_runtime.set_model_config(conn, agent, admin, "ollama", "qwen3")
     change = agent_changes.list_changes(conn, agent)[0]
-    agent_changes.revert(conn, admin, change["id"])
+    change_revert.revert_agent_change(conn, admin, change["id"])
     row = conn.execute("SELECT llm_provider, llm_model FROM agent_pool WHERE id = ?", (agent,)).fetchone()
     assert tuple(row) == (None, None)  # 예전 값 "설정 안 함" 그대로 — 기본 모델로 채우지 않는다
 
     tool = conn.execute("SELECT id FROM tool_pool ORDER BY id LIMIT 1").fetchone()[0]
     pool_registry.link_agent_tool(conn, admin, agent, tool)
-    agent_changes.revert(conn, admin, agent_changes.list_changes(conn, agent)[0]["id"])
+    change_revert.revert_agent_change(conn, admin, agent_changes.list_changes(conn, agent)[0]["id"])
     assert conn.execute("SELECT COUNT(*) FROM agent_tool_links WHERE agent_id = ?", (agent,)).fetchone()[0] == 0
 
 
@@ -98,7 +98,7 @@ def test_persona_revert_back_to_auto(client_and_conn):
     _, conn = client_and_conn
     admin, agent = _ids(conn)
     agent_runtime.set_persona(conn, agent, admin, goal="새 목표", backstory="새 배경")
-    agent_changes.revert(conn, admin, agent_changes.list_changes(conn, agent)[0]["id"])
+    change_revert.revert_agent_change(conn, admin, agent_changes.list_changes(conn, agent)[0]["id"])
     row = conn.execute("SELECT goal, backstory FROM agent_pool WHERE id = ?", (agent,)).fetchone()
     assert (row["goal"] or "", row["backstory"] or "") == ("", "")
 

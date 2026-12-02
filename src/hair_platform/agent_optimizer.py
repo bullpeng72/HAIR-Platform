@@ -43,10 +43,9 @@ TIER_STANDARD = "standard"
 _TIER_DEFAULT_TUNING: dict[str, dict] = {
     TIER_DEEP_REASONING: {
         "reasoning": True,
-        "max_reasoning_attempts": 2,
         "temperature": 0.3,
     },
-    TIER_PRECISION_FAST: {"temperature": 0.2, "max_retry_limit": 3},
+    TIER_PRECISION_FAST: {"temperature": 0.2},
     TIER_STANDARD: {"temperature": 0.3},
 }
 
@@ -553,9 +552,7 @@ def refine_with_llm(conn: sqlite3.Connection, agent_id: int) -> dict:
         '{...}, "rationale": "..."}. provider/model은 아래 \'사용 가능한 '
         "활성 모델' 목록에 실제로 있는 값만 쓸 수 있습니다 — 목록에 없는 "
         "모델은 절대 추천하지 마세요. tuning_config는 다음 키만 선택적으로 "
-        "포함하세요: max_iter, max_rpm, max_execution_time, max_retry_limit, "
-        "reasoning, max_reasoning_attempts, allow_code_execution, "
-        "respect_context_window, temperature."
+        "포함하세요: max_iter, max_execution_time, reasoning, temperature."
     )
     prompt = (
         f"역할명: {rule_based['role_name']}\n"

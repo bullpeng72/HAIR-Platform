@@ -10,7 +10,7 @@
 - `team:<팀 id>` — 그 팀의 사람 구성원(로그인 계정이 연결된 사람 인력)과 admin
 
 **요청한 사람** — 검색 함수 4곳(단일 Agent·대화 기본 AI·Crew 보강·도구 호출)은 사용자 정보를 받지 않는다. 대신 작업
-입구(`agent_runtime.execute_agent`·`crew_runtime.run_crew`·`conversation_jobs.run_default_ai_job`)에서 `as_viewer(user_id)`로
+입구(`agent_runtime.execute_agent`(팀·크루·파이프라인 단계 포함)·`conversation_jobs.run_default_ai_job`)에서 `as_viewer(user_id)`로
 요청 문맥에 한 번 남긴다(파이프라인도 이 경로를 탄다). **모르면(문맥 밖 — 다른 스레드의 도구 실행 등) 전체 공개
 자료만** 돌려준다(닫힌 쪽으로 실패). admin은 늘 전부 본다.
 """

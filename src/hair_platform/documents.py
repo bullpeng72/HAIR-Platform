@@ -21,7 +21,7 @@ mxbai-embed-large는 350자)를 넘는 텍스트는 `_truncate_for_embedding()`�
 VectorDB 검색(`vectorstore.search()`)은 전역이다(`source_agent_id`로
 필터링하지 않는다) — 한 번 색인되면 `내부지식검색` 스킬이 있는 어떤 Agent든
 대화창 단발 호출 경로(`agent_runtime.retrieve_context()`)와 실제 Crew
-실행 경로(`vectordb_search` CrewAI Tool) 양쪽에서 그대로 찾아낸다. 이
+실행 경로(`vectordb_search` 도구) 양쪽에서 그대로 찾아낸다. 이
 모듈은 그 전역 색인기에 "파일에서 뽑은 텍스트"를 넣어주는 입구일
 뿐이다 — 대화/Task별로 격리된 검색 범위를 새로 만들지 않는다.
 """

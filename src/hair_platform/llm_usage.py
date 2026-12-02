@@ -8,7 +8,7 @@
 - 직접 호출: `llm.py`의 provider별 호출이 응답의 usage(Anthropic `usage.input_tokens/
   output_tokens`, OpenAI `usage.prompt_tokens/completion_tokens`, Ollama `prompt_eval_count/
   eval_count`)를 `record()`로 넘긴다.
-- CrewAI(litellm) 경로: litellm 성공 콜백 하나로 모든 호출을 받는다(`install_litellm_callback`).
+(예전 CrewAI·LiteLLM 경로의 성공 콜백은 2026-12-02 실행 엔진 단일화로 없앴다 — 모든 호출이 위 직접 호출이다.)
 
 `llm.py`는 DB 연결 없이 불리므로, 앱 기동 때 `configure(conn)`으로 저장할 연결을 넘긴다.
 설정되지 않았으면(CLI·테스트 등) 아무것도 하지 않는다. 기록 실패가 LLM 호출을 깨뜨리면 안 되므로

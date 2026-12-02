@@ -1,6 +1,8 @@
 """Crew 실행 이력 — 사용자 요청(2026-10-20, "crewai의 잠재력을 모두
 끌어내고... Crew 빌더" 로드맵 3단계, "실행 이력 + 진행 가시성").
 
+**현재(2026-12-02, 실행 엔진 단일화 #14)**: 실행은 직접 호출 엔진(`team_runtime.run`)이고, 참여자 한 명이 끝날 때마다 `on_task_complete`로 진행이 기록된다 — 아래 `crew_runtime`·`crew.kickoff()` 서술은 CrewAI 시절 기록이다.
+
 지금까지 파이프라인 실행(`pipeline_runtime.py`의 `pipeline_runs`)만
 DB에 영구 기록이 남았다. 팀 Crew 실행(`deliverable_execution.run_team_crew_job()`)
 ·즉석 Crew 실행(`deliverable_execution.run_adhoc_crew_job()`)은 실행이 끝나는

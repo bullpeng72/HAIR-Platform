@@ -277,9 +277,7 @@ async function renderAgentOptimization(content) {
           await api("PATCH", "/api/agent-pool/" + id + "/model", { provider: payload.provider, model: payload.model });
         }
         await api("PATCH", "/api/agent-pool/" + id + "/tuning", Object.assign({
-          max_iter: null, max_rpm: null, max_execution_time: null, max_retry_limit: null,
-          temperature: null, reasoning: null, max_reasoning_attempts: null,
-          allow_code_execution: null, respect_context_window: null,
+          max_iter: null, max_execution_time: null, temperature: null, reasoning: null,
         }, payload.tuning_config || {}));
         ok++;
       } catch (e) { fail++; }

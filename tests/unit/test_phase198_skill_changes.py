@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
-from hair_platform import agent_changes, agent_runtime, agent_tests, pool_registry
+from hair_platform import agent_changes, agent_runtime, agent_tests, pool_registry, change_revert
 
 
 def _admin(conn):
@@ -30,7 +30,7 @@ def test_skill_update_records_changed_fields_and_reverts(client_and_conn):
     assert first["after_value"] == {"examples": "예: 3분기 매출 표", "constraints": "숫자는 표로"}
     assert first["verdict"]["label"] == "표본 부족"
     # 최신이 아닌 변경도 그 항목이 그 뒤 바뀌지 않았으면 되돌릴 수 있다
-    agent_changes.revert_skill(conn, admin, first["id"])
+    change_revert.revert_skill_change(conn, admin, first["id"])
     row = conn.execute("SELECT constraints, examples, use_attachments FROM skill_pool WHERE id = ?", (sid,)).fetchone()
     assert (row["constraints"] or "", row["examples"] or "", row["use_attachments"]) == ("", "", 0)  # 다른 변경은 그대로
     latest = agent_changes.list_skill_changes(conn, sid)[0]
@@ -44,7 +44,7 @@ def test_skill_revert_refused_when_superseded(client_and_conn):
     pool_registry.update_skill(conn, admin, sid, constraints="B")
     old = agent_changes.list_skill_changes(conn, sid)[1]
     try:
-        agent_changes.revert_skill(conn, admin, old["id"])
+        change_revert.revert_skill_change(conn, admin, old["id"])
         raise AssertionError("뒤에 같은 항목이 바뀌었는데 되돌렸다")
     except ValueError as exc:
         assert str(exc) == "change_superseded"

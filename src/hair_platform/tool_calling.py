@@ -5,6 +5,8 @@ tool 사용 제약을 없애고... 엔터프라이즈 환경 적용이 가능한
 세 번째이자 마지막 축). 적용 범위는 사용자 확인(2026-11-18, "Ollama
 포함 전체 provider 적용")에 따라 Anthropic/OpenAI/Ollama 전부.
 
+**현재(2026-12-02, 실행 엔진 단일화 #14)**: 대화·팀·크루·파이프라인 모두 이 모듈의 네이티브 함수 호출로 도구를 쓰고, 도구 객체는 `tool_shim` 도구다 — 아래 "CrewAI Tool"·`crew_runtime.run_crew()` 서술은 CrewAI 시절 기록이다.
+
 이번 세션 내내 실측으로 확인한 구조적 제약 — "기본 AI"(`run_default_
 ai_job()`)와 "단일 Agent 멘션"(`agent_runtime.execute_agent()`) 2개
 경로는 CrewAI의 Agent/Task/Tool 루프가 아예 없어서, custom_python/mcp
@@ -360,14 +362,15 @@ def run_tool(tools_by_name: dict, name: str, arguments: dict) -> str:
     import time
 
     from hair_platform import tool_audit  # 도구 사용 기록(2026-11-26, 개선 계획 1-1)
+    from hair_platform import tool_requests  # 실행 전 안전 판단(guard)
 
     started = time.monotonic()
     meta = pool_registry.TOOL_META.get(name, {})
     label = progress.TOOL_LABELS.get(name, name)
     # 외부 데이터 경계(2026-11-26, 개선 계획 1-3): 외부 데이터를 이미 읽은 실행에서는 외부로 쓰거나 실행하는 도구를 막는다.
-    # 실행 전 안전 판단(2026-11-29 공통화 — `tool_audit.guard`): 테스트 중 쓰기 도구, 외부 데이터를 읽은 실행의 쓰기 도구,
+    # 실행 전 안전 판단(2026-11-29 공통화 — `tool_requests.guard`): 테스트 중 쓰기 도구, 외부 데이터를 읽은 실행의 쓰기 도구,
     # 사람 확인('ask')으로 정한 도구는 실행하지 않는다.
-    held = tool_audit.guard(name, label, arguments) if tool is not None else None
+    held = tool_requests.guard(name, label, arguments) if tool is not None else None
     if held is not None:
         log = _CALL_LOG.get()
         if log is not None:

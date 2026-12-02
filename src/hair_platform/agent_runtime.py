@@ -400,9 +400,9 @@ def execute_agent(
             timeout_seconds = None
         # 파인튜닝을 직접 호출에도 적용(2026-11-21) — 뜻이 같은 값만 옮긴다:
         # temperature → 생성 옵션, max_execution_time → 호출 시간 제한,
-        # max_iter → 도구 호출 반복 상한. 나머지(max_rpm·max_retry_limit·
-        # 코드 실행·컨텍스트 자동 축소·max_reasoning_attempts)는 CrewAI 실행 루프
-        # 전용이라 Crew 실행에서만 쓰인다. 값이 없으면 호출 인자를 넘기지 않는다.
+        # max_iter → 도구 호출 반복 상한, reasoning → 추론 켜기/끄기(아래). 값이 없으면 호출 인자를 넘기지 않는다.
+        # (CrewAI 실행 루프 전용이던 max_rpm·max_retry_limit·max_reasoning_attempts·코드 실행·컨텍스트 자동 축소는
+        # 2026-12-02 #14에서 없앴다 — 동시 호출은 `llm_gate`, 컨텍스트는 `token_budget`이 맡는다.)
         llm_extra: dict = {}
         if tuning.get("temperature") is not None:
             llm_extra["temperature"] = tuning["temperature"]

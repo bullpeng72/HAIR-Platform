@@ -6,6 +6,8 @@ HITL/HOTL로 AI Agent 업무 감독 등이 가능해야해" → "팀이 승인�
 입출력을 처리할 수 있도록" → "사람이 하는 업무의 경우 단순 simple_llm 호출을
 포함하고... skill을 사용할 수 있도록").
 
+**현재(2026-12-02, 실행 엔진 단일화 #14)**: 여러 Agent 실행은 `team_runtime.run`(직접 호출 엔진)이다 — 아래 `crew_runtime.run_crew()` 서술은 CrewAI 시절 기록이다.
+
 Phase 1 범위(결과물 엔티티 + 내 업무
 진입 흐름 + Skill/Tool 역할 재정의)에 더해, Phase 2(산출물 승인 게이트,
 사용자 요청 2026-09-28 "다음 단계 진행해줘")·Phase 3(Agent 평가 인라인

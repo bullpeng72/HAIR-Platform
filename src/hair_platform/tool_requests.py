@@ -21,6 +21,7 @@ import time
 from contextlib import ExitStack
 from typing import Any
 from hair_platform import diagnostics  # 삼킨 오류 기록(2026-12-02)
+from hair_platform import tool_audit  # 한 방향 의존(2026-12-02, #4 — `guard`를 이리로 옮겨 순환 제거)
 
 APPROVAL_MODES = ("auto", "ask")
 STATUS_LABELS = {"pending": "대기", "executed": "실행함", "failed": "실행 실패", "rejected": "실행 안 함", "expired": "다시 시도로 대체됨"}
@@ -56,7 +57,7 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
 
 def hold(name: str, label: str, arguments: Any, ctx: dict | None = None) -> str:
     """실행하지 않고 요청으로 보관한다 — 모델에게 돌려줄 글을 돌려준다. 기록 실패도 실행하지 않는다(안전 쪽)."""
-    from hair_platform import llm_usage, pool_registry, tool_audit
+    from hair_platform import llm_usage, pool_registry
 
     conn = llm_usage._CONN
     message = HELD_MESSAGE.format(label=label)
@@ -234,3 +235,24 @@ def set_approval(conn: sqlite3.Connection, actor_id: int, tool_id: int, mode: st
                  after={"approval": mode})
     conn.commit()  # 도구 메타(`TOOL_META`)는 도구를 만들 때마다 행에서 다시 읽는다
     return {"id": tool_id, "approval": mode}
+
+
+def guard(name: str, label: str, arguments: Any, ctx: dict | None = None) -> str | None:
+    """도구를 실행하기 전 안전 판단(2026-11-29 공통화 — 2026-12-02 `tool_audit`에서 옮김, #4 순환 제거). 실행하면 안 되면 모델에게 돌려줄 글을
+    돌려주고 그 사실을 기록한다, 실행해도 되면 None.
+    1) 테스트 중 쓰기·실행 도구 → 실행 안 함  2) 외부 데이터를 읽은 실행의 쓰기·실행 도구 → 막음(사람 승인으로)
+    3) 사람 확인('ask')으로 정한 도구 → 실행 요청으로 보관(`tool_requests`)."""
+    from hair_platform import tool_meta
+
+    meta = tool_meta.TOOL_META.get(name, {})
+    cap = ctx or tool_audit.capture()
+    if meta.get("side_effects") and (cap.get("test") or tool_audit._TEST_MODE.get()):
+        result = tool_audit.TEST_BLOCKED_MESSAGE.format(label=label)
+    elif meta.get("side_effects") and tool_audit.is_tainted(cap):
+        result = tool_audit.BLOCKED_MESSAGE.format(label=label)
+    elif meta.get("approval") == "ask":
+        return hold(name, label, arguments, cap)
+    else:
+        return None
+    tool_audit.record(name, label, arguments, result, 0, ok=False, blocked=True, ctx=cap)
+    return result

@@ -120,16 +120,10 @@ def test_gc82_crew_run_endpoint_rbac_and_errors(client_and_conn):
 
 
 def _fake_tool(name="웹검색"):
-    """`crewai.tools.BaseTool`을 실제로 상속한 가짜 MCP 도구 — CrewAI의
-    `Agent.tools: list[BaseTool]`는 pydantic이 타입을 검증하므로 아무
-    객체나 넣으면 Agent 생성 자체가 실패한다(실측 확인)."""
-    from crewai.tools import BaseTool
+    """가짜 MCP 도구 — 직접 호출 엔진이 쓰는 가벼운 도구(`tool_shim`, 2026-12-02 CrewAI 제거)."""
+    from hair_platform import tool_shim
 
-    class _Tool(BaseTool):
-        def _run(self, **kwargs):
-            return "ok"
-
-    return _Tool(name=name, description="테스트용 가짜 MCP 도구")
+    return tool_shim.SimpleTool(name, lambda **kwargs: "ok", "테스트용 가짜 MCP 도구")
 
 
 class _FakeMCPServerAdapter:

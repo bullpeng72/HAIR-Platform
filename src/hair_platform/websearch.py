@@ -9,8 +9,8 @@ API(`action=query&list=search`)를 쓴다 — API 키 등록·과금 없이 바�
 쓸 수 있고(요청한 "가능한 무료" 조건에 정확히 맞음), 응답이 안정적인
 JSON이라 파싱이 간단하다. `vectorstore.py`/`graphquery.py`와 같은
 모양(`search()`/`context_for_prompt()`/`as_tool()`)을 그대로
-따라 `agent_runtime.py`(정적 프롬프트 주입)·`pool_registry.py`(진짜
-CrewAI Tool) 양쪽에 동일한 패턴으로 연결한다.
+따라 `agent_runtime.py`(정적 프롬프트 주입)·`pool_registry.py`(모델이 직접
+부르는 도구) 양쪽에 동일한 패턴으로 연결한다.
 
 **비용 발생 지점 없음**: Wikipedia API는 무료·키 불필요라 이 모듈
 호출 자체는 비용이 없다 — 다만 실제 네트워크 호출이므로 실패할 수

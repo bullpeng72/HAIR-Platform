@@ -122,7 +122,6 @@ def test_seed_links_tool_skill_and_dev_agents(conn):
 
 
 def test_single_agent_path_can_call_repository_tool(conn, repo):
-    pytest.importorskip("crewai")
     code_repos.register_repository(conn, _admin(conn), "shop-api", str(repo))
     tools = tool_calling.resolve_callable_tools(conn, [code_repos.SKILL_NAME])
     assert [t.name for t in tools] == ["code_repository"]

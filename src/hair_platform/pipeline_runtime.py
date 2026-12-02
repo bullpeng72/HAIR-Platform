@@ -5,6 +5,8 @@
 에이전트가 순차/병행 처리하며 개발 진행... 다른 업무(시장조사-분석-전략/
 기획 수립 등)에도 적용될 수 있도록 일반화").
 
+**현재(2026-12-02, 실행 엔진 단일화 #14)**: 단계 실행은 `stage_runner.run_stage_agents()` → `team_runtime.run`(순차 릴레이)·`plan_merge`(계획 분담)이고, 흐름은 LangGraph(`execution_graph`)다 — 아래 `crew_runtime.run_crew()`·`parallel_delegated` 서술은 CrewAI 시절 기록이다.
+
 **배경(직전 분석에서 확인한 두 문제)**:
 1. `agent_pool`에는 PM/AA/DA/요구분석/스펙작성/코드검증/QA/테스트계획/
    품질관리 등 22개 SW개발 역할이 명확히 구분돼 있는데, 실제 자동 협업

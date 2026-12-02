@@ -99,27 +99,6 @@ def _current_model() -> str | None:
     return run_context.MODEL.get()  # 지금 모델(로컬 전용 자료 판단 — `data_policy`가 세운다)
 
 
-def guard(name: str, label: str, arguments: Any, ctx: dict | None = None) -> str | None:
-    """도구를 실행하기 전 안전 판단(2026-11-29 공통화 — 직접 호출·Crew 실행 모두). 실행하면 안 되면 모델에게 돌려줄 글을
-    돌려주고 그 사실을 기록한다, 실행해도 되면 None.
-    1) 테스트 중 쓰기·실행 도구 → 실행 안 함  2) 외부 데이터를 읽은 실행의 쓰기·실행 도구 → 막음(사람 승인으로)
-    3) 사람 확인('ask')으로 정한 도구 → 실행 요청으로 보관(`tool_requests`)."""
-    from hair_platform import tool_meta, tool_requests
-
-    meta = tool_meta.TOOL_META.get(name, {})
-    cap = ctx or capture()
-    if meta.get("side_effects") and (cap.get("test") or _TEST_MODE.get()):
-        result = TEST_BLOCKED_MESSAGE.format(label=label)
-    elif meta.get("side_effects") and is_tainted(cap):
-        result = BLOCKED_MESSAGE.format(label=label)
-    elif meta.get("approval") == "ask":
-        return tool_requests.hold(name, label, arguments, cap)
-    else:
-        return None
-    record(name, label, arguments, result, 0, ok=False, blocked=True, ctx=cap)
-    return result
-
-
 def record(name: str, label: str, arguments: Any, result: str, duration_ms: int | None, *, ok: bool | None = None,
            ctx: dict | None = None, external: bool = False, blocked: bool = False) -> None:
 

@@ -4,7 +4,7 @@
 **역할 분담** — SQLite `knowledge_chunks`가 원본(텍스트·출처·감사·초기화·FK)이고, 백엔드는 "이 임베딩과 가까운
 청크 id 후보"만 돌려준다. 텍스트·출처는 늘 SQLite에서 다시 읽으므로 백엔드에는 벡터와 provider/model만 둔다.
 
-- `ChromaBackend` — ChromaDB(`pip install chromadb`, crewai 의존성으로 이미 설치돼 있는 경우가 많다)를 서버 없이
+- `ChromaBackend` — ChromaDB(선택 설치 `vectordb` — `pip install "hair-platform[vectordb]"`)를 서버 없이
   프로세스 안에서(`PersistentClient`) 쓴다. 근사 최근접 색인(HNSW)이라 청크 1만 개에서 검색 1회 약 40ms
   (실측 — SQLite 전체 비교는 약 1.7초, 상위 5개 결과는 10회 모두 동일). DB 파일 옆 `<db>-vectors/` 폴더(`HAIR_VECTOR_DIR`로 변경)에 저장한다.
 - `SqliteScanBackend` — 예전 방식 그대로(SQLite의 JSON 임베딩 전체와 코사인 계산, 정확한 결과). 메모리 DB

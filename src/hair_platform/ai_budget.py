@@ -6,7 +6,7 @@
 
 - 비용 = 이번 달(UTC 1일부터) `llm_usage` 토큰 × "모델 목록" 단가. 단가를 등록하지 않은 모델(로컬 Ollama 등)은
   0으로 센다 — 금액이 들지 않는 호출을 막지 않는다.
-- 막는 곳: AI를 부르기 직전(`llm.call_llm`·`llm.call_llm_with_tools`·`crew_runtime.run_crew`). 넘었으면 호출하지
+- 막는 곳: AI를 부르기 직전(`llm.call_llm`·`llm.call_llm_with_tools`(팀·크루·파이프라인 단계도 이 두 곳을 거친다)). 넘었으면 호출하지
   않고 `BudgetExceeded`(사람이 읽을 사유)를 올린다 — 실행 실패로 인박스에 남는다.
 - 누구의 사용인지: 작업 입구에서 정한 요청자(`knowledge_access.current_viewer()`, P1-5와 같은 문맥)를 사용 기록
   (`llm_usage.user_id`)에 남긴다. admin은 사용자별 한도에서 빠지고 조직 전체 한도만 적용된다(갑작스러운 청구 방지).

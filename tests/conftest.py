@@ -14,6 +14,7 @@ GitHub CI가 40회 연속 실패한 원인: `create_app()`(과 crewai·litellm i
 from __future__ import annotations
 
 import os
+import sys
 
 import dotenv
 
@@ -50,6 +51,14 @@ os.environ["OPENAI_API_KEY"] = "sk-test-hermetic-not-a-real-key"
 os.environ["TAVILY_API_KEY"] = "tvly-test-hermetic-not-a-real-key"
 # 파이프라인 단계·팀·크루 실행은 모두 직접 호출 엔진(`team_runtime`, 2026-12-02 #14 E3) — 실행 방식 선택 변수는 없어졌다.
 os.environ.pop("HAIR_STAGE_RUNTIME", None)
+
+
+# CrewAI·LiteLLM은 더 이상 의존성이 아니다(2026-12-02, #14 E3). 개발 PC의 공유 환경에는 남아 있을 수 있어, 테스트가 그것에
+# 기대도 로컬에서는 통과하고 CI(설치 안 됨)에서만 깨졌다(실측: 가짜 MCP 도구가 `crewai.tools.BaseTool`을 상속). 테스트에서는
+# 설치 여부와 무관하게 "없는 것"으로 만든다 — 로컬과 CI가 같은 결과를 낸다.
+# `sys.modules[name] = None`은 파이썬이 정한 "없는 모듈" 표시다 — import는 ModuleNotFoundError, `find_spec`은 None.
+for _removed in ("crewai", "crewai_tools", "litellm"):
+    sys.modules[_removed] = None  # type: ignore[assignment]
 # 코드 테스트를 격리 없이 로컬에서 돌리는 설정은 테스트가 스스로 켠다(셸에 켜 두었어도 지운다).
 os.environ.pop("HAIR_ALLOW_LOCAL_CODE_RUN", None)
 

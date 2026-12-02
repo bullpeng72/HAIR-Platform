@@ -11,9 +11,8 @@ langgraph-checkpoint-sqlite 신규 의존성 추가 방향으로 설계를 구�
 같은 범주의 문제가 파이프라인에도 있다) 그 실행은 영원히 고아가
 된다. LangGraph의 그래프+조건부 엣지+SQLite 체크포인터는 바로 이
 문제(상태 머신 자체의 신뢰성)를 해결하는 전용 도구라 코어만 가져왔다
-— LangChain의 LLM 래퍼/에이전트 추상화는 전혀 안 쓴다. 실제 LLM/Crew
-호출은 기존 `crew_runtime.run_crew()`를 그대로 재사용한다(중복
-구현 없음).
+— LangChain의 LLM 래퍼/에이전트 추상화는 전혀 안 쓴다. 단계의 에이전트 실행은
+`stage_runner.run_stage_agents()`(직접 호출 엔진 `team_runtime`)·`plan_merge`를 그대로 쓴다(중복 구현 없음).
 
 **범위(2단계, 2026-11-18 "진행해줘") — 기능 폭을 넓혔다**:
 - `single`/`sequential_relay` 모드(여전히 `parallel_delegated`는 제외 —

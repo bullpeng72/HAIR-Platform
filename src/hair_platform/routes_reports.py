@@ -20,6 +20,7 @@ from hair_platform import (
     dashboard,
     fairness,
     performance,
+    change_revert,  # 되돌리기(2026-12-02, #4 — 순환 제거)
     process_learning,
     process_metrics,
 )
@@ -538,7 +539,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
     @app.post("/api/process-changes/{change_id}/revert")
     def revert_process_change(change_id: int, user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
         """단계 설정 변경 → 바꾸기 전 값, 배운 점 적용 → 끄기. 그 뒤 다시 바뀐 값이면 409."""
-        return _learning_call(process_learning.revert_change, conn, user["id"], change_id)
+        return _learning_call(change_revert.revert_process_change, conn, user["id"], change_id)
 
     # 위험 기반 결재(2026-11-27, AI Native 분석 3단계 — `approval_assist`).
     @app.get("/api/process-metrics/templates/{template_id}/approval-policy")

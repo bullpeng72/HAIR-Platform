@@ -669,14 +669,14 @@ AGENT_SPECS: list[tuple[str, list[str], dict]] = [
     # (`db._reassign_business_pipeline_agents`가 기존 DB의 단계 배정을 한 번 바꾼다).
     # 요구사항 정리·검토 역할은 추론(생각) 끔(2026-11-26 사용자 결정 — 실측: 채용 공고 파이프라인 34분 → 8분, 품질 점검 같음).
     # 정해진 틀로 정리·판정하는 일이라 긴 사고 과정이 필요 없다. 기존 설치는 db._light_roles_reasoning_off가 맞춘다.
-    ("업무 요구사항 분석가", ["업무요구사항정리", "문서작성"], {"reasoning": False, "max_reasoning_attempts": 2, "temperature": 0.3}),
+    ("업무 요구사항 분석가", ["업무요구사항정리", "문서작성"], {"reasoning": False, "temperature": 0.3}),
     ("문서 검토자", ["문서품질검토", "커버리지체크"], {"temperature": 0.2, "reasoning": False}),
     ("문서 교정자", ["문서교정"], {"temperature": 0.3}),
     # --- Harness Methodology 개발 파이프라인(2026-10-13) ---
     (
         "요구사항 분석가",
         ["spec-driven-artifacts", "승인루프", "요구사항검증"],
-        {"reasoning": False, "max_reasoning_attempts": 2, "temperature": 0.4},
+        {"reasoning": False, "temperature": 0.4},
     ),
     (
         "스펙 작성자",
@@ -686,12 +686,12 @@ AGENT_SPECS: list[tuple[str, list[str], dict]] = [
             "요구사항검증",
             "실패모드도출",
         ],
-        {"reasoning": True, "max_reasoning_attempts": 2, "temperature": 0.3},
+        {"reasoning": True, "temperature": 0.3},
     ),
     (
         "코드베이스 분석가",
         ["내부지식검색", "조직배정관계조회", "설계결정기록"],
-        {"reasoning": True, "max_reasoning_attempts": 2, "temperature": 0.3},
+        {"reasoning": True, "temperature": 0.3},
     ),
     (
         # 사용자 요청(2026-10-26, "개발자 에이전트 역할이 백엔드이면 역할도
@@ -714,7 +714,7 @@ AGENT_SPECS: list[tuple[str, list[str], dict]] = [
         # 걸 확인했다(실측: 2026-10-15~18 사이 동일 원인으로 5회+
         # 재현). 사용자 결정으로 이 팀 12명 전원 reasoning을 끈다 —
         # 호출 수가 절반 이하로 줄어 실패 표면적이 그만큼 작아진다.
-        {"temperature": 0.2, "max_retry_limit": 3},
+        {"temperature": 0.2},
     ),
     (
         "코드 검증가",
@@ -734,7 +734,7 @@ AGENT_SPECS: list[tuple[str, list[str], dict]] = [
         # 수립용 추가 LLM 호출"까지 겹쳐 응답이 매우 느려지고, 실제로
         # QA/품질관리자 호출에서 타임아웃까지 발생했다 — 아래 세 역할과
         # 함께 끈다(14번째 줄 "개발자" 12명 reasoning 끄기와 같은 원칙).
-        {"temperature": 0.2, "max_retry_limit": 3},
+        {"temperature": 0.2},
     ),
     (
         "QA 기능테스터",
@@ -746,7 +746,7 @@ AGENT_SPECS: list[tuple[str, list[str], dict]] = [
             "승인루프",
             "장애회고",
         ],
-        {"temperature": 0.3, "max_retry_limit": 3},
+        {"temperature": 0.3},
     ),
     # --- 경영/사업 전략 파이프라인(2026-10-14) ---
     (
@@ -757,12 +757,12 @@ AGENT_SPECS: list[tuple[str, list[str], dict]] = [
         # 역할 자체가 무력화돼 있었다(db.py의 `_seed_default_pools()`
         # 주석 참고).
         ["실시간웹검색", "일반웹검색", "내부지식검색"],
-        {"reasoning": True, "max_reasoning_attempts": 2, "temperature": 0.3},
+        {"reasoning": True, "temperature": 0.3},
     ),
     (
         "3C4P SWOT 분석가",
         ["전략분석프레임워크", "프레임워크템플릿생성", "내부지식검색"],
-        {"reasoning": True, "max_reasoning_attempts": 2, "temperature": 0.4},
+        {"reasoning": True, "temperature": 0.4},
     ),
     (
         "기획서 작성자",
@@ -772,12 +772,12 @@ AGENT_SPECS: list[tuple[str, list[str], dict]] = [
             "커버리지체크",
             "데이터시각화",
         ],
-        {"reasoning": True, "max_reasoning_attempts": 2, "temperature": 0.4},
+        {"reasoning": True, "temperature": 0.4},
     ),
     (
         "사업전략 수립가",
         ["사업전략수립", "전략분석프레임워크", "내부지식검색", "데이터시각화"],
-        {"reasoning": True, "max_reasoning_attempts": 2, "temperature": 0.5},
+        {"reasoning": True, "temperature": 0.5},
     ),
     (
         "C-level 보고서 작성자",
@@ -787,7 +787,7 @@ AGENT_SPECS: list[tuple[str, list[str], dict]] = [
             "커버리지체크",
             "데이터시각화",
         ],
-        {"reasoning": True, "max_reasoning_attempts": 2, "temperature": 0.2},
+        {"reasoning": True, "temperature": 0.2},
     ),
     (
         "프레젠테이션 자료 작성자",
@@ -796,7 +796,7 @@ AGENT_SPECS: list[tuple[str, list[str], dict]] = [
         # (이미 있는 Agent의 skill_tags는 시드가 덮어쓰지 않는다).
         # "데이터시각화"(2026-11-21) — 덱 안 차트(`<div class="hair-chart">`).
         ["발표자료구성", "경영보고서작성", "프레젠테이션작성", "데이터시각화"],
-        {"reasoning": True, "max_reasoning_attempts": 2, "temperature": 0.4},
+        {"reasoning": True, "temperature": 0.4},
     ),
     # --- 기획→개발 실행 파이프라인(PM·아키텍처·개발계획·UI·QA, 2026-10-14) ---
     # 사용자 요청: "기획 내용을 받아 요구사항을 분석하고 스펙을 정리해
@@ -810,17 +810,17 @@ AGENT_SPECS: list[tuple[str, list[str], dict]] = [
     (
         "PM",
         ["진행관리조율", "승인루프", "spec-driven-artifacts"],
-        {"reasoning": True, "max_reasoning_attempts": 2, "temperature": 0.3},
+        {"reasoning": True, "temperature": 0.3},
     ),
     (
         "AA",
         ["아키텍처설계", "설계결정기록"],
-        {"reasoning": True, "max_reasoning_attempts": 2, "temperature": 0.3},
+        {"reasoning": True, "temperature": 0.3},
     ),
     (
         "DA",
         ["데이터모델설계", "설계결정기록", "조직배정관계조회"],
-        {"reasoning": True, "max_reasoning_attempts": 2, "temperature": 0.2},
+        {"reasoning": True, "temperature": 0.2},
     ),
     (
         "개발 계획 수립가",
@@ -838,7 +838,7 @@ AGENT_SPECS: list[tuple[str, list[str], dict]] = [
             "커밋메시지작성",
             "장애회고",
         ],
-        {"temperature": 0.2, "max_retry_limit": 3},
+        {"temperature": 0.2},
     ),
     # --- "자율 개발 크루" 확장(2026-10-14 도입, 2026-10-26 정리) — 사용자
     # 요청(2026-10-14): "기획서가 제시되면 이를 받아 자율적으로 개발을
@@ -867,7 +867,7 @@ AGENT_SPECS: list[tuple[str, list[str], dict]] = [
             "커밋메시지작성",
             "장애회고",
         ],
-        {"temperature": 0.2, "max_retry_limit": 3},
+        {"temperature": 0.2},
     ),
     (
         "풀스택 개발자",
@@ -879,7 +879,7 @@ AGENT_SPECS: list[tuple[str, list[str], dict]] = [
             "프론트엔드구현",
             "장애회고",
         ],
-        {"temperature": 0.2, "max_retry_limit": 3},
+        {"temperature": 0.2},
     ),
     (
         "UI 기획자",
@@ -893,7 +893,7 @@ AGENT_SPECS: list[tuple[str, list[str], dict]] = [
             "테스트케이스도출",
             "요구사항검증",
         ],
-        {"temperature": 0.3, "max_retry_limit": 3},
+        {"temperature": 0.3},
     ),
     (
         "품질 관리자",
@@ -903,7 +903,7 @@ AGENT_SPECS: list[tuple[str, list[str], dict]] = [
             "gate-improvement-loop",
             "evidence-based-gate-fix",
         ],
-        {"temperature": 0.2, "max_retry_limit": 3},
+        {"temperature": 0.2},
     ),
     # 사용자 요청(2026-11-08, "사업/기획 업무 처리 파이프라인" 신설) —
     # 라이브 DB에는 이미 수동으로 추가돼 있었지만(스킬 태그 1개짜리
@@ -922,17 +922,17 @@ AGENT_SPECS: list[tuple[str, list[str], dict]] = [
     (
         "데이터 분석가",
         ["데이터분석", "데이터시각화", "내부지식검색"],
-        {"reasoning": True, "max_reasoning_attempts": 2, "temperature": 0.2},
+        {"reasoning": True, "temperature": 0.2},
     ),
     (
         "제안서 작성자",
         ["제안서작성", "문서작성", "실시간웹검색", "데이터시각화"],
-        {"reasoning": True, "max_reasoning_attempts": 2, "temperature": 0.4},
+        {"reasoning": True, "temperature": 0.4},
     ),
     (
         "실적 보고서 작성자",
         ["실적서작성", "경영보고서작성", "문서작성", "데이터시각화"],
-        {"reasoning": True, "max_reasoning_attempts": 2, "temperature": 0.2},
+        {"reasoning": True, "temperature": 0.2},
     ),
 ]
 

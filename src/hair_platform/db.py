@@ -7,7 +7,7 @@ append-only를 DB 레벨에서 강제한다. `human_pool.performance_consent`가
 False이면 `performance_score`를 절대 채우지 않는다(사전 동의 기반 최소수집).
 
 (2026-09-26): `agent_pool.framework`가 어떤 생성 경로(stub/
-simple_llm/crewai)로 만들어졌는지 기록한다. `knowledge_chunks`는 내부지식검색
+simple_llm/tools — 예전 crewai)로 만들어졌는지 기록한다. `knowledge_chunks`는 내부지식검색
 Agent(VectorDB)의 임베딩 저장소다 — 별도 벡터DB
 서버 없이 SQLite에 임베딩을 JSON으로 저장하고, 검색은 애플리케이션에서
 코사인 유사도로 계산한다(로컬/온프레미스 우선 원칙). 관계분석 Agent

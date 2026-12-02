@@ -48,7 +48,7 @@ def test_known_role_uses_agent_specs_tuning_verbatim():
     tier, tuning, source = opt.classify_role("코드 검증가", ["harness-gate-ci"])
     assert source == "known_role"
     assert tier == opt.TIER_PRECISION_FAST
-    assert tuning == {"temperature": 0.2, "max_retry_limit": 3}
+    assert tuning == {"temperature": 0.2}
 
 
 def test_known_deep_reasoning_role():

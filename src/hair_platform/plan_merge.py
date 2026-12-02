@@ -13,7 +13,7 @@
 3. **병합**: 리드가 팀원 결과를 하나의 완성된 결과물로 합친다 — 이 결과물이 단계 산출물이고 Gate로
    채점된다.
 
-반환 형식은 `crew_runtime.run_crew()`와 같아(`agents`·`final_output`·`gate_scores`·`tcr`·
+반환 형식은 `team_runtime.run()`과 같아(`agents`·`final_output`·`gate_scores`·`tcr`·
 `delegations`) 파이프라인 엔진의 이후 판정·재시도·결재 흐름은 그대로 쓴다."""
 
 from __future__ import annotations
