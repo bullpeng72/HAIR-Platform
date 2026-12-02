@@ -23,6 +23,7 @@ from datetime import date, datetime, timedelta, tzinfo
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from hair_platform import diagnostics  # 삼킨 오류 기록(2026-12-02)
 from hair_platform import audit, knowledge_access
 
 NATIVE_ID = "calendar_read"
@@ -63,8 +64,8 @@ def local_tz() -> tzinfo:
     if name:
         try:
             return ZoneInfo(name)
-        except Exception:  # noqa: BLE001 — 잘못된 이름이면 서버 시간대로
-            pass
+        except Exception as _exc:  # noqa: BLE001 — 잘못된 이름이면 서버 시간대로
+            diagnostics.swallowed("calendar_feeds.local_tz", _exc)
     return datetime.now().astimezone().tzinfo or ZoneInfo("UTC")
 
 
@@ -238,7 +239,8 @@ def _dt(value: str, params: dict[str, str], tz: tzinfo) -> tuple[datetime, bool]
     if params.get("TZID"):
         try:
             src = ZoneInfo(params["TZID"])
-        except Exception:  # noqa: BLE001 — Windows 시간대 이름 등은 지역 시간대로 본다
+        except Exception as _exc:  # noqa: BLE001 — Windows 시간대 이름 등은 지역 시간대로 본다
+            diagnostics.swallowed("calendar_feeds._dt", _exc)
             src = tz
     return d.replace(tzinfo=src).astimezone(tz), False
 

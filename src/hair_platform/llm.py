@@ -31,6 +31,7 @@ import os
 import sqlite3
 import time
 
+from hair_platform import diagnostics  # 삼킨 오류 기록(2026-12-02)
 from hair_platform import audit, llm_gate, llm_usage, model_options, tool_calling
 
 DEFAULT_MODELS = {
@@ -320,13 +321,15 @@ def call_llm(
     kwargs: dict[str, Any] = {"timeout_seconds": timeout_seconds, "temperature": temperature, "on_partial": on_partial,
                               "max_output_tokens": max_output_tokens}
     try:
-        return _call_llm_once(provider, model, system, prompt, **kwargs)
+        result = _call_llm_once(provider, model, system, prompt, **kwargs)
     except Exception as exc:
         target = fallback_for(provider, model, exc)
         if target is None:
             raise
         with using_fallback(provider, model, exc):
             return _call_llm_once(target[0], target[1], system, prompt, **kwargs)
+    return _retry_empty_without_thinking(
+        provider, model, result, lambda: _call_llm_once(provider, model, system, prompt, **kwargs))
 
 
 def _call_llm_once(provider: str, model: str, system: str, prompt: str, **kwargs: Any) -> str:
@@ -411,6 +414,23 @@ def _think_field() -> dict:
     return {} if value is None else {"think": value}
 
 
+def _retry_empty_without_thinking(provider: str, model: str, result: str, again) -> str:
+    """빈 답이면 생각을 끄고 한 번 더(2026-12-02, 사용자 보고 — "데이터분석" 스킬 답이 비어 있었다).
+
+    실측(같은 요청 재현): 추론형 로컬 모델(Ornith 35B)이 남은 컨텍스트(프롬프트 약 2만5천 토큰 + 생각 7,740토큰 =
+    창 32,768)를 사고 과정(`message.thinking`)으로 다 쓰고 `done_reason: length`로 끝나, 답(`content`)이 0자였다.
+    그 빈 문자열이 그대로 저장돼 화면에 아무것도 안 나왔다. 생각을 끄면 같은 모델이 바로 답을 쓴다(`language_qa`
+    교정 호출 실측과 같다). 이미 생각을 끈 호출·다른 provider는 그대로 돌려준다."""
+    if provider != "ollama" or (result or "").strip() or _THINK.get() is False:
+        return result
+    from hair_platform import diagnostics, progress
+
+    diagnostics.log.warning("빈 답(생각만 하다 끝남) — 생각을 끄고 다시 부른다: %s", model)
+    progress.report("생각만 하다 답을 쓰지 못해 생각을 끄고 다시 쓰는 중")
+    with reasoning(False):
+        return again()
+
+
 HEARTBEAT_SECONDS = 30.0
 
 
@@ -437,8 +457,8 @@ def _waiting_heartbeat(model: str):
             try:
                 reporter(f"응답 생성 중 — {model} · {elapsed // 60}분 {elapsed % 60:02d}초 경과"
                          "(도구를 쓰는 응답은 끝날 때 한꺼번에 받습니다)")
-            except Exception:  # noqa: BLE001, S110 — 표시 실패가 호출을 막으면 안 된다
-                pass
+            except Exception as _exc:  # noqa: BLE001, S110 — 표시 실패가 호출을 막으면 안 된다
+                diagnostics.swallowed("llm._waiting_heartbeat.beat", _exc)
 
     thread = threading.Thread(target=beat, name="hair-llm-heartbeat", daemon=True)
     thread.start()
@@ -483,7 +503,12 @@ def call_llm_with_tools(
     executed: list[str] = []
     token = tool_calling._EXECUTED.set(executed)
     try:
-        return _call_with_tools_once(provider, model, system, prompt, tools, timeout_seconds, max_iterations, extra)
+        result = _call_with_tools_once(provider, model, system, prompt, tools, timeout_seconds, max_iterations, extra)
+        if executed:  # 도구가 이미 돌았으면 다시 부르지 않는다(쓰기 도구가 두 번 실행되지 않게) — 빈 답은 호출부가 막는다
+            return result
+        return _retry_empty_without_thinking(
+            provider, model, result,
+            lambda: _call_with_tools_once(provider, model, system, prompt, tools, timeout_seconds, max_iterations, extra))
     except Exception as exc:
         target = None if executed else fallback_for(provider, model, exc)
         if target is None:
@@ -602,7 +627,8 @@ def _call_anthropic_with_tools(
         )
         llm_usage.record_anthropic(model, resp, started=t0)
         final = "".join(b.text for b in resp.content if b.type == "text")
-    except Exception:  # noqa: BLE001 — 마무리 실패 시 기존 안내문으로
+    except Exception as _exc:  # noqa: BLE001 — 마무리 실패 시 기존 안내문으로
+        diagnostics.swallowed("llm._call_anthropic_with_tools", _exc)
         final = ""
     return tool_calling.merge_interim_text(interim, final) or _TOOL_CALL_LIMIT_EXCEEDED_MESSAGE
 
@@ -673,7 +699,8 @@ def _call_openai_with_tools(
         )
         llm_usage.record_openai(model, resp, started=t0)
         final = resp.choices[0].message.content or ""
-    except Exception:  # noqa: BLE001 — 마무리 실패 시 기존 안내문으로
+    except Exception as _exc:  # noqa: BLE001 — 마무리 실패 시 기존 안내문으로
+        diagnostics.swallowed("llm._call_openai_with_tools", _exc)
         final = ""
     return tool_calling.merge_interim_text(interim, final) or _TOOL_CALL_LIMIT_EXCEEDED_MESSAGE
 
@@ -762,7 +789,8 @@ def _call_ollama_with_tools(
         final_data = resp.json()
         llm_usage.record_ollama(model, final_data)
         final = (final_data.get("message") or {}).get("content", "")
-    except Exception:  # noqa: BLE001 — 마무리 실패 시 기존 안내문으로
+    except Exception as _exc:  # noqa: BLE001 — 마무리 실패 시 기존 안내문으로
+        diagnostics.swallowed("llm._call_ollama_with_tools", _exc)
         final = ""
     return tool_calling.merge_interim_text(interim, final) or _TOOL_CALL_LIMIT_EXCEEDED_MESSAGE
 
@@ -1050,8 +1078,8 @@ def _raise_ollama_error_with_detail(resp, exc: Exception) -> None:
     detail = None
     try:
         detail = resp.json().get("error")
-    except Exception:  # noqa: BLE001 — 응답 바디가 JSON이 아닐 수도 있음
-        pass
+    except Exception as _exc:  # noqa: BLE001 — 응답 바디가 JSON이 아닐 수도 있음
+        diagnostics.swallowed("llm._raise_ollama_error_with_detail", _exc)
     if detail:
         hint = (
             " — 대화가 길어져 이 모델의 컨텍스트 한도를 넘었습니다. "

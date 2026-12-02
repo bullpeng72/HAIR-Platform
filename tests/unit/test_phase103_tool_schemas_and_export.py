@@ -29,7 +29,7 @@ def test_json_tools_expose_structured_parameters():
     conn = _conn()
     t = _tool(conn, "수치 데이터 분석기")
     params = tool_calling.tool_schema_openai(t)["function"]["parameters"]
-    assert set(params["properties"]) == {"series", "values"}
+    assert set(params["properties"]) == {"compare", "series", "values"}  # 두 값 비교(2026-12-01)
     chart = tool_calling.tool_schema_anthropic(_tool(conn, "차트 생성기"))["input_schema"]
     assert chart["required"] == ["type", "labels", "series"]
     # 스키마가 없는 도구는 예전처럼 query 하나.

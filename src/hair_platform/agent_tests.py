@@ -157,7 +157,8 @@ def run_tests_job(conn: sqlite3.Connection, run_id: int) -> None:
                     result = agent_evaluation.run_and_score(
                         agent["role_name"] if agent else "Agent",
                         lambda c=case: agent_runtime.execute_agent(conn, run["agent_id"], run["requested_by"], c["prompt"],
-                                                                   allow_inactive=True))
+                                                                   allow_inactive=True),
+                        request=case["prompt"])
                 output, gate_scores, tcr = result["output"], result["gate_scores"], result["tcr"]
             except Exception as exc:  # noqa: BLE001 — 한 요청의 실패를 기록하고 다음 요청으로
                 error = f"{type(exc).__name__}: {str(exc)[:300]}"

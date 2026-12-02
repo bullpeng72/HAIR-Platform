@@ -23,6 +23,7 @@ import os
 import threading
 import time
 from typing import Any
+from hair_platform import diagnostics  # 삼킨 오류 기록(2026-12-02)
 
 INTERACTIVE, NORMAL, BACKGROUND = 0, 1, 2
 _PRIORITY: contextvars.ContextVar[int] = contextvars.ContextVar("llm_gate_priority", default=NORMAL)
@@ -117,8 +118,8 @@ def slot(provider: str, model: str):
                 ahead = queue.index(ticket) + _ACTIVE.get(key, 0)
                 try:
                     reporter(f"모델 대기 — {model}을(를) 다른 작업이 쓰는 중(앞에 {ahead}건, {int(now - started)}초 대기)")
-                except Exception:  # noqa: BLE001, S110 — 표시 실패가 호출을 막으면 안 된다
-                    pass
+                except Exception as _exc:  # noqa: BLE001, S110 — 표시 실패가 호출을 막으면 안 된다
+                    diagnostics.swallowed("llm_gate.slot", _exc)
                 last_report = now
             _LOCK.wait(timeout=REPORT_SECONDS)
         queue.remove(ticket)

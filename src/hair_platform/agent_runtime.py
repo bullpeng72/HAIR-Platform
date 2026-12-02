@@ -32,6 +32,7 @@ import json
 import re
 import sqlite3
 
+from hair_platform import diagnostics  # 삼킨 오류 기록(2026-12-02)
 from hair_platform import (
     audit,
     graphquery,
@@ -143,7 +144,8 @@ def retrieve_context(
         # 똑같이 적용한다.
         try:
             hits = vectorstore.search(conn, query)
-        except Exception:  # noqa: BLE001 — 임베딩 API 실패를 보강 실패로만 취급
+        except Exception as _exc:  # noqa: BLE001 — 임베딩 API 실패를 보강 실패로만 취급
+            diagnostics.swallowed("agent_runtime.retrieve_context", _exc)
             hits = []
         # 요청과 단어가 거의 안 겹치는 청크는 강제 주입하지 않는다(2026-11-22 실측 —
         # `vectorstore.lexically_relevant_hits()` 참고). 다 빠지면 아래 "찾지 못했습니다"로
@@ -586,7 +588,8 @@ def _self_review(
             timeout_seconds=timeout_seconds,
             **llm_extra,
         )
-    except Exception:  # noqa: BLE001 — 검토 실패가 응답을 막으면 안 된다
+    except Exception as _exc:  # noqa: BLE001 — 검토 실패가 응답을 막으면 안 된다
+        diagnostics.swallowed("agent_runtime._self_review", _exc)
         return draft, "failed"
     if skill_prompting.accept_review(draft, revised) and not _looks_truncated(revised):
         return revised.strip(), "applied"

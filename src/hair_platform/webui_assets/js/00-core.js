@@ -102,6 +102,16 @@ if (typeof marked !== "undefined") {
     return '<pre class="code-block">' + _highlightCode(code, lang) + "</pre>";
   };
   marked.setOptions({ renderer: _markedRenderer, gfm: true, breaks: true });
+  marked.use({ tokenizer: { del: _strikeDoubleTildeOnly } });
+}
+
+// 취소선은 `~~글~~`만(2026-12-02, 사용자 보고 — 대화 결과창 스크린샷). marked(GFM)는 물결 하나(`~글~`)도 취소선으로
+// 읽어, "1월~4월 합계 … 3~5일"처럼 한 줄에 범위 물결이 두 개 있으면 그 사이가 줄 그어져 보였다. 물결 두 개로 감싼
+// 것만 취소선으로 만들고, 아니면 아무것도 돌려주지 않아 물결이 글자 그대로 남는다(false를 돌려주면 기본 규칙이 다시 돈다).
+function _strikeDoubleTildeOnly(src) {
+  const m = /^~~(?=[^\s~])([\s\S]*?[^\s~])~~(?!~)/.exec(src);
+  if (!m) return undefined;
+  return { type: "del", raw: m[0], text: m[1], tokens: this.lexer.inlineTokens(m[1]) };
 }
 if (typeof mermaid !== "undefined") {
   mermaid.initialize({ startOnLoad: false, securityLevel: "strict" });
@@ -1804,6 +1814,9 @@ function restoreFocusAfterDialog() {
   setTimeout(() => {
     const a = document.activeElement;
     if (a && a !== document.body && a.isConnected && !a.closest(_DIALOG_SEL)) return;  // 이미 어딘가에 있다(화면 이동 등)
+    // 그사이 다른 창이 열렸으면(예: 내 계정을 닫자마자 메뉴 찾기) 그 창의 초점을 빼앗지 않는다 — 느린 PC·CI에서 드러남.
+    const openDialog = [...document.querySelectorAll(_DIALOG_SEL)].some(d => d.isConnected && d.offsetParent !== null && !d.hidden);
+    if (openDialog) return;
     const back = _lastFocusOutsideDialog;
     if (back && back.isConnected && back.offsetParent !== null) back.focus({ preventScroll: true });
     else if (typeof _focusScreenTitle === "function") _focusScreenTitle(document.getElementById("content"));

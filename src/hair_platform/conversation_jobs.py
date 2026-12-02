@@ -23,6 +23,7 @@ from hair_platform import (
     language_qa,
     llm,
     llm_usage,  # 업무 맥락별 사용량(2026-11-23, P2-11)
+    model_output,
     pipeline_runtime,
     presentation_deck,
     teams,
@@ -37,7 +38,6 @@ from hair_platform.conversations import (  # noqa: E402 — 대화 쪽 공용 �
     _DEFAULT_SYSTEM_PROMPT,
     _build_transcript,
     _context_note,
-    _graph_engine_available,
     _transcript_reserve_tokens,
     _uninvited_mention_candidates,
     ensure_task_for_conversation,
@@ -47,6 +47,19 @@ from hair_platform.conversations import (  # noqa: E402 — 대화 쪽 공용 �
 
 
 # ---------- 공용 job 마감 처리 ----------
+
+
+EMPTY_ANSWER_MESSAGE = (
+    "AI가 답을 쓰지 못했습니다 — 생각하는 데 쓸 수 있는 분량을 다 써서 답을 쓰기 전에 멈췄습니다. 앞선 대화가 길면 "
+    "자주 생깁니다. 입력창의 \"이전 대화\"를 '최근만' 또는 '사용 안 함'으로 바꿔 다시 묻거나, 새 대화에서 자료를 다시 첨부해 물어보세요."
+)
+
+
+LOOP_MIN_USEFUL_CHARS = 300
+LOOP_ANSWER_MESSAGE = (
+    "AI가 같은 문장을 되풀이하다 멈춰 답을 쓰지 못했습니다. 앞선 대화가 길면 자주 생깁니다. 입력창의 \"이전 대화\"를 "
+    "'최근만' 또는 '사용 안 함'으로 바꿔 다시 묻거나, 새 대화에서 자료를 다시 첨부해 물어보세요."
+)
 
 
 def _finish_job_with_message(
@@ -62,6 +75,15 @@ def _finish_job_with_message(
     gate_scores: dict | None = None,
     applied_context_policy: dict | None = None,
 ) -> None:
+    if model_output.repetition_loop(content):
+        # 반복 루프(2026-12-02 재현) — 되풀이한 줄을 걷어 내고, 남는 게 거의 없으면 답이 없는 것과 같다.
+        content = model_output.collapse_repeated_lines(content)
+        if len(content) < LOOP_MIN_USEFUL_CHARS:
+            raise RuntimeError(LOOP_ANSWER_MESSAGE)
+    if not (content or "").strip():
+        # 빈 답은 저장하지 않는다(2026-12-02, 사용자 보고 — 빈 메시지만 남아 무슨 일인지 알 수 없었다). 작업을 실패로
+        # 남겨 화면에 이유가 보이게 한다(`_fail_job`).
+        raise RuntimeError(EMPTY_ANSWER_MESSAGE)
     # 사용자 요청(2026-11-19, "다음 개선 진행해줘" → conversations.py
     # 통합) — `run_team_mention_job()`의 Crew 경로는 이미 `gate_scores`
     # 를 저장해 화면에 보여주는데, "기본 AI"/단일 Agent 멘션(둘 다 이
@@ -336,6 +358,7 @@ def _run_agent_mention_job(
                 retrieval_sink=sink,
                 retrieval_query=search_query or None,
             ),
+            request=question,  # Gate A 관련성은 사용자가 물은 말과 견준다(2026-12-01)
         )
         output = eval_result["output"]
         # 사용자 요청(2026-11-18, "스킬이 아니라 에이전트를 호출하는
@@ -474,7 +497,7 @@ def run_team_mention_job(
     `_run_team_mention_via_pipeline()` 참고. 연결 안 된 팀은 아래
     기존 로직 그대로(하위 호환)."""
     team_row = conn.execute(
-        "SELECT pipeline_template_id, use_graph_engine FROM teams WHERE id = ?",
+        "SELECT pipeline_template_id FROM teams WHERE id = ?",
         (team_id,),
     ).fetchone()
     if team_row is not None and team_row["pipeline_template_id"] is not None:
@@ -485,11 +508,6 @@ def run_team_mention_job(
             team_id,
             team_row["pipeline_template_id"],
             actor_id,
-            # 그래프 엔진 의존성(`graph` extra)이 없는 설치본이면 기존 엔진으로 돈다(2026-11-23) —
-            # 다른 환경에서 켜 둔 팀 설정이 남아 있어도 백그라운드에서 ImportError로 죽지 않게.
-            # 기본 엔진(2026-11-29 — LangGraph): 팀에서 켜 두지 않았어도 기본 엔진을 따른다(못 쓰면 예전 엔진).
-            use_graph_engine=(bool(team_row["use_graph_engine"]) and _graph_engine_available())
-            or pipeline_runtime.choose_graph_engine(conn, team_row["pipeline_template_id"], None),
         )
         return
     try:
@@ -674,7 +692,6 @@ def _run_team_mention_via_pipeline(
     team_id: int,
     pipeline_template_id: int,
     actor_id: int,
-    use_graph_engine: bool = False,
 ) -> None:
     """`run_team_mention_job()`이 `teams.pipeline_template_id`가 연결된
     팀일 때 위임한다 — `pipeline_runtime.py`의 단계 실행/Gate 재시도/
@@ -749,33 +766,15 @@ def _run_team_mention_via_pipeline(
         )
         conn.commit()
 
-        if use_graph_engine:
-            from hair_platform import execution_graph
+        from hair_platform import execution_graph
 
-            # 6단계 보강(2026-11-18) — v1에서 "멈추거나 끝날 때 1회"로
-            # 좁혔던 걸 콜백 버전으로 끌어올린다 — 레거시 엔진과 동일한
-            # 체감(자동 통과 단계가 여러 개 이어져도 그때그때 알림).
-            execution_graph.run_pipeline_graph_job_with_callback(
-                conn,
-                run_id,
-                actor_id,
-                on_stage_resolved=lambda: post_pipeline_run_status_message(conn, run_id),
-            )
-        else:
-            # 사용자 보고(2026-10-28, "결재 승인 되었으나, 대화창의 경우
-            # 이후 진행 확인되지 않음") 분석 후 조치 — 승인이 필요 없는
-            # 단계가 여러 개 연달아 자동 통과하면(Gate 0.0) `run_pipeline_
-            # stage_job()` 호출 하나가 그 전부를 조용히 끝낼 때까지 수
-            # 분~수십 분 아무 메시지도 안 올라왔다. 매 단계 resolve마다
-            # 콜백으로 진행 메시지를 올려 "멈춘 게 아니라 진행 중"임을
-            # 그때그때 보여준다 — 끝나고 나서 한 번 더 부르면 콜백이 이미
-            # 마지막 상태도 올렸으므로 중복이라 빼낸다.
-            pipeline_runtime.run_pipeline_stage_job(
-                conn,
-                run_id,
-                actor_id,
-                on_stage_resolved=lambda: post_pipeline_run_status_message(conn, run_id),
-            )
+        # 실행 엔진은 LangGraph 하나(2026-12-01) — 단계마다 대화에 진행 메시지를 올린다(자동 통과 단계가 이어져도 그때그때).
+        execution_graph.run_pipeline_graph_job_with_callback(
+            conn,
+            run_id,
+            actor_id,
+            on_stage_resolved=lambda: post_pipeline_run_status_message(conn, run_id),
+        )
 
         conn.execute(
             "UPDATE conversation_jobs SET status = 'succeeded', "
@@ -1231,6 +1230,7 @@ def _run_default_ai_job(
                 if callable_tools
                 else llm.call_llm(provider, model, system, transcript, **stream_kwargs)
             ),
+            request=last_human["content"] if last_human else None,  # Gate A 관련성(2026-12-01)
         )
         output = eval_result["output"]
         if skills_for_augmentation:

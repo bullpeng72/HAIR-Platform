@@ -1,0 +1,719 @@
+"""업무 실행 API — AI 에이전트·팀 크루·즉석 크루·파이프라인 실행, 실행 작업·파이프라인 실행 기록(피드백·도구 호출·추적·이어서 실행·취소), 사람 작업(확인·재배정·파일·완료), 크루 실행 기록, 작업 항목 재시도.
+(2026-12-02 `routes_work`에서 분리 — 본문은 옮기기 전 그대로.)"""
+
+
+from __future__ import annotations
+
+import sqlite3
+from functools import partial
+
+from fastapi import (
+    BackgroundTasks,
+    Body,
+    Depends,
+    FastAPI,
+    File,
+    Form,
+    HTTPException,
+    UploadFile,
+)
+
+from hair_platform import job_queue  # 백그라운드 작업 큐(2026-11-26, P1-6 2단계)
+from hair_platform import (
+    audit,
+    crew_history,
+    deliverables,
+    documents,
+    jobs,
+    pipeline_runtime,
+    pool_registry,
+    teams,
+)
+from hair_platform.auth import (
+    Role,
+    get_current_user,
+    require_role,
+)
+from hair_platform.models import (
+    AdhocCrewExecuteRequest,
+    PipelineExecuteRequest,
+    TeamCrewExecuteRequest,
+)
+from hair_platform.routes_common import (
+    _reject_if_too_large,
+)
+
+
+def register(app: FastAPI, conn: sqlite3.Connection) -> None:
+    """업무 실행 API — AI 에이전트·팀 크루·즉석 크루·파이프라인 실행, 실행 작업·파이프라인 실행 기록(피드백·도구 호출·추적·이어서 실행·취소), 사람 작업(확인·재배정·파일·완료), 크루 실행 기록, 작업 항목 재시도."""
+
+    @app.post("/api/tasks/{task_id}/execute-agent", status_code=202)
+    async def trigger_agent_execution(
+        task_id: int,
+        background_tasks: BackgroundTasks,
+        provider: str | None = Form(None),
+        model: str | None = Form(None),
+        agent_id: int | None = Form(None),
+        content_type: str = Form("text"),
+        attachment: UploadFile | None = File(None),
+        folder: list[UploadFile] | None = File(None),  # 폴더 참고자료(2026-11-30) — 파일마다 폴더 안 경로가 이름
+        user: sqlite3.Row = Depends(get_current_user),
+    ):
+        """Phase 4로 비동기화 — task에 배정된 Agent 실행을 큐에
+        올린다. 검증만 동기로 마치고 202로 즉시 응답하며, 실제 LLM 호출
+        (비용 발생)은 응답 전송 후 백그라운드에서 진행된다 — Web UI는
+        `GET .../agent-execution-jobs`로 폴링해 완료를 확인한다. 요청자
+        본인 또는 매니저/관리자(감독 대리 실행 허용 — "작성"과
+        달리 "지금 실행시켜라"는 대리해도 저자성이 안 흐려짐).
+
+        사용자 요청(2026-10-26, "A안 + B안")으로 멀티파트로 전환했다 —
+        `attachment`(선택)는 이번 1회 실행에만 쓸 참고자료다. 추출한
+        텍스트만 `deliverables.start_agent_execution()`에 넘기고 그
+        원본 파일이나 텍스트는 어디에도 저장하지 않는다(감사 로그엔
+        파일명·글자수만 남김). "AI 에이전트 관리" 화면의 전역 "자료
+        업로드" 버튼(지난 설계)은 업무 맥락이 없어 폐지했고, 그 자리를
+        여기(업무에 실제로 배정된 실행 경로)가 대신한다."""
+        if user["role"] not in ("admin", "manager") and (provider or model):
+            raise HTTPException(
+                status_code=400,
+                detail="팀원은 provider/model을 직접 선택할 수 없습니다",
+            )
+
+        attachment_text: str | None = None
+        attachment_filename: str | None = None
+        if attachment is not None and attachment.filename:
+            raw_bytes = await attachment.read()
+            _reject_if_too_large(attachment.filename, raw_bytes)
+            attachment_filename = attachment.filename
+            try:
+                attachment_text = documents.extract_text(attachment_filename, raw_bytes)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+        elif folder:
+            from hair_platform.routes_common import read_folder_upload
+
+            attachment_filename, attachment_text = await read_folder_upload([f for f in folder if f.filename])
+
+        try:
+            job = deliverables.start_agent_execution(
+                conn,
+                task_id,
+                user["id"],
+                allow_supervisor_override=user["role"] in ("admin", "manager"),
+                agent_id=agent_id,
+                content_type=content_type,
+                attachment_text=attachment_text,
+            )
+        except ValueError:
+            raise HTTPException(
+                status_code=404, detail="할 일을 찾을 수 없습니다"
+            ) from None
+        except PermissionError:
+            raise HTTPException(
+                status_code=403,
+                detail="이 업무의 협업 워크스페이스에 접근할 권한이 없습니다",
+            ) from None
+        except LookupError as exc:
+            if str(exc) == "agent_already_running":
+                raise HTTPException(
+                    status_code=409,
+                    detail="이미 실행 중인 작업이 있습니다 — 완료를 기다려 주세요",
+                ) from None
+            raise HTTPException(
+                status_code=409,
+                detail="이 업무에 확정된 AI 에이전트 배정이 없습니다",
+            ) from None
+        if attachment_text is not None:
+            audit.record(
+                conn,
+                user["id"],
+                "agent_execution_attachment_used",
+                "agent_execution_jobs",
+                job["job_id"],
+                after={
+                    "filename": attachment_filename,
+                    "char_count": len(attachment_text),
+                },
+            )
+            conn.commit()
+        job_queue.enqueue(
+            conn, "deliverable.agent_execution",
+            job["job_id"],
+            task_id,
+            job["agent_id"],
+            user["id"],
+            job["role_name"],
+            job["prompt"],
+            provider,
+            model,
+            content_type,
+            background_tasks=background_tasks,
+        )
+        return {"job_id": job["job_id"], "status": "running"}
+
+    @app.post("/api/tasks/{task_id}/execute-team-crew", status_code=202)
+    def trigger_team_crew_execution(
+        task_id: int,
+        payload: TeamCrewExecuteRequest,
+        background_tasks: BackgroundTasks,
+        user: sqlite3.Row = Depends(get_current_user),
+    ):
+        """사용자 요청(2026-10-07, "crew 실행에서... 복수 그룹 가능하도록
+        개선... 사람-에이전트 연동이 가능한 구조인지 확인") — Phase 3.
+        이 할 일에 confirmed로 배정된 팀 하나의 Agent 멤버 전원을 CrewAI Crew로
+        실행하고, 결과를 이 할 일의 deliverables/결재 체인에 연결한다 —
+        단일 Agent 실행(`execute-agent`)과 같은 비동기 패턴."""
+        if user["role"] not in ("admin", "manager") and (
+            payload.provider
+            or payload.model
+            or payload.planning
+            or payload.manager_provider
+            or payload.manager_model
+        ):
+            raise HTTPException(
+                status_code=400,
+                detail="팀원은 provider/model/매니저 LLM/planning을 직접 선택할 수 없습니다",
+            )
+        try:
+            job = deliverables.start_team_crew_execution(
+                conn,
+                task_id,
+                payload.team_id,
+                user["id"],
+                manager_agent_id=payload.manager_agent_id,
+                allow_supervisor_override=user["role"] in ("admin", "manager"),
+            )
+        except PermissionError:
+            raise HTTPException(
+                status_code=403,
+                detail="이 업무의 협업 워크스페이스에 접근할 권한이 없습니다",
+            ) from None
+        except LookupError as exc:
+            if str(exc) == "agent_already_running":
+                raise HTTPException(
+                    status_code=409,
+                    detail="이미 실행 중인 작업이 있습니다 — 완료를 기다려 주세요",
+                ) from None
+            raise HTTPException(status_code=409, detail=str(exc)) from None
+        except ValueError as exc:
+            detail = {
+                "team_not_found": "팀을 찾을 수 없습니다",
+                "team_not_confirmed_for_task": "이 할 일에 확정 배정된 팀이 아닙니다",
+                "team_has_no_active_agents": "이 팀에 온보딩(active)된 에이전트 멤버가 없습니다",
+                "manager_agent_not_in_team": "매니저로 지정한 에이전트가 이 팀의 멤버가 아닙니다",
+            }.get(str(exc), str(exc))
+            raise HTTPException(status_code=400, detail=detail) from None
+        # 사용자 요청(2026-10-20, "고급 에이전트 관리") — 호출자가
+        # process/manager_agent_id를 명시하지 않았으면(기존처럼 매번
+        # 새로 고르지 않아도 되도록) "팀 관리"에서 저장해둔 팀 기본값을
+        # 쓴다 — 그마저 없으면 기존처럼 "sequential"/None(자동 추정)으로
+        # 떨어진다(하위 호환).
+        team_defaults = teams.get_team(conn, payload.team_id)
+        effective_process = (
+            payload.process
+            or (team_defaults["default_process"] if team_defaults else None)
+            or "sequential"
+        )
+        effective_manager_agent_id = payload.manager_agent_id or (
+            team_defaults["default_manager_agent_id"] if team_defaults else None
+        )
+        job_queue.enqueue(
+            conn, "deliverable.team_crew",
+            job["job_by_agent_id"],
+            task_id,
+            payload.team_id,
+            user["id"],
+            effective_process,
+            payload.provider,
+            payload.model,
+            effective_manager_agent_id,
+            payload.content_type,
+            memory=payload.memory,
+            planning=payload.planning,
+            manager_provider=payload.manager_provider,
+            manager_model=payload.manager_model,
+            background_tasks=background_tasks,
+        )
+        return {"job_ids": list(job["job_by_agent_id"].values()), "status": "running"}
+
+    @app.post("/api/tasks/{task_id}/execute-adhoc-crew", status_code=202)
+    def trigger_adhoc_crew_execution(
+        task_id: int,
+        payload: AdhocCrewExecuteRequest,
+        background_tasks: BackgroundTasks,
+        user: sqlite3.Row = Depends(get_current_user),
+    ):
+        """사용자 요청(2026-10-20, "Crew 빌더... 업무에 바로 실행") —
+        팀 사전 등록·배정·승인 없이, 이 Task의 참가자가 Agent를 즉석으로
+        골라 바로 CrewAI Crew로 실행하고 결과를 이 Task의 deliverable+
+        결재 체인에 연결한다(`execute-team-crew`와 같은 비동기 패턴,
+        `deliverables.start_adhoc_crew_execution()` 참고)."""
+        if user["role"] not in ("admin", "manager") and (
+            payload.provider
+            or payload.model
+            or payload.planning
+            or payload.manager_provider
+            or payload.manager_model
+        ):
+            raise HTTPException(
+                status_code=400,
+                detail="팀원은 provider/model/매니저 LLM/planning을 직접 선택할 수 없습니다",
+            )
+        if len(payload.agent_ids) != len(payload.task_descriptions):
+            raise HTTPException(
+                status_code=400,
+                detail="agent_ids와 task_descriptions의 개수가 같아야 합니다",
+            )
+        # 사용자 요청(2026-10-20, "독립 작업 병렬 실행") — 이 검증은
+        # `crew_runtime.run_crew()` 안에서도 하지만, 거기서 걸리면
+        # BackgroundTasks 안에서 조용히 'failed' job으로만 남는다(길이
+        # 불일치 검증을 여기서 미리 막는 것과 같은 이유 — 사용자가 즉시
+        # 알 수 있게 요청 시점에 400으로 막는다).
+        if payload.parallel_agent_ids and payload.process != "sequential":
+            raise HTTPException(
+                status_code=400,
+                detail="병렬 실행(parallel_agent_ids)은 process='sequential'에서만 지정할 수 있습니다",
+            )
+        # 사용자 요청(2026-11-04, "Agent 자가비평" 설계) — 위 parallel_
+        # agent_ids 검증과 같은 이유로 BackgroundTasks 안에서 조용히
+        # 'failed'로만 남기지 않고 요청 시점에 400으로 막는다. self_review
+        # 자체는 provider/model 같은 비용 선택권이 없는 단순 토글이라
+        # 위 supervisor 전용 필드 체크에는 포함하지 않는다 — member도
+        # 설정할 수 있어야 한다.
+        if payload.self_review and (
+            payload.process != "sequential" or payload.parallel_agent_ids
+        ):
+            raise HTTPException(
+                status_code=400,
+                detail="자기 검토(self_review)는 process='sequential'이고 parallel_agent_ids가 비어 있을 때만 사용할 수 있습니다",
+            )
+        try:
+            job = deliverables.start_adhoc_crew_execution(
+                conn,
+                task_id,
+                user["id"],
+                payload.agent_ids,
+                manager_agent_id=payload.manager_agent_id,
+                allow_supervisor_override=user["role"] in ("admin", "manager"),
+            )
+        except PermissionError:
+            raise HTTPException(
+                status_code=403,
+                detail="이 업무의 협업 워크스페이스에 접근할 권한이 없습니다",
+            ) from None
+        except LookupError as exc:
+            if str(exc) == "agent_already_running":
+                raise HTTPException(
+                    status_code=409,
+                    detail="이미 실행 중인 작업이 있습니다 — 완료를 기다려 주세요",
+                ) from None
+            raise HTTPException(status_code=409, detail=str(exc)) from None
+        except ValueError as exc:
+            detail = {
+                "no_agents_selected": "참여할 에이전트를 1명 이상 선택하세요",
+                "some_agents_not_active": "선택한 에이전트 중 온보딩(active) 상태가 아닌 에이전트가 있습니다",
+                "manager_agent_not_in_agent_ids": "매니저로 지정한 에이전트가 참여 에이전트 목록에 없습니다",
+            }.get(str(exc), str(exc))
+            raise HTTPException(status_code=400, detail=detail) from None
+        job_queue.enqueue(
+            conn, "deliverable.adhoc_crew",
+            job["job_by_agent_id"],
+            task_id,
+            user["id"],
+            payload.agent_ids,
+            payload.task_descriptions,
+            payload.process,
+            payload.provider,
+            payload.model,
+            payload.manager_agent_id,
+            payload.content_type,
+            memory=payload.memory,
+            planning=payload.planning,
+            manager_provider=payload.manager_provider,
+            manager_model=payload.manager_model,
+            parallel_agent_ids=payload.parallel_agent_ids,
+            self_review=payload.self_review,
+            background_tasks=background_tasks,
+        )
+        return {"job_ids": list(job["job_by_agent_id"].values()), "status": "running"}
+
+    @app.get("/api/tasks/{task_id}/suggested-agents")
+    def suggest_agents_for_task_endpoint(
+        task_id: int, limit: int = 5, user: sqlite3.Row = Depends(get_current_user)
+    ):
+        """사용자 요청(2026-10-20, "Crew 구성 추천/자동 채움" — Crew
+        빌더 로드맵 5단계) — "업무에 바로 실행" 모드가 Task 선택 시
+        호출해 Agent 선택 행을 자동으로 채운다. 읽기 전용·비용 없음이라
+        `execute-adhoc-crew`와 같은 기준(이 Task의 참가자 또는 admin/
+        manager)으로 넓게 허용한다."""
+        task = conn.execute("SELECT id FROM tasks WHERE id = ?", (task_id,)).fetchone()
+        if task is None:
+            raise HTTPException(status_code=404, detail="할 일을 찾을 수 없습니다")
+        if user["role"] not in ("admin", "manager") and (
+            deliverables.task_participant_relationship(conn, task_id, user["id"])
+            is None
+        ):
+            raise HTTPException(
+                status_code=403,
+                detail="이 업무의 협업 워크스페이스에 접근할 권한이 없습니다",
+            )
+        return pool_registry.suggest_agents_for_task(conn, task_id, limit=limit)
+
+    @app.get("/api/tasks/{task_id}/agent-execution-jobs")
+    def list_task_agent_execution_jobs(
+        task_id: int, user: sqlite3.Row = Depends(get_current_user)
+    ):
+        """Phase 4 — Web UI가 폴링해 "생성 중…"/실패 상태를 협업
+        워크스페이스 타임라인에 얹는다. 접근 권한은 결과물 타임라인
+        조회와 동일하다."""
+        task = conn.execute("SELECT id FROM tasks WHERE id = ?", (task_id,)).fetchone()
+        if task is None:
+            raise HTTPException(status_code=404, detail="할 일을 찾을 수 없습니다")
+        if user["role"] not in ("admin", "manager") and (
+            deliverables.task_participant_relationship(conn, task_id, user["id"])
+            is None
+        ):
+            raise HTTPException(
+                status_code=403,
+                detail="이 업무의 협업 워크스페이스에 접근할 권한이 없습니다",
+            )
+        return deliverables.list_execution_jobs(conn, task_id)
+
+    @app.post("/api/tasks/{task_id}/execute-pipeline", status_code=202)
+    def trigger_pipeline_execution(
+        task_id: int,
+        payload: PipelineExecuteRequest,
+        background_tasks: BackgroundTasks,
+        user: sqlite3.Row = Depends(get_current_user),
+    ):
+        """사용자 요청(2026-10-18, "BMAD-METHOD와 하네스 방법론을 참조해...
+        개발 Agent 팀을 구성... 각 단계별 단독 또는 복수의 에이전트가
+        순차/병행 처리") — 할 일 하나에 단계형 파이프라인을 실행한다.
+        `execute-team-crew`와 같은 비동기 2단계 패턴(동기로 run 행만
+        만들고, 실제 단계 실행은 BackgroundTasks)."""
+        task = conn.execute("SELECT id FROM tasks WHERE id = ?", (task_id,)).fetchone()
+        if task is None:
+            raise HTTPException(status_code=404, detail="할 일을 찾을 수 없습니다")
+        if user["role"] not in ("admin", "manager") and (
+            deliverables.task_participant_relationship(conn, task_id, user["id"])
+            is None
+        ):
+            raise HTTPException(
+                status_code=403,
+                detail="이 업무의 협업 워크스페이스에 접근할 권한이 없습니다",
+            )
+        # 실행 엔진은 LangGraph 하나(2026-12-01, 기존 실행 엔진 제거) — `use_graph_engine`은 예전 클라이언트 호환으로 받기만 한다.
+        try:
+            run_id = pipeline_runtime.start_pipeline_run(
+                conn, user["id"], payload.pipeline_template_id, task_id
+            )
+        except LookupError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from None
+        except ValueError as exc:
+            detail = {
+                "pipeline_template_not_found": "파이프라인 템플릿을 찾을 수 없습니다",
+                "pipeline_template_inactive": "비활성화된 파이프라인 템플릿입니다",
+                "task_not_found": "할 일을 찾을 수 없습니다",
+                "pipeline_template_has_no_stages": "단계가 없는 파이프라인 템플릿입니다",
+            }.get(str(exc), str(exc))
+            raise HTTPException(status_code=400, detail=detail) from None
+        job_queue.enqueue(conn, "pipeline.graph", run_id, user["id"], background_tasks=background_tasks)
+        return {"run_id": run_id, "status": "running"}
+
+    @app.get("/api/tasks/{task_id}/pipeline-runs")
+    def list_task_pipeline_runs(
+        task_id: int, user: sqlite3.Row = Depends(get_current_user)
+    ):
+        """파이프라인 진행상황 카드가 폴링한다 — 권한은 위 Agent 실행 잡
+        목록 조회와 동일하다."""
+        task = conn.execute("SELECT id FROM tasks WHERE id = ?", (task_id,)).fetchone()
+        if task is None:
+            raise HTTPException(status_code=404, detail="할 일을 찾을 수 없습니다")
+        if user["role"] not in ("admin", "manager") and (
+            deliverables.task_participant_relationship(conn, task_id, user["id"])
+            is None
+        ):
+            raise HTTPException(
+                status_code=403,
+                detail="이 업무의 협업 워크스페이스에 접근할 권한이 없습니다",
+            )
+        return pipeline_runtime.list_pipeline_runs_for_task(conn, task_id)
+
+    # 사람 작업 단계(2026-11-29, AI Native 프로세스 혁신 Phase B — `human_steps`)
+    @app.get("/api/human-steps/{step_id}")
+    def get_human_step(step_id: int, user: sqlite3.Row = Depends(get_current_user)):
+        from hair_platform import human_steps
+
+        try:
+            t = human_steps.task_view(conn, step_id)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail="사람 작업을 찾을 수 없습니다") from exc
+        if not human_steps.can_complete(user, t):
+            raise HTTPException(status_code=403, detail="맡은 사람이나 admin·manager만 볼 수 있습니다")
+        return {**t, "files": human_steps.list_files(conn, step_id)}
+
+    # 결과가 쓸 만했나(2026-11-30, `run_outcomes`) — 실행을 시작한 사람·업무를 요청한 사람만, 끝난 실행에
+    @app.post("/api/pipeline-runs/{run_id}/feedback")
+    def post_run_feedback(run_id: int, payload: dict = Body(...), user: sqlite3.Row = Depends(get_current_user)):
+        from hair_platform import run_outcomes
+
+        try:
+            return run_outcomes.set_feedback(conn, user["id"], run_id, str(payload.get("verdict") or ""), payload.get("reason"))
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail="실행을 찾을 수 없습니다") from exc
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail="이 실행을 맡긴 사람만 답할 수 있습니다") from exc
+        except ValueError as exc:
+            detail = {"run_not_completed": "끝난 실행에만 답할 수 있습니다", "invalid_verdict": "그대로 씀·고쳐 씀·못 씀 중 하나입니다"}
+            raise HTTPException(status_code=400, detail=detail.get(str(exc), str(exc))) from exc
+
+    # 다른 사람에게 맡기기(2026-11-29, 기한 지남·넘김) — 맡은 사람 본인·admin·manager
+    @app.post("/api/human-steps/{step_id}/reassign")
+    def reassign_human_step(step_id: int, payload: dict = Body(...), user: sqlite3.Row = Depends(get_current_user)):
+        from hair_platform import human_steps
+
+        try:
+            t = human_steps.task_view(conn, step_id)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail="사람 작업을 찾을 수 없습니다") from exc
+        if not human_steps.can_reassign(user, t):
+            raise HTTPException(status_code=403, detail="맡은 사람이나 admin·manager만 다른 사람에게 맡길 수 있습니다")
+        new_user = payload.get("user_id")
+        if not isinstance(new_user, int) or isinstance(new_user, bool):
+            raise HTTPException(status_code=400, detail="user_id가 필요합니다")
+        try:
+            return human_steps.reassign(conn, user["id"], step_id, new_user)
+        except ValueError as exc:
+            detail = {"human_step_not_pending": "이미 끝났거나 더 기다리지 않는 작업입니다",
+                      "invalid_human_assignee": "맡길 수 없는 계정입니다(쓰는 중인 계정, 열람 전용 제외)",
+                      "same_assignee": "지금 맡은 사람과 같습니다"}.get(str(exc), str(exc))
+            raise HTTPException(status_code=409 if str(exc) == "human_step_not_pending" else 400, detail=detail) from exc
+
+    # 첨부 파일(2026-11-29, 진행 점검 다음 개선 3) — 끝내기 전에 올리고, 끝낸 뒤에는 내려받기만
+    _FILE_ERRORS = {"human_step_not_pending": (409, "이미 끝났거나 더 기다리지 않는 작업입니다"),
+                    "unsupported_file_type": (400, "올릴 수 있는 형식: 문서(PDF·Word·Excel·PowerPoint·CSV·텍스트·HTML)와 사진(PNG·JPG·GIF·WebP)"),
+                    "empty_file": (400, "빈 파일입니다"), "file_too_large": (400, "파일이 너무 큽니다(최대 10MB)"),
+                    "too_many_files": (400, "한 작업에 파일은 5개까지 올릴 수 있습니다")}
+
+    @app.post("/api/human-steps/{step_id}/files", status_code=201)
+    async def upload_human_step_file(step_id: int, file: UploadFile, user: sqlite3.Row = Depends(get_current_user)):
+        from hair_platform import human_steps
+
+        try:
+            t = human_steps.task_view(conn, step_id)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail="사람 작업을 찾을 수 없습니다") from exc
+        if not human_steps.can_complete(user, t):
+            raise HTTPException(status_code=403, detail="맡은 사람이나 admin·manager만 파일을 올릴 수 있습니다")
+        data = await file.read(human_steps.MAX_FILE_BYTES + 1)
+        try:
+            return human_steps.add_file(conn, user["id"], step_id, file.filename or "", data)
+        except ValueError as exc:
+            code, detail = _FILE_ERRORS.get(str(exc), (400, str(exc)))
+            raise HTTPException(status_code=code, detail=detail) from exc
+
+    @app.get("/api/human-step-files/{file_id}")
+    def download_human_step_file(file_id: int, user: sqlite3.Row = Depends(get_current_user)):
+        import urllib.parse
+
+        from fastapi import Response
+
+        from hair_platform import human_steps
+
+        try:
+            f = human_steps.get_file(conn, file_id)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail="파일을 찾을 수 없습니다") from exc
+        if not human_steps.can_view_file(conn, user, f):
+            raise HTTPException(status_code=403, detail="이 파일을 볼 수 없습니다")
+        # 늘 내려받기로(브라우저에서 바로 열지 않음) — 올린 HTML·SVG가 이 사이트 안에서 실행되지 않게
+        return Response(content=f["data"], media_type=f["content_type"], headers={
+            "Content-Disposition": "attachment; filename=\"file\"; filename*=UTF-8''" + urllib.parse.quote(f["filename"]),
+            "X-Content-Type-Options": "nosniff"})
+
+    @app.delete("/api/human-step-files/{file_id}")
+    def delete_human_step_file(file_id: int, user: sqlite3.Row = Depends(get_current_user)):
+        from hair_platform import human_steps
+
+        try:
+            f = human_steps.get_file(conn, file_id)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail="파일을 찾을 수 없습니다") from exc
+        if not (user["role"] in ("admin", "manager") or f["uploaded_by"] == user["id"]):
+            raise HTTPException(status_code=403, detail="올린 사람이나 admin·manager만 지울 수 있습니다")
+        try:
+            human_steps.delete_file(conn, user["id"], file_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail="끝낸 작업의 파일은 지울 수 없습니다(결과물의 근거)") from exc
+        return {"deleted": True}
+
+    @app.post("/api/human-steps/{step_id}/complete")
+    def complete_human_step(step_id: int, background_tasks: BackgroundTasks, payload: dict = Body(...),
+                            user: sqlite3.Row = Depends(get_current_user)):
+        """결과를 적어 끝내고 다음 단계로 잇는다 — 맡은 사람 또는 admin·manager. 기존 엔진은 다음 단계 작업을, LangGraph는 멈춘
+        그래프를 재개한다."""
+        from hair_platform import human_steps
+
+        try:
+            t = human_steps.task_view(conn, step_id)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail="사람 작업을 찾을 수 없습니다") from exc
+        if not human_steps.can_complete(user, t):
+            raise HTTPException(status_code=403, detail="이 작업을 맡은 사람이나 admin·manager만 완료할 수 있습니다")
+        try:
+            values = payload.get("values") or {}
+            if not isinstance(values, dict):
+                raise HTTPException(status_code=400, detail="values는 {칸: 값} 형태입니다")
+            done = human_steps.complete(conn, user["id"], step_id, str(payload.get("output") or ""), values)
+        except human_steps.FormError as exc:  # 입력 칸(2026-11-30) — 칸별 이유를 돌려준다
+            raise HTTPException(status_code=400, detail={"message": "입력한 값을 확인하세요", "fields": exc.errors}) from exc
+        except ValueError as exc:
+            detail = {"empty_output": "결과를 적어 주세요", "human_step_not_pending": "이미 끝났거나 실행이 멈춰 있지 않은 작업입니다"}
+            raise HTTPException(status_code=409 if str(exc) != "empty_output" else 400, detail=detail.get(str(exc), str(exc))) from exc
+        if done["engine"] == "graph":
+            job_queue.enqueue(conn, "conversation.resume_graph_from_approval", done["pipeline_run_id"],
+                              {"decision": "human_done", "human_step_id": step_id}, background_tasks=background_tasks)
+        else:
+            human_steps.continue_legacy(conn, done)
+            row = conn.execute("SELECT status FROM pipeline_runs WHERE id = ?", (done["pipeline_run_id"],)).fetchone()
+            if row and row["status"] == "running":
+                job_queue.enqueue(conn, "pipeline.stage", done["pipeline_run_id"], done["actor_id"], background_tasks=background_tasks)
+        return {"id": step_id, "status": "done", "run_id": done["pipeline_run_id"]}
+
+    @app.get("/api/pipeline-runs/{run_id}/tool-calls")
+    def list_pipeline_run_tool_calls(run_id: int, user: sqlite3.Row = Depends(get_current_user)):
+        """이 실행에서 Agent가 실제로 부른 도구(2026-11-26, 개선 계획 1-1 — `tool_audit`). 권한은 진행상황 카드와 같다."""
+        from hair_platform import tool_audit
+
+        run = conn.execute("SELECT task_id FROM pipeline_runs WHERE id = ?", (run_id,)).fetchone()
+        if run is None:
+            raise HTTPException(status_code=404, detail="파이프라인 실행을 찾을 수 없습니다")
+        if user["role"] not in ("admin", "manager") and (
+            deliverables.task_participant_relationship(conn, run["task_id"], user["id"]) is None
+        ):
+            raise HTTPException(status_code=403, detail="이 업무의 협업 워크스페이스에 접근할 권한이 없습니다")
+        return tool_audit.for_run(conn, run_id)
+
+    @app.get("/api/pipeline-runs/{run_id}/trace")
+    def pipeline_run_trace(run_id: int, user: sqlite3.Row = Depends(get_current_user)):
+        """실행 추적(2026-11-29, AI Agent 관점 Phase B) — 이 실행의 모델·도구 호출을 시간 순으로(단계·시도·걸린 시간·토큰).
+        권한은 진행상황 카드와 같다(admin·manager, 또는 그 할 일의 참가자)."""
+        from hair_platform import llm_usage
+
+        run = conn.execute("SELECT task_id FROM pipeline_runs WHERE id = ?", (run_id,)).fetchone()
+        if run is None:
+            raise HTTPException(status_code=404, detail="파이프라인 실행을 찾을 수 없습니다")
+        if user["role"] not in ("admin", "manager") and (
+            deliverables.task_participant_relationship(conn, run["task_id"], user["id"]) is None
+        ):
+            raise HTTPException(status_code=403, detail="이 업무의 협업 워크스페이스에 접근할 권한이 없습니다")
+        return llm_usage.run_trace(conn, run_id)
+
+    @app.post("/api/pipeline-runs/{run_id}/resume")
+    def resume_pipeline_run_endpoint(
+        run_id: int,
+        background_tasks: BackgroundTasks,
+        user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER)),
+    ):
+        """서버 재시작으로 중단된 실행 이어서 실행(2026-11-25, P1-6) — AI를 다시 부르므로 파이프라인 실행과 같은
+        권한(admin·manager). 끝난 단계는 다시 하지 않는다(기본 엔진: 진행 중이던 단계부터, 그래프: 마지막 체크포인트부터)."""
+        try:
+            engine = pipeline_runtime.resume_interrupted_run(conn, user["id"], run_id)
+        except ValueError as exc:
+            status = 404 if "찾을 수 없습니다" in str(exc) else 409
+            raise HTTPException(status_code=status, detail=str(exc)) from exc
+        # 진행 중이던 단계부터 DB 기록으로 잇는다(2026-12-01 — 체크포인트가 지워진 실행도 이어지게).
+        job_queue.enqueue(conn, "pipeline.stage", run_id, user["id"], background_tasks=background_tasks)
+        return {"run_id": run_id, "status": "running", "engine": engine}
+
+    @app.post("/api/pipeline-runs/{run_id}/cancel")
+    def cancel_pipeline_run_endpoint(
+        run_id: int, user: sqlite3.Row = Depends(get_current_user)
+    ):
+        """사용자 요청(2026-11-17, "Human Agency Scale... 코파일럿...
+        실행 중단 요청" → "구현 시작") — 권한은 위 파이프라인 실행
+        이력 조회와 동일(참가자 또는 admin/manager)."""
+        run = conn.execute(
+            "SELECT task_id FROM pipeline_runs WHERE id = ?", (run_id,)
+        ).fetchone()
+        if run is None:
+            raise HTTPException(status_code=404, detail="실행을 찾을 수 없습니다")
+        if user["role"] not in ("admin", "manager") and (
+            deliverables.task_participant_relationship(
+                conn, run["task_id"], user["id"]
+            )
+            is None
+        ):
+            raise HTTPException(
+                status_code=403,
+                detail="이 업무의 협업 워크스페이스에 접근할 권한이 없습니다",
+            )
+        try:
+            return pipeline_runtime.request_pipeline_run_cancel(
+                conn, user["id"], run_id
+            )
+        except ValueError as exc:
+            if str(exc) == "pipeline_run_already_finished":
+                raise HTTPException(
+                    status_code=409, detail="이미 끝난 실행입니다"
+                ) from exc
+            raise HTTPException(status_code=404, detail="실행을 찾을 수 없습니다") from exc
+
+    @app.get("/api/tasks/{task_id}/crew-runs")
+    def list_task_crew_runs(
+        task_id: int, user: sqlite3.Row = Depends(get_current_user)
+    ):
+        """사용자 요청(2026-10-20, "Crew 빌더... 실행 이력 + 진행
+        가시성") — 이 Task의 팀/즉석 Crew 실행 이력(진행 중인 것
+        포함 — `progress` 필드로 "N명 중 M명 완료"를 보여줄 수 있다).
+        권한은 위 파이프라인 실행 이력 조회와 동일하다."""
+        task = conn.execute("SELECT id FROM tasks WHERE id = ?", (task_id,)).fetchone()
+        if task is None:
+            raise HTTPException(status_code=404, detail="할 일을 찾을 수 없습니다")
+        if user["role"] not in ("admin", "manager") and (
+            deliverables.task_participant_relationship(conn, task_id, user["id"])
+            is None
+        ):
+            raise HTTPException(
+                status_code=403,
+                detail="이 업무의 협업 워크스페이스에 접근할 권한이 없습니다",
+            )
+        return crew_history.list_runs_for_task(conn, task_id)
+
+    @app.get("/api/tasks/{task_id}/execution-permission")
+    def get_execution_permission(
+        task_id: int, user: sqlite3.Row = Depends(get_current_user)
+    ):
+        """사용자가 스크린샷으로 보고한 갭(2026-09-29, "이 업무의 협업
+        워크스페이스에 접근할 권한이 없습니다") 보완 — 웹 UI가 "이 업무의
+        AI 에이전트 실행" 버튼을 실제로 보여주기 전에 먼저 확인한다."""
+        try:
+            return deliverables.execution_eligibility(
+                conn, task_id, user["id"], user["role"] in ("admin", "manager")
+            )
+        except ValueError:
+            raise HTTPException(
+                status_code=404, detail="할 일을 찾을 수 없습니다"
+            ) from None
+
+    @app.post("/api/jobs/{job_id}/items/{item_id}/retry")
+    def retry_job_item(
+        job_id: int,
+        item_id: int,
+        use_llm: bool = False,
+        provider: str | None = None,
+        model: str | None = None,
+        user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER)),
+    ):
+        """실패 역할만 재시도."""
+        generator = None
+        if use_llm:
+            generator = partial(
+                jobs.llm_agent_generator, provider=provider, model=model
+            )
+        try:
+            return jobs.retry_failed_item(
+                conn, job_id, item_id, user["id"], generator=generator
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc

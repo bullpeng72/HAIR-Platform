@@ -973,17 +973,7 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
       pipelineTemplates.map(t => '<option value="' + t.id + '">' + esc(t.name) + " (" + t.stage_count + "단계)</option>").join("") +
       '</select>' +
       '<button class="small" id="ws-execute-pipeline-btn">파이프라인 실행(비용 발생)</button>' +
-      // 사용자 요청(2026-11-18, "langgraph... 다음 개선 진행해줘") —
-      // 새 LangGraph 실행엔진(opt-in, `use_graph_engine`)을 API
-      // 호출 없이 화면에서 직접 켤 수 있게 한다. 단계 중 하나라도
-      // `parallel_delegated`(위임형)면 백엔드가 즉시 400으로 거부
-      // 하므로 — 어떤 템플릿이 해당하는지 미리 가려내는 대신, 그
-      // 경우의 에러 메시지를 그대로 보여준다(클라이언트 쪽에
-      // 단계 모드 데이터를 새로 안 끌어와도 됨 — 과설계 방지).
-      '<label class="muted" style="display:block;margin-top:0.3rem">' +
-      // 2026-11-29 — 기본이 LangGraph로 바뀌어 체크박스는 "예전 엔진으로 되돌리기"(한 릴리스 동안).
-      '<input type="checkbox" id="ws-pipeline-use-legacy-engine"> ' +
-      '기존 실행엔진으로 실행 — 문제가 있을 때만(기본은 LangGraph: 서버가 다시 시작돼도 중단 지점부터 정확히 이어 갑니다).</label>' +
+      // 실행 엔진 고르기는 없앴다(2026-12-01) — LangGraph 하나(서버가 다시 시작돼도 중단 지점부터 이어 감).
       '<p class="muted">선택한 파이프라인의 1단계부터 순서대로 진행됩니다 — "사람 승인 필요"로 표시된 단계가 아니면 Gate 기준 통과 시 자동으로 다음 단계로 넘어갑니다.</p>'
     // 사용자 요청(2026-11-17, "Human Agency Scale... 코파일럿... 실행
     // 중단 요청" → "구현 시작") — 진행 중인 실행에 "중단 요청" 버튼을
@@ -1269,10 +1259,8 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
       if (!(await confirmModal(
         "이 파이프라인을 처음부터 끝까지 실행합니다 — 단계마다 실제 LLM API를 호출해 비용이 발생하고, 참여자·재시도가 많을수록 누적 비용이 커질 수 있습니다. 계속할까요?"
       ))) return;
-      const legacyBox = document.getElementById("ws-pipeline-use-legacy-engine");
       try {
         const body = { pipeline_template_id: templateId };
-        if (legacyBox && legacyBox.checked) body.use_graph_engine = false;  // 체크하지 않으면 기본 엔진(LangGraph)
         await api("POST", "/api/tasks/" + taskId + "/execute-pipeline", body);
         showMsg("global-msg", "파이프라인 실행을 시작했습니다.", "ok");
         renderCollabWorkspace(taskId, containerId);

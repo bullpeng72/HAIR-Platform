@@ -14,6 +14,7 @@ import sqlite3
 
 from fastapi import Body, Depends, FastAPI, HTTPException, Request
 
+from hair_platform import diagnostics  # 삼킨 오류 기록(2026-12-02)
 from hair_platform.auth import Role, get_current_user, require_role
 from hair_platform.models import (
     ActiveToggle,
@@ -92,7 +93,8 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         for r in code_repos.list_repositories(conn):
             try:
                 branch = code_repos._git(r["path"], "rev-parse", "--abbrev-ref", "HEAD").strip()
-            except Exception:  # noqa: BLE001 — 경로가 사라졌거나 git 오류여도 목록은 보인다
+            except Exception as _exc:  # noqa: BLE001 — 경로가 사라졌거나 git 오류여도 목록은 보인다
+                diagnostics.swallowed("routes_integrations.register.list_available_code_repositories", _exc)
                 branch = None
             out.append({"name": r["name"], "description": r["description"], "branch": branch})
         return out

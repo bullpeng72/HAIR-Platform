@@ -23,6 +23,7 @@ import secrets
 import sqlite3
 import threading
 from collections import OrderedDict
+from hair_platform import diagnostics  # 삼킨 오류 기록(2026-12-02)
 
 REPORT_KEY = "_eval_report"
 _CACHE_MAX = 256  # 평가 → 기록 사이에만 머문다(보통 수 초). 기록되지 않은 리포트는 오래된 것부터 버린다.
@@ -58,7 +59,8 @@ def capture(monitor) -> dict | None:
         from agent_evaluator.reporting import generate_comprehensive_html_report
 
         html = generate_comprehensive_html_report(monitor)
-    except Exception:  # noqa: BLE001 — 리포트는 부가 기능: 실패해도 평가·실행은 계속
+    except Exception as _exc:  # noqa: BLE001 — 리포트는 부가 기능: 실패해도 평가·실행은 계속
+        diagnostics.swallowed("evaluation_reports.capture", _exc)
         return None
     token = secrets.token_hex(8)
     with _LOCK:

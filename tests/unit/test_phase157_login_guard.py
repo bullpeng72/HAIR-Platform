@@ -27,6 +27,7 @@ def test_lock_expires(client_and_conn, monkeypatch):
     client, _conn = client_and_conn
     clock = [1000.0]
     monkeypatch.setattr(login_guard, "_now", lambda: clock[0])
+    monkeypatch.setattr(login_guard, "_wall", lambda: clock[0])  # DB 잠금도 같은 시계(2026-12-01)
     for _ in range(5):
         _try(client, "member1", "wrong")
     assert _try(client, "member1", "memberpass").status_code == 429

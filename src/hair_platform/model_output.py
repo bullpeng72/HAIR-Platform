@@ -61,6 +61,44 @@ _LATIN_RE = re.compile(r"[A-Za-z]")
 _NON_PROSE_START_RE = re.compile(r"^\s*(```|<|#|\||!\[)")
 
 
+# 고친 결과물 앞머리의 수정 메모(2026-12-01, "skill, agent, 파이프라인 실행 결과 품질을 점검해줘" 실측) — 실적
+# 보고 파이프라인이 검토 반려 뒤 다시 쓴 보고서가 "검토 지적 4건을 모두 반영해 수정한 완성본입니다. 핵심은 …
+# 정정과 … 삭제입니다." 한 문단과 구분선으로 시작한 채 최종 산출물로 저장됐다. 독자(경영진)에게는 의미 없는
+# 작업 메모다. 본문(제목·표·목록)보다 앞에 있고, 검토·지적·피드백 같은 말과 반영·수정 같은 말이 함께 있는 짧은
+# 문단만 뺀다 — 본문이 그 뒤에 충분히 있을 때만.
+_REVISION_SUBJECT_RE = re.compile(r"검토|지적|피드백|반려|리뷰|코멘트|의견|보완 요청|요청하신")
+_REVISION_VERB_RE = re.compile(r"반영|수정|보완|정정|고쳤|고친|바로잡")
+_BODY_START_RE = re.compile(r"^\s*(#|\||```|<|!\[)")
+_SEPARATOR_RE = re.compile(r"^\s*(-{3,}|\*{3,}|_{3,})\s*$")
+
+
+def drop_revision_preface(text: str | None) -> str:
+    """결과물 맨 앞의 "지적을 반영해 수정했습니다" 같은 수정 메모 문단(최대 2개)과 바로 뒤 구분선을 뺀다."""
+    if not text:
+        return text or ""
+    paragraphs = re.split(r"\n\s*\n", text.strip())
+    dropped = 0
+    while dropped < min(2, len(paragraphs) - 1):
+        para = paragraphs[dropped]
+        if (
+            _BODY_START_RE.match(para)
+            or len(para) > 400
+            or not (_REVISION_SUBJECT_RE.search(para) and _REVISION_VERB_RE.search(para))
+        ):
+            break
+        dropped += 1
+    if not dropped:
+        return text
+    rest = paragraphs[dropped:]
+    while rest and _SEPARATOR_RE.match(rest[0]):
+        rest = rest[1:]
+    body = "\n\n".join(rest)
+    preface_len = sum(len(x) for x in paragraphs[:dropped])
+    if not rest or not _BODY_START_RE.match(rest[0]) or len(body) < preface_len * 3:
+        return text
+    return body
+
+
 def _hangul_share(text: str) -> float:
     hangul = len(_HANGUL_RE.findall(text))
     latin = len(_LATIN_RE.findall(text))
@@ -177,6 +215,31 @@ def repetition_loop(text: str | None, min_repeats: int = 5) -> bool:
     for line in lines:
         counts[line] = counts.get(line, 0) + 1
     return max(counts.values()) >= min_repeats and len(counts) / len(lines) < 0.5
+
+
+def collapse_repeated_lines(text: str) -> str:
+    """반복 루프의 같은 긴 줄(20자 이상)을 처음 한 번만 남긴다(2026-12-02, 사용자 보고 재현 — 생각을 끈 로컬 모델이
+    "주어진 자산을 정리해 분석하겠습니다…" 한 줄을 2만 토큰 동안 되풀이해 4만7천 자가 답으로 저장됐다). 표 구분선·짧은
+    줄은 그대로 둔다."""
+    lines = text.splitlines()
+    counts: dict[str, int] = {}
+    for line in lines:
+        counts[line.strip()] = counts.get(line.strip(), 0) + 1
+    seen: set[str] = set()
+    out: list[str] = []
+    for line in lines:
+        key = line.strip()
+        # 긴 줄은 두 번째부터, 짧은 줄은 5번 이상 되풀이된 것만(실측: "주어진 self를 분석하겠습니다." 372번) 뺀다
+        repeated = len(key) >= _REPEAT_MIN_LINE or counts[key] >= _SHORT_LINE_LOOP_REPEATS
+        if key and repeated and not _TABLE_RULE_RE.match(line):
+            if key in seen:
+                continue
+            seen.add(key)
+        out.append(line)
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip()
+
+
+_SHORT_LINE_LOOP_REPEATS = 5
 
 
 # 실측(2026-11-22, "모든 파이프라인 점검" — SW 개발 파이프라인 4단계 구현): 풀스택 개발자가 최종

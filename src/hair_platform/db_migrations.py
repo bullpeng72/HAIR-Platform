@@ -9,18 +9,11 @@ import json
 import re
 import sqlite3
 
-from hair_platform import reference_pipeline_seeds
+from hair_platform import reference_pipeline_seeds, schema_util
 
-def _column_exists(conn: sqlite3.Connection, table: str, column: str) -> bool:
-    rows = conn.execute(f"PRAGMA table_info({table})").fetchall()
-    return any(row["name"] == column for row in rows)
-
-
-def _ensure_column(
-    conn: sqlite3.Connection, table: str, column: str, coltype_with_default: str
-) -> None:
-    if not _column_exists(conn, table, column):
-        conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {coltype_with_default}")
+# 컬럼 도우미는 `schema_util`로 옮겼다(2026-12-02 — 업무 모듈이 이 모듈을 거꾸로 부르던 순환 제거). 예전 이름은 그대로 쓴다.
+_column_exists = schema_util.column_exists
+_ensure_column = schema_util.ensure_column
 
 
 def _migrate_tool_pool_custom_python_kind(conn: sqlite3.Connection) -> None:
@@ -672,6 +665,8 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
     from hair_platform import knowledge_candidates  # 끝난 결과를 지식 후보로(2026-12-01, AI Native Phase P)
 
     knowledge_candidates.ensure_schema(conn)
+    # 로그인 잠금(2026-12-01, `login_guard.bind`) — 서버를 다시 켜도 잠금이 남게
+    conn.execute("CREATE TABLE IF NOT EXISTS login_locks (key TEXT PRIMARY KEY, locked_until REAL NOT NULL)")
     from hair_platform import run_outcomes  # 쓸 만했나·기준 시간 출처(2026-11-30)
 
     run_outcomes.ensure_schema(conn)
@@ -2147,6 +2142,38 @@ def _add_tool_input_schemas(conn: sqlite3.Connection) -> None:
         if "input_schema" in config or config.get("function_source") != current.get(name):
             continue
         config["input_schema"] = schema
+        conn.execute(
+            "UPDATE tool_pool SET config = ? WHERE id = ?",
+            (json.dumps(config, ensure_ascii=False), row["id"]),
+        )
+
+
+def _add_data_analyzer_compare(conn: sqlite3.Connection) -> None:
+    """'수치 데이터 분석기'에 두 값 비교(compare)를 더한다(2026-12-01, 품질 점검 실측 — 시계열 순서를
+    거꾸로 넣어 증감률 부호가 뒤집혔다). 소스·설명·입력 스키마가 직전 시드와 같은 것만 바꾼다
+    (admin이 고친 값은 그대로)."""
+    seeds = reference_pipeline_seeds
+    name = "수치 데이터 분석기"
+    row = conn.execute(
+        "SELECT id, description, config FROM tool_pool WHERE name = ? AND kind = 'custom_python'", (name,)
+    ).fetchone()
+    if row is None:
+        return
+    base_description = seeds.TOOL_DESCRIPTIONS_V1[name]
+    if row["description"] == f"{base_description} {seeds.DATA_ANALYZER_NOTE_V2}":
+        conn.execute(
+            "UPDATE tool_pool SET description = ? WHERE id = ?",
+            (f"{base_description} {seeds.TOOL_INPUT_NOTES[name]}", row["id"]),
+        )
+    config = json.loads(row["config"] or "{}")
+    changed = False
+    if config.get("function_source") == seeds.DATA_ANALYZER_SOURCE_V2:
+        config["function_source"] = seeds.DATA_ANALYZER_SOURCE
+        changed = True
+    if config.get("input_schema") == seeds.DATA_ANALYZER_SCHEMA_V2:
+        config["input_schema"] = seeds.TOOL_INPUT_SCHEMAS[name]
+        changed = True
+    if changed:
         conn.execute(
             "UPDATE tool_pool SET config = ? WHERE id = ?",
             (json.dumps(config, ensure_ascii=False), row["id"]),

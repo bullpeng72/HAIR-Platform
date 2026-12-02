@@ -27,6 +27,7 @@ import inspect
 import sqlite3
 import threading
 from typing import Any
+from hair_platform import diagnostics  # 삼킨 오류 기록(2026-12-02)
 
 _LOCK = threading.Lock()
 _CONN: sqlite3.Connection | None = None
@@ -93,8 +94,8 @@ def with_scope(**fields: Any):
                 bound = sig.bind_partial(*args, **kwargs).arguments
                 for key, how in fields.items():
                     values[key] = bound.get(how) if isinstance(how, str) else how(bound)
-            except Exception:  # noqa: BLE001 — 맥락 계산 실패가 실행을 막으면 안 된다
-                pass
+            except Exception as _exc:  # noqa: BLE001 — 맥락 계산 실패가 실행을 막으면 안 된다
+                diagnostics.swallowed("llm_usage.with_scope.deco.wrapper", _exc)
             with scope(**values):
                 return fn(*args, **kwargs)
 
@@ -207,8 +208,8 @@ def record(provider: str, model: str, prompt_tokens: Any, completion_tokens: Any
                     if drop and drop[-1] == "user_id":
                         raise
             conn.commit()
-    except Exception:  # noqa: BLE001 — 기록 실패가 LLM 호출을 깨뜨리지 않게
-        pass
+    except Exception as _exc:  # noqa: BLE001 — 기록 실패가 LLM 호출을 깨뜨리지 않게
+        diagnostics.swallowed("llm_usage.record", _exc)
 
 
 # 호출별 측정값 수집(2026-11-27, 성능 테스트 정교화 — `model_benchmark.py`). 이 문맥 안의 직접 호출마다 토큰 수와
@@ -282,18 +283,19 @@ def _litellm_success(kwargs, completion_response, start_time, end_time) -> None:
         duration = None
         try:
             duration = max(0, round((end_time - start_time).total_seconds() * 1000))
-        except Exception:  # noqa: BLE001 — 시간 형식이 다르면 시간 없이 기록
-            pass
+        except Exception as _exc:  # noqa: BLE001 — 시간 형식이 다르면 시간 없이 기록
+            diagnostics.swallowed("llm_usage._litellm_success", _exc)
         record(provider, model, get("prompt_tokens"), get("completion_tokens"), source="crewai", duration_ms=duration)
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception as _exc:  # noqa: BLE001
+        diagnostics.swallowed("llm_usage._litellm_success", _exc)
 
 
 def install_litellm_callback() -> bool:
     """litellm 성공 콜백 등록(한 번만). litellm이 없으면 False."""
     try:
         import litellm
-    except Exception:  # noqa: BLE001
+    except Exception as _exc:  # noqa: BLE001
+        diagnostics.swallowed("llm_usage.install_litellm_callback", _exc)
         return False
     callbacks = litellm.success_callback
     if _litellm_success not in callbacks:

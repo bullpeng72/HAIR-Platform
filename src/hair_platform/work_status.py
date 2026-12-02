@@ -14,6 +14,7 @@ from __future__ import annotations
 import re
 import sqlite3
 from datetime import date
+from hair_platform import diagnostics  # 삼킨 오류 기록(2026-12-02)
 
 # 업무 현황 질문 — 너무 넓으면 매 대화마다 붙고(비용), 너무 좁으면 못 알아듣는다. 내 일·결재·기한·진행·병목 쪽 낱말만.
 _WANTS = re.compile(
@@ -59,7 +60,8 @@ def context_for_question(conn: sqlite3.Connection, user_id: int, question: str |
 
         try:
             ov = process_metrics.overview(conn, 30)
-        except Exception:  # noqa: BLE001 — 성과 계산이 실패해도 인박스·내 업무는 답한다
+        except Exception as _exc:  # noqa: BLE001 — 성과 계산이 실패해도 인박스·내 업무는 답한다
+            diagnostics.swallowed("work_status.context_for_question", _exc)
             ov = None
         if ov and ov.get("templates"):
             lines.append("■ 프로세스 성과(최근 30일, 실행 많은 순)")

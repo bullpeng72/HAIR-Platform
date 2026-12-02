@@ -96,9 +96,15 @@ def create_app(db_path: str | None = None) -> FastAPI:
     # ("dev-secret-change-in-production")로 폴백해, 소스를 본 누구나 세션 쿠키·Bearer 토큰을
     # 위조할 수 있었다. 이제 첫 기동 때 무작위 키를 만들어 DB에 저장하고 재사용한다(재시작해도
     # 로그인이 유지된다). 운영에서는 여전히 환경변수로 지정하는 것을 권장한다.
+    from hair_platform import diagnostics
+
+    diagnostics.configure_logging()  # 삼킨 오류·경고를 표준 오류로(2026-12-02)
     conn = db.get_connection(db_path)
     db.init_schema(conn)
     secret_key = os.environ.get("HAIR_PLATFORM_SECRET_KEY") or db.session_secret(conn)
+    from hair_platform import login_guard
+
+    login_guard.bind(conn)  # 로그인 잠금을 DB에도(2026-12-01) — 서버를 다시 켜도 풀리지 않게
     app.add_middleware(SessionMiddleware, secret_key=secret_key)
     # get_current_user가 Bearer 토큰(탭별 다계정 로그인, auth.py 참고)을
     # 복호화할 때 같은 키를 쓴다 — 쿠키 서명과 토큰 서명이 어긋나면 안 된다.

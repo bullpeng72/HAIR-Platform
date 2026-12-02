@@ -22,6 +22,7 @@ import json
 import sqlite3
 from collections.abc import Iterator
 from typing import Any
+from hair_platform import diagnostics  # 삼킨 오류 기록(2026-12-02)
 
 PREVIEW_CHARS = 600
 _STAGE: contextvars.ContextVar[dict | None] = contextvars.ContextVar("tool_audit_stage", default=None)
@@ -143,8 +144,8 @@ def record(name: str, label: str, arguments: Any, result: str, duration_ms: int 
                  1 if external else 0, 1 if blocked else 0),
             )
             conn.commit()
-    except Exception:  # noqa: BLE001, S110 — 기록 실패가 도구 실행을 막으면 안 된다
-        pass
+    except Exception as _exc:  # noqa: BLE001, S110 — 기록 실패가 도구 실행을 막으면 안 된다
+        diagnostics.swallowed("tool_audit.record", _exc)
 
 
 def _rows(conn: sqlite3.Connection, where: str, params: tuple) -> list[dict]:

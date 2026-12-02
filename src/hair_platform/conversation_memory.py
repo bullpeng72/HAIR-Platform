@@ -26,6 +26,7 @@ from __future__ import annotations
 import json
 import sqlite3
 
+from hair_platform import diagnostics  # 삼킨 오류 기록(2026-12-02)
 from hair_platform import audit, documents, token_budget, vectorstore
 
 # 실측 버그(2026-11-18) — 첨부 업로드 상한(PPTX 25MB)을 그대로 추출하면
@@ -220,10 +221,11 @@ def retrieve_context_for_query(
         return None
     try:
         hits = search(conn, conversation_id, query)
-    except Exception:  # noqa: BLE001 — 임베딩 실패가 전체 응답을 막으면 안 된다
+    except Exception as _exc:  # noqa: BLE001 — 임베딩 실패가 전체 응답을 막으면 안 된다
         # `agent_runtime.retrieve_context()`의 vectordb 조회와 같은 원칙
         # ("검색 실패가 Agent 실행 자체를 막으면 안 된다") — 여기서도
         # 똑같이 적용한다.
+        diagnostics.swallowed("conversation_memory.retrieve_context_for_query", _exc)
         return None
     if not hits:
         return None

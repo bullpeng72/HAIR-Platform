@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import sqlite3
 
+from hair_platform import diagnostics  # 삼킨 오류 기록(2026-12-02)
 from hair_platform import pool_catalog, pool_registry
 
 # 상세 지침(출력 형식·예시·제약사항)을 싣는 최대 스킬 수 — 요청과 관련 있는 스킬만
@@ -152,12 +153,14 @@ def tool_guidance(callable_tools: list | None, has_retrieval: bool) -> str:
         for t in callable_tools:
             try:
                 desc = tool_calling.tool_schema_openai(t)["function"]["description"]
-            except Exception:  # noqa: BLE001 — 설명을 못 읽어도 이름은 알린다
+            except Exception as _exc:  # noqa: BLE001 — 설명을 못 읽어도 이름은 알린다
+                diagnostics.swallowed("skill_prompting.tool_guidance", _exc)
                 desc = getattr(t, "description", "") or ""
             name = getattr(t, "name", "도구")
             # 400자(2026-11-22) — 설명 끝에 붙인 입력 형식(`reference_pipeline_seeds.
             # TOOL_INPUT_NOTES`)이 120자에서 잘려 나가지 않게 한다.
-            lines.append(f"- {name}: {' '.join(str(desc).split())[:400]}")
+            # 600자(2026-12-01) — 설명 끝의 입력 형식(두 값 비교·시계열 순서)이 400자에서 잘렸다.
+            lines.append(f"- {name}: {' '.join(str(desc).split())[:600]}")
         # 마지막 두 문장(2026-11-22 실측) — 스펙 작성자가 린터·실패모드 결과만 내고 정작
         # 요청한 Spec 본문을 빼먹었고, 실적 보고서 작성자는 차트를 만들고도 답에 넣지 않았다.
         text = (
@@ -186,19 +189,19 @@ def compose(
     has_retrieval: bool = False,
     knowledge_label: str = "참고 지식",
 ) -> str:
-    """역할 소개(base) + 스킬 지식 + 스킬 활용 원칙 + 결과 품질 기준 + 도구 안내 + 결과물 언어."""
+    """역할 소개(base) + 스킬 지식 + 스킬 활용 원칙 + 결과 품질 기준 + 도구 안내 + 결과물 언어 + 오늘 날짜."""
     from hair_platform import org_policy
 
-    language = org_policy.output_language_instruction()
+    tail = "\n\n".join(x for x in (org_policy.output_language_instruction(), org_policy.today_instruction()) if x)
     knowledge = knowledge_block(conn, skills, request)
     if not knowledge:
-        return f"{base}\n\n{language}" if language else base
+        return f"{base}\n\n{tail}"
     composed = (
         f"{base}\n\n{knowledge_label}({pool_registry.SKILL_KNOWLEDGE_GUIDANCE})\n{knowledge}"
         f"\n\n{SKILL_USAGE_PRINCIPLES}\n\n{QUALITY_BAR}"
         f"\n\n{tool_guidance(callable_tools, has_retrieval)}"
     )
-    return f"{composed}\n\n{language}" if language else composed
+    return f"{composed}\n\n{tail}"
 
 
 # ---------------------------------------------------------------- 자체 검토(선택)

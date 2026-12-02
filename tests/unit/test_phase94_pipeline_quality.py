@@ -827,23 +827,12 @@ def test_web_ui_header_shows_same_version_as_cli():
 # ---------- 26. pip 기본 설치(선택 extra 없음) — 그래프 엔진·CrewAI 미설치 안내 ----------
 
 
-def test_graph_engine_and_crewai_missing_give_install_hint(client_and_conn, monkeypatch):
+def test_crewai_missing_gives_install_hint(client_and_conn, monkeypatch):
     import hair_platform
 
-    client, conn = client_and_conn
-    monkeypatch.setattr(hair_platform, "graph_engine_available", lambda: False)
+    _client, conn = client_and_conn
+    # LangGraph는 기본 의존성이 돼(2026-12-01) 설치 안내가 필요 없다 — CrewAI만 확인한다.
     monkeypatch.setattr(hair_platform, "crewai_available", lambda: False)
-    client.post("/login", json={"username": "admin1", "password": "adminpass"})
-    template_id = client.get("/api/pipeline-templates").json()[0]["id"]
-    team_id = client.post("/api/teams", json={"name": "그래프팀", "description": ""}).json()["id"]
-    r = client.patch(f"/api/teams/{team_id}", json={"pipeline_template_id": template_id, "use_graph_engine": True})
-    assert r.status_code == 400 and "hair-platform[graph]" in r.json()["detail"]
-    brief = client.post("/api/briefs", json={"raw_text": "t"}).json()["id"]
-    task_id = client.post(f"/api/briefs/{brief}/tasks", json={"tasks": [{"role_name": "x", "required_skills": []}]}).json()["tasks"][0]["id"]
-    runs_before = conn.execute("SELECT count(*) FROM pipeline_runs").fetchone()[0]
-    r2 = client.post(f"/api/tasks/{task_id}/execute-pipeline", json={"pipeline_template_id": template_id, "use_graph_engine": True})
-    assert r2.status_code == 400 and "hair-platform[graph]" in r2.json()["detail"]
-    assert conn.execute("SELECT count(*) FROM pipeline_runs").fetchone()[0] == runs_before  # 고아 실행 없음
     from hair_platform import crew_runtime
     import pytest
 

@@ -1,7 +1,7 @@
 /* ---------- AI 에이전트 ---------- */
 
 // 사용자 요청(2026-10-13, "생성된 CrewAI 에이전트를 선택해 Finetuning
-// 하는 기능을 구현해줘" → 명확화: 실제 LLM 가중치 재학습이 아니라 CrewAI
+// 하는 기능을 구현해줘" → 명확화: 실제 모델을 다시 학습시키는 것이 아니라 CrewAI
 // Agent/LLM 동작 파라미터 조정) — 비워두면 CrewAI 기본값을 그대로 쓴다.
 // 숫자 입력은 빈 칸이 "기본값 사용"이고, bool류는 체크박스 대신
 // "기본값/켜기/끄기" 3단 select를 쓴다 — 체크박스로 하면 "체크 안 함"이
@@ -128,7 +128,7 @@ function tuningFormHtml(a) {
     _asRow("컨텍스트 자동 축소", "respect_context_window", _tuneTriStateHtml("tune-respectctx-" + a.id, t.respect_context_window ?? null),
       "실행 도중 모델 한도를 넘으면 앞부분을 요약해 계속합니다. 보내기 전에 자르는 기준은 모델 목록의 ‘컨텍스트 한도’입니다.");
   return _asSection("파인튜닝", "",
-    "LLM 가중치 재학습이 아니라 실행 동작 설정입니다. 비워 두면 기본값을 씁니다. 같은 항목을 모델 목록에서도 정했다면 여기(에이전트) 값이 우선합니다.",
+    "모델을 다시 학습시키는 것이 아니라 실행 동작 설정입니다. 비워 두면 기본값을 씁니다. 같은 항목을 모델 목록에서도 정했다면 여기(에이전트) 값이 우선합니다.",
     '<div class="as-sub">공통 설정' + _AS_SCOPE_ALL + '</div>' + common +
     '<div class="as-sub">Crew 실행 설정' + _AS_SCOPE_CREW + '</div>' + crewOnly +
     '<div class="as-save"><button class="small" data-set-tuning="' + a.id + '">파인튜닝 저장</button></div>');
@@ -419,9 +419,9 @@ async function renderAgentPool(content) {
     helpBox(
       '<ul class="muted help-list">' +
       '<li>"생성방식" 열은 에이전트를 어떻게 만들었는지(도구를 쓰는 에이전트 · 가볍게 한 번 답하기 · 등록만 · 직접 생성) 보여줍니다 — "도구를 쓰는 에이전트"만 만들 때부터 스킬에 맞는 도구를 갖습니다.</li>' +
-    '<li>신규 에이전트는 전부 pending_onboarding 상태로 생기고, <b>온보딩 승인</b>을 눌러야 active가 돼 "인력 검색"·매칭 후보로 노출됩니다.</li>' +
-    '<li><b>오프보딩</b>(active→deprecated)은 이 화면에서 되돌릴 버튼이 없습니다 — 다시 쓰려면 관리자가 API/DB를 직접 손대야 합니다.</li>' +
-    '<li><b>모델 설정</b>은 이 에이전트가 기본으로 쓸 LLM provider/model을 저장만 합니다(비용 없음).</li>' +
+    '<li>새 에이전트는 모두 "온보딩 대기"로 생기고, <b>온보딩 승인</b>을 눌러야 "활성"이 돼 "인력 검색"·매칭 후보로 노출됩니다.</li>' +
+    '<li><b>오프보딩</b>하면 새 일에 배정·실행되지 않습니다. 다시 쓰려면 목록에서 그 에이전트의 <b>다시 쓰기</b>(admin)를 누르세요.</li>' +
+    '<li><b>모델 설정</b>은 이 에이전트가 기본으로 쓸 AI 모델(provider·모델)을 저장만 합니다(비용 없음).</li>' +
     '<li><b>실행</b>은 온보딩된(활성) 에이전트에게 실제로 업무를 맡깁니다 — 설정해둔 모델(없으면 전역 기본값)로 실제 API를 호출하므로 비용이 발생합니다. 스킬에 내부지식검색이 있으면 내부지식검색(RAG), 조직배정관계조회가 있으면 관계분석 방식으로 자동 동작합니다.</li>' +
     '<li>에이전트 결과물을 지식베이스에 남기려면 <b>대화 메시지</b>나 <b>승인된 산출물</b>(갤러리·업무 화면)에서 "지식베이스로 보내기"를 누르세요 — admin 결재 후 등록됩니다.</li>' +
     '<li><b>MCP 서버(JSON)</b>에 예: [{"url":"http://localhost:8000/mcp","transport":"streamable-http"}] 형태로 넣으면 "Crew 실행" 시 이 에이전트에 실제 MCP 도구가 붙습니다 — 빈 칸으로 두고 저장하면 기존 설정을 그대로 둡니다.</li>' +
@@ -436,9 +436,9 @@ async function renderAgentPool(content) {
     // 호환).
     '<li><b>이름</b>은 선택 입력입니다 — 지정하면 매칭 결과·Crew 실행·팀 멤버·결재·인박스·채팅 @멘션 등 이 에이전트가 보이는 모든 화면에서 역할명 대신 그 이름이 먼저 보입니다. 비워서 저장하면 다시 역할명으로 돌아갑니다.</li>' +
     '<li><b>⚙ 설정</b>을 누르면 설정 창이 열립니다. 구역마다 적용 범위 표시가 있습니다 — <b>모든 실행</b>(대화 @멘션·업무 실행·실행 버튼과 Crew 실행), <b>Crew 실행 전용</b>, <b>대화 @멘션</b>.</li>' +
-    '<li><b>파인튜닝</b>은 LLM 가중치 재학습이 아니라 실행 동작 설정입니다. 온도·실행 시간 제한·최대 반복 횟수·추론 모드는 모든 실행에, 분당 호출 수·재시도·코드 실행·컨텍스트 자동 축소는 Crew 실행에만 적용됩니다. 비워두면 기본값을 씁니다.</li>' +
+    '<li><b>파인튜닝</b>은 모델을 다시 학습시키는 것이 아니라 실행 동작 설정입니다. 온도·실행 시간 제한·최대 반복 횟수·추론 모드는 모든 실행에, 분당 호출 수·재시도·코드 실행·컨텍스트 자동 축소는 Crew 실행에만 적용됩니다. 비워두면 기본값을 씁니다.</li>' +
     '<li><b>역할/인격(목표·배경·기대 산출물)</b>은 역할명·스킬로 자동 생성되던 값을 에이전트별로 직접 덮어씁니다 — 모든 실행에 적용되고, 비워두면 자동 생성으로 돌아갑니다.</li>' +
-    '<li><b>삭제</b>(관리자 전용)는 레코드를 완전히 지웁니다(되돌릴 수 없음) — 확정된(confirmed) 배정이 있으면 막힙니다.</li>' +
+    '<li><b>삭제</b>(관리자 전용)는 레코드를 완전히 지웁니다(되돌릴 수 없음) — 확정된 배정이 있으면 막힙니다.</li>' +
     '</ul>'
     ) +
     // 사용자 보고(2026-10-14, 스크린샷 — 13개 열이 전부 끼어서 "성과
@@ -470,6 +470,8 @@ async function renderAgentPool(content) {
       if (isAdmin) {
         if (a.status === "pending_onboarding") actions += '<button class="small primary" data-onboard="' + a.id + '">온보딩 승인</button>' + _onboardTestHtml(a);
         if (a.status === "active") danger += '<button class="small danger" data-deprecate="' + a.id + '">오프보딩(사용 중지)</button> ';
+        // 오프보딩한 에이전트 다시 쓰기(2026-12-01) — 예전엔 "관리자가 DB를 직접 고쳐야" 했다.
+        if (a.status === "deprecated") actions += '<button class="small" data-reactivate-agent="' + a.id + '">다시 쓰기</button>';
         danger += '<button class="small danger" data-delete-agent="' + a.id + '">완전히 삭제</button>';
       }
       if (canExecute && a.status === "active") {
@@ -597,6 +599,13 @@ async function renderAgentPool(content) {
   content.querySelectorAll("[data-goto-teams]").forEach(btn => {
     btn.onclick = () => selectTab("teams");
   });
+  content.querySelectorAll("[data-reactivate-agent]").forEach(btn => {
+    btn.onclick = async () => {
+      if (!(await confirmModal("이 에이전트를 다시 \"활성\"으로 돌립니다 — 배정·실행·대화에 다시 나옵니다. 계속할까요?", { okText: "다시 쓰기" }))) return;
+      try { await api("POST", "/api/agent-pool/" + btn.dataset.reactivateAgent + "/onboard"); showMsg("global-msg", "에이전트를 다시 쓸 수 있게 했습니다.", "ok"); refresh(); }
+      catch (e) { showMsg("global-msg", e.message, "error"); }
+    };
+  });
   content.querySelectorAll("[data-onboard]").forEach(btn => {
     btn.onclick = async () => { try { await api("POST", "/api/agent-pool/" + btn.dataset.onboard + "/onboard"); refresh(); } catch (e) { showMsg("global-msg", e.message, "error"); } };
   });
@@ -607,7 +616,7 @@ async function renderAgentPool(content) {
     // 이 화면 안내문 자체가 "되돌릴 버튼이 없다"고 명시하는 되돌리기
     // 어려운 동작인데도 한 번의 클릭만으로 실행됐다.
     btn.onclick = async () => {
-      if (!(await confirmModal("이 에이전트를 오프보딩합니다(active→deprecated, 이 화면엔 되돌리는 버튼이 없습니다). 계속할까요?"))) return;
+      if (!(await confirmModal("이 에이전트를 오프보딩합니다 — 새 일에 배정·실행되지 않습니다(목록의 \"다시 쓰기\"로 되돌릴 수 있습니다). 계속할까요?"))) return;
       closeAgentSettings();
       try {
         await api("POST", "/api/agent-pool/" + btn.dataset.deprecate + "/deprecate");

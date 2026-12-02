@@ -221,6 +221,46 @@ def max_output_tokens(provider: str, model: str) -> int | None:
     return None
 
 
+_PS_CACHE: dict[str, tuple[float, int | None]] = {}
+_PS_TTL_SECONDS = 60.0
+
+
+def ollama_running_context(model: str) -> int | None:
+    """Ollama가 이 모델을 **실제로** 띄운 컨텍스트 창(`/api/ps`의 `context_length`). 모델이 안 떠 있거나 Ollama에
+    닿지 않으면 None. 60초 동안 기억한다.
+
+    실측(2026-12-02, 사용자 보고 — 빈 "데이터분석" 답): 모델 목록에는 65,536으로 등록돼 있었지만 이 PC의 Ollama가
+    `OLLAMA_CONTEXT_LENGTH=32768`로 떠 있어 실제 창은 32,768이었다. 플랫폼은 창이 두 배라고 믿고 대화록을 약 2만5천
+    토큰까지 채웠고, 추론형 모델이 남은 7,700토큰을 생각으로 다 써 답이 0자였다."""
+    import time
+
+    now = time.monotonic()
+    hit = _PS_CACHE.get(model)
+    if hit and now - hit[0] < _PS_TTL_SECONDS:
+        return hit[1]
+    value: int | None = None
+    try:
+        import httpx
+
+        base_url = os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434")
+        for m in httpx.get(f"{base_url}/api/ps", timeout=1.0).json().get("models", []):
+            if m.get("name") == model or m.get("model") == model:
+                value = int(m["context_length"]) if m.get("context_length") else None
+                break
+    except Exception as exc:  # noqa: BLE001 — 모르면 등록값을 쓴다
+        from hair_platform import diagnostics
+
+        diagnostics.swallowed("model_options.ollama_running_context", exc)
+    _PS_CACHE[model] = (now, value)
+    return value
+
+
+def ollama_effective_context(model: str) -> int | None:
+    """예산 계산에 쓸 창 — 등록값과 실제로 떠 있는 창 중 작은 값(하나만 알면 그 값)."""
+    values = [v for v in (context_window_for(model), ollama_running_context(model)) if v]
+    return min(values) if values else None
+
+
 def ollama_context_length(provider: str, model: str) -> int | None:
     """Ollama 컨텍스트 창(`num_ctx`) — admin이 모델 목록에 적은 컨텍스트 한도(2026-11-22,
     컨텍스트 창 A안). 예전엔 이 값을 프롬프트 자르기에만 쓰고 Ollama에는 보내지 않아, Ollama가

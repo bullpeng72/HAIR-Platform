@@ -57,6 +57,8 @@ from agent_evaluator import (
 )
 from agent_evaluator.gates.base import evaluate_gate_scores
 
+from hair_platform import browser_check  # HTML 문서 찾기(2026-12-02 — 순환 제거, 표준 라이브러리만 쓰는 모듈)
+
 GATE_IDS = ["A", "B", "C", "D", "E", "F", "G"]
 DEFAULT_GATE_THRESHOLD = 0.7
 
@@ -146,7 +148,23 @@ _EXPLAINABILITY = ExplainabilityConfig(
 _NOT_MEASURED_REASONS = {
     "long_running": "여러 LLM 호출로 이루어진 실행이라 단일 호출 기준 응답 시간 SLA로 잴 수 없음",
     "single_agent": "참여 Agent가 1명이라 협업 구조를 잴 수 없음",
+    "local_model": "로컬 모델(Ollama) 응답 시간은 이 컴퓨터의 성능에 달려 있어 클라우드 기준 응답 시간 SLA로 잴 수 없음",
 }
+
+
+def _local_only_unmeasured(calls: list) -> bool:
+    """이번 실행의 호출이 모두 로컬 모델이면 응답 시간 기반 C·D를 재지 않는다(2026-12-01, "skill, agent, 파이프라인 실행
+    결과 품질을 점검해줘" 실측 — 35B 로컬 모델의 15~35초 대화 답이 30초 SLA에 걸려 D 0.0~0.6·C 0.4로 늘 미달·경고였다.
+    답의 품질이 아니라 컴퓨터 성능을 잰 것이다). admin이 평가 기준 화면에서 ollama 덮어쓰기로 C·D 기준을 정해 뒀으면
+    그 뜻대로 계속 잰다."""
+    from hair_platform import evaluation_config
+
+    if not calls or {p for p, _m in calls} != {"ollama"}:
+        return False
+    for ov in evaluation_config.get().get("overrides") or []:
+        if ov.get("provider") == "ollama" and {"C", "D"} & set(ov.get("gates") or {}):
+            return False
+    return True
 
 
 def _mark_not_measured(harness_groups: dict, gate_ids: list[str], reason_key: str) -> None:
@@ -222,8 +240,15 @@ def run_and_score(
     call_fn: Callable[[], str],
     task_type: str = DEFAULT_EVAL_TASK_TYPE,
     long_running: bool = False,
+    request: str | None = None,
 ) -> dict:
     """실제 Agent 실행(`call_fn`)을 감싸 그 자리에서 Gate A-G를 측정한다.
+
+    `request`(2026-12-01, "skill, agent, 파이프라인 실행 결과 품질을 점검해줘" 실측) — SDK가 Gate A의 "응답 관련성"을
+    질문 낱말과 답의 겹침으로 재는데, 지금까지 질문 자리에 역할 이름("대화 참여자")이 들어가 정답인 짧은 답이
+    관련성 0으로 Gate A 0.62(경고)를 받았다. 사용자가 실제로 물은 말을 주면 그 말과 견준다. 주지 않으면 예전처럼
+    역할 이름(긴 조합 지시문으로 도는 파이프라인 단계는 통과 판정이 이 점수에 걸려 있어 그대로 둔다).
+
     DB에 아무것도 쓰지 않는다 — `call_fn`이 예외를 던지면(LLM 호출 실패)
     그대로 전파하고, 이 시점엔 아직 deliverable 행이 없어야 하므로 호출자는
     `call_fn`이 성공한 뒤에만 deliverable을 INSERT하고, 그 id로
@@ -242,12 +267,12 @@ def run_and_score(
         # 준다). 산출물은 문서/텍스트 생성이므로 SDK 목록의
         # 'document_creation'이 정확히 맞는다.
         task_type=task_type,
-        question_arg="role_name",
+        question_arg="question",
         sla=settings["sla"],
         explainability=settings["explainability"],
         scope=settings["scope"],
     )
-    def _run(role_name: str) -> tuple[str, EvalMetadata]:
+    def _run(role_name: str, question: str) -> tuple[str, EvalMetadata]:
         response = call_fn()
         metadata = EvalMetadata(
             completion_score=1.0,
@@ -259,7 +284,7 @@ def run_and_score(
     from hair_platform import llm_usage
 
     with llm_usage.track_calls() as calls:
-        output = _run(role_name)
+        output = _run(role_name, (request or "").strip() or role_name)
     settings = _with_overrides(settings, calls)  # 모델·파이프라인별 기준(2026-11-25, P1-10)
 
     report = monitor.generate_report()
@@ -268,6 +293,8 @@ def run_and_score(
     # 대표할 때 — 응답 시간 SLA 기반 C·D는 잴 수 없다(위 `_NOT_MEASURED_REASONS`).
     if long_running:
         _mark_not_measured(harness_groups, ["C", "D"], "long_running")
+    elif _local_only_unmeasured(calls):
+        _mark_not_measured(harness_groups, ["C", "D"], "local_model")
     gate_scores = _score_gates(harness_groups, settings)
     _attach_html_report(gate_scores, monitor)
     tcr_block = (report.accuracy_metrics or {}).get("tcr") or {}
@@ -518,7 +545,7 @@ _PLACEHOLDER_RE = re.compile(
     r"|<!--\s*(?:\w+\s+)*(?:rendered|goes|content)\s+here\s*-->",
     re.IGNORECASE | re.MULTILINE,
 )
-_HTML_DOC_RE = re.compile(r"<!DOCTYPE html>.*?</html>|<html\b.*?</html>", re.DOTALL | re.IGNORECASE)
+_HTML_DOC_RE = browser_check.HTML_DOC_RE  # 주인은 `browser_check`(2026-12-02 — 두 모듈 순환 제거)
 RUNNABLE_MIN_SCRIPT_LINES = 15
 
 

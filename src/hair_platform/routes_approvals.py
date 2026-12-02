@@ -19,6 +19,7 @@ from hair_platform import approvals as approvals_mod
 from hair_platform import (
     assignments,
     audit,
+    db,
     deliverables,
     approval_assist,
     knowledge_submissions,
@@ -235,7 +236,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         new_status = "approved" if payload.approve else "rejected"
         subject_type = approval["subject_type"]
         subject_id = approval["subject_id"]
-        try:
+        with db.transaction(conn):  # 결재 결정 전체를 함께 확정·함께 취소(2026-12-01, P0-1)
             conn.execute(
                 "UPDATE approvals SET status = ?, approved_by = ? WHERE id = ?",
                 (new_status, user["id"], approval_id),
@@ -413,10 +414,6 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                     ("[승인 사유] " if payload.approve else "[반려 사유] ")
                     + payload.reason,
                 )
-            conn.commit()
-        except Exception:
-            conn.rollback()
-            raise
         # 결재 후 실행 동작(2026-11-27, 4단계) — 커밋 뒤, 결재자가 "승인하고 실행"을 골랐을 때만 보낸다.
         action_result = (stage_actions.execute(conn, action_run_stage_id, user["id"], bool(payload.run_action))
                          if action_run_stage_id is not None else None)

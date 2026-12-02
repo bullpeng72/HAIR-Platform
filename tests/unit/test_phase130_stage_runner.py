@@ -179,7 +179,7 @@ def test_stall_watchdog_abandons_stuck_stage_and_allows_resume(conn, monkeypatch
     audit = conn.execute("SELECT after_value FROM audit_log WHERE action = 'pipeline_stage_stalled'").fetchone()
     assert audit is not None and "Thread" in audit[0]  # 모든 스레드 스택이 남는다
     # 이어서 실행 가능(P1-6과 같은 경로)
-    assert pr.resume_interrupted_run(conn, admin, run_id) == "legacy"
+    assert pr.resume_interrupted_run(conn, admin, run_id) == "graph"  # 실행 엔진은 LangGraph 하나(2026-12-01)
 
 
 def test_watchdog_does_not_fire_while_progress_keeps_coming(conn, monkeypatch):

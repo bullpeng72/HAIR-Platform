@@ -96,7 +96,24 @@ def _jobs(conn: sqlite3.Connection) -> list[dict]:
         items.append(_item("model_wait", "모델 대기", "warn",
                            ", ".join(f"{k}: 실행 {v['running']}·대기 {v['waiting']}" for k, v in busy.items()) +
                            " — 같은 모델을 쓰는 호출이 줄 서 있습니다(모델 목록의 '동시 실행 상한')"))
+    items.append(_tool_sandbox_item())
     return items
+
+
+def _tool_sandbox_item() -> dict:
+    """admin이 등록한 Python 도구가 어떻게 실행되는가(2026-12-02, P0-2 — `sandbox.tool_isolation`)."""
+    from hair_platform import sandbox
+
+    mode = sandbox.tool_isolation()
+    if mode == "docker":
+        return _item("tool_sandbox", "커스텀 도구 실행", "ok", "Docker 격리(네트워크 차단·자원 제한)")
+    if mode == "blocked":
+        return _item("tool_sandbox", "커스텀 도구 실행", "warn",
+                     "실행 안 함 — HAIR_TOOL_SANDBOX=docker인데 Docker가 없습니다. 수치 데이터 분석기·차트 생성기 같은 "
+                     "도구가 오류를 냅니다. Docker를 설치하거나 auto로 바꾸세요")
+    return _item("tool_sandbox", "커스텀 도구 실행", "ok",
+                 "제한된 로컬 실행(Docker 없음) — 비밀 값·작업 폴더를 넘기지 않고 CPU·메모리·출력·새 프로세스를 제한, "
+                 "네트워크는 Python 수준에서만 차단. 운영 배포는 Docker 권장")
 
 
 def _ollama_reachable(base_url: str) -> tuple[bool, str]:
@@ -148,6 +165,20 @@ def _config(conn: sqlite3.Connection) -> list[dict]:
                   f"기본 구성과 다른 곳 {len(diffs)}건 — 사용자 관리에서 점검" if diffs else "기본 구성과 같음")]
 
 
+def _swallowed_item() -> dict:
+    """삼킨 오류(2026-12-02, `diagnostics.py`) — 기능을 멈추지 않으려고 넘어간 오류. 지난 1시간에 있었으면 확인."""
+    from hair_platform import diagnostics
+
+    s = diagnostics.summary(limit=3)
+    if not s["total"]:
+        return _item("swallowed", "넘어간 오류", "ok", "서버가 켜진 뒤 넘어간 오류가 없습니다")
+    top = " · ".join(f"{x['where']} {x['count']}회({x['last_error'][:80]})" for x in s["top"])
+    status = "warn" if s["recent_sites"] else "ok"
+    detail = (f"서버가 켜진 뒤 {s['sites']}곳에서 {s['total']}회 — 많은 순: {top}. "
+              "기능은 계속 동작하도록 넘어갔지만 원인을 확인하세요(서버 로그에 첫 오류의 전체 내용이 있습니다).")
+    return _item("swallowed", "넘어간 오류", status, detail, top=s["top"])
+
+
 def summary(conn: sqlite3.Connection) -> dict:
     from hair_platform import get_version
 
@@ -159,6 +190,7 @@ def summary(conn: sqlite3.Connection) -> dict:
         {"title": "서버·데이터", "items": [server, *_database(conn)]},
         {"title": "실행", "items": [*_jobs(conn), *_models(conn)]},
         {"title": "연결·구성", "items": [*_connections(conn), *_config(conn)]},
+        {"title": "내부 오류", "items": [_swallowed_item()]},
     ]
     worst = "ok"
     for sec in sections:

@@ -64,16 +64,13 @@ import re
 import sqlite3
 from collections.abc import Callable, Iterator, Sequence
 
+from hair_platform import diagnostics  # 삼킨 오류 기록(2026-12-02)
 from hair_platform import (
     agent_evaluation,
-    approvals,
     audit,
-    dashboard,
     deliverables,
-    evaluation_reports,  # 리포트 토큰을 저장·응답에서 뺀다(2026-11-25)
     llm_usage,  # 업무 맥락별 사용량(2026-11-23, P2-11)
-    approval_assist,  # 위험 기반 결재(2026-11-27, AI Native 분석 3단계)
-    presentation_deck,
+    model_output,
     process_learning,  # 배운 점·변경 기록(2026-11-27, AI Native 분석 2단계)
     requirements_traceability_llm,
 )
@@ -637,9 +634,10 @@ def reap_orphaned_pipeline_runs(conn: sqlite3.Connection, keep: frozenset[int] |
 
 
 def resume_interrupted_run(conn: sqlite3.Connection, actor_id: int, run_id: int) -> str:
-    """재시작으로 중단된 실행을 다시 `running`으로 돌린다(2026-11-25, P1-6). 돌려주는 값은 엔진("legacy"|"graph") —
-    호출자가 그 엔진의 실행 함수를 백그라운드로 건다. 끝난 단계는 다시 하지 않는다: 기본 엔진은 진행 중이던 단계
-    (`current_stage_seq`)부터, 그래프 엔진은 마지막 체크포인트부터 이어 간다."""
+    """재시작·멈춤 감지로 중단된 실행을 다시 `running`으로 돌린다(2026-11-25, P1-6). 호출자가 `pipeline.stage` 작업
+    (`run_pipeline_stage_job` → 그래프 엔진 `continue_pipeline_graph`)을 건다 — 끝난 단계는 다시 하지 않고 진행 중이던
+    단계(`current_stage_seq`)부터 잇는다. 체크포인트가 아니라 DB 기록으로 이어 가므로(2026-12-01), 멈춤 감지가 실행을
+    실패로 정리하며 체크포인트를 지운 경우와 예전 엔진으로 시작한 실행도 같은 길로 이어진다. 반환값은 늘 'graph'."""
     run = conn.execute("SELECT * FROM pipeline_runs WHERE id = ?", (run_id,)).fetchone()
     if run is None:
         raise ValueError("실행을 찾을 수 없습니다")
@@ -654,7 +652,7 @@ def resume_interrupted_run(conn: sqlite3.Connection, actor_id: int, run_id: int)
                  before={"interrupted_at": run["interrupted_at"]},
                  after={"stage_seq": run["current_stage_seq"], "engine": run["engine"] if "engine" in keys else "legacy"})
     conn.commit()
-    return (run["engine"] if "engine" in keys else None) or "legacy"
+    return "graph"
 
 
 def start_pipeline_run(
@@ -996,6 +994,7 @@ def repair_stage_language(
     stage_provider: str | None,
     stage_model: str | None,
     actor_id: int,
+    evidence: str | None = None,
 ) -> str:
     """언어 품질 검사 + 자동 교정 1회(2026-11-24, P2-12 실측) — 대화·댓글·단독 실행 경로는
     이미 `language_qa.repair_output`을 거치는데 파이프라인 단계 산출물만 빠져 있어, 재무
@@ -1008,9 +1007,43 @@ def repair_stage_language(
 
     try:
         provider, model = _llm.resolve_provider_and_model(stage_provider, stage_model)
-    except Exception:  # noqa: BLE001 — 교정 모델을 못 정하면 교정 없이 진행
+    except Exception as _exc:  # noqa: BLE001 — 교정 모델을 못 정하면 교정 없이 진행
+        diagnostics.swallowed("pipeline_runtime.repair_stage_language", _exc)
         return stage_output
-    return language_qa.repair_output(conn, stage_output, provider, model, actor_id, "pipeline_stage")
+    stage_output = language_qa.repair_output(conn, stage_output, provider, model, actor_id, "pipeline_stage")
+    return repair_stage_words(conn, stage_output, provider, model, actor_id, evidence)
+
+
+def repair_stage_words(
+    conn: sqlite3.Connection, stage_output: str, provider: str | None, model: str | None, actor_id: int,
+    evidence: str | None,
+) -> str:
+    """사전에 없는 낱말 교정(2026-12-01 실측 — `korean_lexicon.repair_words`). 걸린 낱말이 없으면 LLM을 부르지 않는다.
+    어떤 실패도 단계를 막지 않는다(원문 그대로)."""
+    from hair_platform import korean_lexicon, language_qa, progress
+
+    try:
+        helper_provider, helper_model = language_qa.helper_target(provider, model)
+        if not helper_provider or not helper_model:
+            return stage_output
+
+        def _call(system: str, prompt: str) -> str:
+            progress.report("낱말 교정 중")
+            return language_qa._call(helper_provider, helper_model, system, prompt)
+
+        repaired, changes = korean_lexicon.repair_words(stage_output, evidence, _call)
+    except Exception as _exc:  # noqa: BLE001
+        diagnostics.swallowed("pipeline_runtime.repair_stage_words", _exc)
+        return stage_output
+    if changes:
+        try:
+            audit.record(conn, actor_id, "lexicon_repaired", "language_qa", None,
+                         after={"where": "pipeline_stage", "changes": changes,
+                                "model": f"{helper_provider}/{helper_model}"})
+            conn.commit()
+        except Exception as _exc:  # noqa: BLE001, S110
+            diagnostics.swallowed("pipeline_runtime.repair_stage_words", _exc)
+    return repaired
 
 
 def _resolve_stage_llm(
@@ -1069,70 +1102,11 @@ def run_pipeline_stage_job(
     actor_id: int,
     on_stage_resolved: Callable[[], None] | None = None,
 ) -> None:
-    """`start_pipeline_run()`/`resolve_stage_decision()`이 BackgroundTasks로
-    예약한다 — 현재 단계 1개만 실행하고 끝낸다(통과하면 즉시 다음 단계를
-    재귀적으로 실행, 승인 대기/에스컬레이션이면 멈춘다). 백그라운드
-    경계(`deliverables.run_team_crew_job()`과 같은 원칙) — 예외는 여기서
-    끝내고 `pipeline_runs.status='failed'`로 기록한다.
+    """실행을 지금 단계부터 잇는다 — 그래프 엔진으로(2026-12-01, 기존 실행 엔진 제거). 결재 결정(`resolve_stage_decision`)·
+    사람 작업 완료 뒤, 그리고 이미 쌓여 있던 예전 `pipeline.stage` 작업이 이 이름으로 부른다(이름은 그대로 둔다)."""
+    from hair_platform import execution_graph
 
-    `on_stage_resolved`(2026-10-28, 사용자 보고 "결재 승인 되었으나,
-    대화창의 경우 이후 진행 확인되지 않음") — 승인 불필요 단계가
-    여러 개 연달아 통과하면(Gate 0.0인 단계들) `_execute_stage_attempt()`
-    가 같은 호출 안에서 그 전부를 재귀로 조용히 통과시킨다. 대화에서
-    트리거된 실행은 전체가 끝날 때까지(수 분~수십 분) 아무 메시지도
-    안 올라와 "멈췄나?"로 보였다 — 이 콜백을 매 단계 resolve 시점마다
-    불러 `conversations.post_pipeline_run_status_message()`가 그때그때
-    진행 메시지를 올릴 수 있게 한다. Task 협업 워크스페이스 경로(콜백
-    안 넘김)는 기존과 100% 동일하게 동작한다."""
-    run = conn.execute("SELECT * FROM pipeline_runs WHERE id = ?", (run_id,)).fetchone()
-    if run is None or run["status"] not in ("running",):
-        return  # 이미 멈춰있거나(승인대기/완료/실패) 삭제됨 — 조용히 무시.
-
-    stage = conn.execute(
-        "SELECT * FROM pipeline_stages WHERE pipeline_template_id = ? AND seq_order = ?",
-        (run["pipeline_template_id"], run["current_stage_seq"]),
-    ).fetchone()
-    # 비교 실행(2026-11-29, AI Native 프로세스 혁신 Phase D — `process_experiments`) — 이 실행이 변경안 쪽이면 바뀐 값으로
-    from hair_platform import process_experiments, run_versions
-
-    stage = run_versions.pin(conn, run_id, stage)  # 시작할 때 설정으로(2026-11-30) — 바꾼 설정은 다음 실행부터
-    stage = process_experiments.apply(conn, run_id, stage)
-    if stage is None:
-        conn.execute(
-            "UPDATE pipeline_runs SET status = 'completed', finished_at = datetime('now') "
-            "WHERE id = ?",
-            (run_id,),
-        )
-        conn.commit()
-        if on_stage_resolved is not None:
-            on_stage_resolved()
-        return
-
-    try:
-        _execute_stage_attempt(conn, run, stage, actor_id, on_stage_resolved)
-    except StageAbandoned:
-        # 멈춤 감시가 이미 정리한 시도가 뒤늦게 깨어났다 — 실행 상태는 감시가(또는 "이어서 실행"한 새 시도가) 정한다.
-        # 여기서 실패로 덮어쓰면 이어서 실행 중인 정상 실행을 망가뜨린다.
-        conn.rollback()
-        return
-    except Exception as exc:  # noqa: BLE001 — 백그라운드 작업의 최종 경계
-        conn.rollback()
-        conn.execute(
-            "UPDATE pipeline_runs SET status = 'failed', finished_at = datetime('now') "
-            "WHERE id = ?",
-            (run_id,),
-        )
-        audit.record(
-            conn,
-            actor_id,
-            "pipeline_run_failed",
-            "pipeline_run",
-            run_id,
-            after={"error": str(exc)},
-        )
-        conn.commit()
-        if on_stage_resolved is not None:
-            on_stage_resolved()
+    execution_graph.continue_pipeline_graph_job(conn, run_id, actor_id, on_stage_resolved=on_stage_resolved)
 
 
 def record_stage_started_at(conn: sqlite3.Connection, run_id: int, run_stage_id: int | None) -> None:
@@ -1254,7 +1228,8 @@ class StageWatchdog:
                 faulthandler.dump_traceback(file=f, all_threads=True)
                 f.seek(0)
                 stacks = f.read()[-30000:]
-        except Exception:  # noqa: BLE001 — 스택을 못 남겨도 정리는 한다
+        except Exception as _exc:  # noqa: BLE001 — 스택을 못 남겨도 정리는 한다
+            diagnostics.swallowed("pipeline_runtime.StageWatchdog._abandon", _exc)
             stacks = "(스택을 남기지 못했습니다)"
         minutes = int(idle // 60)
         try:
@@ -1352,7 +1327,8 @@ def assemble_stage_output(stage, result: dict, fallback_agent_id: int) -> tuple[
         if final_stage_entries
         else fallback_agent_id
     )
-    return stage_output, author_agent_id
+    # 다시 쓴 결과물 앞머리의 수정 메모(2026-12-01 실측 — `model_output.drop_revision_preface`)
+    return model_output.drop_revision_preface(stage_output), author_agent_id
 
 
 def score_stage_output(
@@ -1483,48 +1459,13 @@ def score_stage_output(
     return gate_scores, passed
 
 
-ENGINE_CHOICES = ("graph", "legacy")
-
-
-def default_engine() -> str:
-    """새 실행의 기본 엔진(2026-11-29 — LangGraph로 전환). `HAIR_PIPELINE_ENGINE=legacy`면 예전 엔진(되돌리기용, 한 릴리스 동안)."""
-    import os
-
-    value = (os.environ.get("HAIR_PIPELINE_ENGINE") or "graph").strip().lower()
-    return value if value in ENGINE_CHOICES else "graph"
-
-
-def choose_graph_engine(conn: sqlite3.Connection, template_id: int, requested: bool | None) -> bool:
-    """이 실행을 LangGraph 엔진으로 돌릴지 — 호출자가 정했으면 그대로(설치·템플릿 검사는 호출자 몫), 아니면 기본 엔진.
-    기본값이 LangGraph여도 설치되지 않았거나(`graph` extra) 그 템플릿을 지원하지 않으면 조용히 예전 엔진으로 돈다.
-    두 엔진의 전체 실행 비교(`test_phase195_engine_full_parity`)에서 차이를 없앤 뒤 기본으로 바꿨다."""
-    if requested is not None:
-        return requested
-    if default_engine() != "graph":
-        return False
-    from hair_platform import graph_engine_available
-
-    if not graph_engine_available():
-        return False
-    from hair_platform import execution_graph
-
-    try:
-        execution_graph.validate_template_supported(conn, template_id)
-    except ValueError:
-        return False
-    return True
-
-
 def enqueue_new_run(conn: sqlite3.Connection, run_id: int, actor_id: int, background_tasks: object = None) -> str:
-    """새로 만든 실행을 기본 엔진으로 돌린다(2026-11-29) — 정기 실행·이벤트 트리거·외부 입력 트리거가 쓴다. 예전엔 이 셋이
-    기본 엔진을 LangGraph로 바꾼 뒤에도 늘 기존 엔진(`pipeline.stage`)으로 돌았다. 반환: 'graph' 또는 'legacy'."""
+    """새로 만든 실행을 돌린다 — 정기 실행·이벤트 트리거·외부 입력 트리거가 쓴다. 실행 엔진은 LangGraph 하나다
+    (2026-12-01, 기존 실행 엔진 제거). 반환값은 예전 호출자 호환으로 늘 'graph'."""
     from hair_platform import job_queue
 
-    run = conn.execute("SELECT pipeline_template_id FROM pipeline_runs WHERE id = ?", (run_id,)).fetchone()
-    use_graph = run is not None and choose_graph_engine(conn, run["pipeline_template_id"], None)
-    job_queue.enqueue(conn, "pipeline.graph" if use_graph else "pipeline.stage", run_id, actor_id,
-                      background_tasks=background_tasks)
-    return "graph" if use_graph else "legacy"
+    job_queue.enqueue(conn, "pipeline.graph", run_id, actor_id, background_tasks=background_tasks)
+    return "graph"
 
 
 def needs_human_for_gates(gate_scores: dict) -> bool:
@@ -1537,427 +1478,6 @@ def needs_human_for_gates(gate_scores: dict) -> bool:
         # 사람 확인 도구의 실행 요청이 기다리고 있으면(2026-11-29)
         or (gate_scores.get("tool_requests") or {}).get("pending")
     )
-
-def _execute_stage_attempt(
-    conn: sqlite3.Connection,
-    run: sqlite3.Row,
-    stage: sqlite3.Row,
-    actor_id: int,
-    on_stage_resolved: Callable[[], None] | None = None,
-) -> None:
-    run_id = run["id"]
-    stage_id = stage["id"]
-
-    # 사용자 요청(2026-11-17, "Human Agency Scale... 코파일럿... 실행
-    # 중단 요청 정도가 최소한의 첫 단계" → "구현 시작") — 비용이 드는
-    # Crew 호출을 시작하기 직전, 가장 안전한 지점에서만 멈춘다. 이미
-    # 진행 중인 Crew 호출 자체를 끊지는 않는다(그건 더 큰 작업).
-    if run["cancel_requested"]:
-        conn.execute(
-            "UPDATE pipeline_runs SET status = 'cancelled', finished_at = datetime('now') "
-            "WHERE id = ?",
-            (run_id,),
-        )
-        audit.record(
-            conn, actor_id, "pipeline_run_cancelled", "pipeline_runs", run_id
-        )
-        conn.commit()
-        if on_stage_resolved is not None:
-            on_stage_resolved()
-        return
-
-    attempt = conn.execute(
-        "SELECT COALESCE(MAX(attempt), 0) + 1 AS next_attempt FROM pipeline_run_stages "
-        "WHERE pipeline_run_id = ? AND stage_id = ?",
-        (run_id, stage_id),
-    ).fetchone()["next_attempt"]
-
-    stage_agents = conn.execute(
-        "SELECT * FROM pipeline_stage_agents WHERE stage_id = ? ORDER BY seq_order, id",
-        (stage_id,),
-    ).fetchall()
-    agent_ids = [_resolve_role_agent_id(conn, a["role_name"]) for a in stage_agents]
-
-    prior = conn.execute(
-        "SELECT output FROM pipeline_run_stages WHERE pipeline_run_id = ? "
-        "AND status IN ('passed', 'approved') ORDER BY id DESC LIMIT 1",
-        (run_id,),
-    ).fetchone()
-    base_input = (
-        with_brief_reference(conn, run["task_id"], prior["output"])
-        if prior is not None
-        else _stage_initial_input(conn, run["task_id"])
-    )
-    # 사람 작업 단계(2026-11-29, AI Native 프로세스 혁신 Phase B — `human_steps`) — 사람 작업을 열고 멈춘다. 맡은 사람이 완료하면
-    # `human_steps.continue_legacy`가 단계 기록을 남기고 다음 단계를 잇는다.
-    if stage["mode"] == "human":
-        from hair_platform import human_steps
-
-        human_steps.open_task(conn, run, stage, attempt, base_input)
-        if on_stage_resolved is not None:
-            on_stage_resolved()
-        return
-
-    retry_feedback = ""
-    if attempt > 1:
-        last_attempt = conn.execute(
-            "SELECT status, gate_scores, decision_reason FROM pipeline_run_stages "
-            "WHERE pipeline_run_id = ? AND stage_id = ? AND attempt = ? "
-            "ORDER BY id DESC LIMIT 1",
-            (run_id, stage_id, attempt - 1),
-        ).fetchone()
-        # 사용자 요청(2026-10-28, "반려 사유를 재시도 지시문에 직접
-        # 끼워 넣는 식으로 개선") — 이전 시도가 사람 반려였으면(Gate는
-        # 이미 통과했던 상태라 `_gate_failure_summary()`로는 "세부
-        # 사유 없음"만 나와 사람이 왜 반려했는지 전혀 안 알려줬다)
-        # 사람이 적은 사유를 그대로 다음 시도 지시문에 끼워 넣는다 —
-        # Gate 자동 실패 재시도(기존 로직)와는 별개 분기.
-        if last_attempt is not None and last_attempt["status"] == "rejected":
-            if last_attempt["decision_reason"]:
-                retry_feedback = (
-                    f"\n\n[이전 시도({attempt - 1}차) 사람 반려 사유] "
-                    f"{last_attempt['decision_reason']} 이를 구체적으로 반영해 "
-                    "다시 작성하세요."
-                )
-            else:
-                retry_feedback = (
-                    f"\n\n[이전 시도({attempt - 1}차)] 사람이 반려했습니다(구체적 "
-                    "사유 입력 없음) — 내용을 다시 점검해 더 신중하게 작성하세요."
-                )
-        elif last_attempt is not None and last_attempt["gate_scores"]:
-            last_gate_scores = json.loads(last_attempt["gate_scores"])
-            summary = _gate_failure_summary(last_gate_scores)
-            retry_feedback = (
-                f"\n\n[이전 시도({attempt - 1}차) Gate 결과] 다음 기준을 통과하지 "
-                f"못했습니다: {summary}. 이를 구체적으로 보완해 다시 작성하세요."
-            )
-            # 실측(2026-11-06, park_member 로드러너 게임 데모) — "구현"
-            # 단계 매니저가 위임을 한 번도 안 하고 모듈 분해 문서만
-            # 다시 써서, 아래 delegation_check 가드가 걸려도 똑같은
-            # 실수를 반복했다. 일반 Gate 피드백만으로는 "무엇을 다르게
-            # 해야 하는지"가 분명하지 않아 — 이 경우에만 더 구체적으로
-            # 지시한다.
-            delegation_check = last_gate_scores.get("delegation_check")
-            if delegation_check is not None and not delegation_check.get("passed"):
-                retry_feedback += (
-                    "\n\n[중요] 이전 시도에서 'Delegate work to coworker' 도구를 "
-                    "한 번도 호출하지 않고 직접 계획 문서만 작성했습니다. 이번에는 "
-                    "절대 직접 코드를 작성하지 말고, 반드시 각 모듈을 코워커에게 "
-                    "'Delegate work to coworker' 도구로 위임해 실제 코드를 받아오세요."
-                )
-
-    # 사용자 요청(2026-11-05, 로드맵 6번 "자동 단계적 에스컬레이션") —
-    # 지금까지 에스컬레이션은 완전히 이진(재시도 N번 → 바로 사람)이었다.
-    # 사람에게 올라가기 직전(마지막 자동 시도)은 일반 재시도보다 한
-    # 단계 더 꼼꼼한 self_review(로드맵 2번 "Agent 자가비평")를 써서,
-    # "일반 재시도"와 "사람 에스컬레이션" 사이에 자동 단계를 하나 더
-    # 끼워 넣는다. `parallel_delegated`(process="hierarchical")는
-    # self_review와 구조적으로 호환되지 않는다(`crew_runtime.
-    # run_crew()` 자체의 검증과 동일한 제약) — 그 모드는 제외하고
-    # 기존 동작 그대로 둔다(현재 시드된 "코드 검증"/"QA 기능테스트"/
-    # "품질 관리 최종 판정" — 실제로 에스컬레이션 가능한 유일한 3단계
-    # — 는 전부 `single`/`sequential_relay`라 영향받음).
-    retry_feedback += rework_feedback(conn, run_id, stage)
-    use_self_review_tier = attempt == stage["max_retry"]
-    if use_self_review_tier:
-        retry_feedback += (
-            "\n\n[마지막 자동 재시도] 이번이 자동 재시도의 마지막 기회입니다 — "
-            "스스로 작성한 초안을 원 요구사항과 한 줄씩 대조해 빠지거나 "
-            "깨진 부분을 반드시 수정하세요. 이번에도 기준을 충족하지 못하면 "
-            "사람에게 결재 요청이 올라갑니다."
-        )
-
-    # 배운 점(2026-11-27, AI Native 분석 2단계) — 운영자가 적용한, 이 단계의 이전 실행에서 지적·미달됐던 점.
-    stage_instructions = stage["instructions"] + process_learning.lessons_prompt(conn, stage["id"]) + retry_feedback
-    combined_base = (
-        f"{base_input}\n\n{stage_instructions}" if stage_instructions else base_input
-    )
-
-    # 계획 분담 단계에서만 채운다(아래 실행부도 같은 조건에서만 쓴다 — 타입 검사기용 초기값).
-    plan_lead: dict | None = None
-    plan_workers: list[dict] = []
-    if stage["mode"] == "plan_merge":
-        # 계획 분담(2026-11-23, P2-9) — 실행은 아래에서 `plan_merge.run()`이 한다.
-        lead_agent_id = _resolve_role_agent_id(conn, stage["lead_role_name"])
-        plan_lead = {"agent_id": lead_agent_id, "role_name": stage["lead_role_name"], "instructions": ""}
-        plan_workers = [
-            {"agent_id": _resolve_role_agent_id(conn, a["role_name"]), "role_name": a["role_name"],
-             "instructions": a["instructions"]}
-            for a in stage_agents if a["role_name"] != stage["lead_role_name"]
-        ]
-        run_agent_ids = [lead_agent_id] + [w["agent_id"] for w in plan_workers]
-        task_descriptions = [combined_base] * len(run_agent_ids)
-        process = "sequential"
-        manager_agent_id = None
-    elif stage["mode"] == "sequential_relay":
-        run_agent_ids = agent_ids
-        task_descriptions = [
-            combined_base
-            + (
-                f"\n\n[이 단계에서 당신의 구체적 역할] {a['instructions']}"
-                if a["instructions"]
-                else ""
-            )
-            for a in stage_agents
-        ]
-        process = "sequential"
-        manager_agent_id = None
-    else:  # single
-        run_agent_ids = agent_ids
-        task_descriptions = [combined_base]
-        process = "sequential"
-        manager_agent_id = None
-
-    # 사용자 요청(2026-10-20, "고급 에이전트 관리") — 이 단계에 저장된
-    # `expected_output`(없으면 빈 문자열)을 모든 참여 Agent에 동일하게
-    # 전달한다. `run_crew()`가 빈 값이면 그 Agent 자신의 저장된 기본값 →
-    # 플랫폼 공통 문구 순으로 추가 폴백한다.
-    expected_outputs = [stage["expected_output"]] * len(run_agent_ids)
-    stage_provider, stage_model = _resolve_stage_llm(conn, stage)
-
-    # 진행 표시(2026-11-24, P0-2 파이프라인 진행률) — 단계 시작 시각·지금 하는 일·작성 중 미리보기를
-    # 실행 행에 남긴다(`stage_progress`).
-    with stage_progress(conn, run_id, stage, attempt):
-        if stage["mode"] == "plan_merge" and plan_lead is not None:
-            from hair_platform import plan_merge
-
-            result = plan_merge.run(
-                conn, plan_lead, plan_workers, combined_base, actor_id,
-                expected_output=stage["expected_output"], provider=stage_provider, model=stage_model,
-                eval_task_type=agent_evaluation.eval_task_type_for(stage["output_content_type"]),
-            )
-        else:
-            # 두 엔진 공통 단계 실행기(2026-11-25, P1-7 — `stage_runner.py`): 기본은 CrewAI(지금까지와 같음, CrewAI
-            # 메모리는 끔 — 2026-11-06 실측: 숨은 OpenAI 임베딩 의존), HAIR_STAGE_RUNTIME=direct면 대화와 같은 직접 호출.
-            from hair_platform import stage_runner
-
-            result = stage_runner.run_stage_agents(
-                conn,
-                stage,
-                run_agent_ids,
-                task_descriptions,
-                actor_id,
-                process=process,
-                eval_task_type=agent_evaluation.eval_task_type_for(stage["output_content_type"]),
-                provider=stage_provider,
-                model=stage_model,
-                manager_agent_id=manager_agent_id,
-                expected_outputs=expected_outputs,
-                self_review=use_self_review_tier,
-            )
-
-    tcr = result["tcr"]
-
-    stage_output, author_agent_id = assemble_stage_output(stage, result, run_agent_ids[-1])
-    stage_output = repair_stage_language(conn, stage_output, stage_provider, stage_model, actor_id)
-    # 채점·통과 판정은 두 엔진 공통 함수(2026-11-25) — 근거 = 브리프·앞 단계 산출물 + 이번 단계의 도구 결과.
-    gate_scores, passed = score_stage_output(
-        conn, run_id, stage, result, stage_output,
-        "\n\n".join(filter(None, [combined_base, result.get("tool_evidence")])),
-        attempt=attempt,
-    )
-
-    # 사용자 요청(2026-11-17, "Human Agency Scale... 사람 고유 능력을
-    # 보호하는 Task는 Gate 점수와 무관하게 항상 사람에게 올라가야
-    # 한다" → "구현 시작") — 지금까지 사람 개입 여부는 전부 성과
-    # 기반(Gate 통과율)이었고, 업무 '종류'(협상·민감한 커뮤니케이션
-    # 등) 자체로 항상 사람이 봐야 하는 Task를 지정할 방법이 없었다.
-    # `stage["requires_human_approval"]`(파이프라인 템플릿이 고정하는
-    # 단계별 설정)과 OR로 묶어, Task 하나에만 이 플래그를 켜면 그
-    # Task가 어떤 파이프라인을 타든 모든 단계에서 Gate 통과 자체를
-    # 승인으로 치지 않게 만든다 — 템플릿을 따로 만들 필요 없음.
-    task_row = conn.execute(
-        "SELECT max_retry_budget, requires_human_judgment FROM tasks WHERE id = ?",
-        (run["task_id"],),
-    ).fetchone()
-    stage_requires_human = bool(
-        stage["requires_human_approval"] or task_row["requires_human_judgment"]
-        or needs_human_for_gates(gate_scores)
-    )
-    # 낮은 위험 자동 승인(2026-11-27, 3단계 — admin이 켠 검증된 파이프라인만, 5건마다 1건은 표본으로 사람에게).
-    auto_risk = None
-    if passed and stage_requires_human:
-        auto_risk = approval_assist.auto_approval_check(
-            conn, stage, bool(task_row["requires_human_judgment"]), gate_scores, needs_human_for_gates(gate_scores)
-        )
-        if auto_risk is not None and not auto_risk.get("sample"):
-            stage_requires_human = False
-
-    cur = conn.execute(
-        "INSERT INTO pipeline_run_stages (pipeline_run_id, stage_id, attempt, status, "
-        "output, gate_scores, tcr) VALUES (?, ?, ?, ?, ?, ?, ?)",
-        (
-            run_id,
-            stage_id,
-            attempt,
-            "passed" if passed else "failed_retrying",
-            stage_output,
-            json.dumps(evaluation_reports.public(gate_scores), ensure_ascii=False),  # 내부 항목(리포트 토큰) 제외
-            tcr,
-        ),
-    )
-    run_stage_id = cur.lastrowid
-    record_stage_started_at(conn, run_id, run_stage_id)
-    assert run_stage_id is not None
-    if auto_risk is not None:
-        if auto_risk.get("sample"):
-            approval_assist.mark_sampled(conn, stage, run_stage_id, auto_risk)
-        else:
-            approval_assist.record_auto_approval(conn, actor_id, stage, run_stage_id, auto_risk)
-
-    if not passed:
-        # 사용자 요청(2026-11-05, 로드맵 9번 "Task 레벨 비용/재시도
-        # 예산 추적") — `stage["max_retry"]`는 "이 단계 안에서"만의
-        # 상한이라, 여러 단계·여러 파이프라인 실행·여러 Crew 재시도에
-        # 걸쳐 전체적으로 계속 실패를 반복하는 Task를 막지 못한다.
-        # `tasks.max_retry_budget`(기본 NULL=제한 없음, 설정 시에만
-        # 적용)이 Task 전체 누적 재시도 수를 넘겼으면, 이 단계의
-        # 재시도가 아직 남아 있어도(`attempt < max_retry`) 더 재시도
-        # 하지 않고 바로 에스컬레이션한다 — 기존 "재시도 소진" 분기를
-        # 그대로 재사용(코드 중복 없음). `task_row`는 바로 위에서
-        # (이 함수 앞부분에서) 이미 한 번 조회해뒀다 — 재조회 없이
-        # 재사용한다.
-        budget_exceeded = False
-        if task_row["max_retry_budget"] is not None:
-            retries_so_far = dashboard.task_retry_summary(conn, run["task_id"])[
-                "total_retries"
-            ]
-            budget_exceeded = retries_so_far >= task_row["max_retry_budget"]
-
-        if attempt < stage["max_retry"] and not budget_exceeded:
-            target = return_target_stage(conn, stage)
-            if target is not None:
-                # 검토 실패 → 지정한 앞 단계(작성)로 돌아가 검토 의견을 반영해 다시 쓰게 한다. 그
-                # 단계가 통과하면 평소처럼 이 단계까지 다시 진행되고, 이 단계의 시도 횟수는 계속
-                # 늘어나 `max_retry`를 넘으면 사람 검토로 넘어간다(무한 반복 없음).
-                conn.execute(
-                    "UPDATE pipeline_runs SET current_stage_seq = ? WHERE id = ?",
-                    (target["seq_order"], run_id),
-                )
-                audit.record(
-                    conn, actor_id, "pipeline_stage_rework_requested", "pipeline_run_stage",
-                    run_stage_id, after={"return_to_stage_id": target["id"], "attempt": attempt},
-                )
-                conn.commit()
-                if on_stage_resolved is not None:
-                    on_stage_resolved()
-                run = conn.execute("SELECT * FROM pipeline_runs WHERE id = ?", (run_id,)).fetchone()
-                _execute_stage_attempt(conn, run, target, actor_id, on_stage_resolved)
-                return
-            conn.commit()
-            if on_stage_resolved is not None:
-                on_stage_resolved()
-            _execute_stage_attempt(conn, run, stage, actor_id, on_stage_resolved)
-            return
-        conn.execute(
-            "UPDATE pipeline_run_stages SET status = 'escalated' WHERE id = ?",
-            (run_stage_id,),
-        )
-        conn.execute(
-            "UPDATE pipeline_runs SET status = 'paused_for_approval' WHERE id = ?",
-            (run_id,),
-        )
-        approvals.create_approval_chain(
-            conn, actor_id, "pipeline_run_stage", run_stage_id
-        )
-        audit.record(
-            conn,
-            actor_id,
-            "pipeline_stage_escalated",
-            "pipeline_run_stage",
-            run_stage_id,
-            after={
-                "attempt": attempt,
-                "gate_scores": evaluation_reports.public(gate_scores),
-                "retry_budget_exceeded": budget_exceeded,
-            },
-        )
-        conn.commit()
-        if on_stage_resolved is not None:
-            on_stage_resolved()
-        return
-
-    # 통과 — 사람이 볼 수 있게 deliverables에 남긴다(요청대로 Task 협업
-    # 워크스페이스 경로에 연결). 승인이 필요 없는 단계는 Gate 통과 자체가
-    # 승인이라는 뜻이므로 'approved'로 바로 올린다(이게 "최소 HITL"의
-    # 핵심 — 결재함을 거치지 않고 즉시 다음 단계로 전진한다). 단,
-    # Task 자체에 `requires_human_judgment`가 켜져 있으면 이 단계의
-    # 템플릿 설정과 무관하게 항상 사람에게 올린다(`stage_requires_human`).
-    deliverable_status = "pending_review" if stage_requires_human else "approved"
-    cur = conn.execute(
-        "INSERT INTO deliverables (task_id, author_type, author_id, content, "
-        "content_type, status) VALUES (?, 'agent', ?, ?, ?, ?)",
-        (
-            run["task_id"],
-            author_agent_id,
-            # HAIR 덱(2026-11-20) — 발표자료 단계 산출물이면 디자인 시스템을
-            # 넣은 HTML로 완성하고 content_type을 html로 바로잡는다.
-            *presentation_deck.finalize_with_type(stage_output, stage["output_content_type"]),
-            deliverable_status,
-        ),
-    )
-    deliverable_id = cur.lastrowid
-    assert deliverable_id is not None
-    agent_evaluation.record_evaluation(conn, deliverable_id, gate_scores, tcr)
-    conn.execute(
-        "UPDATE pipeline_run_stages SET deliverable_id = ?, finished_at = datetime('now') "
-        "WHERE id = ?",
-        (deliverable_id, run_stage_id),
-    )
-
-    if stage_requires_human:
-        conn.execute(
-            "UPDATE pipeline_runs SET status = 'paused_for_approval' WHERE id = ?",
-            (run_id,),
-        )
-        approvals.create_approval_chain(
-            conn, actor_id, "pipeline_run_stage", run_stage_id
-        )
-        audit.record(
-            conn,
-            actor_id,
-            "pipeline_stage_awaiting_approval",
-            "pipeline_run_stage",
-            run_stage_id,
-            after={"deliverable_id": deliverable_id},
-        )
-        conn.commit()
-        if on_stage_resolved is not None:
-            on_stage_resolved()
-        return
-
-    next_seq = run["current_stage_seq"] + 1
-    has_next = conn.execute(
-        "SELECT 1 FROM pipeline_stages WHERE pipeline_template_id = ? AND seq_order = ?",
-        (run["pipeline_template_id"], next_seq),
-    ).fetchone()
-    if has_next is None:
-        conn.execute(
-            "UPDATE pipeline_runs SET status = 'completed', finished_at = datetime('now') "
-            "WHERE id = ?",
-            (run_id,),
-        )
-        audit.record(conn, actor_id, "pipeline_run_completed", "pipeline_run", run_id)
-        conn.commit()
-        if on_stage_resolved is not None:
-            on_stage_resolved()
-        return
-    conn.execute(
-        "UPDATE pipeline_runs SET current_stage_seq = ? WHERE id = ?",
-        (next_seq, run_id),
-    )
-    conn.commit()
-    if on_stage_resolved is not None:
-        on_stage_resolved()
-    next_run = conn.execute(
-        "SELECT * FROM pipeline_runs WHERE id = ?", (run_id,)
-    ).fetchone()
-    next_stage = conn.execute(
-        "SELECT * FROM pipeline_stages WHERE pipeline_template_id = ? AND seq_order = ?",
-        (run["pipeline_template_id"], next_seq),
-    ).fetchone()
-    _execute_stage_attempt(conn, next_run, next_stage, actor_id, on_stage_resolved)
-
 
 def resolve_stage_decision(
     conn: sqlite3.Connection,

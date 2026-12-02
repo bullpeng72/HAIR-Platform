@@ -17,6 +17,7 @@ from __future__ import annotations
 import sqlite3
 import statistics
 
+from hair_platform import diagnostics  # 삼킨 오류 기록(2026-12-02)
 from hair_platform import llm_gate, process_metrics
 
 LANES = {llm_gate.INTERACTIVE: "대화 응답", llm_gate.NORMAL: "일반", llm_gate.BACKGROUND: "파이프라인·긴 작업"}
@@ -62,7 +63,8 @@ def _default_slots(conn: sqlite3.Connection) -> tuple[int | None, str]:
 
     try:
         provider, model = llm.resolve_provider_and_model(None, None, conn=conn)
-    except Exception:  # noqa: BLE001 — 모델 설정이 없어도 화면은 뜬다
+    except Exception as _exc:  # noqa: BLE001 — 모델 설정이 없어도 화면은 뜬다
+        diagnostics.swallowed("capacity._default_slots", _exc)
         return 1, "(기본 모델 미설정)"
     if provider != "ollama":
         return None, f"{provider}:{model}"

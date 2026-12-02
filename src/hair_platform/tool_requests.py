@@ -20,6 +20,7 @@ import sqlite3
 import time
 from contextlib import ExitStack
 from typing import Any
+from hair_platform import diagnostics  # 삼킨 오류 기록(2026-12-02)
 
 APPROVAL_MODES = ("auto", "ask")
 STATUS_LABELS = {"pending": "대기", "executed": "실행함", "failed": "실행 실패", "rejected": "실행 안 함", "expired": "다시 시도로 대체됨"}
@@ -79,8 +80,8 @@ def hold(name: str, label: str, arguments: Any, ctx: dict | None = None) -> str:
                  scope.get("conversation_id"), job[0], job[1], cap["user_id"]),
             )
             conn.commit()
-    except Exception:  # noqa: BLE001, S110 — 보관 실패여도 실행하지 않는다
-        pass
+    except Exception as _exc:  # noqa: BLE001, S110 — 보관 실패여도 실행하지 않는다
+        diagnostics.swallowed("tool_requests.hold", _exc)
     tool_audit.record(name, label, arguments, message, 0, ok=False, blocked=True, ctx=cap)
     return message
 

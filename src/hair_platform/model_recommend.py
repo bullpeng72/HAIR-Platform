@@ -17,6 +17,7 @@ import os
 import platform
 import re
 import subprocess
+from hair_platform import diagnostics  # 삼킨 오류 기록(2026-12-02)
 
 CANDIDATES = (8192, 16384, 32768, 65536)
 MEMORY_SHARE = 0.75
@@ -55,7 +56,8 @@ def _ollama_show(name: str) -> dict | None:
         r = httpx.post(f"{base}/api/show", json={"model": name}, timeout=10)
         r.raise_for_status()
         return r.json()
-    except Exception:  # noqa: BLE001 — 서버 없음·모델 없음은 추천 없음으로
+    except Exception as _exc:  # noqa: BLE001 — 서버 없음·모델 없음은 추천 없음으로
+        diagnostics.swallowed("model_recommend._ollama_show", _exc)
         return None
 
 
@@ -70,7 +72,8 @@ def _ollama_size(name: str) -> int | None:
         for m in r.json().get("models") or []:
             if m.get("name") == name or m.get("model") == name:
                 return int(m.get("size") or 0) or None
-    except Exception:  # noqa: BLE001
+    except Exception as _exc:  # noqa: BLE001
+        diagnostics.swallowed("model_recommend._ollama_size", _exc)
         return None
     return None
 

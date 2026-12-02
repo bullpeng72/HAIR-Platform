@@ -26,6 +26,7 @@ import re
 import sqlite3
 from datetime import UTC, datetime, timedelta
 
+from hair_platform import diagnostics  # 삼킨 오류 기록(2026-12-02)
 from hair_platform import audit, knowledge_access
 
 NATIVE_ID = "mail_inbox_read"
@@ -280,8 +281,8 @@ def search(conn: sqlite3.Connection, mailbox: str | None = None, query: str = ""
     finally:
         try:
             client.logout()
-        except Exception:  # noqa: BLE001, S110
-            pass
+        except Exception as _exc:  # noqa: BLE001, S110
+            diagnostics.swallowed("mail_inbox.search", _exc)
     _record(conn, user_id, row, "search", {"query": q, "days": days, "results": len(results)})
     return results
 
@@ -300,8 +301,8 @@ def read(conn: sqlite3.Connection, uid: str, mailbox: str | None = None) -> dict
     finally:
         try:
             client.logout()
-        except Exception:  # noqa: BLE001, S110
-            pass
+        except Exception as _exc:  # noqa: BLE001, S110
+            diagnostics.swallowed("mail_inbox.read", _exc)
     body, attachments = _body_text(msg)
     truncated = len(body) > MAX_BODY_CHARS
     _record(conn, user_id, row, "read", {"uid": str(uid), "subject": _decode(msg.get("Subject"))[:200]})

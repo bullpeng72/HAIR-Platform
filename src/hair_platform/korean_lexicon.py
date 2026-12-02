@@ -29,6 +29,7 @@ import json
 import re
 import threading
 from typing import Any
+from hair_platform import diagnostics  # 삼킨 오류 기록(2026-12-02)
 
 _HANGUL_WORD = re.compile(r"^[가-힣]{2,}$")
 _HANGUL_RUN = re.compile(r"[가-힣]+")
@@ -64,7 +65,8 @@ def enabled() -> bool:
         from hair_platform import org_policy
 
         return org_policy.output_language() == org_policy.DEFAULT_OUTPUT_LANGUAGE
-    except Exception:  # noqa: BLE001 — 정책을 못 읽으면 기본(한국어)으로 본다
+    except Exception as _exc:  # noqa: BLE001 — 정책을 못 읽으면 기본(한국어)으로 본다
+        diagnostics.swallowed("korean_lexicon.enabled", _exc)
         return True
 
 
@@ -89,8 +91,8 @@ def warm_up_in_background() -> bool:
         try:
             if _kiwi() is not None:
                 _platform_vocab()
-        except Exception:  # noqa: BLE001, S110 — 미리 만들기 실패는 첫 검사 때 다시 시도된다
-            pass
+        except Exception as _exc:  # noqa: BLE001, S110 — 미리 만들기 실패는 첫 검사 때 다시 시도된다
+            diagnostics.swallowed("korean_lexicon.warm_up_in_background._run", _exc)
 
     threading.Thread(target=_run, name="hair-lexicon-warmup", daemon=True).start()
     return True
@@ -164,23 +166,23 @@ def _platform_corpus() -> str:
         # (2026-11-26 화면 원본 파일 분리 — 그대로 두면 아래 "잘못된 예" 제외가 \"…\" 를 못 알아본다).
         literal = json.dumps(webui.MANUAL_MARKDOWN, ensure_ascii=False).replace("</", "<\\/")
         parts.append(webui.INDEX_HTML.replace(literal, "\n" + webui.MANUAL_MARKDOWN + "\n", 1))
-    except Exception:  # noqa: BLE001, S110 — 어휘가 줄 뿐 검사는 계속한다
-        pass
+    except Exception as _exc:  # noqa: BLE001, S110 — 어휘가 줄 뿐 검사는 계속한다
+        diagnostics.swallowed("korean_lexicon._platform_corpus", _exc)
     try:
         from hair_platform import skill_catalog
 
         for guide in skill_catalog.SKILL_GUIDES.values():
             parts.extend(str(getattr(guide, f) or "") for f in skill_catalog.FIELDS)
-    except Exception:  # noqa: BLE001, S110
-        pass
+    except Exception as _exc:  # noqa: BLE001, S110
+        diagnostics.swallowed("korean_lexicon._platform_corpus", _exc)
     for mod in ("reference_pipeline_seeds", "domain_packs", "pool_registry"):
         try:
             import importlib
             import inspect
 
             parts.append(inspect.getsource(importlib.import_module(f"hair_platform.{mod}")))
-        except Exception:  # noqa: BLE001, S110
-            pass
+        except Exception as _exc:  # noqa: BLE001, S110
+            diagnostics.swallowed("korean_lexicon._platform_corpus", _exc)
     text = "\n".join(parts)
     # 화면·가이드에 "잘못된 예"로 적은 낱말("순현금흐름"→"순현나름")을 어휘로 배우지 않게 화살표 오른쪽 인용은 뺀다.
     text = _WRONG_EXAMPLE.sub(" ", text)
@@ -297,3 +299,49 @@ def gate_score(text: str, evidence: str | None = None) -> dict:
         "not_measured": False,
         "words": words,
     }
+
+
+# 교정(2026-12-01, "skill, agent, 파이프라인 실행 결과 품질을 점검해줘" 실측) — 위 검사는 참고용 배지만 달아, 실적
+# 보고서 "비용 항목(건건비·마케팅비·원가)"의 "건건비"(→인건비)가 배지가 붙은 채 최종 보고서에 그대로 남았다. 걸린
+# 낱말과 문맥만 짧게 보내 고칠 말을 JSON으로 받고, 사전에 있는 낱말로 바꾸는 것만 반영한다(모델이 또 지어낸 말로
+# 바꾸지 못하게). 외래어·약어·고유명사처럼 의도한 말이면 모델이 null을 주고 그대로 둔다.
+REPAIR_SYSTEM = (
+    "너는 한국어 교정자다. 결과물에서 사전에 없는 낱말로 보이는 것과 그 문맥을 준다. 오타이거나 뜻 없는 말이면 "
+    "문맥에 맞는 바른 낱말 하나를, 외래어·약어·고유명사·전문 용어처럼 일부러 쓴 말이면 null을 준다. "
+    '설명 없이 JSON 객체 하나만 답한다. 예: {"건건비": "인건비", "업셀": null}'
+)
+_JSON_OBJECT = re.compile(r"\{.*\}", re.S)
+
+
+def repair_words(text: str, evidence: str | None, call) -> tuple[str, list[dict]]:
+    """사전에 없는 낱말을 고친 글과 바꾼 목록(`[{"from", "to"}]`). `call(system, prompt) -> str`. 고칠 게 없거나
+    분석기가 없거나 답이 형식에 맞지 않으면 원문 그대로."""
+    if not enabled():
+        return text, []
+    words = odd_words(text, evidence) or []
+    if not words:
+        return text, []
+    prompt = "\n".join(f"- {w['word']} — 문맥: {w['context']}" for w in words)
+    try:
+        match = _JSON_OBJECT.search(call(REPAIR_SYSTEM, prompt) or "")
+        answer = json.loads(match.group(0)) if match else {}
+    except Exception as _exc:  # noqa: BLE001 — 교정 실패는 원문 유지
+        diagnostics.swallowed("korean_lexicon.repair_words", _exc)
+        return text, []
+    if not isinstance(answer, dict):
+        return text, []
+    flagged = {w["word"] for w in words}
+    changes: list[dict] = []
+    for wrong, right in answer.items():
+        if wrong not in flagged or not isinstance(right, str):
+            continue
+        right = right.strip()
+        if right == wrong or not _HANGUL_WORD.match(right) or len(right) > 15:
+            continue
+        if not (_known(right) or _decomposable(right)):
+            continue  # 사전 낱말로 바꾸는 것만
+        new_text, n = re.subn(rf"(?<![가-힣]){re.escape(wrong)}", right, text)
+        if n:
+            text = new_text
+            changes.append({"from": wrong, "to": right, "count": n})
+    return text, changes

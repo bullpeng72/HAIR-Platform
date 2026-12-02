@@ -336,10 +336,6 @@ def update_team_defaults(
         )
         if effective_template_id is None:
             raise ValueError("use_graph_engine_requires_pipeline_template")
-        from hair_platform import GRAPH_ENGINE_INSTALL_HINT, graph_engine_available
-
-        if not graph_engine_available():
-            raise ValueError(GRAPH_ENGINE_INSTALL_HINT)
         from hair_platform import execution_graph
 
         execution_graph.validate_template_supported(conn, effective_template_id)

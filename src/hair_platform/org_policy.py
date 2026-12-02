@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import datetime
 import re
 import sqlite3
 
@@ -141,6 +142,19 @@ def output_language_instruction() -> str:
     return (
         f"[결과물 언어] 모든 결과물은 {name}로 작성한다(지시문이 한국어여도). "
         f"Write every deliverable in {english}."
+    )
+
+
+_WEEKDAYS = "월화수목금토일"
+
+
+def today_instruction(today: datetime.date | None = None) -> str:
+    """에이전트 프롬프트에 붙이는 오늘 날짜(2026-12-01, 품질 점검 실측) — 모델은 오늘이 며칠인지
+    모른다. 실적 보고서의 실행 계획 기한이 이미 지난 날짜("2026-10-07까지")로 나왔다."""
+    d = today or datetime.date.today()
+    return (
+        f"[오늘 날짜] {d.isoformat()}({_WEEKDAYS[d.weekday()]}). 기한·일정·'이번 달'·'최근'은 이 날짜를 "
+        "기준으로 쓰고, 이미 지난 날짜를 앞으로의 기한으로 잡지 않는다."
     )
 
 

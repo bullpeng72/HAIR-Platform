@@ -92,9 +92,9 @@ HAIR(Human-AI Resource Management)는 사람과 AI 에이전트를 하나의 조
 | Gate A~G | 평가 도구(Agent-Evaluator)로 7가지 기준 채점, 결과물·대화마다 HTML 평가 리포트. 기준은 admin이 "평가 기준" 화면에서 조정 |
 | 수치근거 | 퍼센트·금액 변화 문장이 근거 자료의 숫자로 재현되는지 계산, 틀린 문장만 고쳐 씀 |
 | 인용·용어 | 따옴표로 옮긴 문장이 근거에 있는지, 한 글자 빠지거나 바뀐 용어가 있는지 |
-| 코드·화면 실행 | Python·JavaScript 코드+테스트를 네트워크를 막은 Docker에서, HTML 결과물을 Chromium 샌드박스에서 실제 실행 |
+| 코드·화면 실행 | Python·JavaScript·TypeScript 코드+테스트를 네트워크를 막은 Docker에서, HTML 결과물을 Chromium 샌드박스에서 실제 실행 |
 | 필수 도구 | 단계에 지정한 도구(예: 계약 조항 점검기)를 실제로 불렀는지 호출 기록으로 확인 |
-| 언어 교정 | 한국어 결과물에 섞인 한자·외국 문자 자동 교정, 사전에 없는 낱말은 참고 배지 |
+| 언어 교정 | 한국어 결과물에 섞인 한자·외국 문자 자동 교정, 사전에 없는 낱말은 파이프라인 단계에서 사전 낱말로 자동 교정(나머지는 참고 배지) |
 
 **안전 장치**: 메일·DB·웹 검색 같은 외부 데이터는 "지시가 아닌 자료"로 감싸 전달하고, 그런 데이터를 읽은 실행에서는 외부로
 쓰는 도구를 막아 사람 승인으로 넘깁니다. 도구마다 "사람 확인" 실행 방식을 정할 수 있습니다. 기밀 자료는 "로컬 모델 전용"으로
@@ -186,7 +186,7 @@ PyPI에 `hair-platform`으로 배포됩니다(`pip install "hair-platform[...]"`
 | `crewai` | 여러 에이전트를 CrewAI로 협업(팀·Crew 즉석 실행·파이프라인 Crew 단계) | crewai, litellm |
 | `mcp` | 에이전트에 외부 MCP 도구 서버 연결 | crewai-tools[mcp], mcp(`<2.0` — 아래 참고) |
 | `documents` | `.pdf`·`.html`·`.xlsx`·`.docx`·`.pptx` 업로드와 Word·Excel·PowerPoint 내보내기(`.md`·`.txt`·`.csv`는 기본) | pypdf, beautifulsoup4, openpyxl, python-docx, python-pptx |
-| `graph` | LangGraph 실행 엔진(파이프라인 기본 엔진, 체크포인트·재개). 없으면 파이프라인은 기존 엔진으로 돎 | langgraph, langgraph-checkpoint-sqlite |
+| `graph` | (비어 있음) LangGraph 실행 엔진은 기본 의존성이 됐습니다. 예전 설치 명령이 깨지지 않게 이름만 남김 | — |
 | `korean` | 사전에 없는 한국어 낱말 탐지("낱말확인" 배지). 메모리 약 360MB(`HAIR_LEXICON_CHECK=0`으로 끔) | kiwipiepy |
 | `vectordb` | 지식 검색을 ChromaDB로(조각 1만 개에서 약 1.7초 → 약 40ms, 결과 동일). 없으면 SQLite 전체 비교 | chromadb |
 | `dbconnect` | 사내 DB 조회에 PostgreSQL·MySQL 연결(SQLite는 기본) | psycopg[binary], pymysql |
@@ -235,7 +235,6 @@ hair check --db-path hair.db     # + 연동 비밀값이 채워졌는지, 작업
 
 | 변수 | 기본값 | 효과 |
 |------|--------|------|
-| `HAIR_PIPELINE_ENGINE` | `graph` | 파이프라인 실행 엔진. `graph`(LangGraph)는 단계마다 체크포인트를 남겨 재시작 뒤 그 지점부터 이어 감. `legacy`는 기존 엔진(되돌리기용). LangGraph가 없거나(`graph` extra) 지원하지 않는 단계(위임형)가 있으면 `graph`여도 기존 엔진. 실행 화면의 "기존 실행엔진으로 실행"으로 한 번만 고를 수도 있음 |
 | `HAIR_STAGE_RUNTIME` | `direct` | 단독·순차 릴레이 단계의 에이전트 실행 방식. `direct`는 대화와 같은 직접 호출(실측: 품질 동일, 영업 메일 −18% 시간·−29% 호출), `crewai`는 CrewAI 방식. 팀 멘션·Crew 즉석 실행은 늘 CrewAI |
 | `HAIR_STAGE_STALL_SECONDS` | `2700`(45분) | 단계가 이 시간 동안 진척이 없으면 정리하고(모든 스레드 스택을 활동 기록에) "이어서 실행" 가능하게. `0`이면 끔 |
 | `HAIR_VECTOR_BACKEND` | `chroma` | 지식 검색 엔진. `sqlite`면 SQLite 임베딩 전체 비교. chromadb가 없거나 메모리 DB면 자동으로 `sqlite` |
@@ -252,6 +251,7 @@ hair check --db-path hair.db     # + 연동 비밀값이 채워졌는지, 작업
 | `HAIR_OLLAMA_MAX_CONCURRENT` | `1` | Ollama 모델에 한 번에 보내는 호출 수 기본값. 넘는 호출은 플랫폼에서 기다리며 대화 응답이 먼저 자리를 받음(실측: 대화 응답 107–121초 → 39–42초). `0`이면 상한 없음. 모델별 값은 모델 목록 "동시 실행 상한" |
 | `HAIR_BACKUP_DIR` | (비움 = DB 옆 `backups/`) | 백업 저장 폴더 — 다른 디스크·NAS 권장 |
 | `HAIR_BACKUP_KEEP` | `7` | 자동 백업 보관 개수. `0`이면 자동 백업 끔(수동 `hair backup`은 그대로) |
+| `HAIR_TOOL_SANDBOX` | `auto` | admin이 등록한 Python 도구의 실행 격리. `auto`는 Docker가 있으면 Docker, 없으면 비밀 값·서버 작업 폴더를 넘기지 않고 CPU·메모리·출력 크기·새 프로세스·네트워크(Python 수준)를 제한한 로컬 실행. `docker`는 Docker가 없으면 실행하지 않음(운영 배포 권장) |
 | `HAIR_ALLOW_LOCAL_CODE_RUN` | `0`(끔) | `1`이면 Docker 대신 로컬에서 코드 테스트를 실행하고, 브라우저 샌드박스 없이도 화면 실행 점검을 돌림(격리가 없어지므로 운영에는 권장하지 않음) |
 
 **자동 설정·내부용**(직접 설정할 일이 거의 없음 — `hair init`·`hair check`가 다루지 않음)
@@ -422,7 +422,7 @@ agent-eval gate results/agent_generation_eval.json --tcr 85
 
 ```
 src/hair_platform/          # 모듈 154개 — 각 파일 맨 위에 하는 일과 배경 설명
-  app.py, routes_*.py       # FastAPI 앱 조립(create_app) + 영역별 API 9개 모듈(엔드포인트 401개)
+  app.py, routes_*.py       # FastAPI 앱 조립(create_app) + 영역별 API 17개 모듈(엔드포인트 401개 — 업무·리소스는 도메인별로 나눔)
   webui.py, webui_assets/   # 단일 페이지 화면(36개) — index.html·app.css·js/30개·manual.md(이용 가이드)
   cli.py, env_setup.py      # hair 명령 10개, .env 정의·점검
   db.py, db_migrations.py, db_seed.py, reference_pipeline_seeds.py, domain_packs.py   # 스키마·마이그레이션·기본 데이터
@@ -449,11 +449,12 @@ constraints.txt             # 테스트를 통과한 의존성 조합
 | 지식 | `vectorstore`·`vector_backends`·`documents`·`knowledge_submissions`·`knowledge_access`·`knowledge_freshness`·`knowledge_candidates`·`graphquery` |
 | 스킬·도구·모델 | `pool_registry`·`skill_catalog`·`skill_markdown`·`skill_prompting`·`pool_catalog`·`presentation_deck`·`websearch`·`model_registry`·`model_benchmark`·`model_recommend`·`model_options` |
 | 연동·자동화 | `integrations`·`automation`·`automation_owner`·`triggers`·`inbound`·`stage_actions`·`personal_notify`·`links`·`data_connectors`·`mail_inbox`·`calendar_feeds`·`code_repos`·`repo_commit`·`tls` |
-| 화면 지원·운영 | `inbox`·`dashboard`·`content_find`·`system_status`·`connection_health`·`config_check`·`backup`·`data_admin`·`ai_budget`·`otel_export`·`eval_wiring` |
+| 화면 지원·운영 | `inbox`·`dashboard`·`content_find`·`system_status`·`connection_health`·`config_check`·`backup`·`data_admin`·`ai_budget`·`otel_export`·`eval_wiring`·`diagnostics`(넘어간 오류 기록·로깅)·`sandbox`(도구 격리 실행) |
+| 기반(다른 플랫폼 모듈을 부르지 않음) | `db`(스레드별 연결·트랜잭션)·`schema_util`·`diagnostics`·`browser_check` — 의존 방향은 `test_phase235_layering`이 지킨다(API 계층은 아래 계층이 부르지 않음, 기동 시 순환 0, 서로 부르는 모듈 짝은 줄어들기만) |
 
 ## 10. 알려진 한계
 
-메신저 안에서 바로 승인하는 양방향 연동, 외부 시스템 쓰기(읽기만 지원), TypeScript 등 그 밖의 언어 실행 검증, 여러 서버·
+메신저 안에서 바로 승인하는 양방향 연동, 외부 시스템 쓰기(읽기만 지원), JSX·TS 전용 문법·그 밖의 언어 실행 검증, 여러 서버·
 PostgreSQL 구성은 아직 없습니다. 자세한 내용은 [`docs/OVERVIEW.md`](docs/OVERVIEW.md) 5절에 있습니다.
 
 ## 11. 변경 이력

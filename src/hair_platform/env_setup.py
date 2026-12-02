@@ -19,6 +19,7 @@ import secrets
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from hair_platform import diagnostics  # 삼킨 오류 기록(2026-12-02)
 
 
 @dataclass(frozen=True)
@@ -121,9 +122,6 @@ ENV_VARS: tuple[EnvVar, ...] = (
         "캘린더 일정을 보여 줄 시간대(IANA 이름, 예: Asia/Seoul — 비우면 서버 PC 시간대)",
     ),
     # 고급 옵션 — 기본값 그대로 두는 것을 권장. `hair init`은 원할 때만 묻는다.
-    EnvVar("HAIR_PIPELINE_ENGINE", GROUP_ADVANCED,
-           "파이프라인 실행 엔진 — graph(기본, LangGraph: 서버 재시작에도 중단 지점부터 이어 감) | legacy(예전 엔진, 되돌리기용)",
-           default="graph"),
     EnvVar("HAIR_STAGE_RUNTIME", GROUP_ADVANCED,
            "파이프라인 단일·순차 릴레이 단계 실행 방식 — direct(기본, 대화와 같은 직접 호출) | crewai(예전 방식)",
            default="direct"),
@@ -160,6 +158,10 @@ ENV_VARS: tuple[EnvVar, ...] = (
            default=""),
     EnvVar("HAIR_BACKUP_KEEP", GROUP_ADVANCED,
            "hair serve가 하루 한 번 뜨는 자동 백업을 최근 몇 개 남길지(기본 7, 0이면 자동 백업 끔)", default="7"),
+    EnvVar("HAIR_TOOL_SANDBOX", GROUP_ADVANCED,
+           "admin이 등록한 Python 도구의 실행 격리 — auto(기본: Docker가 있으면 Docker, 없으면 비밀 값·작업 폴더를 "
+           "넘기지 않고 자원·네트워크를 제한한 로컬 실행) | docker(Docker가 없으면 실행하지 않음 — 운영 배포 권장)",
+           default="auto"),
     EnvVar("HAIR_ALLOW_LOCAL_CODE_RUN", GROUP_ADVANCED,
            "1이면 Docker 샌드박스 대신 로컬에서 코드 테스트(Python·JavaScript) 실행, 브라우저 샌드박스 없이도 화면실행 "
            "점검(격리 없음 — 운영 비권장, 기본 0)", default="0"),
@@ -310,8 +312,7 @@ def cross_check(values: dict[str, str]) -> list[tuple[str, str]]:
         return (values.get(key) or "").strip()
 
     choices = {"HAIR_WORKER_MODE": ("embedded", "external"), "HAIR_STAGE_RUNTIME": ("direct", "crewai"),
-               "HAIR_PIPELINE_ENGINE": ("graph", "legacy"),
-               "HAIR_VECTOR_BACKEND": ("chroma", "sqlite")}
+               "HAIR_VECTOR_BACKEND": ("chroma", "sqlite"), "HAIR_TOOL_SANDBOX": ("auto", "docker")}
     for key, allowed in choices.items():
         if _v(key) and _v(key).lower() not in allowed:
             issues.append(("warn", f"{key}={_v(key)!r}는 쓸 수 없는 값입니다 — {'·'.join(allowed)} 중 하나(지금은 기본값 "
@@ -332,7 +333,8 @@ def cross_check(values: dict[str, str]) -> list[tuple[str, str]]:
             from zoneinfo import ZoneInfo
 
             ZoneInfo(_v("HAIR_TIMEZONE"))
-        except Exception:  # noqa: BLE001 — ZoneInfoNotFoundError·ValueError
+        except Exception as _exc:  # noqa: BLE001 — ZoneInfoNotFoundError·ValueError
+            diagnostics.swallowed("env_setup.cross_check", _exc)
             issues.append(("warn", f"HAIR_TIMEZONE={_v('HAIR_TIMEZONE')!r}는 알 수 없는 시간대입니다(예: Asia/Seoul) — "
                                    "서버 PC 시간대로 동작합니다"))
     if _v("HAIR_TLS_CA_FILE") and not os.path.isfile(os.path.expanduser(_v("HAIR_TLS_CA_FILE"))):

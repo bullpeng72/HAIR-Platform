@@ -15,6 +15,8 @@ min_score(코사인 유사도 하한)를 조정할 수 있게 하고, 코사인 
 
 from __future__ import annotations
 
+import pytest
+
 from unittest.mock import MagicMock, patch
 
 from hair_platform import vectorstore
@@ -261,7 +263,8 @@ def test_keyword_overlap_boost_can_flip_ranking_order(client_and_conn):
         )
     assert hits[0]["text"] == "키워드포함 문서 백엔드 성능 튜닝"
     # 반환값의 score는 여전히 원시 코사인(하위 호환) — 블렌드 점수가 아니다.
-    assert hits[0]["score"] == raw_cosine_a
+    # 파일 DB(2026-12-01 픽스처 변경)는 벡터 DB(Chroma, float32)로 검색해 0.8 → 0.80000001 — 같은 원시 코사인이다
+    assert hits[0]["score"] == pytest.approx(raw_cosine_a, rel=1e-6)
 
 
 def test_min_score_filters_on_raw_cosine_not_blended_score(client_and_conn):

@@ -24,7 +24,7 @@ async function renderApprovals(content) {
   html += '<section class="card"><h2>내가 요청한 건</h2>' +
     helpBox(
       '<ul class="muted help-list">' +
-      '<li><b>승인</b>하면 배정 상태가 confirmed(확정)로 바뀌어 조직도·비용·성과 리뷰에 실제로 반영됩니다.</li>' +
+      '<li><b>승인</b>하면 배정이 확정되어 조직도·비용·성과 리뷰에 실제로 반영됩니다.</li>' +
       '<li><b>반려</b>하면 그 배정 요청은 거기서 끝나고(재사용 불가), 다시 배정하려면 "사람·AI 배정"에서 새로 요청해야 합니다.</li>' +
       '</ul>'
     ) +

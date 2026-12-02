@@ -17,33 +17,161 @@ Agent(VectorDB)의 임베딩 저장소다 — 별도 벡터DB
 
 from __future__ import annotations
 
+import contextlib
 import sqlite3
+import threading
 from pathlib import Path
+from collections.abc import Iterator
+from typing import cast
 
 from hair_platform import id_scheme, reference_pipeline_seeds
 
 
 def get_connection(path: str | Path) -> sqlite3.Connection:
-    """이 앱은 프로세스 전체가 이 커넥션 객체 하나를 공유한다(`app.state.db`,
-    `app.py`). `sqlite3.threadsafety == 3`(SERIALIZED — 이 환경에서 직접
-    확인됨)이라 여러 스레드가 동시에 같은 커넥션을 써도 SQLite 자체의
-    뮤텍스가 호출을 직렬화해 데이터 손상 위험은 없다 — 다만 기본
-    `busy_timeout`(0)에서는 잠금 경합 시 기다리지 않고 즉시
-    `sqlite3.OperationalError: database is locked`를 던진다. 사용자
-    요청(2026-11-03, "사내망을 통해 다른 사용자도 접속하도록 개선 방안을
-    제안해줘" → "1번, 2번 진행")으로 사내망 다중 사용자 노출을 준비하며
-    발견 — 앱 자신의 스레드 간 경합은 SQLite 뮤텍스가 이미 안전하게
-    처리하지만, DB 파일을 직접 여는 외부 프로세스(백업 스크립트, `sqlite3`
-    CLI로 직접 들여다보기 — 이번 세션에도 디버깅 중 실제로 이렇게 한 적
-    있음)와 겹치면 그 즉시 실패가 뜰 수 있다. 짧게 기다렸다 재시도하도록
-    busy_timeout을 켠다."""
-    conn = sqlite3.connect(path, check_same_thread=False)
+    """DB 연결. 파일 DB는 스레드마다 자기 연결을 여는 `ThreadLocalConnection`이다(2026-12-01, P0-1 — 아래 설명).
+    예전엔 프로세스 전체가 연결 하나를 공유했다. SQLite가 호출은 직렬화하지만 트랜잭션은 연결 단위라, 한 스레드의
+    commit()/rollback()이 다른 스레드의 끝나지 않은 쓰기를 확정하거나 버렸다.
+
+    모든 연결은 자동 커밋이고 `busy_timeout`(5초)을 켠다 — 쓰기 잠금 경합(다른 스레드·외부 프로세스의 쓰기,
+    백업 스크립트, `sqlite3` CLI)에서 바로 "database is locked"로 실패하지 않고 잠깐 기다린다. 외래 키 검사도
+    연결마다 켠다."""
+    if str(path) == ":memory:":
+        # 메모리 DB는 연결마다 다른 DB라 스레드별로 나눌 수 없다 — 한 연결(단위 테스트·임시 실행 전용).
+        return _open(path)
+    return cast(sqlite3.Connection, ThreadLocalConnection(path))
+
+
+# ---------------------------------------------------------------- 스레드별 연결(2026-12-01, P0-1)
+# SW 아키텍처·QC 점검에서 확인한 데이터 유실 — 위 설명대로 프로세스 전체가 연결 하나를 썼는데, SQLite 트랜잭션은
+# 연결 단위라 한 스레드의 commit()/rollback()이 다른 스레드의 끝나지 않은 쓰기까지 확정하거나 버렸다(재현: 요청
+# 스레드 A가 INSERT한 뒤 작업 스레드 B가 오류로 rollback()하면, A가 commit()해도 A의 행이 사라진다 — 오류 없음).
+# 요청 처리(스레드 풀)·백그라운드 작업 스레드가 같은 연결을 쓰므로 실제로 일어날 수 있었다.
+#
+# 이제 스레드마다 자기 연결을 쓴다(`ThreadLocalConnection` — 호출하는 코드는 그대로 `conn.execute(...)`). 연결은
+# 자동 커밋(isolation_level=None)이라 문장마다 바로 확정된다 — 스레드가 트랜잭션을 연 채로 두거나(LLM 호출 몇 분
+# 동안 쓰기 잠금을 쥐어 다른 쓰기가 모두 "database is locked"로 실패) 남의 작업을 확정·취소할 수 없다. 여러
+# 문장을 함께 확정하거나 함께 취소해야 하는 곳은 `transaction(conn)`(BEGIN IMMEDIATE)으로 묶는다. 기존
+# `conn.commit()`·`conn.rollback()`은 열린 트랜잭션이 없으면 아무것도 하지 않는다.
+#
+# WAL에서는 synchronous=NORMAL이 표준이다 — 문장마다 확정해도 디스크 동기화를 매번 하지 않아 빠르고, DB가 깨지지
+# 않는다(정전 때 마지막 몇 건만 잃을 수 있다).
+
+_BUSY_TIMEOUT_MS = 5000
+
+
+def _open(path: str | Path) -> sqlite3.Connection:
+    conn = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
     conn.row_factory = sqlite3.Row
-    if str(path) != ":memory:":
-        conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute("PRAGMA busy_timeout=5000")
+    conn.execute(f"PRAGMA busy_timeout={_BUSY_TIMEOUT_MS}")
     conn.execute("PRAGMA foreign_keys=ON")
+    if str(path) != ":memory:":
+        conn.execute("PRAGMA synchronous=NORMAL")
     return conn
+
+
+class ThreadLocalConnection:
+    """스레드마다 자기 `sqlite3.Connection`을 여는 연결 — `sqlite3.Connection`과 같은 방식으로 쓴다. 끝난 스레드의
+    연결은 다음 연결을 열 때 닫는다. `close()`는 이 객체가 연 연결을 모두 닫는다."""
+
+    def __init__(self, path: str | Path):
+        object.__setattr__(self, "_path", str(path))
+        object.__setattr__(self, "_local", threading.local())
+        object.__setattr__(self, "_conns", {})  # 스레드 → 연결
+        object.__setattr__(self, "_lock", threading.Lock())
+        object.__setattr__(self, "_closed", False)
+        first = self._conn()
+        first.execute("PRAGMA journal_mode=WAL")  # DB 파일에 남는 설정 — 한 번이면 된다
+
+    def _conn(self) -> sqlite3.Connection:
+        conn = getattr(self._local, "conn", None)
+        if conn is not None:
+            return conn
+        if self._closed:
+            raise sqlite3.ProgrammingError("Cannot operate on a closed database.")
+        conn = _open(self._path)
+        self._local.conn = conn
+        with self._lock:
+            for thread in [t for t in self._conns if not t.is_alive()]:
+                self._conns.pop(thread).close()
+            self._conns[threading.current_thread()] = conn
+        return conn
+
+    # 자주 쓰는 메서드는 바로 넘긴다(나머지는 `__getattr__`).
+    def execute(self, *args, **kwargs):
+        return self._conn().execute(*args, **kwargs)
+
+    def executemany(self, *args, **kwargs):
+        return self._conn().executemany(*args, **kwargs)
+
+    def executescript(self, *args, **kwargs):
+        return self._conn().executescript(*args, **kwargs)
+
+    def commit(self) -> None:
+        if getattr(self._local, "managed", 0):
+            return  # `transaction()` 안 — 묶음이 끝날 때 한 번에 확정한다
+        self._conn().commit()
+
+    def rollback(self) -> None:
+        self._conn().rollback()
+
+    def cursor(self, *args, **kwargs):
+        return self._conn().cursor(*args, **kwargs)
+
+    def close(self) -> None:
+        object.__setattr__(self, "_closed", True)
+        with self._lock:
+            conns = list(self._conns.values())
+            self._conns.clear()
+        for conn in conns:
+            try:
+                conn.close()
+            except sqlite3.Error:
+                pass
+        self._local.conn = None
+
+    def open_connections(self) -> int:
+        """지금 열려 있는 스레드별 연결 수(끝난 스레드 것 포함, 진단·테스트용)."""
+        with self._lock:
+            return len(self._conns)
+
+    def __getattr__(self, name):
+        return getattr(self._conn(), name)
+
+    def __setattr__(self, name, value):
+        setattr(self._conn(), name, value)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.close()
+
+
+@contextlib.contextmanager
+def transaction(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
+    """여러 문장을 함께 확정하거나 함께 취소한다(`BEGIN IMMEDIATE` — 시작할 때 쓰기 잠금을 잡아 도중에 잠금 경합으로
+    실패하지 않는다). 이미 트랜잭션 안이면 그 트랜잭션에 합류한다. 안에서 LLM 호출처럼 오래 걸리는 일을 하지 않는다
+    (그동안 다른 쓰기가 모두 기다린다)."""
+    if conn.in_transaction:
+        yield conn
+        return
+    local = getattr(conn, "_local", None) if isinstance(conn, ThreadLocalConnection) else None
+    raw = conn._conn() if isinstance(conn, ThreadLocalConnection) else conn
+    raw.execute("BEGIN IMMEDIATE")
+    if local is not None:
+        local.managed = getattr(local, "managed", 0) + 1  # 안에서 부른 함수의 commit()은 묶음 끝까지 미룬다
+    try:
+        yield conn
+    except BaseException:
+        if raw.in_transaction:
+            raw.rollback()
+        raise
+    else:
+        if raw.in_transaction:
+            raw.commit()
+    finally:
+        if local is not None:
+            local.managed -= 1
 
 
 SCHEMA = """
@@ -889,6 +1017,7 @@ from hair_platform.db_migrations import (  # noqa: E402, F401
     _add_tool_input_formats,
     _show_custom_tool_skills_in_conversation,
     _add_tool_input_schemas,
+    _add_data_analyzer_compare,
     _run_once,
     _apply_one_time_agent_skill_additions,
     _seed_catalog_skills,
@@ -954,6 +1083,7 @@ def init_schema(conn: sqlite3.Connection) -> None:
     _run_once(conn, "2026-11-22-tool-input-formats", _add_tool_input_formats)
     _run_once(conn, "2026-11-23-show-custom-tool-skills", _show_custom_tool_skills_in_conversation)
     _run_once(conn, "2026-11-23-tool-input-schemas", _add_tool_input_schemas)
+    _run_once(conn, "2026-12-01-data-analyzer-compare", _add_data_analyzer_compare)
     _apply_skill_catalog(conn)
     if is_new_includes_column:
         _apply_skill_includes(conn)

@@ -167,9 +167,48 @@ _DATA_ANALYZER_PARSE = """    import re
         return usage
 """
 assert _DATA_ANALYZER_PARSE_V1 in DATA_ANALYZER_SOURCE_V1
-DATA_ANALYZER_SOURCE = DATA_ANALYZER_SOURCE_V1.replace(
+DATA_ANALYZER_SOURCE_V2 = DATA_ANALYZER_SOURCE_V1.replace(
     _DATA_ANALYZER_PARSE_V1, _DATA_ANALYZER_PARSE
 )
+
+# 두 값 비교(2026-12-01, "skill, agent, 파이프라인 실행 결과 품질을 점검해줘" 실측) — 실적 보고
+# 파이프라인에서 모델이 {"series": {"3분기": 1.8, "전분기": 1.5}}처럼 최근 값을 앞에 넣어 증감률이
+# +20%가 아니라 -16.67%로 나왔고, 목표 대비 실적({"목표": 12, "실적": 13.2})도 시계열로 넣어 결과가
+# "증감률"로 표시됐다. 기준값·비교값을 이름으로 받는 compare를 더해 순서 실수를 없애고, 달성률·
+# 집행률(비교값÷기준값)과 증감률을 함께 돌려준다.
+_DATA_ANALYZER_SERIES_START = """    series = payload.get("series")
+"""
+_DATA_ANALYZER_COMPARE = """    compare = payload.get("compare")
+    if isinstance(compare, dict) and compare:
+        try:
+            base = float(compare["base"])
+            value = float(compare["value"])
+        except (KeyError, TypeError, ValueError):
+            return (
+                '비교 입력은 {"compare": {"base": 기준값, "value": 비교값}} 형식입니다 '
+                '(예: 목표 대비 실적이면 base=목표, 전기 대비 당기면 base=전기).'
+            )
+        result = {"base": base, "value": value, "difference": round(value - base, 4)}
+        if base == 0:
+            result["note"] = "기준값이 0이라 비율을 계산할 수 없음"
+        else:
+            result["ratio_pct"] = round(value / base * 100, 2)
+            result["change_pct"] = round((value - base) / base * 100, 2)
+        return json.dumps(result, ensure_ascii=False)
+
+"""
+_DATA_ANALYZER_USAGE_V2 = (
+    """    return '입력에 "series"(시계열 비교) 또는 "values"(단순 통계) 중 하나가 있어야 합니다.'"""
+)
+_DATA_ANALYZER_USAGE = (
+    """    return '입력에 "compare"(두 값 비교), "series"(시계열 비교), "values"(단순 통계) """
+    """중 하나가 있어야 합니다.'"""
+)
+assert DATA_ANALYZER_SOURCE_V2.count(_DATA_ANALYZER_SERIES_START) == 1
+assert DATA_ANALYZER_SOURCE_V2.count(_DATA_ANALYZER_USAGE_V2) == 1
+DATA_ANALYZER_SOURCE = DATA_ANALYZER_SOURCE_V2.replace(
+    _DATA_ANALYZER_SERIES_START, _DATA_ANALYZER_COMPARE + _DATA_ANALYZER_SERIES_START
+).replace(_DATA_ANALYZER_USAGE_V2, _DATA_ANALYZER_USAGE)
 
 # 사용자 요청(2026-11-18, "excel 파일 등 수치가 담긴 데이터를 입력
 # 받아, 실제 계산을 하고 그래프 출력 등이 가능하도록... 전담 팀을
@@ -382,9 +421,11 @@ TOOL_INPUT_NOTES: dict[str, str] = {
         '입력(JSON 문자열): {"framework": "SWOT", "subject": "분석 대상"} — framework는 3C/4P/SWOT 중 하나.'
     ),
     "수치 데이터 분석기": (
-        '입력(JSON 문자열): 기간별 비교는 {"series": {"1분기": 42, "2분기": 48, "3분기": 55}}'
-        '(구간별 증감률까지 한 번에 계산되니 구간마다 나눠 부르지 않는다), 단순 통계는 '
-        '{"values": [42, 48, 55]}. 값은 단위 없는 숫자만 넣는다.'
+        '입력(JSON 문자열): 두 값 비교(목표 대비 실적·예산 대비 집행·전기 대비 당기)는 '
+        '{"compare": {"base": 12, "value": 13.2}} — base는 기준(목표·예산·이전 기간)이고 달성률·'
+        '증감률이 함께 나온다. 세 기간 이상 추이는 {"series": {"1분기": 42, "2분기": 48, "3분기": 55}} '
+        '— 반드시 이전 기간부터 시간 순서대로 넣는다(구간별 증감률까지 한 번에 계산되니 구간마다 '
+        '나눠 부르지 않는다). 단순 통계는 {"values": [42, 48, 55]}. 값은 단위 없는 숫자만 넣는다.'
     ),
     "차트 생성기": (
         '입력(JSON 문자열): {"type": "bar", "title": "월별 매출", "labels": ["1월", "2월"], '
@@ -392,6 +433,12 @@ TOOL_INPUT_NOTES: dict[str, str] = {
         "코드펜스로 그대로 넣는다."
     ),
 }
+# 직전 안내문 — 2026-12-01 마이그레이션이 admin이 고치지 않은 설명인지 비교할 때 쓴다.
+DATA_ANALYZER_NOTE_V2 = (
+    '입력(JSON 문자열): 기간별 비교는 {"series": {"1분기": 42, "2분기": 48, "3분기": 55}}'
+    '(구간별 증감률까지 한 번에 계산되니 구간마다 나눠 부르지 않는다), 단순 통계는 '
+    '{"values": [42, 48, 55]}. 값은 단위 없는 숫자만 넣는다.'
+)
 TOOL_DESCRIPTIONS_V1: dict[str, str] = {
     name: description for name, description, _, _ in TOOL_SPECS if name in TOOL_INPUT_NOTES
 }
@@ -403,14 +450,43 @@ TOOL_SPECS = [
 # 입력 스키마(2026-11-23, P1-7 — `tool_calling._parameters`) — 함수 호출 경로가 `query` 문자열 하나
 # 대신 이 필드들을 모델에 보여 주고, 받은 인자를 JSON 문자열로 바꿔 도구 코드에 넘긴다(도구 코드는
 # 그대로). 설명에 적은 형식(`TOOL_INPUT_NOTES`)은 CrewAI 경로(문자열 입력)를 위해 남긴다.
+# 직전 스키마 — 2026-12-01 마이그레이션이 비교할 때 쓴다.
+DATA_ANALYZER_SCHEMA_V2: dict = {
+    "type": "object",
+    "description": "series(기간별 비교) 또는 values(단순 통계) 중 하나를 넣는다.",
+    "properties": {
+        "series": {
+            "type": "object",
+            "description": '기간 이름 → 숫자(단위 없이). 예: {"1분기": 42, "2분기": 48}. 구간별 증감률까지 한 번에 계산된다.',
+            "additionalProperties": {"type": "number"},
+        },
+        "values": {"type": "array", "items": {"type": "number"}, "description": "단순 숫자 목록(단위 없이)."},
+    },
+}
+
 TOOL_INPUT_SCHEMAS: dict[str, dict] = {
     "수치 데이터 분석기": {
         "type": "object",
-        "description": "series(기간별 비교) 또는 values(단순 통계) 중 하나를 넣는다.",
+        "description": "compare(두 값 비교), series(세 기간 이상 추이), values(단순 통계) 중 하나를 넣는다.",
         "properties": {
+            "compare": {
+                "type": "object",
+                "description": (
+                    "두 값 비교 — 목표 대비 실적, 예산 대비 집행, 전기 대비 당기. "
+                    "달성률(ratio_pct)과 증감률(change_pct)이 함께 나온다."
+                ),
+                "properties": {
+                    "base": {"type": "number", "description": "기준값(목표·예산·이전 기간)"},
+                    "value": {"type": "number", "description": "비교값(실적·집행·이번 기간)"},
+                },
+                "required": ["base", "value"],
+            },
             "series": {
                 "type": "object",
-                "description": '기간 이름 → 숫자(단위 없이). 예: {"1분기": 42, "2분기": 48}. 구간별 증감률까지 한 번에 계산된다.',
+                "description": (
+                    '기간 이름 → 숫자(단위 없이). 반드시 이전 기간부터 시간 순서대로. 예: {"1분기": 42, "2분기": 48}. '
+                    "구간별 증감률까지 한 번에 계산된다."
+                ),
                 "additionalProperties": {"type": "number"},
             },
             "values": {"type": "array", "items": {"type": "number"}, "description": "단순 숫자 목록(단위 없이)."},

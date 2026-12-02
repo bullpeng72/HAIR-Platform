@@ -29,6 +29,7 @@ import json
 import re
 import sqlite3
 
+from hair_platform import diagnostics  # 삼킨 오류 기록(2026-12-02)
 from hair_platform import llm
 
 _JSON_BLOCK_RE = re.compile(r"\{.*\}", re.DOTALL)
@@ -79,7 +80,8 @@ def suggest_decomposition(conn: sqlite3.Connection, brief_id: int) -> dict:
             raise ValueError("tasks_not_a_list")
 
         return {"tasks": _validate_and_remap(raw_items)}
-    except Exception:  # noqa: BLE001 — 절대 raise하지 않는다, 항상 빈 제안으로 폴백
+    except Exception as _exc:  # noqa: BLE001 — 절대 raise하지 않는다, 항상 빈 제안으로 폴백
+        diagnostics.swallowed("brief_decompose_llm.suggest_decomposition", _exc)
         return {"tasks": []}
 
 

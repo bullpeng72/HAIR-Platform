@@ -53,6 +53,7 @@ from collections.abc import Callable
 from contextlib import ExitStack
 from typing import Any
 
+from hair_platform import diagnostics  # 삼킨 오류 기록(2026-12-02)
 from hair_platform import (
     agent_evaluation,
     audit,
@@ -283,11 +284,11 @@ def _reset_crewai_local_task_output_storage() -> None:
         )
 
         KickoffTaskOutputsSQLiteStorage().delete_all()
-    except Exception:  # noqa: S110, BLE001 — 이 캐시는 우리 기능에 전혀 쓰이지
+    except Exception as _exc:  # noqa: S110, BLE001 — 이 캐시는 우리 기능에 전혀 쓰이지
         # 않는 CrewAI 내부 전용 replay 스토리지다 — 비우기 자체가 실패해도
         # (예: 파일 권한) Crew 실행 자체를 막을 이유가 없고, 아무도 보지
         # 않는 내부 캐시 정리 실패를 로그로 남길 가치도 없다.
-        pass
+        diagnostics.swallowed("crew_runtime._reset_crewai_local_task_output_storage", _exc)
 
 
 # 사용자 보고(2026-10-28, "자율 개발 크루" 실행이 "시간 제한(15분)을
@@ -554,7 +555,8 @@ def _agent_backstory(
         if knowledge
         else backstory
     )
-    return f"{text}\n\n{language}" if language else text
+    tail = "\n\n".join(x for x in (language, org_policy.today_instruction()) if x)
+    return f"{text}\n\n{tail}"
 
 
 def crewai_agent_generator(
@@ -1186,8 +1188,8 @@ def _run_crew_once(
             if on_task_complete is not None:
                 try:
                     on_task_complete(completion)
-                except Exception:  # noqa: S110, BLE001 — 진행 상황 기록은 부가 기능
-                    pass
+                except Exception as _exc:  # noqa: S110, BLE001 — 진행 상황 기록은 부가 기능
+                    diagnostics.swallowed("crew_runtime._run_crew_once._capture_task_completion", _exc)
 
         crew_kwargs: dict[str, Any] = {
             "agents": worker_agents,
@@ -1289,8 +1291,8 @@ def _run_crew_once(
             if _reporter is not None:
                 try:
                     _reporter(text[:200])
-                except Exception:  # noqa: BLE001, S110 — 진행 표시 실패가 실행을 막으면 안 된다
-                    pass
+                except Exception as _exc:  # noqa: BLE001, S110 — 진행 표시 실패가 실행을 막으면 안 된다
+                    diagnostics.swallowed("crew_runtime._run_crew_once._say", _exc)
 
         def _on_task_started(source, event) -> None:
             _say(f"{event.agent_role or 'Agent'} 작업 중")

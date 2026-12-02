@@ -13,24 +13,6 @@ def get_version() -> str:
         return "0.0.0"
 
 
-GRAPH_ENGINE_INSTALL_HINT = (
-    "LangGraph 실행엔진 의존성이 설치돼 있지 않습니다 — pip install 'hair-platform[graph]' "
-    "(또는 [all])로 설치한 뒤 다시 시도하세요."
-)
-
-
-def graph_engine_available() -> bool:
-    """LangGraph 실행엔진(선택 extra `graph`)이 설치돼 있는지(2026-11-23 pip 설치 점검) — 기본 설치만
-    한 환경에서 그래프 엔진을 켜면 `ModuleNotFoundError`가 500으로 새고, 업무 실행 경로는 실행
-    행만 만들어진 채 'running'으로 남았다. 쓰기 전에 이 함수로 확인하고 설치 안내를 돌려준다."""
-    from importlib.util import find_spec
-
-    try:
-        return find_spec("langgraph") is not None and find_spec("langgraph.checkpoint.sqlite") is not None
-    except ModuleNotFoundError:
-        return False
-
-
 CREWAI_INSTALL_HINT = (
     "CrewAI 의존성이 설치돼 있지 않습니다 — pip install 'hair-platform[crewai]'(또는 [all])로 "
     "설치하거나, 생성 방식을 simple_llm/stub으로 고르세요."

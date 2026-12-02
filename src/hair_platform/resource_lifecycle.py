@@ -46,7 +46,7 @@ CREATE TABLE IF NOT EXISTS resource_settings (key TEXT PRIMARY KEY, value TEXT, 
 
 
 def ensure_schema(conn: sqlite3.Connection) -> None:
-    from hair_platform.db_migrations import _ensure_column
+    from hair_platform.schema_util import ensure_column as _ensure_column
 
     conn.executescript(SCHEMA)
     _ensure_column(conn, "approvals", "pending_since", "TEXT")

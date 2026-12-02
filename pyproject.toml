@@ -62,6 +62,9 @@ dependencies = [
     # "Form data requires python-multipart"로 시작조차 못 했다). 개발 환경에는 mcp·arize-phoenix의 전이 의존성으로 깔려
     # 있어 테스트가 이 누락을 잡지 못했다.
     "python-multipart>=0.0.9",
+    # 파이프라인 실행 엔진(2026-12-01, 기존 실행 엔진 제거) — LangGraph가 유일한 엔진이라 기본 의존성이다(예전엔 `graph` extra).
+    "langgraph>=1.2,<2.0",
+    "langgraph-checkpoint-sqlite>=3.1,<4.0",
 ]
 
 [project.optional-dependencies]
@@ -97,7 +100,8 @@ crewai = ["crewai>=1.15,<2.0", "litellm>=1.100,<2.0"]
 # 안 쓰고 그래프+상태+SQLite 체크포인터만 쓴다 — `langgraph-checkpoint-
 # sqlite`는 DB 서버 없이 파일 하나로 체크포인트를 관리해(`aiosqlite`
 # 전이 의존성), HAIR의 "SQLite 하나로 전부" 철학과 맞는다.
-graph = ["langgraph>=1.2,<2.0", "langgraph-checkpoint-sqlite>=3.1,<4.0"]
+# 2026-12-01 — LangGraph가 기본 의존성이 돼 비었다. 예전 설치 명령(`[graph]`)이 깨지지 않게 이름만 남긴다.
+graph = []
 # `korean_lexicon.py`가 지연 import한다(2026-11-25) — 결과물에서 사전에 없는 한국어 낱말(모델이 지어낸 낱말)을
 # 찾는 참고용 검사. 형태소 분석기 Kiwi(순수 pip, Java 불필요)이고 사전 모델이 약 100MB라 선택 설치로 둔다 —
 # 없으면 그 검사만 "미평가"로 남고 나머지는 그대로 동작한다.

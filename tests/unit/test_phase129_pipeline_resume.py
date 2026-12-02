@@ -47,7 +47,7 @@ def test_restart_marks_interrupted_and_resume_continues_from_current_stage(clien
     assert client.post("/login", json={"username": "admin1", "password": "adminpass"}).status_code == 200
     with patch("hair_platform.crew_runtime.run_crew", side_effect=_fake_crew(calls)):
         r = client.post(f"/api/pipeline-runs/{run_id}/resume")
-    assert r.status_code == 200 and r.json()["engine"] == "legacy"
+    assert r.status_code == 200 and r.json()["engine"] == "graph"  # 실행 엔진은 LangGraph 하나(2026-12-01)
     final = conn.execute("SELECT status, interrupted_at FROM pipeline_runs WHERE id = ?", (run_id,)).fetchone()
     assert final["status"] == "completed" and final["interrupted_at"] is None
     writer = conn.execute("SELECT id FROM agent_pool WHERE role_name = '기획서 작성자'").fetchone()[0]
@@ -70,8 +70,9 @@ def test_resume_rejects_runs_not_interrupted_and_requires_manager(client_and_con
     assert client.post(f"/api/pipeline-runs/{run_id}/resume").status_code == 403
 
 
-def test_graph_engine_run_resumes_from_checkpoint_path(client_and_conn):
-    """그래프 엔진 실행은 마지막 체크포인트부터 이어 가는 경로로 보낸다."""
+def test_graph_engine_run_resumes_from_current_stage_by_db_records(client_and_conn):
+    """이어서 실행은 체크포인트가 아니라 DB 기록으로 지금 단계부터 잇는다(2026-12-01) — 멈춤 감지가 체크포인트를 지운
+    실행도 이어지게."""
     client, conn = client_and_conn
     admin, tid, task = _setup(conn)
     run_id = pr.start_pipeline_run(conn, admin, tid, task)
@@ -79,7 +80,7 @@ def test_graph_engine_run_resumes_from_checkpoint_path(client_and_conn):
                  "WHERE id = ?", (run_id,))
     conn.commit()
     assert client.post("/login", json={"username": "manager1", "password": "managerpass"}).status_code == 200
-    with patch("hair_platform.execution_graph.resume_interrupted_graph_job") as resumed:
+    with patch("hair_platform.execution_graph.continue_pipeline_graph_job") as resumed:
         r = client.post(f"/api/pipeline-runs/{run_id}/resume")
     assert r.status_code == 200 and r.json()["engine"] == "graph"
     assert resumed.call_args.args[1] == run_id

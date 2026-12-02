@@ -51,8 +51,8 @@ async function renderHumanPool(content) {
     helpBox(
       '<ul class="muted help-list">' +
       '<li><b>동의</b>는 성과 리뷰 사전 동의입니다 — 동의 없이는 성과점수를 절대 입력·노출하지 않고, 동의를 철회하면 기존 점수도 즉시 지워집니다.</li>' +
-      '<li><b>오프보딩</b>은 가용성을 offboarded로 바꿔 매칭 후보에서 빠지게 하는데, 이 화면에서 다시 되돌리는 버튼은 없습니다(사실상 편도) — 실수로 눌렀다면 관리자가 DB를 직접 고쳐야 합니다.</li>' +
-      '<li><b>삭제</b>(관리자 전용)는 오프보딩과 별개로 레코드 자체를 완전히 지웁니다(되돌릴 수 없음) — 확정된(confirmed) 배정이 있으면 삭제가 막힙니다.</li>' +
+      '<li><b>오프보딩</b>하면 매칭 후보에서 빠집니다. 실수였거나 다시 맡기려면 목록의 <b>다시 쓰기</b>를 누르세요(가용성이 "가능"으로 돌아갑니다).</li>' +
+      '<li><b>삭제</b>(관리자 전용)는 오프보딩과 별개로 레코드 자체를 완전히 지웁니다(되돌릴 수 없음) — 확정된 배정이 있으면 삭제가 막힙니다.</li>' +
       '<li><b>계정 연결</b>은 이 사람을 로그인 계정과 이어줍니다 — 연결해야만 그 사람이 "내 업무" 탭에서 자기 업무를 볼 수 있습니다(연결 안 하면 구조적으로 절대 안 보입니다). 드롭다운엔 아직 다른 사람 인력에 연결 안 된 계정만 뜹니다.</li>' +
       '</ul>'
     ) +
@@ -73,7 +73,8 @@ async function renderHumanPool(content) {
           '<button class="small" data-set-score="' + p.id + '">입력</button></span></label>' +
         '<label>연결된 계정 <span class="pair"><select id="linkuser-' + p.id + '" aria-label="연결할 계정">' + linkableOptionsHtml(p.user_id) + '</select>' +
           '<button class="small" data-link-user="' + p.id + '">연결</button></span></label></div></details>';
-      const middleActions = p.availability === "offboarded" ? "" :
+      // 오프보딩한 사람 다시 쓰기(2026-12-01) — 예전엔 되돌리는 버튼이 없어 "DB를 직접 고쳐야" 했다.
+      const middleActions = p.availability === "offboarded" ? '<button class="small" data-reactivate-human="' + p.id + '">다시 쓰기</button>' :
         '<button class="small" data-toggle-consent="' + p.id + '" data-consent="' + (p.performance_consent ? "0" : "1") + '">' +
           (p.performance_consent ? "동의 철회" : "동의") + "</button>" + editors +
         '<button class="small danger" data-offboard="' + p.id + '">오프보딩</button>';
@@ -170,6 +171,13 @@ async function renderHumanPool(content) {
         showMsg("global-msg", "계정을 연결했습니다.", "ok");
         refresh();
       } catch (e) { showMsg("global-msg", e.message, "error"); }
+    };
+  });
+  content.querySelectorAll("[data-reactivate-human]").forEach(btn => {
+    btn.onclick = async () => {
+      if (!(await confirmModal("이 사람을 다시 매칭 후보로 돌립니다(가용성 \"가능\"). 계속할까요?", { okText: "다시 쓰기" }))) return;
+      try { await api("PATCH", "/api/human-pool/" + btn.dataset.reactivateHuman, { availability: "available" }); showMsg("global-msg", "다시 매칭 후보가 됐습니다.", "ok"); refresh(); }
+      catch (e) { showMsg("global-msg", e.message, "error"); }
     };
   });
   content.querySelectorAll("[data-offboard]").forEach(btn => {

@@ -50,6 +50,7 @@ import contextvars
 import json
 import sqlite3
 
+from hair_platform import diagnostics  # 삼킨 오류 기록(2026-12-02)
 from hair_platform import pool_registry
 
 # 실제로 실행한 도구 수(2026-11-29, 백업 모델) — `llm.call_llm_with_tools`가 접속 실패 뒤 백업 모델로 다시 부르기 전에
@@ -186,7 +187,8 @@ def resolve_callable_tools(
                 made = list(pool_registry.connect_mcp_tools(stack, json.loads(row["config"])))
                 pool_registry.register_tool_meta(row, made)
                 tools.extend(made)
-            except Exception:  # noqa: BLE001 — 접속 실패(서버 없음·crewai-tools 미설치)는 그 도구만 건너뛴다
+            except Exception as _exc:  # noqa: BLE001 — 접속 실패(서버 없음·crewai-tools 미설치)는 그 도구만 건너뛴다
+                diagnostics.swallowed("tool_calling.resolve_callable_tools", _exc)
                 failed = _MCP_FAILED.get()
                 if failed is not None:
                     failed.append(row["id"])

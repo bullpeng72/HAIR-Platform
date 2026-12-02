@@ -23,6 +23,7 @@ import json
 import re
 import sqlite3
 
+from hair_platform import diagnostics  # 삼킨 오류 기록(2026-12-02)
 from hair_platform import llm
 from hair_platform.assignment import MatchResult, ScoredCandidate
 from hair_platform.models import ResourceCandidate
@@ -104,5 +105,6 @@ def judge_candidates(
             return MatchResult(top=[], generate_new=True)
         scored.sort(key=lambda s: s.score, reverse=True)
         return MatchResult(top=scored[:3], generate_new=False)
-    except Exception:  # noqa: BLE001 — 절대 raise하지 않는다, 항상 안전 폴백
+    except Exception as _exc:  # noqa: BLE001 — 절대 raise하지 않는다, 항상 안전 폴백
+        diagnostics.swallowed("match_llm_judge.judge_candidates", _exc)
         return MatchResult(top=[], generate_new=True)

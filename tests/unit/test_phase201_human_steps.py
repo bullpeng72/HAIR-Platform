@@ -74,21 +74,13 @@ def _run(client, conn, use_graph):
     return tuple(engine), _history(conn, run_id), prompts, tuple(author), member
 
 
-@pytest.mark.parametrize("use_graph", [False, True])
-def test_human_stage_pauses_then_continues_with_persons_result(client_and_conn, use_graph):
+def test_human_stage_pauses_then_continues_with_persons_result(client_and_conn):
     client, conn = client_and_conn
-    (engine, status), history, prompts, author, member = _run(client, conn, use_graph)
-    assert engine == ("graph" if use_graph else "legacy") and status == "completed"
+    (engine, status), history, prompts, author, member = _run(client, conn, True)
+    assert engine == "graph" and status == "completed"
     assert history == [("자료 조사", 1, "passed"), ("거래처 전화 확인", 1, "passed"), ("보고서 작성", 1, "passed")]
     assert len(prompts) == 2 and "납기 12월 5일로 확정" in prompts[1]  # 다음 AI 단계가 사람의 결과를 받는다
     assert author == ("human", member, "거래처 확인: 납기 12월 5일로 확정")
-
-
-def test_both_engines_record_the_same_history(client_and_conn):
-    client, conn = client_and_conn
-    legacy = _run(client, conn, False)
-    graph = _run(client, conn, True)
-    assert legacy[1] == graph[1] and legacy[3][0] == graph[3][0] == "human"
 
 
 def test_assignee_by_role_picks_least_loaded_person_with_account(client_and_conn):

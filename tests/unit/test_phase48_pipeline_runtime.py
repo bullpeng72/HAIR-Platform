@@ -318,7 +318,8 @@ def test_on_stage_resolved_callback_fires_once_per_auto_advanced_stage():
 
     run = conn.execute("SELECT * FROM pipeline_runs WHERE id=?", (run_id,)).fetchone()
     assert run["status"] == "completed"
-    assert len(calls) == 2  # 단계 2개 각각 resolve될 때마다 한 번씩
+    # 단계 2개 각각 한 번 + 완료 한 번(2026-12-01 — LangGraph 하나, 같은 내용은 다시 알리지 않음)
+    assert len(calls) == 3
 
 
 def test_is_primary_deliverable_round_trips_through_add_stage_and_template():

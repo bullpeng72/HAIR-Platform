@@ -20,6 +20,7 @@ from __future__ import annotations
 import functools
 import sqlite3
 from typing import Any
+from hair_platform import diagnostics  # 삼킨 오류 기록(2026-12-02)
 
 
 class _CharEncoding:
@@ -42,7 +43,8 @@ def _encoding() -> Any:
         import tiktoken
 
         return tiktoken.get_encoding("cl100k_base")
-    except Exception:  # noqa: BLE001 — 네트워크·캐시 문제로 토큰 예산 기능이 서버를 막지 않게
+    except Exception as _exc:  # noqa: BLE001 — 네트워크·캐시 문제로 토큰 예산 기능이 서버를 막지 않게
+        diagnostics.swallowed("token_budget._encoding", _exc)
         return _CharEncoding()
 
 # 실측 보정(2026-11-18) — 대화 #14 전체(101,409자, 한글 위주 혼합 콘텐츠)
@@ -98,9 +100,16 @@ def resolve_context_window(
         "SELECT context_window FROM model_registry WHERE provider = ? AND name = ?",
         (provider, model),
     ).fetchone()
-    if row is not None and row["context_window"]:
-        return row["context_window"]
-    return DEFAULT_CONTEXT_WINDOW_BY_PROVIDER.get(provider, 8_192)
+    window = row["context_window"] if row is not None and row["context_window"] else \
+        DEFAULT_CONTEXT_WINDOW_BY_PROVIDER.get(provider, 8_192)
+    if provider == "ollama":
+        # Ollama가 실제로 띄운 창이 더 작으면 그 값(2026-12-02 — `model_options.ollama_running_context` 참고)
+        from hair_platform import model_options
+
+        running = model_options.ollama_running_context(model)
+        if running:
+            window = min(window, running)
+    return window
 
 
 def input_budget_tokens(

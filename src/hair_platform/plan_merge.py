@@ -24,6 +24,7 @@ import re
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 
+from hair_platform import diagnostics  # 삼킨 오류 기록(2026-12-02)
 from hair_platform import agent_evaluation, agent_runtime, llm, progress
 
 _CLOUD_PROVIDERS = ("anthropic", "openai")
@@ -72,7 +73,8 @@ def _is_cloud(conn: sqlite3.Connection, agent_id: int, provider: str | None, mod
     row = conn.execute("SELECT llm_provider, llm_model FROM agent_pool WHERE id = ?", (agent_id,)).fetchone()
     try:
         resolved, _m = llm.resolve_provider_and_model(provider or row["llm_provider"], model or row["llm_model"])
-    except Exception:  # noqa: BLE001 — 판단 못 하면 순서대로
+    except Exception as _exc:  # noqa: BLE001 — 판단 못 하면 순서대로
+        diagnostics.swallowed("plan_merge._is_cloud", _exc)
         return False
     return resolved in _CLOUD_PROVIDERS
 

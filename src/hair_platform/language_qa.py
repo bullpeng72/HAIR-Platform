@@ -24,6 +24,7 @@ import os
 import re
 from collections.abc import Callable
 from typing import overload
+from hair_platform import diagnostics  # 삼킨 오류 기록(2026-12-02)
 
 _HAN_RE = re.compile(r"[㐀-䶿一-鿿豈-﫿぀-ヿ]")
 _HANGUL_RE = re.compile(r"[가-힣]")
@@ -428,8 +429,8 @@ def repair_output(
             audit.record(conn, actor_id, "language_qa_narration_removed", "language_qa", None,
                          after={"where": where, "lines": narration_removed})
             conn.commit()
-        except Exception:  # noqa: BLE001, S110
-            pass
+        except Exception as _exc:  # noqa: BLE001, S110
+            diagnostics.swallowed("language_qa.repair_output", _exc)
     if not find_issue_segments(text):
         return text
     provider, model = helper_target(provider, model)  # 보조 작업 모델(있으면)
@@ -454,6 +455,6 @@ def repair_output(
             after={"where": where, **report},
         )
         conn.commit()
-    except Exception:  # noqa: BLE001, S110 — 감사 기록 실패가 응답을 막으면 안 된다
-        pass
+    except Exception as _exc:  # noqa: BLE001, S110 — 감사 기록 실패가 응답을 막으면 안 된다
+        diagnostics.swallowed("language_qa.repair_output", _exc)
     return repaired

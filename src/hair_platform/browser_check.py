@@ -25,6 +25,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -38,10 +39,13 @@ AUTO_RUN = True
 _INSTALL_HINT = 'pip install "hair-platform[e2e]" 후 python -m playwright install chromium'
 
 
-def find_html_document(content: str) -> str | None:
-    from hair_platform.agent_evaluation import _HTML_DOC_RE
+# 결과물 안의 완성 HTML 문서(2026-12-02 — 예전엔 `agent_evaluation`에 있어 두 모듈이 서로를 불렀다. 이제 이 모듈이
+# 주인이고 `agent_evaluation`이 가져다 쓴다).
+HTML_DOC_RE = re.compile(r"<!DOCTYPE html>.*?</html>|<html\b.*?</html>", re.DOTALL | re.IGNORECASE)
 
-    docs = _HTML_DOC_RE.findall(content or "")
+
+def find_html_document(content: str) -> str | None:
+    docs = HTML_DOC_RE.findall(content or "")
     return max(docs, key=len) if docs else None
 
 

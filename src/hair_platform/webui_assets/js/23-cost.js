@@ -38,7 +38,7 @@ async function renderCost(content) {
     helpBox(
       '<ul class="muted help-list">' +
       '<li>이 "합계"는 "단가(사람 인력·AI 에이전트 관리 화면에서 직접 넣는 값)" × "확정 배정 수"입니다.</li>' +
-      '<li>실제로 LLM API에 청구된 금액이 아닙니다(에이전트 만들기·Crew 실행·에이전트 실행 때 실제로 나간 API 비용은 이 리포트에 잡히지 않습니다).</li>' +
+      '<li>실제로 AI 모델 사용료로 나간 금액이 아닙니다(에이전트 만들기·Crew 실행·에이전트 실행 때 실제로 나간 API 비용은 이 리포트에 잡히지 않습니다).</li>' +
       '<li>즉 "일 시켰을 때 실제 API 비용"이 아니라 "이 인력을 계속 쓰면 예상되는 인건비/도입비" 관점의 숫자입니다.</li>' +
       '<li>팀(Team) 행은 단가·합계 개념이 없어("-") 확정 배정 수만 보여줍니다 — 팀의 비용은 그 멤버 에이전트/사람 행에 이미 개별로 집계돼 있습니다(중복 합산 방지).</li>' +
       '</ul>'
@@ -52,7 +52,7 @@ async function renderCost(content) {
     ])) + "</section>" +
     '<section class="card" id="work-usage-section"><h2>실제 AI 사용량 — 업무별·에이전트별(최근 30일)</h2><p class="muted">불러오는 중…</p></section>';
   // 업무별 효율·비용(2026-11-23, P2-11 — `llm_usage.work_report`). 위 표(수동 단가 추정)와 달리
-  // 실제 LLM 호출 기록을 업무·Agent에 붙여 센다.
+  // 실제 AI 모델 호출 기록을 업무·Agent에 붙여 센다.
   const box = document.getElementById("work-usage-section");
   try {
     const w = await api("GET", "/api/llm-usage/work?days=30");
@@ -61,7 +61,7 @@ async function renderCost(content) {
     box.innerHTML = "<h2>실제 AI 사용량 — 업무별·에이전트별(최근 30일)</h2>" +
       helpBox(
         '<ul class="muted help-list">' +
-        "<li>실제 LLM 호출 기록을 그 호출이 일어난 업무(할 일)·에이전트에 붙여 셉니다 — 위 표의 수동 단가 추정과 다른, 실제 사용량입니다.</li>" +
+        "<li>실제 AI 모델 호출 기록을 그 호출이 일어난 업무(할 일)·에이전트에 붙여 셉니다 — 위 표의 수동 단가 추정과 다른, 실제 사용량입니다.</li>" +
         '<li>금액은 "모델 목록"에 단가(100만 토큰당)를 입력한 모델만 계산합니다 — 단가가 없는 모델이 섞이면 "단가 미입력분"으로 표시합니다(금액을 지어내지 않습니다).</li>' +
         "<li>사람 결재는 이 업무의 결과물·파이프라인 단계 결재 중 실제로 승인/반려된 건수입니다 — 많을수록 사람 손이 많이 간 업무입니다.</li>" +
         "<li>이 기능이 생기기 전(2026-11-23 이전)의 사용량과, 업무 밖에서 쓴 호출(대화의 기본 AI 등)은 아래 '업무에 연결되지 않은 사용량'으로 따로 셉니다.</li>" +

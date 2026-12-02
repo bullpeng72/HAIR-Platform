@@ -339,7 +339,10 @@ def test_pipeline_templates_are_summaries_opened_one_at_a_time(login):
     cards = page.locator("[data-pipeline-template-card]")
     assert cards.count() >= 5
     assert page.locator(".pl-body:visible").count() == 0
-    assert page.evaluate("document.documentElement.scrollHeight") < 3000
+    # 접힌 요약 한 줄씩인지 — 페이지 높이는 다른 화면 테스트가 만든 파이프라인 수에 따라 달라져(CI 순서) 카드마다 본다.
+    tallest = page.evaluate("Math.max(...[...document.querySelectorAll('[data-pipeline-template-card]')]"
+                            ".map(c => c.getBoundingClientRect().height))")
+    assert tallest < 200, tallest
     assert "단계 · 사람 승인" in cards.first.inner_text()
     cards.nth(0).locator("[data-pl-toggle]").click()
     cards.nth(1).locator("[data-pl-toggle]").click()
@@ -458,3 +461,13 @@ def test_brief_progress_shows_steps_and_next_action(login, live_server):
     rows.nth(0).locator("[data-task-workspace]").click()
     page.locator("#task-detail").get_by_text("협업 워크스페이스").first.wait_for()
     assert not page.errors  # type: ignore[attr-defined]
+
+
+def test_single_tilde_ranges_are_not_strikethrough(login):
+    """대화 결과창 취소선 오류(2026-12-02, 사용자 보고) — 한 줄의 범위 물결 두 개("1월~4월 … 3~5일")가 취소선으로
+    보였다. 물결 두 개로 감싼 것만 취소선이다."""
+    page = login("member")
+    html = page.evaluate("() => _renderMarkdown('1월~4월 합계, 3~5일 소요\\n\\n~~지운 줄~~ 그대로')")
+    assert "1월~4월 합계, 3~5일 소요" in html
+    assert html.count("<del>") == 1 and "<del>지운 줄</del>" in html
+    assert page.errors == []  # type: ignore[attr-defined]

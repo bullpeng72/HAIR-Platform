@@ -15,6 +15,7 @@ import hashlib
 import secrets
 import sqlite3
 
+from hair_platform import diagnostics  # 삼킨 오류 기록(2026-12-02)
 from hair_platform import audit
 
 API_KEY_PREFIX = "hair_"
@@ -219,7 +220,8 @@ def collect_events(conn: sqlite3.Connection) -> list[tuple[str, str, str]]:
     ).fetchall():
         try:
             desc = approvals.describe_subject(conn, a["subject_type"], a["subject_id"])
-        except Exception:  # noqa: BLE001 — 설명을 못 만들어도 알림은 보낸다
+        except Exception as _exc:  # noqa: BLE001 — 설명을 못 만들어도 알림은 보낸다
+            diagnostics.swallowed("integrations.collect_events", _exc)
             desc = {}
         what = _SUBJECT_LABELS.get(a["subject_type"], a["subject_type"])
         task = desc.get("task_role_name") or ""

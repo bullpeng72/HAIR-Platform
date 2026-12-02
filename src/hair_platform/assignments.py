@@ -13,7 +13,7 @@ from __future__ import annotations
 import sqlite3
 
 from hair_platform import approvals as approvals_mod
-from hair_platform import audit
+from hair_platform import audit, db
 
 
 def _record_history(
@@ -108,7 +108,7 @@ def create_assignment_request(
         is not None
     )
 
-    try:
+    with db.transaction(conn):  # 함께 확정·함께 취소(2026-12-01, P0-1)
         cur = conn.execute(
             "INSERT INTO assignments "
             "(task_id, resource_type, resource_id, requested_by, status, "
@@ -170,10 +170,6 @@ def create_assignment_request(
                 assignment_id,
                 after=result,
             )
-        conn.commit()
-    except Exception:
-        conn.rollback()
-        raise
     return result
 
 
@@ -214,7 +210,7 @@ def create_delegation(
     if agent["status"] != "active":
         raise ValueError("agent_not_active")
 
-    try:
+    with db.transaction(conn):  # 함께 확정·함께 취소(2026-12-01, P0-1)
         cur = conn.execute(
             "INSERT INTO assignments "
             "(task_id, resource_type, resource_id, requested_by, status) "
@@ -235,10 +231,6 @@ def create_delegation(
             assignment_id,
             after={"task_id": task_id, "agent_id": agent_id, **result},
         )
-        conn.commit()
-    except Exception:
-        conn.rollback()
-        raise
     return result
 
 

@@ -27,6 +27,7 @@ import json
 import re
 import sqlite3
 
+from hair_platform import diagnostics  # 삼킨 오류 기록(2026-12-02)
 from hair_platform import llm
 
 _JSON_BLOCK_RE = re.compile(r"\{.*\}", re.DOTALL)
@@ -107,7 +108,8 @@ def assess_traceability(
             "covered": covered,
             "missing": missing,
         }
-    except Exception:  # noqa: BLE001 — 절대 raise하지 않는다, 항상 not_measured로 폴백
+    except Exception as _exc:  # noqa: BLE001 — 절대 raise하지 않는다, 항상 not_measured로 폴백
+        diagnostics.swallowed("requirements_traceability_llm.assess_traceability", _exc)
         return {
             "score": None,
             "status": "not_measured",

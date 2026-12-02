@@ -16,6 +16,7 @@ import contextvars
 import sqlite3
 import threading
 from collections.abc import Callable
+from hair_platform import diagnostics  # 삼킨 오류 기록(2026-12-02)
 
 _REPORTER: contextvars.ContextVar[Callable[[str], None] | None] = contextvars.ContextVar(
     "progress_reporter", default=None
@@ -48,8 +49,8 @@ def report(text: str) -> None:
         return
     try:
         reporter(text[:200])
-    except Exception:  # noqa: BLE001, S110 — 진행 표시 실패가 실행을 막으면 안 된다
-        pass
+    except Exception as _exc:  # noqa: BLE001, S110 — 진행 표시 실패가 실행을 막으면 안 된다
+        diagnostics.swallowed("progress.report", _exc)
 
 
 # 작성 중인 응답 미리보기(2026-11-24, P0-2 "응답 스트리밍") — 작업 안에서 LLM을 스트리밍으로 부르면
@@ -104,8 +105,8 @@ def reporting(conn: sqlite3.Connection, table: str, job_id: int):
                 conn.execute(f"UPDATE {table} SET partial_output = ? WHERE id = ?",
                              (text[-PARTIAL_MAX_CHARS:], job_id))
                 conn.commit()
-        except Exception:  # noqa: BLE001, S110 — 미리보기 실패가 실행을 막으면 안 된다
-            pass
+        except Exception as _exc:  # noqa: BLE001, S110 — 미리보기 실패가 실행을 막으면 안 된다
+            diagnostics.swallowed("progress.reporting.write_partial", _exc)
 
     token = _REPORTER.set(write)
     partial_token = _PARTIAL.set(write_partial)
@@ -119,5 +120,5 @@ def reporting(conn: sqlite3.Connection, table: str, job_id: int):
         try:
             conn.execute(f"UPDATE {table} SET partial_output = NULL WHERE id = ?", (job_id,))
             conn.commit()
-        except Exception:  # noqa: BLE001, S110
-            pass
+        except Exception as _exc:  # noqa: BLE001, S110
+            diagnostics.swallowed("progress.reporting", _exc)

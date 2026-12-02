@@ -117,7 +117,7 @@ def compute_test_execution(content: str) -> dict:
         suites.append(("node", js_files))
     if not suites:
         return {"score": None, "status": "not_measured", "passed": True, "not_measured": True,
-                "reason": "실행할 테스트(Python·JavaScript)가 없음"}
+                "reason": "실행할 테스트(Python·JavaScript·TypeScript)가 없음"}
     mode = _isolation()
     if mode is None:
         return {"score": None, "status": "not_measured", "passed": True, "not_measured": True,
@@ -130,7 +130,15 @@ def compute_test_execution(content: str) -> dict:
         if lang == "node" and mode == "local" and shutil.which("node") is None:
             languages[lang] = {"not_measured": True, "reason": "node가 설치되지 않아 JavaScript 테스트를 실행하지 않음"}
             continue
-        report = run_tests(files, mode) if lang == "python" else run_js_tests(files, mode)
+        if (lang == "node" and mode == "local" and any(re.search(r"\.(?:c|m)?ts$", n) for n in files)
+                and not node_supports_typescript()):
+            languages[lang] = {"not_measured": True, "reason": "이 서버의 node가 TypeScript 실행을 지원하지 않음(22.6 이상 필요)"}
+            continue
+        report =run_tests(files, mode) if lang == "python" else run_js_tests(files, mode)
+        if lang == "node" and report.get("unsupported_ts") and not report.get("total"):
+            languages[lang] = {"not_measured": True, "reason": "TypeScript 전용 문법(enum·namespace 등)이 있어 실행하지 않음 — "
+                               "형식 표기만 쓴 TypeScript는 실행합니다"}
+            continue
         t, p = report.get("total", 0), report.get("passed", 0)
         languages[lang] = {"total": t, "passed": p}
         total, passed = total + t, passed + p
@@ -364,9 +372,13 @@ print(json.dumps(results, ensure_ascii=False))
 # ---------- JavaScript(Node) 테스트 — 2026-11-27, 개선 계획 3-3 ----------
 
 NODE_IMAGE = "node:22-slim"
-_JS_FENCE_RE = re.compile(r"```(?:javascript|js|mjs|cjs|node)(?![\w-])[^\n]*\n(.*?)```", re.DOTALL | re.IGNORECASE)
-_JS_NAME = r"[\w.-]+\.(?:c|m)?js"
-_JS_FILENAME_COMMENT_RE = re.compile(r"^\s*(?://|/\*)\s*(?:file(?:name)?\s*:\s*)?([\w./-]+\.(?:c|m)?jsx?)\s*(?:\*/)?\s*$",
+# TypeScript(2026-12-01) — Node 22의 형식 지우기(`--experimental-strip-types`)로 그대로 실행한다. enum·namespace처럼
+# 형식만 지워서는 안 되는 TS 전용 문법은 실행하지 않고 "측정 안 함"으로 알린다. .tsx는 .jsx처럼 실행 대상이 아니다.
+_JS_FENCE_RE = re.compile(r"```(javascript|js|mjs|cjs|node|typescript|ts|mts|cts)(?![\w-])[^\n]*\n(.*?)```",
+                          re.DOTALL | re.IGNORECASE)
+_TS_LANGS = {"typescript", "ts", "mts", "cts"}
+_JS_NAME = r"[\w.-]+\.(?:c|m)?[jt]s"
+_JS_FILENAME_COMMENT_RE = re.compile(r"^\s*(?://|/\*)\s*(?:file(?:name)?\s*:\s*)?([\w./-]+\.(?:c|m)?[jt]sx?)\s*(?:\*/)?\s*$",
                                      re.IGNORECASE)
 _JS_FILENAME_NEAR_RE = re.compile(rf"(?<![\w/.-])((?:[\w-]+/)*{_JS_NAME})\b")
 _JS_TEST_HINT_RE = re.compile(r"^\s*(?:describe|it|test)\s*(?:\.\w+\s*)?\(\s*['\"`]", re.MULTILINE)
@@ -378,7 +390,7 @@ _JS_REL_SPEC_RE = re.compile(r"""(?P<q>['"])(?P<spec>\.{1,2}/[^'"\n]+)(?P=q)""")
 
 def _js_stem(name: str) -> str:
     base = os.path.basename(name)
-    return re.sub(r"\.(?:c|m)?js$", "", base, flags=re.IGNORECASE)
+    return re.sub(r"\.(?:c|m)?[jt]s$", "", base, flags=re.IGNORECASE)
 
 
 def extract_js_files(content: str) -> dict[str, str]:
@@ -387,8 +399,11 @@ def extract_js_files(content: str) -> dict[str, str]:
     모듈 지정을 실제 파일 이름으로 고치고, ES 모듈 문법(import/export)을 쓰는 파일은 `.mjs`로 둔다."""
     named: dict[str, str] = {}
     unnamed: list[str] = []
+    is_ts: set[int] = set()  # TypeScript 블록(코드 객체 id)
     for m in _JS_FENCE_RE.finditer(content or ""):
-        code = m.group(1)
+        code = m.group(2)
+        if m.group(1).lower() in _TS_LANGS:
+            is_ts.add(id(code))
         first = code.lstrip().splitlines()[0] if code.strip() else ""
         name = None
         fm = _JS_FILENAME_COMMENT_RE.match(first)
@@ -398,8 +413,10 @@ def extract_js_files(content: str) -> dict[str, str]:
             near = _JS_FILENAME_NEAR_RE.findall(content[max(0, m.start() - 160): m.start()])
             if near:
                 name = os.path.basename(near[-1])
-        if name and name.lower().endswith(".jsx"):
-            continue  # JSX는 Node가 그대로 실행하지 못한다(변환 도구 필요) — 실행 대상에서 뺀다
+        if name and name.lower().endswith((".jsx", ".tsx")):
+            continue  # JSX·TSX는 Node가 그대로 실행하지 못한다(변환 도구 필요) — 실행 대상에서 뺀다
+        if name and re.search(r"\.(?:c|m)?ts$", name, re.IGNORECASE):
+            is_ts.add(id(code))
         if name and name not in named:
             named[name] = code
         else:
@@ -422,7 +439,9 @@ def extract_js_files(content: str) -> dict[str, str]:
     # 확장자 정리: ES 모듈 문법(import/export) → .mjs, 그 밖은 .js(CommonJS).
     files: dict[str, str] = {}
     for name, code in list(named.items())[:_MAX_FILES]:
-        files[_js_stem(name) + (".mjs" if _JS_ESM_RE.search(code) else ".js")] = code
+        esm = bool(_JS_ESM_RE.search(code))
+        ext = (".mts" if esm else ".ts") if id(code) in is_ts else (".mjs" if esm else ".js")
+        files[_js_stem(name) + ext] = code
     by_stem = {_js_stem(fname): fname for fname in files}
 
     def fix(sm: re.Match) -> str:
@@ -440,6 +459,19 @@ def has_js_tests(files: dict[str, str]) -> bool:
     return any(_is_js_test_file(n, c) for n, c in files.items())
 
 
+def node_supports_typescript() -> bool:
+    """로컬 node가 형식 지우기(`--experimental-strip-types`, 22.6+)를 지원하는지. Docker는 `node:22-slim`이라 늘 된다."""
+    node = shutil.which("node")
+    if not node:
+        return False
+    try:
+        out = subprocess.run([node, "--version"], capture_output=True, text=True, timeout=10, check=False).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    m = re.match(r"v(\d+)\.(\d+)", out.strip())
+    return bool(m) and (int(m.group(1)), int(m.group(2))) >= (22, 6)
+
+
 def run_js_tests(files: dict[str, str], mode: str, timeout: int | None = None) -> dict:
     timeout = timeout or TIMEOUT_SECONDS
     with tempfile.TemporaryDirectory(prefix="hair_jstests_") as tmp:
@@ -451,12 +483,13 @@ def run_js_tests(files: dict[str, str], mode: str, timeout: int | None = None) -
         (work / "_hair_runner.cjs").write_text(_JS_RUNNER, encoding="utf-8")
         (work / "_hair_shim_jest.mjs").write_text(_JS_SHIM_JEST, encoding="utf-8")
         (work / "_hair_shim_node.mjs").write_text(_JS_SHIM_NODE, encoding="utf-8")
+        ts_flag = ["--experimental-strip-types"] if any(re.search(r"\.(?:c|m)?ts$", n) for n in files) else []
         if mode == "docker":
             command = ["docker", "run", "--rm", "--network=none", "--cpus=1", "--memory=512m",
                        "--pids-limit=128", "-v", f"{work}:/work:ro", "-w", "/work", NODE_IMAGE,
-                       "node", "/work/_hair_runner.cjs"]
+                       "node", *ts_flag, "/work/_hair_runner.cjs"]
         else:
-            command = [shutil.which("node") or "node", str(work / "_hair_runner.cjs")]
+            command = [shutil.which("node") or "node", *ts_flag, str(work / "_hair_runner.cjs")]
         try:
             proc = subprocess.run(command, capture_output=True, text=True, timeout=timeout,
                                   cwd=str(work), check=False, env={**os.environ, "NODE_OPTIONS": ""})
@@ -818,6 +851,11 @@ process.on("unhandledRejection", () => {});
     try {
       await import(pathToFileURL(path.join(DIR, f)).href);
     } catch (e) {
+      // 형식만 지워서는 실행할 수 없는 TypeScript 전용 문법(enum·namespace 등) — 실패가 아니라 "측정 안 함"으로 알린다.
+      if (e && (e.code === "ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX" || e.code === "ERR_INVALID_TYPESCRIPT_SYNTAX")) {
+        results.unsupported_ts = (results.unsupported_ts || []).concat([f]);
+        continue;
+      }
       results.total += 1;
       // 구문 오류는 어느 파일 몇째 줄인지(스택 첫 줄 "…/x.test.js:30")와 그 줄을 함께 남긴다.
       const where = String((e && e.stack) || "").split("\n").find((l) => l.includes(DIR));

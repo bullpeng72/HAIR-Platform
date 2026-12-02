@@ -37,7 +37,8 @@ from __future__ import annotations
 import functools
 import sqlite3
 
-from hair_platform import audit, id_scheme
+from hair_platform import diagnostics  # 삼킨 오류 기록(2026-12-02)
+from hair_platform import audit, db, id_scheme
 
 
 class DeleteBlocked(Exception):
@@ -81,12 +82,12 @@ def _atomic_delete(fn):
 
     @functools.wraps(fn)
     def wrapper(conn: sqlite3.Connection, *args, **kwargs):
-        conn.commit()  # 앞선 미완료 작업과 섞이지 않게
         before = _fk_violations(conn)
         # 트랜잭션을 먼저 연다 — 트랜잭션 밖에서 켠 defer_foreign_keys는 다음 SELECT(자동 커밋 문장)가 끝나면 꺼진다(실측).
-        conn.execute("BEGIN")
-        conn.execute("PRAGMA defer_foreign_keys = ON")
-        try:
+        # `db.transaction`(2026-12-01, P0-1) — 안에서 부른 삭제 함수의 commit()은 묶음 끝까지 미뤄진다(예전엔 그 commit()이
+        # 트랜잭션을 일찍 끝내 뒤따른 삭제와 FK 검사가 묶음 밖에서 돌 수 있었다).
+        with db.transaction(conn):
+            conn.execute("PRAGMA defer_foreign_keys = ON")
             result = fn(conn, *args, **kwargs)
             new = _fk_violations(conn) - before
             if new:
@@ -95,11 +96,7 @@ def _atomic_delete(fn):
                     "연결된 데이터가 남아 있어 삭제할 수 없습니다: " + ", ".join(tables)
                     + " — 그 데이터를 먼저 정리하거나 관리자에게 알려 주세요(삭제 기능이 이 연결을 아직 모릅니다)."
                 )
-            conn.commit()
-            return result
-        except BaseException:
-            conn.rollback()
-            raise
+        return result
 
     return wrapper
 
@@ -561,6 +558,7 @@ _FACTORY_RESET_WIPE_TABLES: tuple[str, ...] = (
     # 설정), 실행별(도구 실행 요청·로컬 전용 표시·OpenTelemetry 내보내기 기록), Agent 시험 실행 기록. Agent 시험 문항
     # (agent_test_cases)과 Agent·스킬 변경 기록(agent_changes·skill_changes)은 남는 Agent·스킬의 설정 이력이라 남긴다.
     "inbox_dismissals",
+    "login_locks",  # 로그인 잠금(2026-12-01) — 사용자를 지우므로 함께
     "user_notify_prefs",
     "goals",  # 목표(2026-12-01)
     "knowledge_candidates",  # 지식 후보(2026-12-01) — 실행이 지워지므로 함께
@@ -715,6 +713,6 @@ def reset_to_factory_state(conn: sqlite3.Connection) -> dict[str, int]:
         from hair_platform import vector_backends
 
         vector_backends.get_backend(conn).reset(conn)
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception as _exc:  # noqa: BLE001
+        diagnostics.swallowed("data_admin.reset_to_factory_state", _exc)
     return counts

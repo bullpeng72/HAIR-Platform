@@ -31,6 +31,7 @@ import os
 import re
 import sqlite3
 
+from hair_platform import diagnostics  # 삼킨 오류 기록(2026-12-02)
 from hair_platform import audit, knowledge_access, vector_backends
 
 DEFAULT_EMBEDDING_MODELS = {
@@ -385,8 +386,8 @@ def index_text(
     # `sync()`가 SQLite의 JSON 임베딩으로 채운다(임베딩 API 재호출 없음).
     try:
         vector_backends.get_backend(conn).add(conn, cur.lastrowid, resolved_provider, resolved_model, embedding)
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception as _exc:  # noqa: BLE001
+        diagnostics.swallowed("vectorstore.index_text", _exc)
     return cur.lastrowid
 
 
@@ -406,7 +407,8 @@ def _vector_candidates(
             backend.sync(conn, provider, model)
             pool = max(top_k * _ANN_CANDIDATE_FACTOR, _ANN_MIN_CANDIDATES)
             return backend.query(conn, provider, model, embedding, pool), backend.name
-        except Exception:  # noqa: BLE001 — 벡터 DB 문제로 검색 자체가 막히지 않게
+        except Exception as _exc:  # noqa: BLE001 — 벡터 DB 문제로 검색 자체가 막히지 않게
+            diagnostics.swallowed("vectorstore._vector_candidates", _exc)
             backend = vector_backends.SqliteScanBackend()
     return backend.query(conn, provider, model, embedding, None), backend.name
 

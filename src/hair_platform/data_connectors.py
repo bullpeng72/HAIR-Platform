@@ -24,6 +24,7 @@ import sqlite3
 import time
 from typing import Any
 
+from hair_platform import diagnostics  # 삼킨 오류 기록(2026-12-02)
 from hair_platform import audit
 
 NATIVE_ID = "database_query"
@@ -276,8 +277,8 @@ def run_query(conn: sqlite3.Connection, sql: str, connection: str | None = None)
     finally:
         try:
             db.close()
-        except Exception:  # noqa: BLE001, S110
-            pass
+        except Exception as _exc:  # noqa: BLE001, S110
+            diagnostics.swallowed("data_connectors.run_query", _exc)
     truncated = len(fetched) > limit
     rows = [tuple(r) for r in fetched[:limit]]
     actor = knowledge_access.current_viewer()
@@ -327,8 +328,8 @@ def _meta(conn: sqlite3.Connection, connection: str | None, sql_for) -> str:
     finally:
         try:
             db.close()
-        except Exception:  # noqa: BLE001, S110
-            pass
+        except Exception as _exc:  # noqa: BLE001, S110
+            diagnostics.swallowed("data_connectors._meta", _exc)
 
 
 def list_tables(conn: sqlite3.Connection, connection: str | None = None) -> str:

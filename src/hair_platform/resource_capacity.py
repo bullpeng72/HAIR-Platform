@@ -19,6 +19,7 @@ from __future__ import annotations
 import sqlite3
 from datetime import date, timedelta
 
+from hair_platform import diagnostics  # 삼킨 오류 기록(2026-12-02)
 from hair_platform import audit
 
 DEFAULT_HUMAN_CAPACITY = 3
@@ -171,7 +172,8 @@ class AgentWait:
 
             try:
                 self._default_provider = llm.resolve_provider_and_model(None, None, conn=self.conn)[0]
-            except Exception:  # noqa: BLE001 — 모델 설정이 없어도 매칭은 된다
+            except Exception as _exc:  # noqa: BLE001 — 모델 설정이 없어도 매칭은 된다
+                diagnostics.swallowed("resource_capacity.AgentWait._platform_provider", _exc)
                 self._default_provider = ""
         return self._default_provider or None
 
@@ -184,7 +186,8 @@ class AgentWait:
 
             try:
                 self._wait = capacity.report(self.conn)["pipeline_queue_wait_seconds"]
-            except Exception:  # noqa: BLE001
+            except Exception as _exc:  # noqa: BLE001
+                diagnostics.swallowed("resource_capacity.AgentWait.for_agent", _exc)
                 self._wait = None
         return self._wait if isinstance(self._wait, (int, float)) else None
 

@@ -1132,7 +1132,25 @@ def _strip_large_code_fences(content: str) -> str:
                     "이 내용을 그대로 복사하지 말고, 이번 요청에 맞게 처음부터 "
                     "다시 작성해야 합니다.]\n"
                 )
-    return collapsed
+    return _strip_large_html_documents(collapsed)
+
+
+# 대화 맥락의 큰 HTML 문서(2026-12-02, 사용자 보고 — "데이터분석" 답이 비어 있었다). 발표자료(덱)·화면 결과물은 코드
+# 펜스 없이 HTML 문서 그대로 저장돼 위 생략에 걸리지 않았다. 실측: "이전 대화: 전체"로 묻자 10장짜리 덱 HTML이 통째로
+# 들어가 프롬프트가 약 2만5천 토큰이 됐고, 추론형 모델이 남은 창을 생각으로 다 써 답이 0자였다. 코드처럼 생략 표시로 바꾼다.
+_HTML_DOC_IN_TEXT_RE = re.compile(r"<!DOCTYPE html>.*?(?:</html>|\Z)|<html\b.*?(?:</html>|\Z)", re.DOTALL | re.IGNORECASE)
+_HTML_DOC_STRIP_THRESHOLD_CHARS = 2000
+
+
+def _strip_large_html_documents(content: str) -> str:
+    def _replace(match: re.Match[str]) -> str:
+        doc = match.group(0)
+        if len(doc) <= _HTML_DOC_STRIP_THRESHOLD_CHARS:
+            return doc
+        return (f"[HTML 문서 {len(doc):,}자 생략(발표자료·화면 결과물 등) — 전체 내용은 대화 화면에서 직접 확인하세요. "
+                "이 내용을 그대로 복사하지 말고, 이번 요청에 맞게 처음부터 다시 작성해야 합니다.]")
+
+    return _HTML_DOC_IN_TEXT_RE.sub(_replace, content)
 
 
 # `_build_transcript()`가 다른 소비처(system 프롬프트 등) 때문에 예산이
@@ -1169,12 +1187,6 @@ def _transcript_reserve_tokens(latest_human_content: str | None, provider: str) 
         _MIN_TRANSCRIPT_TOKENS,
         token_budget.count_tokens(latest_human_content or "", provider),
     ) + token_budget.count_tokens(_ANTI_ANCHORING_NOTE, provider)
-
-
-def _graph_engine_available() -> bool:
-    from hair_platform import graph_engine_available
-
-    return graph_engine_available()
 
 
 def _build_transcript(

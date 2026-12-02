@@ -293,7 +293,8 @@ def _node_run_stage(state: PipelineGraphState, config) -> dict:
     # 산출물 조립·언어 교정·채점·통과 판정 — classic 엔진과 같은 함수(2026-11-25 공통화).
     stage_output, author_agent_id = pr.assemble_stage_output(stage, result, agent_ids[-1])
     stage_output = pr.repair_stage_language(
-        conn, stage_output, stage_provider, stage_model, state["actor_id"]
+        conn, stage_output, stage_provider, stage_model, state["actor_id"],
+        evidence="\n\n".join(filter(None, [combined_base, result.get("tool_evidence")])),
     )
     gate_scores, passed = pr.score_stage_output(
         conn, state["run_id"], stage, result, stage_output,
@@ -715,6 +716,77 @@ def _build_initial_state(
     }
 
 
+def _continue_state(conn: sqlite3.Connection, run_id: int, actor_id: int, run: sqlite3.Row) -> PipelineGraphState | None:
+    """지금 단계부터 잇는 상태(2026-12-01, 기존 실행 엔진 제거) — 메인 DB 기록이 정본이다. 다음 시도 번호, 바로 앞 시도가
+    사람 반려면 그 사유·품질 미달이면 미달 요약, 되돌림 피드백, 앞 단계 결과를 입력으로. 남은 단계가 없으면 None."""
+    state = _build_initial_state(conn, run_id, actor_id, run)
+    seq = run["current_stage_seq"]
+    if seq not in state["seq_orders"]:
+        return None
+    stage = conn.execute(
+        "SELECT * FROM pipeline_stages WHERE pipeline_template_id = ? AND seq_order = ?",
+        (run["pipeline_template_id"], seq),
+    ).fetchone()
+    attempt = _next_attempt(conn, run_id, stage["id"])
+    feedback = ""
+    if attempt > 1:
+        last = conn.execute(
+            "SELECT status, gate_scores, decision_reason FROM pipeline_run_stages WHERE pipeline_run_id = ? AND stage_id = ? "
+            "AND attempt = ? ORDER BY id DESC LIMIT 1", (run_id, stage["id"], attempt - 1)).fetchone()
+        if last is not None and last["status"] == "rejected":
+            feedback = (f"\n\n[이전 시도({attempt - 1}차) 사람 반려 사유] {last['decision_reason']} 이를 구체적으로 반영해 다시 작성하세요."
+                        if last["decision_reason"] else
+                        f"\n\n[이전 시도({attempt - 1}차)] 사람이 반려했습니다(구체적 사유 입력 없음) — 내용을 다시 점검해 더 신중하게 "
+                        "작성하세요.")
+        elif last is not None and last["gate_scores"]:
+            summary = pr._gate_failure_summary(json.loads(last["gate_scores"]))
+            feedback = (f"\n\n[이전 시도({attempt - 1}차) Gate 결과] 다음 기준을 통과하지 못했습니다: {summary}. "
+                        "이를 구체적으로 보완해 다시 작성하세요.")
+    feedback += pr.rework_feedback(conn, run_id, stage)
+    prior = conn.execute(
+        "SELECT output FROM pipeline_run_stages WHERE pipeline_run_id = ? AND status IN ('passed', 'approved') "
+        "ORDER BY id DESC LIMIT 1", (run_id,)).fetchone()
+    state.update({
+        "seq_index": state["seq_orders"].index(seq),
+        "attempt": attempt,
+        "retry_feedback": feedback,
+        "base_input": pr.with_brief_reference(conn, run["task_id"], prior["output"]) if prior else state["base_input"],
+    })
+    return state
+
+
+def continue_pipeline_graph(
+    conn: sqlite3.Connection,
+    run_id: int,
+    actor_id: int,
+    checkpointer,
+    on_stage_resolved=None,
+) -> None:
+    """실행을 **지금 단계부터** 그래프 엔진으로 잇는다(2026-12-01, 기존 실행 엔진 제거). 결재 결정(`resolve_stage_decision`)·
+    사람 작업 완료(`human_steps.continue_legacy`)가 DB 상태를 바꾼 뒤 부른다 — 예전 엔진으로 시작해 승인 대기 중이던 실행도
+    업그레이드 뒤 이 길로 이어진다. 그 실행에 남은 체크포인트는 버린다(DB가 정본)."""
+    run = conn.execute("SELECT * FROM pipeline_runs WHERE id = ?", (run_id,)).fetchone()
+    if run is None or run["status"] != "running":
+        return  # 이미 멈춰 있거나(승인 대기·완료·실패) 지워짐
+    validate_template_supported(conn, run["pipeline_template_id"])
+    state = _continue_state(conn, run_id, actor_id, run)
+    if state is None:
+        conn.execute("UPDATE pipeline_runs SET status = 'completed', finished_at = datetime('now') WHERE id = ?", (run_id,))
+        conn.commit()
+        if on_stage_resolved is not None:
+            on_stage_resolved()
+        return
+    conn.execute("UPDATE pipeline_runs SET engine = 'graph' WHERE id = ?", (run_id,))
+    conn.commit()
+    checkpointer.delete_thread(f"pipeline_run_{run_id}")
+    graph = build_graph().compile(checkpointer=checkpointer)
+    on_stage_resolved = _change_only(conn, run_id, on_stage_resolved)
+    for step in graph.stream(state, config=_run_config(conn, run_id), stream_mode="updates"):
+        if on_stage_resolved is not None and _notify_step(step):
+            on_stage_resolved()
+    _cleanup_checkpoint_if_terminal(conn, run_id, checkpointer)
+
+
 def run_pipeline_graph(
     conn: sqlite3.Connection,
     run_id: int,
@@ -772,6 +844,30 @@ def _notify_step(step: dict) -> bool:
     return True
 
 
+def _change_only(conn: sqlite3.Connection, run_id: int, on_stage_resolved):
+    """진행 알림을 **보이는 내용이 바뀔 때만** 부르게 감싼다(2026-12-01). 단계마다 "단계 실행"과 "다음 단계로" 두 업데이트가
+    와서, 대화에 같은 진행 요약이 두 번씩 올라왔다. 단계별 마지막 상태와 실행 상태가 같으면 건너뛴다."""
+    if on_stage_resolved is None:
+        return None
+    last: list = [None]
+
+    def signature():
+        rows = conn.execute(
+            "SELECT stage_id, status, attempt FROM pipeline_run_stages WHERE pipeline_run_id = ? ORDER BY id", (run_id,)
+        ).fetchall()
+        latest = {r["stage_id"]: (r["status"], r["attempt"]) for r in rows}
+        status = conn.execute("SELECT status FROM pipeline_runs WHERE id = ?", (run_id,)).fetchone()
+        return (status[0] if status else None, tuple(sorted(latest.items())))
+
+    def notify():
+        sig = signature()
+        if sig != last[0]:
+            last[0] = sig
+            on_stage_resolved()
+
+    return notify
+
+
 def run_pipeline_graph_with_callback(
     conn: sqlite3.Connection,
     run_id: int,
@@ -791,6 +887,7 @@ def run_pipeline_graph_with_callback(
     initial_state = _build_initial_state(conn, run_id, actor_id, run)
     graph = build_graph().compile(checkpointer=checkpointer)
     config = _run_config(conn, run_id)
+    on_stage_resolved = _change_only(conn, run_id, on_stage_resolved)
     for step in graph.stream(initial_state, config=config, stream_mode="updates"):
         if on_stage_resolved is not None and _notify_step(step):
             on_stage_resolved()
@@ -826,6 +923,7 @@ def resume_pipeline_graph_with_callback(
     graph = build_graph().compile(checkpointer=checkpointer)
     config = _run_config(conn, run_id)
     resume_value = Command(resume=decision) if decision is not None else None
+    on_stage_resolved = _change_only(conn, run_id, on_stage_resolved)
     for step in graph.stream(resume_value, config=config, stream_mode="updates"):
         if on_stage_resolved is not None and _notify_step(step):
             on_stage_resolved()
@@ -1028,3 +1126,10 @@ def resume_pipeline_graph_from_approval_with_callback(
         conn, run_id, get_checkpointer(conn), decision=decision,
         on_stage_resolved=on_stage_resolved,
     )
+
+
+@_fail_run_on_error
+@llm_usage.with_scope(task_id=llm_usage.task_of_pipeline_run, pipeline_run_id="run_id")
+def continue_pipeline_graph_job(conn: sqlite3.Connection, run_id: int, actor_id: int, on_stage_resolved=None) -> None:
+    """지금 단계부터 잇는 작업 진입점(2026-12-01) — 예전 `pipeline.stage` 작업과 결재·사람 작업 뒤 이어 가기가 이리로 온다."""
+    continue_pipeline_graph(conn, run_id, actor_id, get_checkpointer(conn), on_stage_resolved=on_stage_resolved)

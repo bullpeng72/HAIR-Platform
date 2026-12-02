@@ -230,6 +230,11 @@ if (DATA.content_type === "html") {{
 }} else if (window.marked && window.DOMPurify) {{
   const div = document.createElement("div");
   div.className = "md-content";
+  // 취소선은 `~~글~~`만(2026-12-02) — 물결 하나(1월~4월)는 글자 그대로(`00-core.js`의 `_strikeDoubleTildeOnly`와 같다)
+  marked.use({{ tokenizer: {{ del(src) {{
+    const m = /^~~(?=[^\\s~])([\\s\\S]*?[^\\s~])~~(?!~)/.exec(src);
+    return m ? {{ type: "del", raw: m[0], text: m[1], tokens: this.lexer.inlineTokens(m[1]) }} : undefined;
+  }} }} }});
   div.innerHTML = DOMPurify.sanitize(marked.parse(content));
   el.appendChild(div);
 }} else {{

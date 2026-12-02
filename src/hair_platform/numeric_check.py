@@ -31,6 +31,7 @@ import os
 import re
 from collections.abc import Callable
 from itertools import permutations
+from hair_platform import diagnostics  # 삼킨 오류 기록(2026-12-02)
 
 # 근거 숫자가 이보다 많으면 조합 수가 커져 우연히 맞는 값이 많아진다 — 검사를 건너뛴다.
 MAX_EVIDENCE_NUMBERS = 60
@@ -331,6 +332,6 @@ def repair_output(conn, text: str | None, evidence: str, provider: str | None, m
         audit.record(conn, actor_id, "numeric_check_repaired", "numeric_check", None,
                      after={"where": where, **report})
         conn.commit()
-    except Exception:  # noqa: BLE001, S110 — 감사 기록 실패가 응답을 막으면 안 된다
-        pass
+    except Exception as _exc:  # noqa: BLE001, S110 — 감사 기록 실패가 응답을 막으면 안 된다
+        diagnostics.swallowed("numeric_check.repair_output", _exc)
     return repaired, report

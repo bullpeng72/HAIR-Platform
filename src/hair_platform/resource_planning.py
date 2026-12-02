@@ -28,7 +28,7 @@ MAX_ESTIMATE_HOURS = 2000
 
 
 def ensure_schema(conn: sqlite3.Connection) -> None:
-    from hair_platform.db_migrations import _ensure_column
+    from hair_platform.schema_util import ensure_column as _ensure_column
 
     _ensure_column(conn, "tasks", "due_date", "TEXT")
     _ensure_column(conn, "tasks", "estimate_hours", "REAL")

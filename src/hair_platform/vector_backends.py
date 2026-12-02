@@ -26,6 +26,7 @@ import os
 import sqlite3
 import threading
 from typing import Any
+from hair_platform import diagnostics  # 삼킨 오류 기록(2026-12-02)
 
 _CLIENTS: dict[str, Any] = {}
 # HNSW 색인 설정(2026-11-25 실측, 1,024차원·청크 1만 개) — Chroma 기본값(search_ef=10)은 정확한 결과 대비 상위 5개
@@ -180,7 +181,8 @@ class ChromaBackend:
 def _chroma_available() -> bool:
     try:
         import chromadb  # noqa: F401
-    except Exception:  # noqa: BLE001 — 설치 안 됐거나 깨졌으면 예전 방식으로
+    except Exception as _exc:  # noqa: BLE001 — 설치 안 됐거나 깨졌으면 예전 방식으로
+        diagnostics.swallowed("vector_backends._chroma_available", _exc)
         return False
     return True
 
