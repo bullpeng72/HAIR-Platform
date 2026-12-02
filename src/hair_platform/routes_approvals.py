@@ -233,6 +233,21 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                     status_code=400, detail="지식 등록을 반려할 때는 사유를 입력하세요"
                 )
 
+        from hair_platform import approval_assist  # 수치 근거 확인(2026-12-02) — 함수 전체가 같은 이름을 쓴다
+
+        numeric_verdicts: list[str] = []
+        if payload.approve:
+            flags = approval_assist.numeric_flags(approval_assist.gate_scores_for_approval(conn, approval))
+            try:
+                approval_assist.check_numeric_confirmations(flags, payload.numeric_confirmations)
+            except ValueError:
+                raise HTTPException(
+                    status_code=400,
+                    detail={"code": "numeric_review_required",
+                            "message": f"근거 자료로 재현되지 않는 숫자 {len(flags)}개를 하나씩 확인(맞음/고침)해야 승인할 수 있습니다",
+                            "claims": flags},
+                ) from None
+            numeric_verdicts = list(payload.numeric_confirmations or []) if flags else []
         new_status = "approved" if payload.approve else "rejected"
         subject_type = approval["subject_type"]
         subject_id = approval["subject_id"]
@@ -241,6 +256,10 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                 "UPDATE approvals SET status = ?, approved_by = ? WHERE id = ?",
                 (new_status, user["id"], approval_id),
             )
+            if numeric_verdicts:
+                audit.record(conn, user["id"], "numeric_claims_reviewed", "approval", approval_id,
+                             after={"verdicts": numeric_verdicts, "subject_type": approval["subject_type"],
+                                    "subject_id": approval["subject_id"]})
             assignment_result = None
             deliverable_result = None
             pipeline_run_id = None

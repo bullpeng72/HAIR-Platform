@@ -1606,9 +1606,7 @@ const ERROR_TEXT = {
   not_a_git_repository: "Git 저장소가 아닌 경로입니다", path_must_be_relative_inside_repository: "저장소 안의 상대 경로만 쓸 수 있습니다",
   file_not_tracked: "저장소에 커밋된 파일이 아닙니다", cloud_embedding: "로컬 임베딩 모델(Ollama)일 때만 켤 수 있습니다",
   experiment_running: "이미 진행 중인 비교 실행이 있습니다", human_stage: "사람 작업 단계에서는 할 수 없습니다",
-  use_graph_engine_requires_pipeline_template: "그래프 엔진은 파이프라인으로만 실행할 수 있습니다",
   unsupported_stage_mode_for_graph_engine: "이 단계 방식은 그래프 엔진에서 지원하지 않습니다",
-  hierarchical_mode_blocked_for_new_teams: "새 팀에는 '계층' 방식을 쓸 수 없습니다", manager_role_label_blocked_for_new_teams: "새 팀에는 그 역할 이름을 쓸 수 없습니다",
   team_leader_only_changeable_while_requested: "팀 리더는 요청 상태일 때만 바꿀 수 있습니다",
   pipeline_stages_migration_unexpected_sql: "데이터베이스 갱신 중 문제가 생겼습니다 — 관리자에게 알려 주세요",
   include_self: "자기 자신을 포함할 수 없습니다", tasks_not_a_list: "할 일 목록 형식이 아닙니다", member_row_ids_mismatch: "팀원 목록이 바뀌었습니다 — 새로고침해 주세요",
@@ -1628,7 +1626,7 @@ const ERROR_TEXT = {
   request_not_pending: "이미 처리된 요청입니다", submission_not_pending: "이미 처리된 제출입니다", not_in_draft_status: "초안 상태일 때만 할 수 있습니다",
   only_failed_items_can_be_retried: "실패한 항목만 다시 할 수 있습니다", assignment_not_cancellable: "이 배정은 취소할 수 없습니다",
   auto_approval_not_eligible: "자동 승인 조건을 아직 채우지 못했습니다", deliverable_not_approved: "승인된 결과물이 아닙니다",
-  team_has_no_active_agents: "팀에 쓸 수 있는 AI 에이전트가 없습니다", no_confirmed_agent_assignment: "확정된 AI 에이전트 배정이 없습니다",
+  team_has_no_active_agents: "팀에 쓸 수 있는 AI 에이전트가 없습니다", no_agents: "실행할 AI 에이전트를 한 명 이상 고르세요", numeric_review_required: "근거로 확인되지 않은 숫자를 하나씩 확인해야 승인할 수 있습니다", no_confirmed_agent_assignment: "확정된 AI 에이전트 배정이 없습니다",
   stage_role_not_active_or_missing: "단계에 지정한 역할의 에이전트가 없거나 꺼져 있습니다", some_agents_not_active: "꺼진 에이전트가 섞여 있습니다",
   no_agents_selected: "에이전트를 하나 이상 고르세요", no_categories: "받을 일을 하나 이상 고르세요", email_required: "메일 주소가 필요합니다",
   test_running: "시험이 이미 진행 중입니다", no_messages: "메시지가 없습니다", no_cases: "사례가 없습니다", no_json: "JSON 형식이 아닙니다",
@@ -2046,6 +2044,49 @@ function confirmModal(message, { danger = false, okText = "확인", cancelText =
     document.addEventListener("keydown", onKey);
     overlay.querySelector("[data-confirm-ok]").focus();
   });
+}
+
+
+// 수치 근거 확인(2026-12-02, 사용자 결정 "require review") — 근거 자료로 재현되지 않는 숫자가 있는 결과는 숫자마다
+// "맞음/고침"을 표시해야 승인된다. 서버가 numeric_review_required로 걸린 숫자를 돌려주면 확인 창을 띄우고 다시 보낸다.
+function numericReviewModal(claims) {
+  return new Promise((resolve) => {
+    const overlay = document.createElement("div");
+    overlay.className = "confirm-modal-overlay";
+    overlay.innerHTML =
+      '<div class="confirm-modal-box" role="dialog" aria-modal="true" aria-labelledby="nr-title">' +
+      '<h3 id="nr-title" style="margin-top:0">숫자 확인 후 승인</h3>' +
+      '<p class="muted">아래 숫자는 근거 자료(요청·도구 결과·앞 단계 결과)로 계산이 재현되지 않았습니다. 틀렸다는 뜻은 아닙니다 — ' +
+      '하나씩 확인해 주세요. 표시는 결재 기록에 남고, 검사 규칙을 다듬는 데 씁니다.</p>' +
+      '<ol class="nr-list">' + claims.map((c, i) =>
+        '<li><b>' + esc(c.text || "") + '</b> — <span class="muted">' + esc(c.sentence || "") + '</span><br>' +
+        '<label><input type="radio" name="nr-' + i + '" value="correct"> 확인해 보니 맞음</label> ' +
+        '<label><input type="radio" name="nr-' + i + '" value="corrected"> 틀림 — 고쳐야 함/고침</label></li>').join("") +
+      '</ol><p class="muted" data-nr-hint hidden>모든 숫자에 표시해야 승인할 수 있습니다.</p>' +
+      '<div class="confirm-modal-actions"><button type="button" class="small" data-nr-cancel>취소</button>' +
+      '<button type="button" class="small primary" data-nr-ok>확인하고 승인</button></div></div>';
+    document.body.appendChild(overlay);
+    const settle = (v) => { overlay.remove(); resolve(v); };
+    overlay.querySelector("[data-nr-cancel]").onclick = () => settle(null);
+    overlay.querySelector("[data-nr-ok]").onclick = () => {
+      const picks = claims.map((_c, i) => { const r = overlay.querySelector('input[name="nr-' + i + '"]:checked'); return r ? r.value : null; });
+      if (picks.some(p => !p)) { overlay.querySelector("[data-nr-hint]").hidden = false; return; }
+      settle(picks);
+    };
+  });
+}
+
+// 결재 결정 보내기 — 숫자 확인이 필요하면 확인 창을 거쳐 다시 보낸다(취소하면 null).
+async function decideApproval(approvalId, body) {
+  try {
+    return await api("POST", "/api/approvals/" + approvalId + "/decide", body);
+  } catch (e) {
+    const d = e.detail;
+    if (!body.approve || !d || typeof d !== "object" || d.code !== "numeric_review_required") throw e;
+    const verdicts = await numericReviewModal(d.claims || []);
+    if (!verdicts) return null;
+    return await api("POST", "/api/approvals/" + approvalId + "/decide", { ...body, numeric_confirmations: verdicts });
+  }
 }
 
 

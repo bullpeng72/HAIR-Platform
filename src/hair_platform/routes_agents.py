@@ -16,13 +16,13 @@ from fastapi import (
 )
 
 from hair_platform import (
+    agent_profile,
     agent_evaluation,
     agent_optimizer,
     agent_runtime,
     audit,
     context_policy,
     cost,
-    crew_runtime,
     data_admin,
     language_qa,
     performance,
@@ -175,15 +175,15 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                 "backstory": row["backstory"],
                 "expected_output": row["expected_output"],
                 "effective_goal": row["goal"]
-                or crew_runtime._agent_goal(
+                or agent_profile.agent_goal(
                     row["role_name"], json.loads(row["skill_tags"])
                 ),
                 "effective_backstory": row["backstory"]
-                or crew_runtime._agent_backstory(
+                or agent_profile.agent_backstory(
                     conn, row["role_name"], json.loads(row["skill_tags"])
                 ),
                 "effective_expected_output": row["expected_output"]
-                or crew_runtime.DEFAULT_EXPECTED_OUTPUT,
+                or agent_profile.DEFAULT_EXPECTED_OUTPUT,
             }
             for row in rows
         ]

@@ -29,7 +29,7 @@ WORDS: dict[str, str] = {
     "tiers": "단계", "self": "본인", "search": "검색", "sampling": "샘플링", "rework": "재작업", "retry": "재시도",
     "retention": "보존 기간", "rate": "단가", "rag": "RAG", "query": "조회", "purge": "정리", "protection": "보호",
     "priority": "우선순위", "pricing": "가격", "platform": "플랫폼", "persona": "페르소나", "output": "출력",
-    "options": "옵션", "optimization": "최적화", "numeric": "숫자", "notify": "알림", "notes": "메모",
+    "options": "옵션", "optimization": "최적화", "numeric": "숫자", "claims": "항목", "notify": "알림", "notes": "메모",
     "narration": "설명문", "name": "이름", "mode": "방식", "mission": "임무", "max": "최대", "manager": "상사",
     "login": "로그인", "level": "숙련도", "lesson": "배운 점", "lexicon": "낱말", "example": "좋은 결과 예시", "leader": "리더",
     "judgment": "판단", "job": "작업", "hours": "시간", "evaluation": "평가", "embedding": "임베딩",

@@ -39,10 +39,11 @@ async function renderApprovals(content) {
       const reasonInput = content.querySelector('[data-decide-reason-for="' + btn.dataset.decide + '"]');
       const reason = reasonInput ? reasonInput.value.trim() : "";
       try {
-        await api("POST", "/api/approvals/" + btn.dataset.decide + "/decide", {
+        const done = await decideApproval(btn.dataset.decide, {
           approve: btn.dataset.approve === "1",
           reason: reason || null,
         });
+        if (done === null) return;  // 숫자 확인 창에서 취소
         showMsg("global-msg", "처리했습니다.", "ok");
         refresh();
       } catch (e) { showMsg("global-msg", e.message, "error"); }
@@ -91,6 +92,12 @@ function approvalBriefHtml(b) {
   const checks = b.checks.filter(c => c.status !== "not_measured");
   let html = '<div class="ab-box" role="region" aria-label="결재 도우미"><div class="ab-head"><b>결재 도우미</b> ' +
     '<span class="gate-badge ' + lvl[1] + '">위험 ' + lvl[0] + "</span> " + esc(b.risk.advice) + "</div>";
+  // 수치 근거 확인(2026-12-02) — 승인할 때 숫자마다 "맞음/고침"을 표시한다(미리 보여 준다).
+  if ((b.numeric_review || []).length) {
+    html += '<div class="ab-numeric" role="note"><b>⚠ 숫자 확인이 필요합니다(' + b.numeric_review.length + '개)</b> — 근거 자료로 계산이 재현되지 않았습니다. ' +
+      '승인할 때 하나씩 "맞음/고침"을 표시합니다.<ul class="ab-list">' +
+      b.numeric_review.map(c => "<li><b>" + esc(c.text || "") + "</b> — " + esc(c.sentence || "") + "</li>").join("") + "</ul></div>";
+  }
   html += '<p class="muted ab-ctx">' + esc(b.title) +
     (b.context.attempt ? " · " + b.context.attempt + "차 시도" + (b.context.max_retry ? "(최대 " + b.context.max_retry + ")" : "") : "") +
     (b.context.waiting_since ? " · 대기 시작 " + esc(fmtTime(b.context.waiting_since)) : "") + "</p>";
@@ -179,8 +186,9 @@ document.addEventListener("click", async (ev) => {
   btn.disabled = true;
   const reasonEl = document.getElementById("ab-run-reason");
   try {
-    const r = await api("POST", "/api/approvals/" + btn.dataset.approveRun + "/decide", {
+    const r = await decideApproval(btn.dataset.approveRun, {
       approve: true, reason: (reasonEl && reasonEl.value.trim()) || null, run_action: true });
+    if (r === null) { btn.disabled = false; return; }  // 숫자 확인 창에서 취소
     const a = r.action;
     const tools = r.tool_requests || [];
     const toolFailed = tools.filter(t => t.status === "failed").length;

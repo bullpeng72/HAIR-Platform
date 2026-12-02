@@ -26,6 +26,7 @@ Gate A-G는 순수 휴리스틱이라 "구현" 산출물이 실제로 파싱 가
 
 from __future__ import annotations
 
+from tests.unit.team_engine_fake import fake_engine
 import json
 from unittest.mock import patch
 
@@ -235,7 +236,7 @@ def test_impl_stage_adds_code_syntax_without_blocking_on_failure():
 
     broken_code = "설명\n```python\ndef f(:\n```\n"
     with patch(
-        "hair_platform.crew_runtime.run_crew",
+        "hair_platform.team_runtime.run",
         side_effect=_run_crew_with_output(broken_code),
     ):
         run_id = pr.start_pipeline_run(conn, admin_id, tid, task_id)
@@ -283,7 +284,7 @@ def test_code_review_stage_requirements_traceability_forced_not_measured_does_no
     }
     with (
         patch(
-            "hair_platform.crew_runtime.run_crew",
+            "hair_platform.team_runtime.run",
             side_effect=[
                 _run_crew_with_output("요구사항 문서")(
                     conn, [1], ["x"], admin_id, "single", None, None, None, None
@@ -335,7 +336,7 @@ def test_code_review_stage_without_seq1_prior_skips_requirements_traceability():
     )
 
     with patch(
-        "hair_platform.crew_runtime.run_crew",
+        "hair_platform.team_runtime.run",
         side_effect=_run_crew_with_output("코드 검증 결과"),
     ):
         run_id = pr.start_pipeline_run(conn, admin_id, tid, task_id)
@@ -373,7 +374,7 @@ def test_code_syntax_applies_to_any_primary_deliverable_stage_regardless_of_name
 
     broken_code = "설명\n```python\ndef f(:\n```\n"
     with patch(
-        "hair_platform.crew_runtime.run_crew",
+        "hair_platform.team_runtime.run",
         side_effect=_run_crew_with_output(broken_code),
     ):
         run_id = pr.start_pipeline_run(conn, admin_id, tid, task_id)
@@ -397,7 +398,7 @@ def test_code_syntax_skipped_when_stage_not_flagged_even_if_named_구현():
     pr.add_stage(conn, admin_id, tid, "구현", "single", [("백엔드 개발자", "")])
 
     with patch(
-        "hair_platform.crew_runtime.run_crew",
+        "hair_platform.team_runtime.run",
         side_effect=_run_crew_with_output("```python\ndef f(:\n```\n"),
     ):
         run_id = pr.start_pipeline_run(conn, admin_id, tid, task_id)
@@ -439,7 +440,7 @@ def test_requirements_traceability_applies_to_any_flagged_stage_regardless_of_na
     }
     with (
         patch(
-            "hair_platform.crew_runtime.run_crew",
+            "hair_platform.team_runtime.run",
             side_effect=[
                 _run_crew_with_output("요구사항 문서")(
                     conn, [1], ["x"], admin_id, "single", None, None, None, None
@@ -515,10 +516,7 @@ def test_run_adhoc_crew_job_adds_per_agent_code_syntax(client_and_conn):
     good_code = "```python\ndef f():\n    return 1\n```"
     broken_code = "```python\ndef g(:\n```"
 
-    def _kickoff_capture(self, *args, **kwargs):
-        return _crew_output("최종", [good_code, broken_code])
-
-    with patch("crewai.Crew.kickoff", new=_kickoff_capture):
+    with fake_engine([good_code, broken_code]):  # 팀·크루 = 직접 호출 엔진(2026-12-02, #14 E2)
         deliverable_execution.run_adhoc_crew_job(
             conn,
             job["job_by_agent_id"],

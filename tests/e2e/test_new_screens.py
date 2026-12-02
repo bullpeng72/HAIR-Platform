@@ -697,7 +697,7 @@ def test_pipeline_run_trace_panel_shows_stage_usage_and_calls(login, live_server
     conn.execute("INSERT INTO pipeline_run_stages (pipeline_run_id, stage_id, attempt, status, output) VALUES (?, ?, 1, 'passed', 'x')",
                  (run, st))
     conn.execute("INSERT INTO llm_usage (provider, model, prompt_tokens, completion_tokens, source, task_id, pipeline_run_id, stage_id, "
-                 "stage_attempt, duration_ms) VALUES ('ollama', 'e2e-model', 1200, 300, 'crewai', ?, ?, ?, 1, 48200)", (task, run, st))
+                 "stage_attempt, duration_ms) VALUES ('ollama', 'e2e-model', 1200, 300, 'direct', ?, ?, ?, 1, 48200)", (task, run, st))
     conn.execute("INSERT INTO tool_calls (tool_name, tool_label, ok, duration_ms, pipeline_run_id, stage_id, stage_attempt, external) "
                  "VALUES ('웹검색', 'E2E웹검색', 1, 900, ?, ?, 1, 1)", (run, st))
     conn.commit()

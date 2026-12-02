@@ -36,10 +36,8 @@ dependencies = [
     "uvicorn>=0.29.0",
     "bcrypt>=4.0.0",
     "itsdangerous>=2.1.0",
-    # `[sdk]` extra를 쓰지 않는다(2026-11-25, P0-2) — `[sdk]`가 끌어오는 arize-phoenix(15.4~18.x 전부)는
-    # `aiosqlite>=0.22.1`을, crewai(1.7~1.15.45 전부)는 `aiosqlite~=0.21.0`을 요구해 함께 설치할 수 없다. pip는 이
-    # 충돌을 피하려고 crewai를 1.6.1까지 내려 받았다(CI 실패 원인). HAIR가 쓰는 SDK 기능(Gate 채점·HTML 리포트)은
-    # 기본 설치만으로 동작한다(phoenix·jinja2·pdfplumber를 막고 평가·리포트 테스트 240건 통과 확인).
+    # `[sdk]` extra를 쓰지 않는다(2026-11-25, P0-2) — HAIR가 쓰는 SDK 기능(Gate 채점·HTML 리포트)은 기본 설치만으로
+    # 동작하고, `[sdk]`가 끌어오는 arize-phoenix는 무겁다(평가·리포트 테스트 240건 통과 확인).
     "agent-evaluator>=1.1.1",
     "python-dotenv>=1.0.0",
     # `llm.py`/`vectorstore.py`/`model_registry.py`/`websearch.py` 4곳이
@@ -62,6 +60,21 @@ dependencies = [
     # "Form data requires python-multipart"로 시작조차 못 했다). 개발 환경에는 mcp·arize-phoenix의 전이 의존성으로 깔려
     # 있어 테스트가 이 누락을 잡지 못했다.
     "python-multipart>=0.0.9",
+    # 필수 기능은 기본 설치에(2026-12-02, 의존성 설치 옵션 분석 — 예전 `llm`·`mcp`·`documents` extra를 합침):
+    # - 클라우드 모델 호출(Anthropic·OpenAI) — 평가 SDK가 이미 함께 설치해 추가 패키지 0개였다. 직접 import하는 만큼 명시한다.
+    "anthropic>=0.34.0",
+    "openai>=1.40.0",
+    # - MCP 도구(+13개·약 17MB) — 기본 시드의 "일반웹검색" 스킬이 MCP 웹 검색 서버(Parallel Search)를 쓴다. extra로 두면 기본
+    #   설치의 웹 검색이 깨졌다. `<2.0`은 2.x의 API 변경을 아직 확인하지 않아서다(`mcp_client.py`가 공식 SDK로 직접 접속).
+    "mcp>=1.10.1,<2.0",
+    # - 문서 업로드·내보내기(+10개·약 40MB) — 대화·지식 자료실의 .pdf·.html·.xlsx·.docx·.pptx 업로드(`documents.py`)와
+    #   결과물의 Word·Excel·PowerPoint 내보내기(`exports.py`). 모두 순수 Python(pypdf)이거나 표준 html.parser를 쓴다.
+    #   구버전 이진 포맷(.xls/.doc/.ppt)은 의도적으로 지원하지 않는다.
+    "pypdf>=4.0.0",
+    "beautifulsoup4>=4.12.0",
+    "openpyxl>=3.1.0",
+    "python-docx>=1.1.0",
+    "python-pptx>=0.6.23",
     # 파이프라인 실행 엔진(2026-12-01, 기존 실행 엔진 제거) — LangGraph가 유일한 엔진이라 기본 의존성이다(예전엔 `graph` extra).
     "langgraph>=1.2,<2.0",
     "langgraph-checkpoint-sqlite>=3.1,<4.0",
@@ -73,105 +86,22 @@ dev = ["pytest>=7.0.0", "pytest-cov>=5.0", "black>=23.0.0", "ruff>=0.5.0"]  # py
 # 설치 뒤 브라우저도 받는다: python -m playwright install chromium (없으면 tests/e2e는 건너뛴다)
 # 서버에 설치하면 HTML 결과물 화면실행 점검(browser_check.py, 2026-11-27)도 켜진다.
 e2e = ["playwright>=1.48,<2.0"]
-# llm.py가 지연 import한다 — use_llm=True 경로를 실제로 쓸 때만 필요하다.
-# Ollama는 로컬 서버(기본 http://localhost:11434)가 별도로 떠 있어야 한다.
-# (httpx는 기본 의존성으로 옮겨 여기 다시 적지 않는다 — 위 `dependencies` 주석 참고.)
-llm = ["anthropic>=0.34.0", "openai>=1.40.0"]
-# crew_runtime.py가 지연 import한다 — framework="crewai" 경로를 쓸 때만 필요하다.
-# 주의: crewai/litellm은 import 시점에 자체적으로 .env를 읽는다(수입 부작용).
-# `litellm`을 명시한 이유(2026-10-19 실측 버그) — crewai>=1.6부터 LLM
-# 클래스가 openai/anthropic/azure/google/bedrock만 "네이티브 provider"로
-# 직접 다루고, 그 외(ollama 포함)는 litellm로 폴백한다. 예전엔 litellm이
-# crewai의 전이 의존성으로 같이 깔려서 신경 쓸 일이 없었는데, 지금
-# 버전은 litellm을 선택적 의존성으로 뺐다 — 설치 안 돼 있으면 ollama로
-# `run_crew()`를 돌릴 때마다 즉시 `ImportError: Fallback to LiteLLM is
-# not available`로 실패한다(실제로 "자율 개발 크루"가 ollama로 Crew를
-# 실행하다 재현). 단일 Agent 경로(`llm.call_llm()`)는 litellm을 안 거쳐
-# 영향 없었다 — 그래서 이 버그가 지금까지 안 드러났다.
-# 하한을 실제 검증 버전으로(2026-11-25, P0-2) — Ollama `ollama_chat/` 경로 고정·`planning_config` 등 crewai 1.15 동작에
-# 맞춰져 있다. 1.6을 받은 환경(CI·운영 conda)에서 Crew 실행이 다르게 돌았다. 정확한 조합은 constraints.txt.
-crewai = ["crewai>=1.15,<2.0", "litellm>=1.100,<2.0"]
-# `execution_graph.py`가 최상위에서 import한다(2026-11-18, "대화, 업무
-# 배정에서... 에이전틱 실행엔진 개념을 도입하려고 해" → 조사+제안 →
-# "langgraph + langgraph-checkpoint-sqlite 신규 의존성 추가 방향으로
-# 설계를 구체화하고 진행해줘") — 아직 `app.py`/`conversations.py` 등
-# 핵심 상시 로드 모듈이 이 모듈을 쓰지 않는(병행 검증 중인 신규 기능)
-# 선택적 extra로 둔다. LangChain의 LLM 래퍼/에이전트 추상화는 전혀
-# 안 쓰고 그래프+상태+SQLite 체크포인터만 쓴다 — `langgraph-checkpoint-
-# sqlite`는 DB 서버 없이 파일 하나로 체크포인트를 관리해(`aiosqlite`
-# 전이 의존성), HAIR의 "SQLite 하나로 전부" 철학과 맞는다.
-# 2026-12-01 — LangGraph가 기본 의존성이 돼 비었다. 예전 설치 명령(`[graph]`)이 깨지지 않게 이름만 남긴다.
-graph = []
+# 실행 엔진은 하나다(2026-12-02, #14 E3) — LangGraph(파이프라인 흐름) + 직접 호출(에이전트 실행: 대화·스킬·팀·크루·단계).
+# 예전 `crewai`(CrewAI·LiteLLM)·`graph`(LangGraph가 기본이 된 뒤 빈 이름) extra는 없앴고, 필수 기능이던 `llm`·`mcp`·
+# `documents`는 기본 의존성으로 옮겼다(2026-12-02). 아래는 무겁거나 일부 환경에만 필요한 선택 기능이다.
 # `korean_lexicon.py`가 지연 import한다(2026-11-25) — 결과물에서 사전에 없는 한국어 낱말(모델이 지어낸 낱말)을
 # 찾는 참고용 검사. 형태소 분석기 Kiwi(순수 pip, Java 불필요)이고 사전 모델이 약 100MB라 선택 설치로 둔다 —
 # 없으면 그 검사만 "미평가"로 남고 나머지는 그대로 동작한다.
 korean = ["kiwipiepy>=0.24,<0.25"]
 # `vector_backends.py`가 지연 import한다(2026-11-25) — 지식 베이스 벡터 검색을 SQLite 전체 비교 대신 ChromaDB
-# 임베디드(서버 없음, `<db>-vectors/` 폴더)로 한다(청크 1만 개 검색 약 1.7초 → 약 40ms 실측, 결과 동일). crewai가 이미
-# 의존해 함께 설치되는 경우가 많지만, crewai 없이 설치해도 쓰도록 명시한다. 없으면 예전 방식으로 그대로 동작한다.
+# 임베디드(서버 없음, `<db>-vectors/` 폴더)로 한다(청크 1만 개 검색 약 1.7초 → 약 40ms 실측, 결과 동일).
+# 없으면 예전 방식(SQLite 저장)으로 그대로 동작한다.
 vectordb = ["chromadb>=1.0,<2.0"]
 # `data_connectors.py`가 지연 import한다(2026-11-26, P1-9) — 사내 DB 조회의 PostgreSQL·MySQL 드라이버. SQLite는 추가
 # 설치 없이 된다. 없으면 그 연결 종류만 "드라이버 설치 필요"로 알린다.
 dbconnect = ["psycopg[binary]>=3.1,<4.0", "pymysql>=1.1,<2.0"]
-# crew_runtime.py의 _mcp_tools()가 지연 import한다 — Agent에 mcp_servers를
-# 실제로 설정했을 때만 필요하다(ADR 결정 10, 2026-09-27). MCPServerAdapter는
-# 생성 시점에 실제로 MCP 서버에 접속을 시도한다 — 접속 가능한 서버가 없으면
-# 이 extra를 설치해도 mcp_servers를 빈 배열로 둔 채면 아무 영향이 없다.
-# `mcp<2.0` 상한(2026-10-19 실측 버그) — `crewai-tools`가 쓰는
-# `mcpadapt==0.1.19`는 `mcp.client.streamable_http.streamablehttp_client`
-# (언더스코어 없이)를 import하는데, `mcp>=2.0`은 이 함수를
-# `streamable_http_client`(언더스코어 있게)로 이름을 바꿨다 — 둘 다
-# 하한만 선언해 pip가 최신 `mcp 2.2.0`을 깔면 이 import가 깨진다.
-# `crewai_tools.adapters.mcp_adapter`는 이 ImportError를 "mcp 패키지가
-# 아예 없다"로 오인해 `MCP_AVAILABLE=False`로 떨어뜨리고, MCP 도구가
-# 달린 Agent(예: "코드 검증가"의 recommend-fix-workflow 스킬)를 실행할
-# 때마다 터미널에 "You are missing the 'mcp' package. Would you like to
-# install it?"를 대화형으로 물어본다 — 백그라운드/서버 프로세스엔
-# stdin이 없어 그 자리에서 예외로 죽는다(실제로 파이프라인 "코드 검증"
-# 단계가 이렇게 실패하는 걸 확인). `mcpadapt`가 새 이름을 따라잡을
-# 때까지 `mcp`를 1.x로 묶어둔다.
-mcp = ["crewai-tools[mcp]>=1.15,<2.0", "mcp>=1.10.1,<2.0"]
-# documents.py가 지연 import한다 — 대화창/지식 자료실에서 .pdf·.html·
-# .xlsx·.docx·.pptx 파일을 업로드했을 때만 필요하다(.md/.txt/.csv는
-# 추가 라이브러리 없이 그대로 처리한다). pypdf는 순수 Python(시스템
-# 의존성 없음), beautifulsoup4는 표준 라이브러리 html.parser를
-# 백엔드로 써서(lxml 불필요) 로컬/온프레미스 우선 원칙과 맞는다.
-# 사용자 요청(2026-11-18, "자료 업로드 형식으로 csv, excel, word,
-# powerpoint를 포함하도록") — openpyxl/python-docx/python-pptx 추가
-# (csv는 표준 csv 모듈로 충분해 신규 의존성 없음). 구버전 이진 포맷
-# (.xls/.doc/.ppt)은 의도적으로 지원하지 않는다(사용자 확인 완료 —
-# 별도 파서 필요, 실사용 빈도 낮음).
-documents = [
-    "pypdf>=4.0.0",
-    "beautifulsoup4>=4.12.0",
-    "openpyxl>=3.1.0",
-    "python-docx>=1.1.0",
-    "python-pptx>=0.6.23",
-]
-# 사용자 요청(2026-10-27, "pip 방식 설치 관련으로 HAIR-Platform 의존성 및
-# 포함되는 파일들을 점검하고 현행화") 중 발견 — `tests/unit`의 CrewAI
-# 관련 9개 파일은 `from crewai... import ...`를 테스트 함수 안에서(수집
-# 시점이 아니라 실행 시점에) 하므로 `pip install -e ".[dev]"`만으로
-# `pytest tests/ -q`를 돌리면 그 테스트들에서 `ModuleNotFoundError`가
-# 난다(README가 예전부터 "[dev]만 설치하면 전체 골든셋이 오프라인으로
-# 통과한다"고 안내해 온 것과 실제가 어긋나 있었다 — `test_documents.py`
-# 만 `pytest.importorskip()`으로 이 문제를 스스로 막고 있었다). 전체
-# 테스트 스위트를 깨끗하게 돌리려면 필요한 extra 전부를 한 번에 설치할
-# 수 있는 묶음을 따로 둔다(README "빠른 시작"이 이걸 쓰도록 갱신됨).
+# 무거운 선택 기능 전부(`korean` 약 119MB·`vectordb` 약 253MB) — 전체 테스트를 오프라인으로 돌릴 때도(`dev`와 함께).
 all = [
-    "crewai>=1.15,<2.0",
-    "litellm>=1.100,<2.0",
-    "crewai-tools[mcp]>=1.15,<2.0",
-    "mcp>=1.10.1,<2.0",
-    "anthropic>=0.34.0",
-    "openai>=1.40.0",
-    "pypdf>=4.0.0",
-    "beautifulsoup4>=4.12.0",
-    "openpyxl>=3.1.0",
-    "python-docx>=1.1.0",
-    "python-pptx>=0.6.23",
-    "langgraph>=1.2,<2.0",
-    "langgraph-checkpoint-sqlite>=3.1,<4.0",
     "kiwipiepy>=0.24,<0.25",
     "chromadb>=1.0,<2.0",
 ]
@@ -203,10 +133,8 @@ hair_platform = ["webui_assets/*.html", "webui_assets/*.css", "webui_assets/*.md
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
-# crewai 설치 후 발견: 이 개발 환경(공유 conda env)에 이미 있는 arize-phoenix가
-# pytest 플러그인을 자동 등록하는데, crewai의 의존성(pydantic-ai 등)과 버전이
-# 어긋나면서 phoenix의 import 자체가 깨져 pytest 실행 전체가 막힌다(이 프로젝트와
-# 무관한 플러그인) — 이 프로젝트 범위에서만 명시적으로 비활성화한다.
+# 공유 개발 환경에 arize-phoenix가 있으면 pytest 플러그인을 자동 등록하는데, 의존성 버전이 어긋나면 import가 깨져
+# pytest 실행 전체가 막힌다(이 프로젝트와 무관한 플러그인) — 이 프로젝트 범위에서만 끈다.
 addopts = "-p no:phoenix"
 markers = [
     "e2e: 실제 서버 + 브라우저(Playwright) 화면 테스트 — playwright·chromium이 없으면 건너뜀(2026-11-26)",

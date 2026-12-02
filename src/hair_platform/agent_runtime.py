@@ -66,8 +66,8 @@ def augment_with_retrieval(
     루프가 없는 단순 1회 LLM 호출)에만 남아 있다 — 그 경로는 Agent가 스스로
     도구를 호출할 수 없어(agent loop 자체가 없음) 이 방식이 유일한
     선택지다. `crew_runtime.run_crew()`/`crewai_agent_generator()`(실제
-    CrewAI Agent loop가 있는 경로)는 대신 `vectorstore.as_crewai_tool()`/
-    `graphquery.as_crewai_tool()`로 만든 진짜 CrewAI Tool을 Agent에 붙여서
+    CrewAI Agent loop가 있는 경로)는 대신 `vectorstore.as_tool()`/
+    `graphquery.as_tool()`로 만든 진짜 CrewAI Tool을 Agent에 붙여서
     Agent가 호출 여부를 스스로 판단하게 한다(`crew_runtime._skill_based_
     tools()`) — 한때 이 함수를 `run_crew()`에도 그대로 연결했었지만
     (2026-09-27, "CrewAI 개념을 제대로 활용하는지 확인해줘"), 이번 요청으로

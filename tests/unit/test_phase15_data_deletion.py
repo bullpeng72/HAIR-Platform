@@ -582,7 +582,7 @@ def test_gc_delete_brief_cascades_pipeline_runs_and_stages(client_and_conn):
             "resolved_model": "gpt-4o-mini",
         }
 
-    with patch("hair_platform.crew_runtime.run_crew", side_effect=_fake_run_crew):
+    with patch("hair_platform.team_runtime.run", side_effect=_fake_run_crew):
         run_id = pipeline_runtime.start_pipeline_run(
             conn, admin_id, template_id, task_id
         )

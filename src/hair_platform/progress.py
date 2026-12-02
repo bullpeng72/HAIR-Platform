@@ -22,7 +22,7 @@ _REPORTER: contextvars.ContextVar[Callable[[str], None] | None] = contextvars.Co
     "progress_reporter", default=None
 )
 # 도구 호출 단계에 보여 줄 이름 — 함수 호출용 ASCII 이름(`custom_tool_2337`) → 등록 이름
-# ("수치 데이터 분석기"). `pool_registry._custom_python_crewai_tool()`이 채운다.
+# ("수치 데이터 분석기"). `pool_registry._custom_python_tool()`이 채운다.
 TOOL_LABELS: dict[str, str] = {}
 # 작업 행에 단계를 기록할 수 있는 테이블(문자열을 SQL에 넣으므로 허용 목록으로 고정).
 # CrewAI 이벤트 처리기는 실행기 스레드에서 돌 수 있어(2026-11-24 확인) 같은 연결로 쓰는 것을 직렬화한다.

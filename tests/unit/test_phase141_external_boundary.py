@@ -132,7 +132,7 @@ def test_connector_tools_wrap_output_on_the_crewai_path_too(client_and_conn):
     _client, conn = client_and_conn
     from hair_platform import data_connectors
 
-    tool = data_connectors.as_crewai_tool(conn)
+    tool = data_connectors.as_tool(conn)
     out = tool.run(action="connections")
     assert out.startswith(tool_audit.EXTERNAL_OPEN) and "등록된 DB 연결이 없습니다" in out
 

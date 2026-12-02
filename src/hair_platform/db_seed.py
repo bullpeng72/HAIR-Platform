@@ -41,12 +41,12 @@ def _seed_default_pools(conn: sqlite3.Connection) -> None:
     native_tools = [
         (
             "VectorDB 내부지식검색",
-            "vectorstore.search()를 감싼 네이티브 CrewAI Tool",
+            "vectorstore.search()를 감싼 네이티브 도구",
             "vectordb_search",
         ),
         (
             "GraphDB 조직배정관계조회",
-            "graphquery.context_for_prompt()를 감싼 네이티브 CrewAI Tool",
+            "graphquery.context_for_prompt()를 감싼 네이티브 도구",
             "graphdb_query",
         ),
         (
@@ -61,11 +61,8 @@ def _seed_default_pools(conn: sqlite3.Connection) -> None:
         (
             "실시간 웹 검색(Tavily)",
             (
-                "websearch.tavily_context_for_prompt()를 감싼 네이티브 CrewAI "
-                "Tool — API 키 필요(TAVILY_API_KEY). 'Parallel Search'와 달리 "
-                "순수 HTTP 호출이라 대화창(정적 주입)·Crew 실행 양쪽에서 "
-                "동일하게 동작한다(사용자 요청, 2026-10-26, '대화에서 외부 "
-                "검색이 가능한 방법을 제안해줘')."
+                "websearch.tavily_context_for_prompt()를 감싼 네이티브 도구 — "
+                "API 키 필요(TAVILY_API_KEY). 순수 HTTP 호출이다."
             ),
             "tavily_search",
         ),
@@ -73,7 +70,7 @@ def _seed_default_pools(conn: sqlite3.Connection) -> None:
             "실시간 뉴스 검색(Tavily, 최근 7일)",
             (
                 "websearch.tavily_news_context_for_prompt()를 감싼 네이티브 "
-                "CrewAI Tool — API 키 필요(TAVILY_API_KEY). 일반 검색과 달리 "
+                "도구 — API 키 필요(TAVILY_API_KEY). 일반 검색과 달리 "
                 "Tavily의 topic='news'+days 파라미터로 결과를 실제로 최근 N일 "
                 "이내로 제한한다(관련도 순 일반 검색은 '최신'을 보장 못 함) "
                 "— 사용자 요청(2026-11-17, '최신(1주일) 뉴스와 인사이트를 "
@@ -124,10 +121,10 @@ def _seed_default_pools(conn: sqlite3.Connection) -> None:
     # Wikimedia가 이 배포 환경의 IP를 robot policy 위반으로 지속
     # 차단 중이었다(세션 내내 여러 차례 재시도해도 동일 403, 참고:
     # `websearch.py` 모듈 docstring). 구현 코드(`websearch.search()`/
-    # `context_for_prompt()`/`as_crewai_tool()`)는 지우지 않고 그대로
+    # `context_for_prompt()`/`as_tool()`)는 지우지 않고 그대로
     # 남겨뒀다 — 다른 네트워크 환경에 배포하면 다시 쓸 수 있다. 되살리려면
     # 이 리스트에 항목을 다시 추가하고 `pool_registry.NATIVE_TOOL_
-    # FACTORIES`에 `"web_search": websearch.as_crewai_tool`을 다시 붙이면
+    # FACTORIES`에 `"web_search": websearch.as_tool`을 다시 붙이면
     # 된다. "일반웹검색"(Parallel Search, MCP)은 Crew 실행에서 정상
     # 동작하는 걸 이미 확인했으므로(대화창 전용 제약은 설계상 한계지
     # 오류가 아님) 그대로 둔다.
@@ -526,10 +523,7 @@ def _seed_default_pools(conn: sqlite3.Connection) -> None:
                 "600건). Wikipedia로 못 찾는 최신 뉴스·일반 웹 정보가 필요할 "
                 "때 쓴다. 상업 회사의 무료 티어라 조건이 바뀌거나 중단될 수 "
                 "있다 — 접속 실패 시 이 스킬을 가진 Agent 실행이 접속 단계에서 "
-                "실패한다(다른 mcp_remote/mcp_stdio 도구와 동일한 위험). "
-                "CrewAI Agent 루프가 있는 경로(Crew 실행/AI 에이전트 생성)에서만 "
-                "쓸 수 있다 — 협업 워크스페이스의 단일 실행 경로에서는 정적 "
-                "주입만 가능해 이 도구를 못 쓴다."
+                "실패한다(다른 mcp_remote/mcp_stdio 도구와 동일한 위험)."
             ),
             json.dumps(
                 {
@@ -553,6 +547,7 @@ def _seed_default_pools(conn: sqlite3.Connection) -> None:
                 "Wikipedia에 없는 최신 뉴스·일반 웹 정보가 필요할 때 인터넷 "
                 "전체를 검색한다 — Parallel Search MCP 도구(web_search/"
                 "web_fetch)가 실제로 붙어 있어 Agent가 직접 호출할 수 있다. "
+                # 이 문장은 스킬 카탈로그가 원문 지문으로 알아보고 카탈로그 안내로 바꾸는 시드 원본이다(고치면 카탈로그가 못 바꾼다).
                 "CrewAI Agent 루프가 있는 실행 경로에서만 동작한다."
             ),
             json.dumps([websearch_mcp_tool_row["id"]]),

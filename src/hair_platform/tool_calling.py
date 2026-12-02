@@ -144,7 +144,7 @@ def resolve_callable_tools(
     """이 경로(기본 AI/단일 Agent 멘션)가 실제로 호출할 수 있는 도구만
     돌려준다 — `custom_python`만(위 모듈 독스트링 참고 — native는 기존
     정적 주입 경로를 그대로 쓰고, mcp는 이번 라운드에서 제외).
-    `pool_registry._custom_python_crewai_tool()`을 그대로 재사용해
+    `pool_registry._custom_python_tool()`을 그대로 재사용해
     실제 CrewAI Tool 객체를 만든다(`resolve_pool_tools()`와 같은 실행
     로직 — 중복 구현 없음). `agent_id`를 넘기면(단일 Agent 멘션) 명시적
     연결(`agent_tool_links`)도 같은 kind 필터로 합친다."""
@@ -193,7 +193,7 @@ def resolve_callable_tools(
                 if failed is not None:
                     failed.append(row["id"])
             continue
-        made = [pool_registry._custom_python_crewai_tool(row)]
+        made = [pool_registry._custom_python_tool(row)]
         pool_registry.register_tool_meta(row, made)
         tools.extend(made)
     return tools

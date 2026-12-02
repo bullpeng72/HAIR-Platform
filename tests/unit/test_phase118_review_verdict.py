@@ -47,7 +47,7 @@ def test_stage_with_return_target_fails_on_rework_verdict_and_goes_back():
                 "agents": [{"agent_id": agent_ids[0], "role_name": role, "name": None, "output": output}],
                 "gate_scores": {"A": {"score": 0.9, "passed": True}}, "tcr": 90.0, "delegations": []}
 
-    with patch("hair_platform.crew_runtime.run_crew", side_effect=fake_run_crew):
+    with patch("hair_platform.team_runtime.run", side_effect=fake_run_crew):
         assert task is not None
         run_id = pr.start_pipeline_run(conn, admin, tid, task)
         pr.run_pipeline_stage_job(conn, run_id, admin)
@@ -106,7 +106,7 @@ def test_graph_engine_also_reworks_on_rework_verdict():
     assert task is not None
     run_id = pr.start_pipeline_run(conn, admin, tid, task)
     with SqliteSaver.from_conn_string(":memory:") as saver, \
-            patch("hair_platform.crew_runtime.run_crew", side_effect=fake_run_crew):
+            patch("hair_platform.team_runtime.run", side_effect=fake_run_crew):
         execution_graph.run_pipeline_graph(conn, run_id, admin, saver)
 
     assert calls == ["기획서 작성자", "문서 검토자", "기획서 작성자", "문서 검토자"]
@@ -163,7 +163,7 @@ def _run_with_reviewer_outputs(strict: bool, reviewer_outputs: list[str]):
                 "agents": [{"agent_id": agent_ids[0], "role_name": role, "name": None, "output": output}],
                 "gate_scores": {"A": {"score": 0.9, "passed": True}}, "tcr": 90.0, "delegations": []}
 
-    with patch("hair_platform.crew_runtime.run_crew", side_effect=fake_run_crew):
+    with patch("hair_platform.team_runtime.run", side_effect=fake_run_crew):
         assert task is not None
         run_id = pr.start_pipeline_run(conn, admin, tid, task)
         pr.run_pipeline_stage_job(conn, run_id, admin)

@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import datetime as dt
 import time
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -15,11 +14,8 @@ from hair_platform import pipeline_runtime as pr
 
 
 def _fake_crew(conn, agent_ids, task_descriptions, actor_id, **kwargs):
-    # CrewAI(litellm) 경로가 남기는 기록과 같게 — 콜백이 시작·끝 시각을 넘긴다.
-    start = dt.datetime.now()
-    llm_usage._litellm_success({"model": "ollama_chat/qwen3", "litellm_params": {"custom_llm_provider": "ollama_chat"}},
-                               {"usage": {"prompt_tokens": 1200, "completion_tokens": 300}}, start,
-                               start + dt.timedelta(milliseconds=1500))
+    # 단계 실행(직접 호출 엔진)이 남기는 모델 호출 기록과 같게.
+    llm_usage.record("ollama", "qwen3", 1200, 300, duration_ms=1500)
     tool_audit.record("웹검색", "웹검색", {"q": "x"}, "결과", 40, ok=True)
     return {"final_output": "결과", "agents": [{"agent_id": a, "role_name": "r", "output": "o"} for a in agent_ids],
             "gate_scores": {"A": {"score": 0.9, "passed": True}}, "tcr": 90.0, "delegations": []}
@@ -42,7 +38,7 @@ def test_model_calls_carry_stage_attempt_and_duration(client_and_conn, engine):
     _, conn = client_and_conn
     admin, tid, (s1, s2), task = _setup(conn)
     run_id = pr.start_pipeline_run(conn, admin, tid, task)
-    with patch("hair_platform.crew_runtime.run_crew", side_effect=_fake_crew):
+    with patch("hair_platform.team_runtime.run", side_effect=_fake_crew):
         if engine == "legacy":
             pr.run_pipeline_stage_job(conn, run_id, admin)
         else:
@@ -50,7 +46,7 @@ def test_model_calls_carry_stage_attempt_and_duration(client_and_conn, engine):
     rows = [tuple(r) for r in conn.execute(
         "SELECT stage_id, stage_attempt, duration_ms, prompt_tokens, source FROM llm_usage WHERE pipeline_run_id = ? ORDER BY id",
         (run_id,))]
-    assert rows == [(s1, 1, 1500, 1200, "crewai"), (s2, 1, 1500, 1200, "crewai")]
+    assert rows == [(s1, 1, 1500, 1200, "direct"), (s2, 1, 1500, 1200, "direct")]
 
     run = pr.list_pipeline_runs_for_task(conn, task)[0]
     usage = [sr["usage"] for sr in run["stage_results"]]
@@ -62,7 +58,7 @@ def test_trace_endpoint_orders_events_and_checks_access(client_and_conn):
     client, conn = client_and_conn
     admin, tid, (s1, _s2), task = _setup(conn)
     run_id = pr.start_pipeline_run(conn, admin, tid, task)
-    with patch("hair_platform.crew_runtime.run_crew", side_effect=_fake_crew):
+    with patch("hair_platform.team_runtime.run", side_effect=_fake_crew):
         pr.run_pipeline_stage_job(conn, run_id, admin)
     with llm_usage.scope(pipeline_run_id=run_id):  # 단계 밖 호출(결재 도우미 등)
         llm_usage.record("anthropic", "claude-x", 10, 5, duration_ms=200)
@@ -77,7 +73,7 @@ def test_trace_endpoint_orders_events_and_checks_access(client_and_conn):
     assert body["total"] == {"model_calls": 3, "tool_calls": 2, "prompt_tokens": 2410, "completion_tokens": 605,
                              "model_ms": 3200, "tool_ms": 80, "outside_stage_calls": 1, "fallback_calls": 0,
                              "masked": 0, "local_only_withheld": 0, "local_model_switches": 0, "cost": 0, "unpriced_calls": 3}
-    assert body["truncated"] is False and body["events"][0]["via"] == "CrewAI"
+    assert body["truncated"] is False and body["events"][0]["via"] == "직접 호출"
 
 
 def test_direct_and_ollama_calls_record_duration(client_and_conn):

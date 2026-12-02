@@ -9,29 +9,15 @@
 
 from __future__ import annotations
 
-from unittest.mock import patch
 
-from hair_platform import crew_runtime
+
+from tests.unit.team_engine_fake import fake_engine  # 팀·크루 = 직접 호출 엔진(2026-12-02, #14 E2)
 
 
 def _login(client, username, password):
     resp = client.post("/login", json={"username": username, "password": password})
     assert resp.status_code == 200, resp.text
     return resp
-
-
-def _crew_output(raw: str, task_raws: list[str], token_usage=None):
-    from crewai.crews.crew_output import CrewOutput
-    from crewai.tasks.task_output import TaskOutput
-
-    tasks_output = [
-        TaskOutput(description=f"task-{i}", agent="agent", raw=r)
-        for i, r in enumerate(task_raws)
-    ]
-    kwargs = {"raw": raw, "tasks_output": tasks_output}
-    if token_usage is not None:
-        kwargs["token_usage"] = token_usage
-    return CrewOutput(**kwargs)
 
 
 def _make_two_active_agents(conn):
@@ -49,49 +35,6 @@ def _make_two_active_agents(conn):
 # ---------- (A) run_crew()가 token_usage를 반환한다 ----------
 
 
-def test_gc_run_crew_returns_token_usage_in_response(client_and_conn):
-    from crewai.types.usage_metrics import UsageMetrics
-
-    _client, conn = client_and_conn
-    admin_id = conn.execute(
-        "SELECT id FROM users WHERE username = 'admin1'"
-    ).fetchone()["id"]
-    agent1, agent2 = _make_two_active_agents(conn)
-
-    usage = UsageMetrics(
-        total_tokens=321,
-        prompt_tokens=200,
-        completion_tokens=121,
-        successful_requests=2,
-    )
-    with patch(
-        "crewai.Crew.kickoff",
-        return_value=_crew_output("최종", ["기획서", "분석서"], token_usage=usage),
-    ):
-        result = crew_runtime.run_crew(
-            conn,
-            [agent1, agent2],
-            ["기획서를 작성해줘", "그 기획서를 분석해줘"],
-            admin_id,
-            process="sequential",
-            provider="openai",
-        )
-
-    # `run_crew()`는 crewai `UsageMetrics.model_dump()`를 그대로 넘긴다. 필드 집합은 crewai 버전마다
-    # 다르다(1.6.1엔 없던 reasoning_tokens·cache_creation_tokens가 1.15에 추가 — 2026-11-25 이 테스트가
-    # 정확 일치 비교라 계속 실패했다). 우리가 쓰는 필드 값은 정확히, 라이브러리가 더한 필드는 숫자인지만 본다.
-    expected = {
-        "total_tokens": 321,
-        "prompt_tokens": 200,
-        "cached_prompt_tokens": 0,
-        "completion_tokens": 121,
-        "successful_requests": 2,
-    }
-    token_usage = result["token_usage"]
-    assert {k: token_usage.get(k) for k in expected} == expected
-    assert all(isinstance(v, int) for v in token_usage.values())
-
-
 def test_gc_crew_run_endpoint_exposes_token_usage(client_and_conn):
     """`run_crew_endpoint`가 `run_crew()`의 반환 dict를 그대로 돌려주므로
     (app.py `return result`), API 응답에도 token_usage가 실려야 한다."""
@@ -99,10 +42,7 @@ def test_gc_crew_run_endpoint_exposes_token_usage(client_and_conn):
     agent1, agent2 = _make_two_active_agents(conn)
     _login(client, "admin1", "adminpass")
 
-    with patch(
-        "crewai.Crew.kickoff",
-        return_value=_crew_output("최종", ["기획서", "분석서"]),
-    ):
+    with fake_engine(["기획서", "분석서"]):
         resp = client.post(
             "/api/crew/run",
             json={

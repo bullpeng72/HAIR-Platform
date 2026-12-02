@@ -22,32 +22,20 @@ def _ids(conn, *roles):
     return [conn.execute("SELECT id FROM agent_pool WHERE role_name = ?", (r,)).fetchone()[0] for r in roles]
 
 
-def test_default_runtime_is_direct_and_crewai_keeps_same_arguments(conn, monkeypatch):
-    """운영 기본은 direct(2026-11-26 실측으로 결정), crewai를 고르면 예전과 같은 인자로 run_crew를 부른다."""
-    monkeypatch.delenv("HAIR_STAGE_RUNTIME", raising=False)
-    assert stage_runner.runtime_for({"mode": "single"}) == "direct"
-    monkeypatch.setenv("HAIR_STAGE_RUNTIME", "crewai")
-    stage = {"mode": "single", "name": "작성"}
-    with patch("hair_platform.crew_runtime.run_crew", return_value={"agents": []}) as crew:
-        stage_runner.run_stage_agents(conn, stage, [1], ["요청"], 7, provider="ollama", model="m",
-                                      expected_outputs=["보고서"], self_review=True)
-    args, kwargs = crew.call_args
-    assert args[1:] == ([1], ["요청"], 7)
-    assert kwargs["memory"] is False and kwargs["provider"] == "ollama" and kwargs["expected_outputs"] == ["보고서"]
-    assert kwargs["self_review"] is True
-
-
-def test_direct_runtime_only_for_single_and_relay(monkeypatch):
-    monkeypatch.setenv("HAIR_STAGE_RUNTIME", "direct")
-    assert stage_runner.runtime_for({"mode": "single"}) == "direct"
-    assert stage_runner.runtime_for({"mode": "sequential_relay"}) == "direct"
-    assert stage_runner.runtime_for({"mode": "parallel_delegated"}) == "crewai"  # hierarchical은 CrewAI가 필요
-    monkeypatch.setenv("HAIR_STAGE_RUNTIME", "이상한값")
-    assert stage_runner.runtime_for({"mode": "single"}) == "direct"  # 모르는 값이면 기본(direct)
+def test_stage_runs_on_team_engine_with_same_arguments(conn):
+    """단계 실행은 팀·크루와 같은 직접 호출 엔진(`team_runtime.run`, 2026-12-02 #14 E3 — CrewAI·`HAIR_STAGE_RUNTIME` 제거)."""
+    stage = {"mode": "sequential_relay", "name": "작성"}
+    with patch("hair_platform.team_runtime.run", return_value={"agents": []}) as run:
+        stage_runner.run_stage_agents(conn, stage, [1, 2], ["요청", "요청"], 7, provider="ollama", model="m",
+                                      expected_outputs=["보고서", "보고서"], self_review=True)
+    args, kwargs = run.call_args
+    assert args[1:] == ([1, 2], ["요청", "요청"], 7)
+    assert kwargs["provider"] == "ollama" and kwargs["expected_outputs"] == ["보고서", "보고서"]
+    assert kwargs["self_review"] is True and kwargs["label"] == "작성(순차 2명)"
+    assert not hasattr(stage_runner, "runtime_for")
 
 
 def test_direct_relay_passes_previous_output_expected_format_and_tool_evidence(conn, monkeypatch):
-    monkeypatch.setenv("HAIR_STAGE_RUNTIME", "direct")
     a, b = _ids(conn, "외부 자료 조사가", "기획서 작성자")
     prompts = []
 
@@ -76,7 +64,6 @@ def test_direct_relay_passes_previous_output_expected_format_and_tool_evidence(c
 
 
 def test_direct_retries_once_on_empty_output(conn, monkeypatch):
-    monkeypatch.setenv("HAIR_STAGE_RUNTIME", "direct")
     (a,) = _ids(conn, "기획서 작성자")
     outputs = iter(["", "다시 쓴 결과"])
     calls = []
@@ -93,7 +80,6 @@ def test_direct_retries_once_on_empty_output(conn, monkeypatch):
 
 def test_pipeline_runs_end_to_end_with_direct_runtime(conn, monkeypatch):
     """두 엔진 공통 실행기를 거쳐 기본 엔진 파이프라인이 직접 실행으로 끝까지 돈다(CrewAI를 부르지 않음)."""
-    monkeypatch.setenv("HAIR_STAGE_RUNTIME", "direct")
     admin = create_user(conn, "sr_admin", "pw", Role.ADMIN)
     tid = pr.create_pipeline_template(conn, admin, "direct", "", "general")
     pr.add_stage(conn, admin, tid, "조사", "single", [("외부 자료 조사가", "")])
@@ -103,8 +89,7 @@ def test_pipeline_runs_end_to_end_with_direct_runtime(conn, monkeypatch):
     task = conn.execute("INSERT INTO tasks (brief_id, role_name, required_skills) VALUES (?, 'x', '[]')", (brief,)).lastrowid
     conn.commit()
     assert task is not None
-    with patch("hair_platform.agent_runtime.execute_agent", return_value="결과 본문"), \
-            patch("hair_platform.crew_runtime.run_crew", side_effect=AssertionError("CrewAI를 부르면 안 됨")):
+    with patch("hair_platform.agent_runtime.execute_agent", return_value="결과 본문"):
         run_id = pr.start_pipeline_run(conn, admin, tid, task)
         pr.run_pipeline_stage_job(conn, run_id, admin)
     assert conn.execute("SELECT status FROM pipeline_runs WHERE id = ?", (run_id,)).fetchone()[0] == "completed"
@@ -114,7 +99,6 @@ def test_pipeline_runs_end_to_end_with_direct_runtime(conn, monkeypatch):
 def test_graph_engine_with_direct_runtime_via_api(client_and_conn, monkeypatch):
     """LangGraph 엔진도 같은 공통 실행기를 쓴다 — 실제 API(실행 시작 → 결재 승인으로 그래프 재개)로 끝까지."""
     pytest.importorskip("langgraph")
-    monkeypatch.setenv("HAIR_STAGE_RUNTIME", "direct")
     client, conn = client_and_conn
     admin = conn.execute("SELECT id FROM users WHERE username = 'admin1'").fetchone()[0]
     tid = pr.create_pipeline_template(conn, admin, "graph-direct", "", "general")
@@ -124,8 +108,7 @@ def test_graph_engine_with_direct_runtime_via_api(client_and_conn, monkeypatch):
     task = conn.execute("INSERT INTO tasks (brief_id, role_name, required_skills) VALUES (?, 'x', '[]')", (brief,)).lastrowid
     conn.commit()
     assert client.post("/login", json={"username": "admin1", "password": "adminpass"}).status_code == 200
-    with patch("hair_platform.agent_runtime.execute_agent", return_value="결과 본문"), \
-            patch("hair_platform.crew_runtime.run_crew", side_effect=AssertionError("CrewAI를 부르면 안 됨")):
+    with patch("hair_platform.agent_runtime.execute_agent", return_value="결과 본문"):
         r = client.post(f"/api/tasks/{task}/execute-pipeline", json={"pipeline_template_id": tid, "use_graph_engine": True})
         assert r.status_code == 202
         run_id = r.json()["run_id"]
@@ -145,7 +128,6 @@ def test_stall_watchdog_abandons_stuck_stage_and_allows_resume(conn, monkeypatch
     중단됨"으로 표시(이어서 실행 가능), 뒤늦게 깨어난 시도는 결과를 쓰지 않는다."""
     import threading
 
-    monkeypatch.setenv("HAIR_STAGE_RUNTIME", "direct")
     monkeypatch.setenv("HAIR_STAGE_STALL_SECONDS", "0.5")
     monkeypatch.setenv("HAIR_STAGE_WATCHDOG_POLL_SECONDS", "0.1")
     admin = create_user(conn, "wd_admin", "pw", Role.ADMIN)
@@ -210,7 +192,6 @@ def test_graph_engine_job_marks_run_failed_on_error(conn, monkeypatch):
     pytest.importorskip("langgraph")
     from hair_platform import execution_graph
 
-    monkeypatch.setenv("HAIR_STAGE_RUNTIME", "direct")
     admin = create_user(conn, "ge_admin", "pw", Role.ADMIN)
     tid = pr.create_pipeline_template(conn, admin, "graph-fail", "", "general")
     pr.add_stage(conn, admin, tid, "작성", "single", [("기획서 작성자", "")], is_primary_deliverable=True)

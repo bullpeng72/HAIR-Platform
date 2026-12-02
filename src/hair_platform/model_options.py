@@ -48,9 +48,8 @@ _PROVIDER_KEYS = {
 # 사업/기획 덱이 4천 자에서 표 칸 중간에 잘렸다(한도 없던 첫 실행은 5만 자). 32768이면 폭주해도
 # 로컬 생성 15분 안팎에서 멈추고, 긴 산출물(덱·단일 파일 앱)은 끝까지 쓸 수 있다.
 DEFAULT_OLLAMA_MAX_OUTPUT_TOKENS = 32768
-# provider별 출력 한도 인자 이름 — 직접 호출(llm.py)과 CrewAI(litellm) 경로.
+# provider별 출력 한도 인자 이름(직접 호출 `llm.py`).
 _OUTPUT_CAP_ARG = {"ollama": "num_predict", "openai": "max_completion_tokens"}
-_CREWAI_OUTPUT_CAP_ARG = "max_tokens"  # litellm이 provider별 이름(ollama: num_predict)으로 바꾼다.
 
 _CACHE: dict[tuple[str, str], dict] = {}
 
@@ -272,11 +271,12 @@ def ollama_context_length(provider: str, model: str) -> int | None:
 
 
 def for_model(provider: str, model: str) -> dict:
-    """CrewAI(litellm) `LLM` 키워드 인자 — 샘플링 값 + 출력 한도(`max_tokens`) + Ollama `num_ctx`."""
+    """모델 옵션(직접 호출) — 샘플링 값 + 출력 한도(provider의 인자 이름, 예: Ollama `num_predict`) + Ollama `num_ctx`.
+    예전엔 CrewAI(litellm)용 `max_tokens`를 냈는데, Ollama에 직접 보내는 언어 점검(`language_qa`)에선 무시되는 이름이었다."""
     options = {k: v for k, v in _registered(provider, model).items() if k != "max_output_tokens"}
     cap = max_output_tokens(provider, model)
     if cap is not None:
-        options[_CREWAI_OUTPUT_CAP_ARG] = cap
+        options[_OUTPUT_CAP_ARG.get(provider, "max_tokens")] = cap
     num_ctx = ollama_context_length(provider, model)
     if num_ctx:
         options["num_ctx"] = num_ctx

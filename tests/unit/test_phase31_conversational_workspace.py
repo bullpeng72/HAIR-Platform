@@ -601,7 +601,7 @@ def test_gc_team_mention_posts_one_message_per_worker_agent(client_and_conn):
         "delegation_count": 0,
     }
     with patch(
-        "hair_platform.crew_runtime.run_crew", return_value=crew_result
+        "hair_platform.team_runtime.run", return_value=crew_result
     ) as mock_crew:
         resp = client.post(
             f"/api/conversations/{conv_id}/messages",
@@ -635,7 +635,7 @@ def test_gc_team_mention_skips_manager_with_no_output(client_and_conn):
         "token_usage": {},
         "delegation_count": 0,
     }
-    with patch("hair_platform.crew_runtime.run_crew", return_value=crew_result):
+    with patch("hair_platform.team_runtime.run", return_value=crew_result):
         client.post(
             f"/api/conversations/{conv_id}/messages", json={"content": "@매니저팀 안녕"}
         )
@@ -678,7 +678,7 @@ def test_gc_team_mention_without_manager_resolves_platform_default_provider(
         "delegation_count": 0,
     }
     with patch(
-        "hair_platform.crew_runtime.run_crew", return_value=crew_result
+        "hair_platform.team_runtime.run", return_value=crew_result
     ) as mock_crew:
         resp = client.post(
             f"/api/conversations/{conv_id}/messages", json={"content": "@무매니저팀 안녕"}
@@ -713,7 +713,7 @@ def test_gc_team_mention_without_manager_or_platform_default_leaves_provider_non
         "delegation_count": 0,
     }
     with patch(
-        "hair_platform.crew_runtime.run_crew", return_value=crew_result
+        "hair_platform.team_runtime.run", return_value=crew_result
     ) as mock_crew, patch(
         "hair_platform.llm._auto_detect", return_value="anthropic"
     ):
@@ -781,7 +781,7 @@ def test_gc_team_mention_routes_hierarchical_when_team_has_manager_role_label(
         "delegation_count": 0,
     }
     with patch(
-        "hair_platform.crew_runtime.run_crew", return_value=crew_result
+        "hair_platform.team_runtime.run", return_value=crew_result
     ) as mock_crew:
         resp = client.post(
             f"/api/conversations/{conv_id}/messages",
@@ -852,7 +852,7 @@ def test_gc_team_mention_persists_gate_scores_and_delegation_count_and_warns_aga
         ],
     }
     with patch(
-        "hair_platform.crew_runtime.run_crew", return_value=crew_result
+        "hair_platform.team_runtime.run", return_value=crew_result
     ) as mock_crew:
         resp = client.post(
             f"/api/conversations/{conv_id}/messages",
@@ -1019,7 +1019,7 @@ def test_gc_team_mention_translates_json_decode_error_for_user(client_and_conn):
     )
 
     broken_json_error = _json.JSONDecodeError("Expecting value", "", 0)
-    with patch("hair_platform.crew_runtime.run_crew", side_effect=broken_json_error):
+    with patch("hair_platform.team_runtime.run", side_effect=broken_json_error):
         resp = client.post(
             f"/api/conversations/{conv_id}/messages",
             json={"content": "@실패팀 테트리스 게임을 작성해줘"},
@@ -1032,17 +1032,11 @@ def test_gc_team_mention_translates_json_decode_error_for_user(client_and_conn):
     assert "다시 시도" in jobs[0]["error"]
 
 
-def test_gc_team_mention_timeout_message_cites_team_specific_limit_not_15_minutes(
+def test_gc_team_mention_timeout_message_uses_direct_engine_wording(
     client_and_conn,
 ):
-    """사용자 분석 요청(2026-10-28, "팀의 경우 15분 제한으로 진행된...
-    실패") 후속 — Team 멘션은 `crew_runtime._crewai_llm()`을 거쳐
-    `llm.py`의 900초(15분) 타임아웃을 아예 거치지 않는데도, 예전엔
-    "timed out" 문자열만 보고 무조건 "15분"이라는 틀린 고정 문구를
-    보여줬다. 이제 Team 멘션은 `crew_runtime.CREWAI_LLM_TIMEOUT_SECONDS`
-    (2000초=33분)을 반영한 전용 문구를 받아야 한다."""
-    from hair_platform import crew_runtime
-
+    """팀 멘션도 직접 호출 엔진(2026-12-02, #14 E2 — `team_runtime`)이라 CrewAI 전용 시간 제한(33분) 문구가 사라졌다 —
+    Agent 멘션과 같은 일반 안내를 받고, 틀린 고정 분("15분"·"33분")을 단정하지 않는다."""
     client, conn = client_and_conn
     _login(client, "admin1", "adminpass")
     agent_id = _make_agent(conn)
@@ -1055,7 +1049,7 @@ def test_gc_team_mention_timeout_message_cites_team_specific_limit_not_15_minute
     )
 
     with patch(
-        "hair_platform.crew_runtime.run_crew",
+        "hair_platform.team_runtime.run",
         side_effect=TimeoutError("Request timed out."),
     ):
         resp = client.post(
@@ -1066,10 +1060,8 @@ def test_gc_team_mention_timeout_message_cites_team_specific_limit_not_15_minute
 
     jobs = client.get(f"/api/conversations/{conv_id}/jobs").json()
     assert jobs[0]["status"] == "failed"
-    expected_minutes = int(crew_runtime.CREWAI_LLM_TIMEOUT_SECONDS // 60)
-    assert f"{expected_minutes}분" in jobs[0]["error"]
-    assert "15분" not in jobs[0]["error"]
-    assert "팀" in jobs[0]["error"]
+    assert "시간 제한" in jobs[0]["error"]
+    assert "15분" not in jobs[0]["error"] and "33분" not in jobs[0]["error"]
 
 
 def test_gc_agent_mention_timeout_message_omits_wrong_specific_minutes(

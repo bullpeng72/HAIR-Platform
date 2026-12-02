@@ -149,6 +149,7 @@ HAIR(Human-AI Resource Management)는 사람과 AI 에이전트를 하나의 조
 # 1) 설치(개발 소스 기준 — PyPI는 pip install "hair-platform[all]")
 python -m venv .venv && source .venv/bin/activate
 pip install -e ".[all]" -c constraints.txt
+# (최소 설치: pip install -e . — 대화·스킬·도구·파이프라인은 동작, 팀/크루 협업·MCP·문서 업로드는 extra 필요 — 5절)
 
 # 2) 환경변수 — 묻는 대로 답하거나 Enter(전부 선택 항목, 비워도 서버는 뜸)
 hair init
@@ -181,21 +182,16 @@ PyPI에 `hair-platform`으로 배포됩니다(`pip install "hair-platform[...]"`
 
 | extra | 필요할 때 | 추가 패키지 |
 |-------|-----------|-------------|
-| *(기본)* | 웹 화면·API 전체 + Ollama(로컬) 단발 실행·대화. 협업 실행·클라우드 모델·문서 업로드는 아래 extra가 필요. 에이전트 생성 기본 방식은 crewai가 없으면 "가볍게 한 번 답하기"로 대신함 | fastapi·uvicorn·pydantic·httpx·tiktoken 등 |
-| `llm` | Anthropic·OpenAI API로 실행 | anthropic, openai |
-| `crewai` | 여러 에이전트를 CrewAI로 협업(팀·Crew 즉석 실행·파이프라인 Crew 단계) | crewai, litellm |
-| `mcp` | 에이전트에 외부 MCP 도구 서버 연결 | crewai-tools[mcp], mcp(`<2.0` — 아래 참고) |
-| `documents` | `.pdf`·`.html`·`.xlsx`·`.docx`·`.pptx` 업로드와 Word·Excel·PowerPoint 내보내기(`.md`·`.txt`·`.csv`는 기본) | pypdf, beautifulsoup4, openpyxl, python-docx, python-pptx |
-| `graph` | (비어 있음) LangGraph 실행 엔진은 기본 의존성이 됐습니다. 예전 설치 명령이 깨지지 않게 이름만 남김 | — |
+| *(기본)* | 웹 화면·API 전체, **파이프라인 실행 엔진(LangGraph + direct)**, 대화·스킬·단일 에이전트와 도구(계산기·차트·지식 검색 등), 팀 멘션·Crew 실행·팀/즉석 크루 실행(같은 직접 호출 엔진 — 순차 릴레이·계획 분담), Ollama(로컬)·Anthropic·OpenAI 모델 호출, **MCP 도구 서버 연결**(stdio·SSE·streamable HTTP — 기본 "일반웹검색" 스킬이 씀), **문서 업로드**(.pdf·.html·.xlsx·.docx·.pptx)와 **Word·Excel·PowerPoint 내보내기** | fastapi·uvicorn·pydantic·httpx·tiktoken·langgraph·anthropic·openai·mcp(`<2.0`)·pypdf·beautifulsoup4·openpyxl·python-docx·python-pptx 등 |
 | `korean` | 사전에 없는 한국어 낱말 탐지("낱말확인" 배지). 메모리 약 360MB(`HAIR_LEXICON_CHECK=0`으로 끔) | kiwipiepy |
 | `vectordb` | 지식 검색을 ChromaDB로(조각 1만 개에서 약 1.7초 → 약 40ms, 결과 동일). 없으면 SQLite 전체 비교 | chromadb |
 | `dbconnect` | 사내 DB 조회에 PostgreSQL·MySQL 연결(SQLite는 기본) | psycopg[binary], pymysql |
 | `e2e` | 화면 자동 테스트(개발용) + `python -m playwright install chromium`. 서버에 설치하면 HTML 결과물 "화면실행" 점검도 켜짐 | playwright |
-| `dev` | 테스트·린트 | pytest, ruff, black(선택) |
-| `all` | `llm`+`crewai`+`mcp`+`documents`+`graph`+`korean`+`vectordb` 전부 — 전체 테스트를 오프라인으로 통과시킬 때 | 위 extras 전부(dev 제외) |
+| `dev` | 테스트·린트·커버리지 | pytest, pytest-cov, ruff, black(선택) |
+| `all` | 무거운 선택 기능 `korean`+`vectordb`(`dbconnect`·`e2e`·`dev` 제외) — 모든 기능을 쓸 때·전체 테스트를 오프라인으로 통과시킬 때(`dev`와 함께) | 위 extras |
 
-> `mcp`는 `mcp>=1.10.1,<2.0`으로 상한을 고정합니다 — `crewai-tools`가 쓰는 `mcpadapt`가 `mcp 2.x`의 API 이름 변경을 아직 따라가지
-> 못했기 때문입니다. `mcp`를 더 최신으로 이미 설치한 환경에 이 extra를 추가하면 pip가 1.x로 내립니다.
+> 기본 의존성의 `mcp`는 `mcp>=1.10.1,<2.0`으로 고정합니다 — 2.x의 API 변경을 아직 확인하지 않았기 때문입니다. MCP 접속은 공식 SDK의 클라이언트를
+> 직접 씁니다(`mcp_client.py`).
 
 ## 6. 설정 — 환경변수(`hair init` / `hair check`)
 
@@ -235,7 +231,6 @@ hair check --db-path hair.db     # + 연동 비밀값이 채워졌는지, 작업
 
 | 변수 | 기본값 | 효과 |
 |------|--------|------|
-| `HAIR_STAGE_RUNTIME` | `direct` | 단독·순차 릴레이 단계의 에이전트 실행 방식. `direct`는 대화와 같은 직접 호출(실측: 품질 동일, 영업 메일 −18% 시간·−29% 호출), `crewai`는 CrewAI 방식. 팀 멘션·Crew 즉석 실행은 늘 CrewAI |
 | `HAIR_STAGE_STALL_SECONDS` | `2700`(45분) | 단계가 이 시간 동안 진척이 없으면 정리하고(모든 스레드 스택을 활동 기록에) "이어서 실행" 가능하게. `0`이면 끔 |
 | `HAIR_VECTOR_BACKEND` | `chroma` | 지식 검색 엔진. `sqlite`면 SQLite 임베딩 전체 비교. chromadb가 없거나 메모리 DB면 자동으로 `sqlite` |
 | `HAIR_VECTOR_DIR` | `<db 파일>-vectors` | 벡터 색인 폴더. 원본은 SQLite라 지워도 `hair reindex-vectors`가 비용 없이 다시 만듦 |
@@ -405,8 +400,9 @@ npm ci && python scripts/lint_js.py   # 웹 화면 JS 검사(ESLint — 파일 �
 - **의존성 고정**: `constraints.txt`는 전체 테스트를 통과한 버전 조합입니다(CI도 같은 조합). 올릴 때는 새 버전 설치 → 전체
   테스트 통과 → `python scripts/update_constraints.py`로 `constraints.txt`와 `verified_versions.py`를 다시 만들어 함께 커밋합니다.
   `hair check`가 핵심 패키지 버전 차이를 경고합니다.
-- **CI**(`.github/workflows/ci.yml`): 단위 테스트를 파일별 실행 시간으로 4묶음에 나눠 병렬로(`scripts/ci_shard.py`) Python 3.11·3.12·3.13
-  모두에서, 커버리지 합계(실행 요약에 표), 의존성 충돌 검사(`pip check` — 충돌이 있으면 실패), 화면 테스트, ruff.
+- **CI**(`.github/workflows/ci.yml`): 단위 테스트를 파일별 실행 시간으로 나눠 병렬로(`scripts/ci_shard.py` — Python 3.11은 8묶음, 3.12·3.13은 4묶음씩),
+  설치는 uv(+캐시), 커버리지 합계(실행 요약에 표), 의존성 충돌 검사(`pip check` — 충돌이 있으면 실패), 기본 설치 점검(extra 없이
+  설치해 `tests/smoke` — 기본 설치만으로 대화 스킬 도구가 동작하는지), 화면 테스트, ruff, ESLint(화면 JS).
 - **화면 코드**: 빌드 없는 바닐라 JS. `webui_assets/js/NN-화면.js` 30개를 `js/ORDER` 순서로 이어 붙여 `index.html`에 넣습니다 —
   JS 안에 `<!--`·`</script`를 쓰지 마세요. 이용 가이드는 `webui_assets/manual.md`(화면의 ❓ 도움말이 절 제목으로 찾음).
 - **권한 확인**: 새 API를 만들면 허용·불허 역할을 테스트로 확인합니다(`.claude/skills/rbac-permission-audit`).

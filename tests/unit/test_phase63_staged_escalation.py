@@ -111,7 +111,7 @@ def test_final_retry_attempt_uses_self_review_for_single_mode():
 
     calls: list[dict] = []
     with patch(
-        "hair_platform.crew_runtime.run_crew",
+        "hair_platform.team_runtime.run",
         side_effect=_bad_run_crew_tracking(calls),
     ):
         run_id = pr.start_pipeline_run(conn, admin_id, tid, task_id)
@@ -149,7 +149,7 @@ def test_final_retry_attempt_uses_self_review_for_sequential_relay_mode():
 
     calls: list[dict] = []
     with patch(
-        "hair_platform.crew_runtime.run_crew",
+        "hair_platform.team_runtime.run",
         side_effect=_bad_run_crew_tracking(calls),
     ):
         run_id = pr.start_pipeline_run(conn, admin_id, tid, task_id)
@@ -193,7 +193,7 @@ def test_non_final_retry_does_not_use_self_review():
 
     calls: list[dict] = []
     with patch(
-        "hair_platform.crew_runtime.run_crew",
+        "hair_platform.team_runtime.run",
         side_effect=_bad_run_crew_tracking(calls),
     ):
         run_id = pr.start_pipeline_run(conn, admin_id, tid, task_id)
@@ -295,7 +295,7 @@ def test_pipeline_escalation_invites_approver_and_mentions_them(client_and_conn)
     # 자체를 검증하는 것이므로, 1단계(요구분석/계획 확정, 항상 사람
     # 승인 필요)가 그 메시지를 내는 가장 간단하고 확실한 경로다.
     with patch(
-        "hair_platform.crew_runtime.run_crew", side_effect=_good_run_crew_simple
+        "hair_platform.team_runtime.run", side_effect=_good_run_crew_simple
     ):
         resp = client.post(
             f"/api/conversations/{conv_id}/messages",
@@ -347,7 +347,7 @@ def test_pipeline_escalation_idempotent_when_approver_already_participant(
     )
 
     with patch(
-        "hair_platform.crew_runtime.run_crew", side_effect=_good_run_crew_simple
+        "hair_platform.team_runtime.run", side_effect=_good_run_crew_simple
     ):
         resp = client.post(
             f"/api/conversations/{conv_id}/messages",
@@ -378,7 +378,7 @@ def test_pipeline_escalation_without_manager_chain_skips_invite(client_and_conn)
     participants_before = len(conversations.list_participants(conn, conv_id))
 
     with patch(
-        "hair_platform.crew_runtime.run_crew", side_effect=_good_run_crew_simple
+        "hair_platform.team_runtime.run", side_effect=_good_run_crew_simple
     ):
         resp = client.post(
             f"/api/conversations/{conv_id}/messages",

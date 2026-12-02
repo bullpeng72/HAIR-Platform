@@ -131,14 +131,13 @@ def test_pipeline_engines_run_plan_merge_stage(engine):
     plan = '[{"role": "문서 교정자", "task": "맞춤법 교정"}]'
     with patch("hair_platform.agent_runtime.execute_agent", side_effect=_fake_agents(calls, plan)), \
             patch.object(agent_evaluation, "run_and_score", side_effect=_plain_score), \
-            patch("hair_platform.crew_runtime.run_crew", side_effect=AssertionError("CrewAI 경로를 타면 안 된다")):
+            patch("hair_platform.team_runtime.run", side_effect=AssertionError("계획 분담은 순차 릴레이를 타면 안 된다")):
         if engine == "classic":
             assert task is not None
             run_id = pipeline_runtime.start_pipeline_run(conn, admin, tid, task)
             pipeline_runtime.run_pipeline_stage_job(conn, run_id, admin)
         else:
             execution_graph = _graph()
-            execution_graph.validate_template_supported(conn, tid)
             assert task is not None
             run_id = pipeline_runtime.start_pipeline_run(conn, admin, tid, task)
             execution_graph.run_pipeline_graph_job(conn, run_id, admin)
@@ -146,15 +145,6 @@ def test_pipeline_engines_run_plan_merge_stage(engine):
     assert conn.execute("SELECT status FROM pipeline_runs WHERE id = ?", (run_id,)).fetchone()[0] == "completed"
     content = conn.execute("SELECT content FROM deliverables WHERE task_id = ? ORDER BY id DESC", (task,)).fetchone()[0]
     assert "병합된 최종 보고서" in content
-
-
-def test_graph_engine_accepts_plan_merge_template():
-    from hair_platform.auth import Role, create_user
-
-    conn = _conn()
-    admin = create_user(conn, "pm_admin_v", "pw", Role.ADMIN)
-    tid, _task = _template_with_plan_merge(conn, admin)
-    _graph().validate_template_supported(conn, tid)  # 예외 없음
 
 
 def test_migration_widens_mode_check_and_keeps_rows(tmp_path):

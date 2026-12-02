@@ -21,7 +21,6 @@ from hair_platform import (
     brief_decompose_llm,
     db,
     conversations,
-    crew_runtime,
     data_admin,
     deliverables,
     jobs,
@@ -585,11 +584,8 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
     ):
         """생성 버튼. Job Queue+샌드박스로 부족한 역할을 배치 생성한다.
 
-        `framework="crewai"`면 실제 CrewAI Agent+Task+Crew를
-        구성해 kickoff한다. `use_llm=True`+`framework` 미지정(또는
-        `"simple_llm"`)이면 기존 1회성 LLM 호출이다. 둘 다 명시적으로
-        요청했을 때만 실제 API를 호출했다(2026-09-26). 2026-11-22부터 framework를
-        지정하지 않으면 crewai — 무료 스텁은 `framework="stub"` 명시.
+        `framework`: `tools`(기본 — 스킬 도구를 쓰는 직접 호출 엔진) · `simple_llm`(한 번 답하기) · `stub`(등록만, 무료).
+        `use_llm=True`+미지정이면 simple_llm(2026-12-02, #14 E3 — CrewAI 방식 제거).
         """
         brief = conn.execute(
             "SELECT * FROM briefs WHERE id = ?", (brief_id,)
@@ -597,23 +593,11 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         if brief is None:
             raise HTTPException(status_code=404, detail="브리프를 찾을 수 없습니다")
         generator = None
-        # 지정이 없으면 crewai — 단, crewai가 설치되지 않은 기본 설치본이면 simple_llm(2026-11-23
-        # pip 설치 점검: 기본 설치에서 아무 옵션 없이 생성하면 "No module named 'crewai'"로 실패했다).
-        from hair_platform import crewai_available
-
-        framework = payload.framework or (
-            "simple_llm" if payload.use_llm or not crewai_available() else "crewai"
-        )
-        if framework == "crewai":
-            generator = partial(
-                crew_runtime.crewai_agent_generator,
-                provider=payload.provider,
-                model=payload.model,
-            )
-        elif framework == "simple_llm" or (framework != "stub" and payload.use_llm):
-            generator = partial(
-                jobs.llm_agent_generator, provider=payload.provider, model=payload.model
-            )
+        framework = payload.framework or ("simple_llm" if payload.use_llm else "tools")
+        if framework == "tools":
+            generator = partial(jobs.tool_agent_generator, provider=payload.provider, model=payload.model)
+        elif framework == "simple_llm":
+            generator = partial(jobs.llm_agent_generator, provider=payload.provider, model=payload.model)
         return jobs.create_and_run_job(
             conn, brief_id, payload.task_ids, user["id"], generator=generator
         )

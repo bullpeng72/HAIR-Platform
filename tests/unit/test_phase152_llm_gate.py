@@ -125,25 +125,6 @@ def test_registry_limit_reaches_gate_and_api_validates(client_and_conn):
     assert llm_gate.limit_for("ollama", "gate-model") == 2
 
 
-def test_litellm_completion_is_gated(monkeypatch):
-    import litellm
-
-    calls: list[dict] = []
-
-    def fake_completion(*args, **kwargs):
-        calls.append(llm_gate.snapshot())
-        return "ok"
-
-    monkeypatch.setattr(litellm, "completion", fake_completion)
-    llm_gate.install_litellm_gate()
-    llm_gate.install_litellm_gate()  # 두 번 불러도 한 번만 감싼다
-    assert litellm.completion(model="ollama_chat/m", messages=[]) == "ok"
-    assert calls[0]["ollama/m"]["running"] == 1  # 호출 중 자리를 잡고
-    assert llm_gate.snapshot() == {}  # 끝나면 돌려준다
-    assert litellm.completion(model="anthropic/claude-x", messages=[]) == "ok"
-    assert calls[1] == {}  # 클라우드는 상한 없음
-
-
 @pytest.fixture
 def file_db(tmp_path):
     path = str(tmp_path / "hair.db")

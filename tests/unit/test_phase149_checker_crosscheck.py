@@ -45,7 +45,7 @@ def _run(posting: str, verdict_text: str):
                 "gate_scores": {"A": {"score": 0.9, "passed": True}}, "tcr": 90.0, "delegations": []}
 
     not_measured = {"not_measured": True, "passed": True, "status": "not_measured"}
-    with patch("hair_platform.crew_runtime.run_crew", side_effect=fake_run_crew), \
+    with patch("hair_platform.team_runtime.run", side_effect=fake_run_crew), \
          patch("hair_platform.tool_audit.check_required", return_value=not_measured):
         assert task is not None
         run_id = pr.start_pipeline_run(conn, admin, tid, task)

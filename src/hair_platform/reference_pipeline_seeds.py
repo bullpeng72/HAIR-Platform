@@ -1063,7 +1063,7 @@ def seed(conn: sqlite3.Connection) -> None:
             continue
         conn.execute(
             "INSERT INTO agent_pool (role_name, skill_tags, status, framework, tuning_config) "
-            "VALUES (?, ?, 'active', 'crewai', ?)",
+            "VALUES (?, ?, 'active', 'tools', ?)",
             (
                 role_name,
                 json.dumps(skill_tags, ensure_ascii=False),

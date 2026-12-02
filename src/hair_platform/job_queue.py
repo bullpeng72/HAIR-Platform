@@ -296,10 +296,6 @@ def configure_runtime(conn: sqlite3.Connection) -> None:
     llm_usage.configure(conn)
     evaluation_config.configure(conn)  # 평가 기준 설정(2026-11-25) — 평가 경로가 읽을 연결
     ai_budget.configure(conn)  # AI 사용 한도(2026-11-25, P2-14)
-    llm_usage.install_litellm_callback()
-    from hair_platform import llm_gate
-
-    llm_gate.install_litellm_gate()  # CrewAI 호출에도 모델별 동시 호출 상한·우선순위(2026-11-27, 3-1)
 
 
 # ------------------------------------------------------------------ 작업 프로세스(`hair worker`)

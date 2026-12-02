@@ -30,9 +30,8 @@ async function renderJobs(content) {
     '<section class="card"><h2>새 AI 에이전트 만들기</h2>' +
     '<form class="inline" id="job-form">' +
     '<select id="job-brief-id" aria-label="업무 요청" required style="width:220px">' + briefOptionsHtml + '</select>' +
-    // 기본 선택(2026-11-21, 하드코딩 점검 5번) — 예전엔 첫 항목인 stub(자리표시자만
-    // 만들고 아무것도 검증하지 않음)이 기본이었다. 실제로 쓰는 방식(crewai)을 기본으로.
-    '<select id="job-framework" aria-label="실행 방식(프레임워크)"><option value="crewai" selected>도구를 쓰는 에이전트(권장)</option>' +
+    // 기본 선택 — 스킬의 도구를 쓰며 첫 결과물을 만드는 방식(tools, 2026-12-02 #14 E3: CrewAI 방식을 대신함).
+    '<select id="job-framework" aria-label="첫 결과물을 만드는 방식"><option value="tools" selected>도구를 쓰는 에이전트(권장)</option>' +
     '<option value="simple_llm">가볍게 한 번 답하기</option>' +
     '<option value="stub">등록만(AI 호출 없음 · 무료)</option></select>' +
     '<select id="job-provider" aria-label="모델 회사"><option value="">모델 회사 자동</option>' +
@@ -49,7 +48,7 @@ async function renderJobs(content) {
       '<li><b>등록만</b>(무료): AI를 부르지 않고 자리만 만듭니다(실제로 일하지는 못함). 조직도·배정 흐름을 비용 없이 채워 볼 때 씁니다.</li>' +
       '<li>만든 에이전트는 <b>AI 에이전트 관리</b> 탭에서 <b>온보딩 승인</b>을 받아야 업무에 쓸 수 있습니다.</li>' +
       '<li>같은 할 일에 이미 만든 에이전트가 있으면 새로 만들지 않고 그것을 다시 씁니다(결과에 "재사용" 표시). 새로 만들려면 다른 할 일을 고르세요.</li>' +
-      '<li class="muted">기술 이름: 도구를 쓰는 에이전트 = crewai, 가볍게 한 번 답하기 = simple_llm, 등록만 = stub.</li>' +
+      '<li class="muted">기술 이름: 도구를 쓰는 에이전트 = tools, 가볍게 한 번 답하기 = simple_llm, 등록만 = stub.</li>' +
       '</ul>'
     ) +
     '<div id="job-result"></div></section>' +
@@ -197,7 +196,7 @@ function renderJobResult(result) {
     ? '<form id="bundle-team-form" class="inline" style="margin-top:0.75rem">' +
       '<input id="bundle-team-name" placeholder="팀 이름" required>' +
       '<button class="small" type="submit">체크한 에이전트를 팀으로 묶기</button></form>' +
-      '<p class="muted">역할별로 같이 만든 에이전트를 팀으로 등록해두면, 나중에 "업무 요청"의 할 일 상세에서 팀 전체를 배정하고 "팀 에이전트 실행"으로 CrewAI 협업을 시킬 수 있습니다 — "팀 관리" 탭에서 멤버를 더 추가/제외할 수도 있습니다.</p>'
+      '<p class="muted">역할별로 같이 만든 에이전트를 팀으로 등록해두면, 나중에 "업무 요청"의 할 일 상세에서 팀 전체를 배정하고 "팀 에이전트 실행"으로 함께 일하게 할 수 있습니다 — "팀 관리" 탭에서 멤버를 더 추가/제외할 수도 있습니다.</p>'
     : "";
 
   box.innerHTML = banner +

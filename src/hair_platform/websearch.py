@@ -8,7 +8,7 @@ VectorDB(과거 산출물 검색)·GraphDB(조직 관계 조회)는 둘 다 **�
 API(`action=query&list=search`)를 쓴다 — API 키 등록·과금 없이 바로
 쓸 수 있고(요청한 "가능한 무료" 조건에 정확히 맞음), 응답이 안정적인
 JSON이라 파싱이 간단하다. `vectorstore.py`/`graphquery.py`와 같은
-모양(`search()`/`context_for_prompt()`/`as_crewai_tool()`)을 그대로
+모양(`search()`/`context_for_prompt()`/`as_tool()`)을 그대로
 따라 `agent_runtime.py`(정적 프롬프트 주입)·`pool_registry.py`(진짜
 CrewAI Tool) 양쪽에 동일한 패턴으로 연결한다.
 
@@ -42,10 +42,9 @@ from __future__ import annotations
 import os
 import re
 import time
-from typing import TYPE_CHECKING, cast
+from typing import cast
 
-if TYPE_CHECKING:  # 타입 표기 전용 — 실행 시 crewai는 여전히 지연 import(선택 extra)
-    from crewai.tools.base_tool import Tool
+from hair_platform.tool_shim import SimpleTool as Tool
 
 DEFAULT_LANG = "ko"
 _ENDPOINT_TEMPLATE = "https://{lang}.wikipedia.org/w/api.php"
@@ -184,14 +183,14 @@ def context_for_prompt(query: str, top_k: int = 3, lang: str = DEFAULT_LANG) -> 
     return "외부 자료 검색 결과(Wikipedia):\n" + "\n".join(lines)
 
 
-def as_crewai_tool(conn=None, top_k: int = 3) -> Tool:
+def as_tool(conn=None, top_k: int = 3) -> Tool:
     """외부 자료 검색을 실제 CrewAI Tool로 감싼다(`vectorstore.py`/
     `graphquery.py`와 같은 패턴). `conn`은 다른 native
     tool과 시그니처를 맞추기 위한 것뿐 실제로 쓰지 않는다(외부 API
     호출이라 DB가 필요 없다) — `pool_registry.resolve_pool_tools()`가
     모든 native factory를 `factory(conn)`으로 동일하게 호출하기
     때문이다. `crewai`는 지연 import한다."""
-    from crewai.tools import tool  # 지연 import — 안 쓰면 crewai 설치가 필요 없다.
+    from hair_platform.tool_shim import tool  # CrewAI가 없어도 도구가 동작(2026-12-02, `tool_shim`)
 
     # 사용자 보고(2026-10-06, 실제 크루 실행에서 "OpenAI function name
     # cannot be empty" 크래시) — 설치된 crewai 버전의 `sanitize_tool_name()`
@@ -218,7 +217,7 @@ def as_crewai_tool(conn=None, top_k: int = 3) -> Tool:
 # 대상으로 보기 때문에, 대화창(`agent_runtime.retrieve_context()`, 도구
 # 호출 루프 없음)에서는 그 스킬을 골라도 조용히 아무 일도 안 일어난다
 # (실측 재현: "일반웹검색" 선택 후 "T3Q" 검색 요청 → 검색 자체가 전혀
-# 안 됨). Wikipedia(`websearch.as_crewai_tool`)는 네이티브라 대화창에서도
+# 안 됨). Wikipedia(`websearch.as_tool`)는 네이티브라 대화창에서도
 # 되지만 ①이 서버 IP가 Wikipedia에 403 차단돼 있고(위 모듈 docstring
 # 참고) ②애초에 백과사전이라 "최근 설립된 한국 기업" 같은 실시간 정보엔
 # 안 맞는다. Tavily(LLM 검색 특화 API, 사용자가 키 직접 발급)를 **순수
@@ -333,11 +332,11 @@ def _wrap_ext(text):
     return tool_audit.wrap_external(text, "웹 검색")
 
 
-def as_tavily_crewai_tool(conn=None, top_k: int = 3) -> Tool:
-    """실시간 웹 검색을 실제 CrewAI Tool로 감싼다(`as_crewai_tool()`과
+def as_tavily_tool(conn=None, top_k: int = 3) -> Tool:
+    """실시간 웹 검색을 실제 CrewAI Tool로 감싼다(`as_tool()`과
     같은 패턴 — ASCII 함수명 제약도 동일하게 적용된다). `crewai`는
     지연 import한다."""
-    from crewai.tools import tool  # 지연 import — 안 쓰면 crewai 설치가 필요 없다.
+    from hair_platform.tool_shim import tool  # CrewAI가 없어도 도구가 동작(2026-12-02, `tool_shim`)
 
     @tool("realtime_web_search")
     def search_realtime_web(query: str) -> str:
@@ -380,11 +379,11 @@ def tavily_news_context_for_prompt(query: str, top_k: int = 5, days: int = 7) ->
     return text
 
 
-def as_tavily_news_crewai_tool(conn=None, top_k: int = 5, days: int = 7) -> Tool:
+def as_tavily_news_tool(conn=None, top_k: int = 5, days: int = 7) -> Tool:
     """최근 뉴스 검색을 실제 CrewAI Tool로 감싼다(`as_tavily_crewai_
     tool()`과 같은 패턴 — ASCII 함수명 제약도 동일하게 적용된다).
     `crewai`는 지연 import한다."""
-    from crewai.tools import tool  # 지연 import — 안 쓰면 crewai 설치가 필요 없다.
+    from hair_platform.tool_shim import tool  # CrewAI가 없어도 도구가 동작(2026-12-02, `tool_shim`)
 
     @tool("recent_news_search")
     def search_recent_news(query: str) -> str:

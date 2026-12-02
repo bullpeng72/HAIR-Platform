@@ -287,15 +287,15 @@ def test_every_hair_env_var_read_by_code_is_documented():
 def test_cross_check_flags_bad_operation_and_advanced_values():
     issues = dict(env_setup.cross_check({
         "HAIR_PLATFORM_LLM_PROVIDER": "ollama",
-        "HAIR_WORKER_MODE": "separate", "HAIR_TIMEZONE": "Seoul/Korea", "HAIR_STAGE_RUNTIME": "fast",
+        "HAIR_WORKER_MODE": "separate", "HAIR_TIMEZONE": "Seoul/Korea",
         "HAIR_LANGUAGE_QA": "yes", "HAIR_STAGE_STALL_SECONDS": "45m", "HAIR_ALLOW_LOCAL_CODE_RUN": "1",
     }))
     text = " ".join(m for _l, m in env_setup.cross_check({
         "HAIR_PLATFORM_LLM_PROVIDER": "ollama", "HAIR_WORKER_MODE": "separate", "HAIR_TIMEZONE": "Seoul/Korea",
-        "HAIR_STAGE_RUNTIME": "fast", "HAIR_LANGUAGE_QA": "yes", "HAIR_STAGE_STALL_SECONDS": "45m",
+        "HAIR_LANGUAGE_QA": "yes", "HAIR_STAGE_STALL_SECONDS": "45m",
         "HAIR_ALLOW_LOCAL_CODE_RUN": "1"}))
     assert issues  # 최소 하나
-    for needle in ("HAIR_WORKER_MODE='separate'", "HAIR_TIMEZONE='Seoul/Korea'", "HAIR_STAGE_RUNTIME='fast'",
+    for needle in ("HAIR_WORKER_MODE='separate'", "HAIR_TIMEZONE='Seoul/Korea'",
                    "HAIR_LANGUAGE_QA='yes'", "HAIR_STAGE_STALL_SECONDS='45m'", "HAIR_ALLOW_LOCAL_CODE_RUN=1"):
         assert needle in text, needle
     clean = env_setup.cross_check({"HAIR_PLATFORM_LLM_PROVIDER": "ollama", "HAIR_WORKER_MODE": "external",

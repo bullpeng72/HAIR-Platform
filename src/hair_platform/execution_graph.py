@@ -128,25 +128,6 @@ class PipelineGraphState(TypedDict):
     budget_exceeded: bool | None
 
 
-def validate_template_supported(conn: sqlite3.Connection, template_id: int) -> None:
-    """지원 안 하는 모드(`parallel_delegated`)가 섞여 있으면 조용히
-    다르게 동작하는 대신 바로 거부한다 — 그런 단계는 기존
-    `pipeline_runtime.run_pipeline_stage_job()` 경로를 그대로 쓰도록
-    안내한다."""
-    rows = conn.execute(
-        "SELECT name, mode FROM pipeline_stages WHERE pipeline_template_id = ? "
-        "AND mode NOT IN ('single', 'sequential_relay', 'plan_merge', 'human')",
-        (template_id,),
-    ).fetchall()
-    if rows:
-        names = ", ".join(f"{r['name']}({r['mode']})" for r in rows)
-        raise ValueError(
-            f"unsupported_stage_mode_for_graph_engine: {names} — 이 엔진은 "
-            "parallel_delegated(hierarchical)를 아직 지원하지 않습니다. "
-            "기존 pipeline_runtime.run_pipeline_stage_job()을 쓰세요."
-        )
-
-
 def _ordered_seq_orders(conn: sqlite3.Connection, template_id: int) -> list[int]:
     rows = conn.execute(
         "SELECT seq_order FROM pipeline_stages WHERE pipeline_template_id = ? "
@@ -768,7 +749,6 @@ def continue_pipeline_graph(
     run = conn.execute("SELECT * FROM pipeline_runs WHERE id = ?", (run_id,)).fetchone()
     if run is None or run["status"] != "running":
         return  # 이미 멈춰 있거나(승인 대기·완료·실패) 지워짐
-    validate_template_supported(conn, run["pipeline_template_id"])
     state = _continue_state(conn, run_id, actor_id, run)
     if state is None:
         conn.execute("UPDATE pipeline_runs SET status = 'completed', finished_at = datetime('now') WHERE id = ?", (run_id,))
@@ -799,7 +779,6 @@ def run_pipeline_graph(
     run = conn.execute("SELECT * FROM pipeline_runs WHERE id = ?", (run_id,)).fetchone()
     if run is None:
         raise ValueError("pipeline_run_not_found")
-    validate_template_supported(conn, run["pipeline_template_id"])
     # 3단계(2026-11-18) — 이 run이 그래프 엔진으로 실행 중임을 표시한다.
     # `app.py`의 `decide_approval()`이 이 플래그로 `pipeline_runtime.
     # resolve_stage_decision()`(DB 컬럼 직접 조작 전제)과 혼용하지
@@ -881,7 +860,6 @@ def run_pipeline_graph_with_callback(
     run = conn.execute("SELECT * FROM pipeline_runs WHERE id = ?", (run_id,)).fetchone()
     if run is None:
         raise ValueError("pipeline_run_not_found")
-    validate_template_supported(conn, run["pipeline_template_id"])
     conn.execute("UPDATE pipeline_runs SET engine = 'graph' WHERE id = ?", (run_id,))
     conn.commit()
     initial_state = _build_initial_state(conn, run_id, actor_id, run)

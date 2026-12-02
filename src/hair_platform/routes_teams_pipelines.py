@@ -21,9 +21,9 @@ from hair_platform import deliverable_execution
 from hair_platform import job_queue  # 백그라운드 작업 큐(2026-11-26, P1-6 2단계)
 from hair_platform import (
     crew_history,
-    crew_runtime,
     deliverables,
     pipeline_runtime,
+    team_runtime,
     teams,
 )
 from hair_platform.auth import (
@@ -178,8 +178,6 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                 "manager_must_be_active_agent_member_of_team": "지정한 매니저가 이 팀의 온보딩(active)된 에이전트 멤버가 아닙니다",
                 "pipeline_template_not_found": "파이프라인 템플릿을 찾을 수 없습니다",
                 "pipeline_template_inactive": "비활성화된 파이프라인 템플릿입니다",
-                "use_graph_engine_requires_pipeline_template": "신규 실행엔진을 켜려면 먼저 파이프라인 템플릿을 연결해야 합니다",
-                "hierarchical_mode_blocked_for_new_teams": "신규로 hierarchical 모드를 지정할 수 없습니다 — CrewAI hierarchical 모드의 신뢰성 문제로 더는 새로 전환할 수 없게 막아뒀습니다. sequential_relay 기반 파이프라인(가능하면 신규 실행엔진)을 사용하세요. 이미 hierarchical인 팀은 계속 쓸 수 있습니다.",
             }.get(str(exc), str(exc))
             raise HTTPException(status_code=400, detail=detail) from exc
         return {"id": team_id, **saved}
@@ -217,15 +215,6 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                 payload.role_label,
             )
         except ValueError as exc:
-            if str(exc) == "manager_role_label_blocked_for_new_teams":
-                raise HTTPException(
-                    status_code=400,
-                    detail=(
-                        '역할 라벨에 "매니저"가 들어간 에이전트는 위임형(hierarchical) 매니저로 '
-                        "인식되는데, 위임형은 신뢰성 문제로 새 팀에 지정할 수 없습니다 — "
-                        '"리드"·"PM"처럼 다른 라벨을 쓰세요(이미 위임형으로 쓰던 팀은 그대로 가능).'
-                    ),
-                ) from exc
             detail = (
                 "팀을 찾을 수 없습니다"
                 if str(exc) == "team_not_found"
@@ -518,7 +507,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         실행한다(Task.context로 산출물 전달 + allow_delegation으로 실제 동료
         위임/질의). 항상 실제 LLM API를 호출하므로 비용이 발생한다."""
         try:
-            result = crew_runtime.run_crew(
+            result = team_runtime.run(  # 직접 호출 엔진(2026-12-02, #14 E2)
                 conn,
                 payload.agent_ids,
                 payload.task_descriptions,
@@ -527,8 +516,6 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                 provider=payload.provider,
                 model=payload.model,
                 manager_agent_id=payload.manager_agent_id,
-                memory=payload.memory,
-                planning=payload.planning,
                 manager_provider=payload.manager_provider,
                 manager_model=payload.manager_model,
                 parallel_agent_ids=payload.parallel_agent_ids,

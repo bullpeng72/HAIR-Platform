@@ -9,7 +9,6 @@
 
 from __future__ import annotations
 
-import pytest
 
 from hair_platform import agent_evaluation as ae
 
@@ -17,14 +16,6 @@ REPORT = (
     "## 결론\n마케팅 예산을 4분기에 재배정할 것을 권고한다.\n\n"
     "## 근거\n마케팅 실적이 520백만 원으로 예산 400백만 원을 30% 초과했으므로 재배정이 필요하다."
 )
-
-
-def _crew_output(agents, text=REPORT):
-    pytest.importorskip("crewai")
-    from crewai.crews.crew_output import CrewOutput
-    from crewai.tasks.task_output import TaskOutput
-
-    return CrewOutput(raw=text, tasks_output=[TaskOutput(description="d", agent=a, raw=text) for a in agents])
 
 
 def test_korean_reasoning_markers_count_for_gate_g():
@@ -49,65 +40,7 @@ def test_long_running_single_scoring_marks_latency_gates_not_measured():
         assert gates[gid]["status"] == "not_measured" and "SLA" in gates[gid]["reason"]
 
 
-def test_crew_scoring_marks_c_d_and_single_agent_f_not_measured():
-    gates = ae.run_and_score_crew("재무", lambda: _crew_output(["재무 분석가"]))["gate_scores"]
-    assert all(gates[g]["not_measured"] for g in ("C", "D", "F"))
-    assert "1명" in gates["F"]["reason"]
-    assert gates["A"]["score"] is not None and gates["G"]["score"] == 1.0
-
-
-def test_crew_scoring_measures_f_with_two_or_more_agents():
-    gates = ae.run_and_score_crew("재무", lambda: _crew_output(["재무 분석가", "재무 검토자"]))["gate_scores"]
-    assert gates["F"]["score"] is not None and not gates["F"].get("not_measured")
-    assert gates["C"]["not_measured"] and gates["D"]["not_measured"]
-
-
-def test_not_measured_gates_drop_out_of_pass_ratio():
-    from hair_platform import pipeline_runtime
-
-    gates = ae.run_and_score_crew("재무", lambda: _crew_output(["재무 분석가"]))["gate_scores"]
-    measured = [g for g in gates.values() if not g.get("not_measured")]
-    expected = sum(1 for g in measured if g.get("passed")) / len(measured)
-    assert pipeline_runtime._gate_pass_ratio(gates) == expected
-
-
 # ---------- 수치 근거 — 도구 결과도 근거로 인정(2026-11-24 실측 오탐: 계산기의 IRR 12.92%) ----------
-
-
-def test_run_crew_collects_tool_outputs_as_evidence():
-    pytest.importorskip("crewai")
-    import sqlite3
-    from datetime import UTC, datetime
-    from unittest.mock import patch
-
-    from crewai.events.event_bus import crewai_event_bus
-    from crewai.events.types.tool_usage_events import ToolUsageFinishedEvent
-
-    from hair_platform import crew_runtime, db
-
-    conn = sqlite3.connect(":memory:")
-    conn.row_factory = sqlite3.Row
-    db.init_schema(conn)
-    conn.execute("INSERT INTO users (id, username, password_hash, role) VALUES (1, 'a', 'x', 'admin')")
-    agent_id = conn.execute(
-        "INSERT INTO agent_pool (role_name, skill_tags, status) VALUES ('재무 분석가', '[]', 'active')"
-    ).lastrowid
-    conn.commit()
-
-    def _kickoff(self, *args, **kwargs):
-        for name, output in (("재무 지표 계산기", '{"IRR(%)": 12.92}'), ("Delegate work to coworker", "위임 결과")):
-            crewai_event_bus.emit(object(), ToolUsageFinishedEvent(
-                tool_name=name, tool_args={}, started_at=datetime.now(UTC), finished_at=datetime.now(UTC),
-                output=output, agent_role="재무 분석가",
-            ))
-        return _crew_output(["재무 분석가"], "IRR 12.92%")
-
-    with patch("crewai.Crew.kickoff", new=_kickoff):
-        assert agent_id is not None
-        result = crew_runtime.run_crew(conn, [agent_id], ["분석"], 1, provider="openai")
-    assert "[도구 재무 지표 계산기 결과]" in result["tool_evidence"]
-    assert "12.92" in result["tool_evidence"]
-    assert "위임 결과" not in result["tool_evidence"]  # 위임은 작업 결과로 따로 다룬다
 
 
 def test_numeric_check_accepts_tool_result_numbers():

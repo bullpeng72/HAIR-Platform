@@ -40,7 +40,7 @@ def _crew(prompts):
 def _run_many(client, conn, tid, admin, n, use_graph):
     prompts: list[str] = []
     run_ids = []
-    with patch("hair_platform.crew_runtime.run_crew", side_effect=_crew(prompts)):
+    with patch("hair_platform.team_runtime.run", side_effect=_crew(prompts)):
         client.post("/login", json={"username": "admin1", "password": "adminpass"})
         for i in range(n):
             b = conn.execute("INSERT INTO briefs (submitted_by, raw_text) VALUES (?, ?)", (admin, f"문의 {i}")).lastrowid

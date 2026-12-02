@@ -403,7 +403,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                 status_code=403,
                 detail="이 업무의 협업 워크스페이스에 접근할 권한이 없습니다",
             )
-        # 실행 엔진은 LangGraph 하나(2026-12-01, 기존 실행 엔진 제거) — `use_graph_engine`은 예전 클라이언트 호환으로 받기만 한다.
+        # 실행 엔진은 LangGraph 하나(2026-12-01).
         try:
             run_id = pipeline_runtime.start_pipeline_run(
                 conn, user["id"], payload.pipeline_template_id, task_id

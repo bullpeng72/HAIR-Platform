@@ -39,7 +39,9 @@ Agent 실행은 도구 호출이 없는 단발 LLM 호출이라 Gate B(행동 �
 
 from __future__ import annotations
 
+import contextlib
 import json
+import logging
 import re
 import shutil
 import sqlite3
@@ -57,6 +59,7 @@ from agent_evaluator import (
 )
 from agent_evaluator.gates.base import evaluate_gate_scores
 
+from hair_platform import diagnostics  # 삼킨 오류 기록
 from hair_platform import browser_check  # HTML 문서 찾기(2026-12-02 — 순환 제거, 표준 라이브러리만 쓰는 모듈)
 
 GATE_IDS = ["A", "B", "C", "D", "E", "F", "G"]
@@ -68,7 +71,6 @@ _JS_TAGS = {"javascript", "js"}
 _INLINE_SCRIPT_RE = re.compile(
     r"<script(?:\s[^>]*)?>(.*?)</script>", re.DOTALL | re.IGNORECASE
 )
-
 
 
 def has_failing_gate(gate_scores: dict) -> bool:
@@ -149,7 +151,39 @@ _NOT_MEASURED_REASONS = {
     "long_running": "여러 LLM 호출로 이루어진 실행이라 단일 호출 기준 응답 시간 SLA로 잴 수 없음",
     "single_agent": "참여 Agent가 1명이라 협업 구조를 잴 수 없음",
     "local_model": "로컬 모델(Ollama) 응답 시간은 이 컴퓨터의 성능에 달려 있어 클라우드 기준 응답 시간 SLA로 잴 수 없음",
+    "evaluation_failed": "평가 SDK의 Gate 집계가 실패해 이번 실행은 잴 수 없음(원인은 진단 기록 `agent_evaluation.harness_groups`)",
 }
+
+
+class _HarnessFailureCapture(logging.Handler):
+    """SDK가 Gate 집계 실패를 debug 로그 한 줄로만 남기고 7개 Gate를 통째로 버린다(`PerformanceMonitor.
+    _generate_report_uncached` — "harness_groups aggregation failed (ignored)"). 그 결과 HAIR는 일부 Gate(C·D·F)만 있는
+    결과를 받아 A·G를 읽는 곳이 `KeyError`로 깨졌다(2026-11-28·12-02 전체 테스트 간헐 실패의 원인 — `harness_groups`가
+    비어 있었다). 그 한 줄을 잡아 진단 기록에 남기고, 7개 Gate를 모두 "측정 안 됨"으로 정직하게 표시한다(2026-12-02, #7)."""
+
+    def __init__(self) -> None:
+        super().__init__(logging.DEBUG)
+        self.messages: list[str] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        message = record.getMessage()
+        if "harness_groups aggregation failed" in message:
+            self.messages.append(message)
+
+
+@contextlib.contextmanager
+def _capture_harness_failure():
+    sdk_logger = logging.getLogger("agent_evaluator.core.trackers.monitor")
+    handler = _HarnessFailureCapture()
+    previous = sdk_logger.level
+    sdk_logger.addHandler(handler)
+    if sdk_logger.getEffectiveLevel() > logging.DEBUG:
+        sdk_logger.setLevel(logging.DEBUG)
+    try:
+        yield handler
+    finally:
+        sdk_logger.removeHandler(handler)
+        sdk_logger.setLevel(previous)
 
 
 def _local_only_unmeasured(calls: list) -> bool:
@@ -245,17 +279,43 @@ _REQUEST_STOPWORDS = frozenset({"각각", "얼마", "얼마야", "무엇", "어�
                                 "포함하세요", "대해", "아래", "그리고", "있는", "하는", "같은", "이번", "지금"})
 
 
+# 요청 동사 끝(2026-12-02, 골든셋 확장 실측) — "평가해 주세요"·"정리해줘"·"만들어줘"의 "평가해"·"주세"·"만들어줘"가 핵심 낱말로
+# 잡혀 답에 없다고 감점됐다. 동사 꼬리를 떼어 줄기("평가"·"정리")만 남기고, 줄기가 요청 말투뿐이면 버린다.
+_REQUEST_VERB_TAILS = ("해주세요", "해 주세요", "해줘", "해주세", "하세요", "해라", "하라", "해")
+_REQUEST_VERB_WORDS = frozenset({"주세", "만들어줘", "만들어", "알려줘", "보여줘", "써줘", "줄로", "제품명", "이름", "제목"})
+# 결과물 형식을 말하는 낱말 — HTML 결과물은 형식 자체로 충족한다(덱이 "슬라이드"·"HTML"이라고 다시 적지 않는다).
+_FORMAT_WORDS = frozenset({"HTML", "html", "슬라이드", "발표자료", "프레젠테이션", "PPT", "ppt", "덱", "페이지", "웹페이지", "화면"})
+
+
 def request_keywords(request: str) -> list[str]:
-    """질문의 핵심 낱말(2자 이상, 조사·흔한 지시어 제외) — 한국어는 띄어쓰기 낱말에 조사가 붙어 있어 떼어 낸다."""
+    """질문의 핵심 낱말(2자 이상, 조사·흔한 지시어·요청 말투 제외) — 한국어는 띄어쓰기 낱말에 조사가 붙어 있어 떼어 낸다."""
     words: list[str] = []
     for w in re.findall(r"[가-힣A-Za-z0-9]{2,}", request or ""):
-        for p in _REQUEST_PARTICLES:
-            if w.endswith(p) and len(w) - len(p) >= 2:
-                w = w[: -len(p)]
+        if w in _REQUEST_VERB_WORDS:
+            continue
+        for tail in _REQUEST_VERB_TAILS:
+            if w.endswith(tail) and len(w) - len(tail) >= 2:
+                w = w[: -len(tail)]
                 break
-        if w not in _REQUEST_STOPWORDS and not w.isdigit():
+        for p in _REQUEST_PARTICLES:
+            if w.endswith(p):
+                if len(w) - len(p) >= 2:
+                    w = w[: -len(p)]
+                elif len(w) - len(p) == 1 and not w[0].isdigit():
+                    w = ""  # "원의"·"것을"처럼 한 글자 말 + 조사 — 핵심 낱말이 아니다
+                break
+        if w and w not in _REQUEST_STOPWORDS and w not in _REQUEST_VERB_WORDS and not w.isdigit():
             words.append(w)
     return list(dict.fromkeys(words))
+
+
+_HTML_TAG_RE = re.compile(r"<(?:main|section|div|h[1-6]|p|ul|ol|li|table|html|body)\b", re.IGNORECASE)
+
+
+def _visible_text(html: str) -> str:
+    """채점용 보이는 글 — 스크립트·스타일을 빼고 태그를 공백으로."""
+    text = re.sub(r"<(script|style)\b.*?</\1\s*>", " ", html, flags=re.IGNORECASE | re.DOTALL)
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", text)).strip()
 
 
 def request_coverage(request: str | None, output: str) -> float | None:
@@ -270,7 +330,9 @@ def completion_score(output: str | None, request: str | None = None) -> float:
     from hair_platform import model_output
 
     text = (output or "").strip()
-    if not text or model_output.repetition_loop(text) or model_output.work_in_progress(text):
+    # 잘린 HTML(2026-12-02) — 팀 엔진이 다시 쓰게 하는 것과 같은 바닥선(`team_runtime.retry_reason`).
+    if (not text or model_output.repetition_loop(text) or model_output.work_in_progress(text)
+            or model_output.truncated_markup(text)):
         return 0.0
     coverage = request_coverage(request, text)
     if coverage is not None and coverage == 0.0 and len(request_keywords(request or "")) >= 3:
@@ -284,8 +346,14 @@ def run_and_score(
     task_type: str = DEFAULT_EVAL_TASK_TYPE,
     long_running: bool = False,
     request: str | None = None,
+    interactions_fn: Callable[[], list[dict]] | None = None,
 ) -> dict:
     """실제 Agent 실행(`call_fn`)을 감싸 그 자리에서 Gate A-G를 측정한다.
+
+    `interactions_fn`(2026-12-02, #14 후속 — 팀·크루·계획 분담) — 여러 Agent가 함께 한 실행이면 `call_fn`이 끝난 뒤
+    참여자별 주고받음(`{"from_agent","to_agent","type","success","context","result"}` — SDK `agent_interactions` 형식)을
+    돌려준다. Gate F(멀티에이전트 협업)가 이 신호로 측정된다(예전엔 CrewAI 결과에서 SDK가 뽑았다). 참여 Agent가 2명
+    미만이면 F는 "측정 안 됨".
 
     `request`(2026-12-01, "skill, agent, 파이프라인 실행 결과 품질을 점검해줘" 실측) — SDK가 Gate A의 "응답 관련성"을
     질문 낱말과 답의 겹침으로 재는데, 지금까지 질문 자리에 역할 이름("대화 참여자")이 들어가 정답인 짧은 답이
@@ -317,27 +385,63 @@ def run_and_score(
     )
     def _run(role_name: str, question: str) -> tuple[str, EvalMetadata]:
         response = call_fn()
+        interactions = interactions_fn() if interactions_fn is not None else []
         metadata = EvalMetadata(
             completion_score=completion_score(response, request),
             tool_calls=[],
+            agent_interactions=interactions,
             extra={"role_name": role_name},
         )
+        team_agents.update(str(i["from_agent"]) for i in interactions if i.get("from_agent"))
         return response, metadata
 
     from hair_platform import llm_usage
 
+    # 응답 품질 채점 입력(2026-12-02, #8 골든셋 확장 실측) — SDK는 기대 요소가 없으면 "완전성"을 150낱말 길이로 재서 짧고
+    # 정확한 답·HTML 결과물이 Gate A 경고를 받았다(골든셋의 좋은 팀 답 0.68·완결된 발표자료 0.54). 질문의 핵심 낱말을 기대
+    # 요소로 넘기고, HTML은 태그를 뺀 보이는 글로 채점한다(돌려주는 결과물은 원본 그대로).
+    keywords = request_keywords(request or "") if request else []
+    original_record = monitor.record_task
+
+    def _expected_for(response: str) -> list[str]:
+        if not _HTML_TAG_RE.search(response or ""):
+            return keywords
+        return [k for k in keywords if k not in _FORMAT_WORDS and not re.fullmatch(r"\d+(장|쪽|페이지)", k)]
+
+    def _record_task(task_result, *args, **kwargs):
+        response = getattr(task_result, "response", None)
+        expected = _expected_for(response if isinstance(response, str) else "")
+        if expected and "expected_elements" not in kwargs:
+            kwargs["expected_elements"] = expected
+        if isinstance(response, str) and _HTML_TAG_RE.search(response):
+            try:
+                task_result.response = _visible_text(response)
+            except Exception as exc:  # noqa: BLE001 — 바꿀 수 없는 결과 객체면 원본으로 채점
+                diagnostics.swallowed("agent_evaluation.record_task_plain_text", exc)
+        return original_record(task_result, *args, **kwargs)
+
+    monitor.record_task = _record_task  # type: ignore[method-assign]  # 이 호출의 monitor 인스턴스에만
+    team_agents: set[str] = set()
     with llm_usage.track_calls() as calls:
         output = _run(role_name, (request or "").strip() or role_name)
     settings = _with_overrides(settings, calls)  # 모델·파이프라인별 기준(2026-11-25, P1-10)
 
-    report = monitor.generate_report()
+    with _capture_harness_failure() as failure:
+        report = monitor.generate_report()
     harness_groups = dict((report.extra_metrics or {}).get("harness_groups", {}))
+    if failure.messages or not harness_groups:
+        diagnostics.swallowed("agent_evaluation.harness_groups",
+                              RuntimeError(failure.messages[0] if failure.messages else "harness_groups empty"))
+        harness_groups = {}
+        _mark_not_measured(harness_groups, list(GATE_IDS), "evaluation_failed")
     # `long_running`: 계획 분담(plan_merge) 단계처럼 이 호출이 여러 LLM 호출로 된 단계 전체를
     # 대표할 때 — 응답 시간 SLA 기반 C·D는 잴 수 없다(위 `_NOT_MEASURED_REASONS`).
     if long_running:
         _mark_not_measured(harness_groups, ["C", "D"], "long_running")
     elif _local_only_unmeasured(calls):
         _mark_not_measured(harness_groups, ["C", "D"], "local_model")
+    if interactions_fn is not None and len(team_agents) < 2:
+        _mark_not_measured(harness_groups, ["F"], "single_agent")
     gate_scores = _score_gates(harness_groups, settings)
     _attach_html_report(gate_scores, monitor)
     tcr_block = (report.accuracy_metrics or {}).get("tcr") or {}
@@ -354,73 +458,6 @@ def _attach_html_report(gate_scores: dict, monitor) -> None:
     entry = evaluation_reports.capture(monitor)
     if entry is not None:
         gate_scores[evaluation_reports.REPORT_KEY] = entry
-
-
-def run_and_score_crew(
-    crew_label: str, call_fn: Callable[[], object], task_type: str = DEFAULT_EVAL_TASK_TYPE
-) -> dict:
-    """`crew_runtime.run_crew()`의 실제 `crew.kickoff()` 호출(`call_fn`)을
-    감싸 Gate A-G를 측정한다 — 사용자 요청(2026-09-29, "crewAI의 핵심
-    개념과 기능들을 적절하게 반영하였는지 확인해줘"에서 찾은 갭을
-    "Gate A-G를 CrewAI 멀티에이전트 경로에도 연결해줘"로 메움).
-
-    **`run_and_score()`와의 핵심 차이**: 단일 실행 경로는 도구 호출·위임
-    같은 신호가 아예 없어(agent loop 자체가 없음) `EvalMetadata`를 직접
-    손으로 채워야 했다. 이 함수는 `agent_eval(..., framework="crewai")`
-    를 쓴다 — SDK가 `call_fn()`이 반환한 실제 `CrewOutput`(튜플로 안
-    감싸고 그대로 반환하면 된다)의 `tasks_output`을 자동으로
-    `EvalMetadata.agent_interactions`로 변환해준다(`agent_evaluator.
-    framework_adapters._extract_crewai_metadata()`, 실측 확인:
-    `_split_raw()`가 비-튜플 반환값을 `(raw, None)`으로 취급해 프레임워크
-    어댑터가 자동으로 붙는다 — 데코레이터를 통과한 반환값도 원본
-    `CrewOutput` 그대로라 호출자는 지금까지처럼 `.raw`/`.tasks_output`/
-    `.token_usage`를 그대로 쓸 수 있다). 이게 바로 Gate F(멀티에이전트
-    협업: 합의·정보 전파·역할 준수·충돌 해결)가 실제로 측정될 신호를
-    받는 유일한 경로다 — `run_crew()`가 이미 실시간으로 캡처하는 위임
-    이벤트와는 별개로(그건 감사로그용), SDK 쪽 멀티에이전트 채점은
-    `tasks_output`만 보고 자체적으로 판단한다.
-
-    `call_fn`이 예외를 던지면(LLM 호출 실패 등) 그대로 전파한다 —
-    `run_and_score()`와 같은 원칙."""
-    settings = _current_settings()  # 평가 기준 설정(2026-11-25)
-    monitor = PerformanceMonitor(
-        output_dir="results/deliverables/", agent_version="auto"
-    )
-
-    @agent_eval(
-        monitor,
-        task_type=task_type,
-        question_arg="crew_label",
-        framework="crewai",
-        sla=settings["sla"],
-        explainability=settings["explainability"],
-        scope=settings["scope"],
-    )
-    def _run(crew_label: str):
-        return call_fn()
-
-    from hair_platform import llm_usage
-
-    with llm_usage.track_calls() as calls:
-        crew_output = _run(crew_label)
-    settings = _with_overrides(settings, calls)  # 모델·파이프라인별 기준(2026-11-25, P1-10)
-
-    report = monitor.generate_report()
-    harness_groups = dict((report.extra_metrics or {}).get("harness_groups", {}))
-    # 크루 실행은 늘 여러 LLM 호출 — C·D는 측정 안 됨. F는 참여 Agent가 2명 이상일 때만 잰다.
-    _mark_not_measured(harness_groups, ["C", "D"], "long_running")
-    agents = {
-        str(getattr(t, "agent", "") or "")
-        for t in (getattr(crew_output, "tasks_output", None) or [])
-    } - {""}
-    if len(agents) < 2:
-        _mark_not_measured(harness_groups, ["F"], "single_agent")
-    gate_scores = _score_gates(harness_groups, settings)
-    _attach_html_report(gate_scores, monitor)
-    tcr_block = (report.accuracy_metrics or {}).get("tcr") or {}
-    tcr = tcr_block.get("tcr")
-
-    return {"output": crew_output, "gate_scores": gate_scores, "tcr": tcr}
 
 
 def record_evaluation(

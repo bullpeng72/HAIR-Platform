@@ -26,9 +26,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-import time
 from contextlib import ExitStack
-from typing import Any
 
 from hair_platform import (
     audit,
@@ -84,53 +82,6 @@ def register_agent_mcp_meta(tools: list) -> None:
             TOOL_META[name] = {"pool": name, "pool_id": None, "external": True, "side_effects": True, "approval": "auto"}
 
 
-def guard_crewai_tools(tools: list) -> list:
-    """CrewAI 실행의 도구를 같은 이름·입력 형식의 감싼 도구로 바꾼다(2026-11-29, 도구 승인 단계).
-
-    예전에는 CrewAI가 도구를 직접 실행해 직접 호출 경로(`tool_calling.run_tool`)의 안전 규칙 — 외부 데이터를 읽은 실행의
-    쓰기 도구 차단, 외부 데이터 경계 표시, 테스트 중 쓰기 도구 차단 — 이 **Crew 실행에는 전혀 걸리지 않았다**(Crew의 도구
-    기록에 외부 데이터 표시도 없어 오염 판단 자체가 되지 않았다). 감싼 도구는 실행 전에 `tool_audit.guard`(차단·사람 확인)를
-    거치고, 실행 결과를 직접 기록한다(기록 시점이 실행 직후라 같은 Crew의 다음 도구가 바로 오염을 안다)."""
-    from crewai.tools.base_tool import Tool
-
-    from hair_platform import progress, tool_audit
-
-    ctx = tool_audit.capture()
-    out = []
-    for inner in tools:
-        name = getattr(inner, "name", None)
-        if not name or name not in TOOL_META:
-            out.append(inner)
-            continue
-        TOOL_META[name]["guarded"] = True
-        label = str(progress.TOOL_LABELS.get(name) or TOOL_META[name].get("pool") or name)
-
-        def run(_inner=inner, _name=name, _label=label, **kwargs) -> str:
-            held = tool_audit.guard(_name, _label, kwargs, ctx)
-            if held is not None:
-                return held
-            started = time.monotonic()
-            from hair_platform import data_policy
-
-            try:
-                with data_policy.bind(ctx):  # Crew 스레드에서도 만들 때의 모델·실행 문맥으로 로컬 전용 자료를 판단(2026-11-29)
-                    result = str(_inner.run(**kwargs))
-            except Exception as exc:  # noqa: BLE001 — 실패 사유를 모델에게 돌려준다(직접 호출 경로와 같다)
-                result = f"도구 실행 중 오류가 발생했습니다: {exc}"
-            external = bool(TOOL_META.get(_name, {}).get("external"))
-            tool_audit.record(_name, _label, kwargs, result, int((time.monotonic() - started) * 1000), external=external, ctx=ctx)
-            if external and not result.startswith(tool_audit.FAILURE_PREFIXES):
-                result = tool_audit.wrap_external(result, _label)
-            return data_policy.mask_for(ctx.get("model"), result)  # 클라우드 Crew면 개인정보를 가린다
-
-        kwargs: dict[str, Any] = {"name": name, "description": getattr(inner, "description", "") or name, "func": run}
-        schema = getattr(inner, "args_schema", None)
-        if schema is not None:
-            kwargs["args_schema"] = schema
-        out.append(Tool(**kwargs))
-    return out
-
-
 def build_tools(conn: sqlite3.Connection, stack: ExitStack, row) -> list:
     """도구 Pool 행 하나로 실제 도구 객체를 만든다(메타 등록 포함) — `resolve_pool_tools`와 사람 확인 뒤 실행이 같이 쓴다."""
     config = json.loads(row["config"])
@@ -140,7 +91,7 @@ def build_tools(conn: sqlite3.Connection, stack: ExitStack, row) -> list:
             return []
         made = [factory(conn)]
     elif row["kind"] == "custom_python":
-        made = [_custom_python_crewai_tool(row)]
+        made = [_custom_python_tool(row)]
     else:
         made = list(connect_mcp_tools(stack, config))
     register_tool_meta(row, made)
@@ -148,29 +99,29 @@ def build_tools(conn: sqlite3.Connection, stack: ExitStack, row) -> list:
 
 
 NATIVE_TOOL_FACTORIES = {
-    "vectordb_search": vectorstore.as_crewai_tool,
-    "graphdb_query": graphquery.as_crewai_tool,
+    "vectordb_search": vectorstore.as_tool,
+    "graphdb_query": graphquery.as_tool,
     # "web_search"(Wikipedia)는 사용자 요청(2026-10-26, "도구/skill에서
     # 동작하지 않는 검색은 삭제해줘")로 뺐다 — Wikimedia가 이 배포
     # 환경의 IP를 지속 차단 중이라 db.py 시드에서도 빠졌다(세부 사유는
     # `db.py`의 `_seed_default_pools()` 주석 참고). 코드 자체
-    # (`websearch.as_crewai_tool`)는 지우지 않았다 — 되살리려면 여기에
+    # (`websearch.as_tool`)는 지우지 않았다 — 되살리려면 여기에
     # 다시 추가.
-    "tavily_search": websearch.as_tavily_crewai_tool,
+    "tavily_search": websearch.as_tavily_tool,
     # 사용자 요청(2026-11-17, "최신(1주일) 뉴스와 인사이트를 제공해 주는
     # Skill 추가") — 일반 검색과 별개로 Tavily의 `topic="news"`+`days`로
     # 실제 최신성을 보장하는 전용 경로.
-    "tavily_news_search": websearch.as_tavily_news_crewai_tool,
+    "tavily_news_search": websearch.as_tavily_news_tool,
     # 스킬·도구 목록 조회(2026-11-21) — "스킬생성"이 중복 확인·도구 참조에 쓴다.
-    pool_catalog.NATIVE_ID: pool_catalog.as_crewai_tool,
+    pool_catalog.NATIVE_ID: pool_catalog.as_tool,
     # 코드 저장소 읽기(2026-11-24, P0-3 1단계 — `code_repos.py`).
-    code_repos.NATIVE_ID: code_repos.as_crewai_tool,
+    code_repos.NATIVE_ID: code_repos.as_tool,
     # 사내 DB 조회(2026-11-26, P1-9 — `data_connectors.py`).
-    data_connectors.NATIVE_ID: data_connectors.as_crewai_tool,
+    data_connectors.NATIVE_ID: data_connectors.as_tool,
     # 메일 수신함 읽기(2026-11-26, P1-9 2단계 — `mail_inbox.py`).
-    mail_inbox.NATIVE_ID: mail_inbox.as_crewai_tool,
+    mail_inbox.NATIVE_ID: mail_inbox.as_tool,
     # 캘린더 읽기(2026-11-26, P1-9 3단계 — `calendar_feeds.py`).
-    calendar_feeds.NATIVE_ID: calendar_feeds.as_crewai_tool,
+    calendar_feeds.NATIVE_ID: calendar_feeds.as_tool,
 }
 
 
@@ -179,7 +130,7 @@ def mcp_serverparams(cfg: dict):
     프로세스), 없으면 `url` 기반 SSE/streamable-http로 판별한다(`crewai-
     tools`/`mcpadapt` 실제 소스로 확인한 형태)."""
     if cfg.get("command"):
-        from mcp import StdioServerParameters  # 지연 import — crewai-tools[mcp] 필요
+        from mcp import StdioServerParameters  # 지연 import(기본 의존성)
 
         return StdioServerParameters(
             command=cfg["command"], args=cfg.get("args") or [], env=cfg.get("env")
@@ -188,18 +139,12 @@ def mcp_serverparams(cfg: dict):
 
 
 def connect_mcp_tools(stack: ExitStack, cfg: dict) -> list:
-    """MCP 서버 설정 하나에 실제로 접속해 CrewAI Tool 목록을 연다.
+    """MCP 서버 설정 하나에 실제로 접속해 도구 목록을 연다 — 공식 `mcp` SDK로 직접(2026-12-02, #14 E1 — `mcp_client`).
+    예전엔 CrewAI의 `MCPServerAdapter`로만 접속해 MCP에 CrewAI 묶음이 필요했다. 접속은 생성 시점에 일어난다(지연 실행이
+    아니다) — 실제 서버 없이 테스트하려면 `mcp_client.connect_tools`를 바꿔 끼운다."""
+    from hair_platform import mcp_client
 
-    **주의(실측 확인)**: `MCPServerAdapter(...)`는 생성 시점에 실제로
-    접속을 시도한다(기본 `connect_timeout=30초`) — 지연 실행이 아니다.
-    접속 가능한 실제 MCP 서버가 없는 환경에서는 이 함수를 안전하게 mock
-    하려면 `crewai_tools.MCPServerAdapter` 클래스 자체를 patch해야 한다."""
-    from crewai_tools import MCPServerAdapter  # 지연 import — 안 쓰면 설치 불필요
-
-    serverparams = mcp_serverparams(cfg)
-    tool_names = cfg.get("tool_names") or []
-    adapter = stack.enter_context(MCPServerAdapter(serverparams, *tool_names))
-    return list(adapter)
+    return mcp_client.connect_tools(stack, cfg)
 
 
 # 사용자 요청(2026-10-13, "@데코레이터 툴을 추가 생성할 수 있는 기능을
@@ -249,18 +194,18 @@ def _run_custom_python_tool(source: str, query: str, timeout: int) -> str:
     return str(output)[:_CUSTOM_TOOL_MAX_OUTPUT_CHARS]
 
 
-# 함수 호출용 ASCII 도구 이름 → 입력 JSON Schema(2026-11-23, P1-7). `_custom_python_crewai_tool()`이 채운다.
+# 함수 호출용 ASCII 도구 이름 → 입력 JSON Schema(2026-11-23, P1-7). `_custom_python_tool()`이 채운다.
 CUSTOM_TOOL_INPUT_SCHEMAS: dict[str, dict] = {}
 
 
-def _custom_python_crewai_tool(row: sqlite3.Row):
-    from crewai.tools import tool  # 지연 import — 안 쓰면 crewai 설치가 필요 없다.
+def _custom_python_tool(row: sqlite3.Row):
+    from hair_platform.tool_shim import tool  # CrewAI가 없어도 도구가 동작(2026-12-02, `tool_shim`)
 
     config = json.loads(row["config"])
     source = config.get("function_source", "")
     timeout = int(config.get("timeout_seconds") or 10)
     description = row["description"] or "관리자가 등록한 커스텀 도구"
-    # ASCII 전용 함수명 필요(2026-10-06 실측 버그 — vectorstore.as_crewai_tool()
+    # ASCII 전용 함수명 필요(2026-10-06 실측 버그 — vectorstore.as_tool()
     # 참고) — 한글 이름을 그대로 쓰면 crewai의 sanitize_tool_name()이 전부
     # 날려 빈 함수명 예외가 난다. tool_pool.id가 유일하므로 ASCII로
     # 안전하다.

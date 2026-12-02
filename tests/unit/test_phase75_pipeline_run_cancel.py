@@ -70,7 +70,7 @@ def test_cancel_requested_stops_run_before_next_stage_starts():
             conn.commit()
         return _good_run_crew()(*args, **kwargs)
 
-    with patch("hair_platform.crew_runtime.run_crew", side_effect=_tracking_run_crew):
+    with patch("hair_platform.team_runtime.run", side_effect=_tracking_run_crew):
         run_id = pr.start_pipeline_run(conn, admin_id, tid, task_id)
         pr.run_pipeline_stage_job(conn, run_id, admin_id)
 
@@ -115,7 +115,7 @@ def test_request_cancel_on_paused_for_approval_cancels_immediately():
         max_retry=2, min_gate_pass_ratio=0.5, requires_human_approval=True,
     )
 
-    with patch("hair_platform.crew_runtime.run_crew", side_effect=_good_run_crew()):
+    with patch("hair_platform.team_runtime.run", side_effect=_good_run_crew()):
         run_id = pr.start_pipeline_run(conn, admin_id, tid, task_id)
         pr.run_pipeline_stage_job(conn, run_id, admin_id)
 
@@ -134,7 +134,7 @@ def test_request_cancel_on_already_finished_run_rejected():
     task_id = _make_task(conn)
     tid = _setup_two_stage_template(conn, admin_id)
 
-    with patch("hair_platform.crew_runtime.run_crew", side_effect=_good_run_crew()):
+    with patch("hair_platform.team_runtime.run", side_effect=_good_run_crew()):
         run_id = pr.start_pipeline_run(conn, admin_id, tid, task_id)
         pr.run_pipeline_stage_job(conn, run_id, admin_id)
 

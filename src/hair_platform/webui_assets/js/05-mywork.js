@@ -798,7 +798,7 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
       crewAdvancedOptionsHtml("ws-team-crew", isSupervisor) +
       (confirmedTeams.length > 1
         ? '<p class="muted">이 업무에 확정된 팀이 ' + confirmedTeams.length + '개입니다 — 실행할 팀을 위에서 선택하세요(그 팀만 실행됩니다).</p>'
-        : '<p class="muted">팀의 온보딩된(active) 에이전트 멤버 전원이 CrewAI로 함께 실행되고, 각자의 산출물이 이 할 일의 결과물로 쌓입니다.</p>')
+        : '<p class="muted">팀의 온보딩된(active) 에이전트 멤버 전원이 함께 실행되고(순차 릴레이 또는 계획 분담), 각자의 산출물이 이 할 일의 결과물로 쌓입니다.</p>')
     : '';
 
   // 사용자 요청(2026-10-18, "BMAD-METHOD와 하네스 방법론을 참조해...
@@ -936,7 +936,7 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
       // 업무 안내서(2026-11-29) — 이 프로세스에서 누가 무엇을 하는지
       ' <button type="button" class="small" data-open-guide="' + run.pipeline_template_id + '">업무 안내서</button>' +
       // 기본 엔진은 LangGraph(2026-11-29) — 예전 엔진으로 돈 실행만 표시한다.
-      (run.engine === "legacy" ? ' <span class="muted" title="예전 실행엔진으로 돈 실행 — 서버가 다시 시작되면 진행 중이던 단계부터 다시 합니다">기존 엔진</span>' : "") +
+      "" +
       "</summary>" +
       pipelineBreadcrumbHtml(run) +
       // 실행 중 단계 진행률(2026-11-24, P0-2) — 아래 폴링이 이 블록만 갱신한다.
@@ -1299,10 +1299,11 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
       const reasonInput = detail.querySelector('[data-decide-reason="' + btn.dataset.decideDeliverable + '"]');
       const reason = reasonInput ? reasonInput.value.trim() : "";
       try {
-        await api("POST", "/api/approvals/" + btn.dataset.decideDeliverable + "/decide", {
+        const done = await decideApproval(btn.dataset.decideDeliverable, {
           approve: btn.dataset.approve === "1",
           reason: reason || null,
         });
+        if (done === null) return;  // 숫자 확인 창에서 취소
         showMsg("global-msg", "처리했습니다.", "ok");
         renderCollabWorkspace(taskId, containerId);
       } catch (e) { showMsg("global-msg", e.message, "error"); }

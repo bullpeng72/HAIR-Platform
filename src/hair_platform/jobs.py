@@ -72,6 +72,43 @@ def llm_agent_generator(
     }
 
 
+def tool_agent_generator(
+    conn: sqlite3.Connection,
+    role_name: str,
+    required_skills: list[str],
+    provider: str | None = None,
+    model: str | None = None,
+) -> dict:
+    """스킬의 도구를 쓰며 이 역할의 첫 산출물을 만든다 — 직접 호출 엔진(2026-12-02, #14 E3: CrewAI 방식 대신).
+
+    대화·파이프라인과 같은 도구 목록(`tool_calling.resolve_callable_tools` — 계산기·지식 검색·MCP 등)과 도구 반복 호출
+    (`llm.call_llm_with_tools`)을 쓴다. 스킬에 도구가 없으면 한 번 답하기와 같다."""
+    from hair_platform import agent_profile, tool_calling
+
+    resolved_provider, resolved_model = llm.resolve_provider_and_model(provider, model)
+    system = llm.system_prompt_for_role(conn, role_name, required_skills)
+    system += f"\n\n목표: {agent_profile.agent_goal(role_name, required_skills)}"
+    prompt = (
+        f"'{role_name}' 역할로서 지금 막 팀에 합류했습니다. 이 역할이 프로젝트에서 처음 맡을 만한 구체적인 산출물을 "
+        f"하나 작성하세요.\n\n[기대 산출물 형식] {agent_profile.DEFAULT_EXPECTED_OUTPUT}"
+    )
+    with tool_calling.mcp_session():
+        tools = tool_calling.resolve_callable_tools(conn, required_skills)
+        if tools:
+            output = llm.call_llm_with_tools(resolved_provider, resolved_model, system, prompt, tools)
+        else:
+            output = llm.call_llm(resolved_provider, resolved_model, system, prompt)
+    return {
+        "role_name": role_name,
+        "skill_tags": required_skills,
+        "agents_yaml_snippet": f"role: {role_name}, skills: {required_skills}",
+        "llm_provider": resolved_provider,
+        "llm_model": resolved_model,
+        "generated_output": output,
+        "framework": "tools",
+    }
+
+
 def _status_from_rows(rows: list[sqlite3.Row]) -> str:
     statuses = {row["status"] for row in rows}
     if not statuses or statuses == {"succeeded"}:

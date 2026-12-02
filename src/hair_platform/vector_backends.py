@@ -179,6 +179,10 @@ class ChromaBackend:
 
 
 def _chroma_available() -> bool:
+    from importlib.util import find_spec
+
+    if find_spec("chromadb") is None:  # 설치하지 않음(선택 extra `vectordb`) — 정상, 예전 방식으로
+        return False
     try:
         import chromadb  # noqa: F401
     except Exception as _exc:  # noqa: BLE001 — 설치 안 됐거나 깨졌으면 예전 방식으로

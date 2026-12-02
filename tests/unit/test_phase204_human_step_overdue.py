@@ -31,7 +31,7 @@ def _open_step(client, conn, owner=None):
     b = conn.execute("INSERT INTO briefs (submitted_by, raw_text) VALUES (?, '현장 확인')", (admin,)).lastrowid
     task = conn.execute("INSERT INTO tasks (brief_id, role_name) VALUES (?, '확인')", (b,)).lastrowid
     conn.commit()
-    with patch("hair_platform.crew_runtime.run_crew", side_effect=_crew):
+    with patch("hair_platform.team_runtime.run", side_effect=_crew):
         client.post("/login", json={"username": "admin1", "password": "adminpass"})
         assert client.post(f"/api/tasks/{task}/execute-pipeline", json={"pipeline_template_id": tid}).status_code == 202
     run_id = conn.execute("SELECT id FROM pipeline_runs WHERE task_id = ?", (task,)).fetchone()[0]
@@ -67,7 +67,7 @@ def test_overdue_marks_once_then_escalates_to_manager(client_and_conn):
     actions = [r[0] for r in conn.execute("SELECT action FROM audit_log WHERE action LIKE 'human_step_%' ORDER BY id")]
     assert "human_step_overdue" in actions and "human_step_escalated" in actions
     # 넘겨받은 manager가 대신 완료하면 실행이 이어진다
-    with patch("hair_platform.crew_runtime.run_crew", side_effect=_crew):
+    with patch("hair_platform.team_runtime.run", side_effect=_crew):
         client.post("/login", json={"username": "manager1", "password": "managerpass"})
         assert client.post(f"/api/human-steps/{step}/complete", json={"output": "대신 확인함"}).status_code == 200
     assert conn.execute("SELECT status FROM pipeline_runs WHERE id = ?", (_run,)).fetchone()[0] == "completed"
@@ -125,7 +125,7 @@ def test_reassign_moves_task_and_resets_due(client_and_conn):
     assert not [i for i in inbox.get_inbox(conn, member, "member") if i["type"].startswith("human_step")]
     assert "human_step_reassigned" in {r[0] for r in conn.execute("SELECT action FROM audit_log")}
     client.post("/login", json={"username": "admin1", "password": "adminpass"})
-    with patch("hair_platform.crew_runtime.run_crew", side_effect=_crew):
+    with patch("hair_platform.team_runtime.run", side_effect=_crew):
         assert client.post(f"/api/human-steps/{step}/complete", json={"output": "확인 완료"}).status_code == 200
     assert client.post(f"/api/human-steps/{step}/reassign", json={"user_id": member}).status_code == 409  # 끝난 작업
 

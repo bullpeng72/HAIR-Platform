@@ -275,7 +275,7 @@ def _extract_html_text(raw_bytes: bytes) -> str:
     except ImportError as exc:
         raise ValueError(
             "documents_extra_not_installed: HTML 파일을 읽으려면 "
-            '`pip install -e ".[documents]"`로 beautifulsoup4를 설치하세요'
+            '기본 의존성인데 빠져 있습니다 — `pip install hair-platform`(또는 `pip install -e .`)으로 다시 설치해 beautifulsoup4를 설치하세요'
         ) from exc
 
     soup = BeautifulSoup(raw_bytes.decode("utf-8", errors="replace"), "html.parser")
@@ -313,7 +313,7 @@ def _extract_pdf_text(raw_bytes: bytes) -> str:
     except ImportError as exc:
         raise ValueError(
             "documents_extra_not_installed: PDF 파일을 읽으려면 "
-            '`pip install -e ".[documents]"`로 pypdf를 설치하세요'
+            '기본 의존성인데 빠져 있습니다 — `pip install hair-platform`(또는 `pip install -e .`)으로 다시 설치해 pypdf를 설치하세요'
         ) from exc
 
     reader = PdfReader(BytesIO(raw_bytes))
@@ -328,7 +328,7 @@ def _extract_xlsx_text(raw_bytes: bytes) -> str:
     except ImportError as exc:
         raise ValueError(
             "documents_extra_not_installed: Excel 파일을 읽으려면 "
-            '`pip install -e ".[documents]"`로 openpyxl을 설치하세요'
+            '기본 의존성인데 빠져 있습니다 — `pip install hair-platform`(또는 `pip install -e .`)으로 다시 설치해 openpyxl을 설치하세요'
         ) from exc
 
     # read_only=True — 전체를 메모리에 안 올리고 행 단위로 스트리밍
@@ -489,7 +489,7 @@ def _extract_docx_text(raw_bytes: bytes) -> str:
     except ImportError as exc:
         raise ValueError(
             "documents_extra_not_installed: Word 파일을 읽으려면 "
-            '`pip install -e ".[documents]"`로 python-docx를 설치하세요'
+            '기본 의존성인데 빠져 있습니다 — `pip install hair-platform`(또는 `pip install -e .`)으로 다시 설치해 python-docx를 설치하세요'
         ) from exc
 
     doc = Document(BytesIO(raw_bytes))
@@ -518,7 +518,7 @@ def _extract_pptx_text(raw_bytes: bytes) -> str:
     except ImportError as exc:
         raise ValueError(
             "documents_extra_not_installed: PowerPoint 파일을 읽으려면 "
-            '`pip install -e ".[documents]"`로 python-pptx를 설치하세요'
+            '기본 의존성인데 빠져 있습니다 — `pip install hair-platform`(또는 `pip install -e .`)으로 다시 설치해 python-pptx를 설치하세요'
         ) from exc
 
     prs = Presentation(BytesIO(raw_bytes))

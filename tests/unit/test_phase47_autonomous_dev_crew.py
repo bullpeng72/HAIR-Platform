@@ -29,20 +29,8 @@ allow_delegation이 걸려 있는지)를 확인한다 — "권한 위임을 통�
 from __future__ import annotations
 
 import json
-from unittest.mock import patch
 
-from hair_platform import crew_runtime, db
-
-
-def _crew_output(raw: str, task_raws: list[str]):
-    from crewai.crews.crew_output import CrewOutput
-    from crewai.tasks.task_output import TaskOutput
-
-    tasks_output = [
-        TaskOutput(description=f"task-{i}", agent="agent", raw=r)
-        for i, r in enumerate(task_raws)
-    ]
-    return CrewOutput(raw=raw, tasks_output=tasks_output)
+from hair_platform import db
 
 
 _DEV_ROLE_NAMES = [
@@ -64,80 +52,6 @@ def test_gc_autonomous_dev_crew_has_exactly_four_developers():
         _DEV_ROLE_NAMES,
     ).fetchall()
     assert len(rows) == 4
-
-
-def test_gc_hierarchical_crew_excludes_manager_from_worker_agents_and_allows_delegation(
-    client_and_conn,
-):
-    _client, conn = client_and_conn
-    admin_id = conn.execute(
-        "SELECT id FROM users WHERE username = 'admin1'"
-    ).fetchone()["id"]
-
-    manager_id = conn.execute(
-        "SELECT id FROM agent_pool WHERE role_name = '개발 계획 수립가'"
-    ).fetchone()["id"]
-    worker_ids = [
-        conn.execute(
-            "SELECT id FROM agent_pool WHERE role_name = ?", (role,)
-        ).fetchone()["id"]
-        for role in _WORKER_ROLE_NAMES
-    ]
-    agent_ids = [manager_id, *worker_ids]
-    task_descriptions = ["(매니저 — 실행되지 않음)"] + [
-        f"기획서/설계 산출물을 바탕으로 '{role}' 담당 모듈을 구현하라"
-        for role in _WORKER_ROLE_NAMES
-    ]
-
-    captured = {}
-
-    def _kickoff_capture(self, *args, **kwargs):
-        captured["crew"] = self
-        return _crew_output("자율 개발 크루 실행 완료", ["자율 개발 크루 실행 완료"])
-
-    with patch("crewai.Crew.kickoff", new=_kickoff_capture):
-        result = crew_runtime.run_crew(
-            conn,
-            agent_ids,
-            task_descriptions,
-            admin_id,
-            process="hierarchical",
-            manager_agent_id=manager_id,
-            provider="openai",
-        )
-
-    crew = captured["crew"]
-    # 매니저는 agents 목록에서 빠지고 manager_agent로만 들어간다
-    # (CrewAI validator가 둘 다 들어가면 ValidationError를 던짐 — phase12
-    # 회귀 테스트와 같은 불변식).
-    assert len(crew.agents) == 5
-    assert crew.manager_agent is not None
-    assert crew.manager_agent.role == "개발 계획 수립가"
-    assert type(crew.memory).__name__ == "Memory"  # 플랫폼 임베더로 만든 Crew 메모리(2026-11-29 — 예전엔 memory=True)
-
-    worker_roles_in_crew = {a.role for a in crew.agents}
-    assert worker_roles_in_crew == set(_WORKER_ROLE_NAMES)
-
-    # "권한 위임을 통한 자율성" — 워커 전원이 서로 위임/질의 가능해야
-    # 한다(`run_crew()`의 기존 전역 기본값이 이 규모에서도 유지되는지 확인).
-    assert all(a.allow_delegation is True for a in crew.agents)
-
-    # Task를 하나만 주고 매니저가 코워커들에게 역할별 하위 과업을 실제로
-    # 쪼개 위임한 뒤 통합하게 한다(2026-10-18 수정 — `crew_runtime.py`의
-    # `hierarchical_with_manager` 주석 참고) — Crew에 전달하는 Task도
-    # 하나뿐이고 그 결과도 매니저 1건(통합 산출물)만 남는다.
-    assert len(crew.tasks) == 1
-    assert crew.tasks[0].agent is None  # 특정 워커에 미리 고정하지 않음
-    coworker_mention = crew.tasks[0].description
-    for role in _WORKER_ROLE_NAMES:
-        assert role in coworker_mention  # 매니저가 위임할 수 있는 코워커 목록 안내
-
-    outputs = {a["agent_id"]: a["output"] for a in result["agents"]}
-    assert outputs[manager_id] == "자율 개발 크루 실행 완료"
-    for worker_id in worker_ids:
-        assert (
-            worker_id not in outputs
-        )  # 워커별 개별 산출물이 아니라 매니저 통합본 하나
 
 
 def test_gc_autonomous_dev_crew_developers_carry_tdd_and_commit_skills():

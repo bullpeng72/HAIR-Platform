@@ -49,7 +49,7 @@ def _run(client, conn, use_graph):
     member = _uid(conn, "member1")
     tid, hs, task = _setup(conn, assignee_user=member)
     prompts: list[str] = []
-    with patch("hair_platform.crew_runtime.run_crew", side_effect=_crew(prompts)):
+    with patch("hair_platform.team_runtime.run", side_effect=_crew(prompts)):
         client.post("/login", json={"username": "admin1", "password": "adminpass"})
         assert client.post(f"/api/tasks/{task}/execute-pipeline",
                            json={"pipeline_template_id": tid, "use_graph_engine": use_graph}).status_code == 202

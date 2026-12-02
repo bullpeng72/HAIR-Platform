@@ -568,7 +568,7 @@ def format_hits_with_sources(conn: sqlite3.Connection, hits: list[dict]) -> str:
     )
 
 
-def as_crewai_tool(
+def as_tool(
     conn: sqlite3.Connection,
     top_k: int | None = None,
     min_score: float | None = None,
@@ -584,7 +584,7 @@ def as_crewai_tool(
     반영함 — `inspect`로 시그니처 확인). `crewai`는 지연 import한다 — 이
     함수를 안 쓰면 `vectorstore.py` 자체는 crewai 설치 없이도 그대로
     동작한다(기존 `execute_agent()` 경로가 이 모듈을 그렇게 쓰고 있다)."""
-    from crewai.tools import tool  # 지연 import — 안 쓰면 crewai 설치가 필요 없다.
+    from hair_platform.tool_shim import tool  # CrewAI가 없어도 도구가 동작(2026-12-02, `tool_shim`)
 
     # 사용자 보고(2026-10-06, 실제 크루 실행에서 "OpenAI function name
     # cannot be empty" 크래시) — 설치된 crewai 버전의 `sanitize_tool_name()`

@@ -129,37 +129,6 @@ def test_local_only_mailbox_is_not_given_to_cloud_model(client_and_conn):
 
 
 # ------------------------------------------------------------------ Crew
-def test_crew_switches_to_local_and_cloud_crew_messages_are_masked(client_and_conn):
-    from hair_platform import crew_runtime
-
-    _, conn = client_and_conn
-    model_registry.create_model(conn, _admin(conn), "ollama", "local-7b")
-    seen = []
-
-    def once(conn_, agent_ids, descs, actor, *a, **kw):
-        seen.append((kw.get("provider"), kw.get("model"), data_policy.current_model()))
-        return {"final_output": "ok", "agents": [], "gate_scores": {}, "tcr": 0, "delegations": []}
-
-    with llm_usage.scope(conversation_id=506), patch.object(crew_runtime, "_run_crew_once", side_effect=once):
-        crew_runtime.run_crew(conn, [1], ["a"], _admin(conn), provider="openai", model="gpt-x")
-        data_policy._record(conn, "used", "캘린더 '임원'", "ollama")
-        crew_runtime.run_crew(conn, [1], ["a"], _admin(conn), provider="openai", model="gpt-x")
-    assert seen == [("openai", "gpt-x", "openai"), ("ollama", "local-7b", "ollama")]
-
-    class _Cloud:
-        def __init__(self):
-            self.got = None
-
-        def call(self, messages, *a, **k):
-            self.got = messages
-            return "ok"
-
-    cloud = data_policy.guard_crew_llm(_Cloud(), "anthropic")
-    cloud.call([{"role": "user", "content": "주민번호 900101-1234567"}])
-    assert cloud.got == [{"role": "user", "content": "주민번호 [주민등록번호]"}]
-    local = data_policy.guard_crew_llm(_Cloud(), "ollama")
-    local.call("900101-1234567")
-    assert local.got == "900101-1234567"
 
 
 # ------------------------------------------------------------------ 실행 추적·API·자동 시작

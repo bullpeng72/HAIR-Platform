@@ -31,19 +31,20 @@ def test_registry_numbers_are_unique_and_start_at_one():
 def test_pending_steps_run_once_in_order(conn, monkeypatch):
     db.init_schema(conn)
     ran = []
+    nxt = schema_versions.MIGRATIONS[-1][0] + 1  # 실제 등록된 마지막 단계 다음 번호(2026-12-02부터 2가 실제 단계)
 
     def step2(c):
-        ran.append(2)
+        ran.append(nxt)
         c.execute("CREATE TABLE v2_table (x INTEGER)")
 
     def step3(c):
-        ran.append(3)
+        ran.append(nxt + 1)
         c.execute("INSERT INTO v2_table VALUES (1)")
 
-    monkeypatch.setattr(schema_versions, "MIGRATIONS", [*schema_versions.MIGRATIONS, (2, "add-v2", step2), (3, "fill-v2", step3)])
-    assert schema_versions.apply_pending(conn) == [2, 3]
+    monkeypatch.setattr(schema_versions, "MIGRATIONS", [*schema_versions.MIGRATIONS, (nxt, "add-next", step2), (nxt + 1, "fill-next", step3)])
+    assert schema_versions.apply_pending(conn) == [nxt, nxt + 1]
     assert schema_versions.apply_pending(conn) == []  # 다시 돌려도 아무것도 안 한다
-    assert ran == [2, 3] and schema_versions.current_version(conn) == 3
+    assert ran == [nxt, nxt + 1] and schema_versions.current_version(conn) == nxt + 1
 
 
 def test_failed_step_is_rolled_back_and_not_counted(conn, monkeypatch):
@@ -53,10 +54,10 @@ def test_failed_step_is_rolled_back_and_not_counted(conn, monkeypatch):
         c.execute("CREATE TABLE half_done (x INTEGER)")
         raise RuntimeError("도중 실패")
 
-    monkeypatch.setattr(schema_versions, "MIGRATIONS", [*schema_versions.MIGRATIONS, (2, "bad", bad)])
+    monkeypatch.setattr(schema_versions, "MIGRATIONS", [*schema_versions.MIGRATIONS, (schema_versions.MIGRATIONS[-1][0] + 1, "bad", bad)])
     with pytest.raises(RuntimeError):
         schema_versions.apply_pending(conn)
-    assert schema_versions.current_version(conn) == 1
+    assert schema_versions.current_version(conn) == schema_versions.MIGRATIONS[-1][0] - 1  # 실패한 단계는 올리지 않는다
     assert conn.execute("SELECT name FROM sqlite_master WHERE name = 'half_done'").fetchone() is None
 
 

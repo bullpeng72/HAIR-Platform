@@ -22,6 +22,8 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
+from tests.unit.team_engine_fake import fake_engine  # 팀·크루 = 직접 호출 엔진(2026-12-02, #14 E2)
+
 
 def _login(client, username, password):
     resp = client.post("/login", json={"username": username, "password": password})
@@ -224,10 +226,7 @@ def test_gc248_team_crew_execution_stores_content_type_on_each_deliverable(
     team_id = _make_team_confirmed_on_task(client, conn, task_id, [agent1, agent2])
 
     _login(client, "manager1", "managerpass")
-    with patch(
-        "crewai.Crew.kickoff",
-        return_value=_crew_output("최종", ["카피 결과", "디자인 결과"]),
-    ):
+    with fake_engine(["카피 결과", "디자인 결과"]):
         resp = client.post(
             f"/api/tasks/{task_id}/execute-team-crew",
             json={"team_id": team_id, "content_type": "html"},

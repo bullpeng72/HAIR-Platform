@@ -17,7 +17,6 @@ from hair_platform import (
     audit,
     context_policy,
     conversation_memory,
-    crew_runtime,
     deliverables,
     knowledge_access,
     language_qa,
@@ -29,6 +28,7 @@ from hair_platform import (
     teams,
     token_budget,
     tool_calling,
+    team_runtime,
 )
 from hair_platform import progress as _progress  # 작성 중 미리보기(2026-11-24, P0-2)
 
@@ -168,14 +168,7 @@ def _describe_job_failure(
     # 있었다 — Team에는 틀린 숫자를 보여준 셈이다. `trigger_type`으로
     # 실제 어느 타임아웃 값이 적용됐는지 구분해 정확한 분만 보여준다.
     if "timed out" in str(exc).lower() or isinstance(exc, TimeoutError):
-        if trigger_type == "team_mention":
-            minutes = int(crew_runtime.CREWAI_LLM_TIMEOUT_SECONDS // 60)
-            return (
-                f"👥 팀(여러 에이전트 협업) 응답 생성이 시간 제한(약 {minutes}분)을 "
-                "넘겨 중단됐습니다 — 팀원이 많거나 위임·종합할 내용이 복잡할 때 "
-                "발생할 수 있는 문제입니다. 요청을 더 간결하게 나눠서 다시 "
-                "시도하거나, 팀 구성(멤버 수)을 줄여보세요."
-            )
+        # 팀 멘션도 이제 직접 호출 엔진의 시간 제한을 쓴다(2026-12-02, #14 E2) — 아래 공급자별 안내가 그대로 맞다.
         if provider == "ollama":
             minutes = int(llm.OLLAMA_LLM_TIMEOUT_SECONDS // 60)
             return (
@@ -602,7 +595,8 @@ def run_team_mention_job(
         ) + memory_note + _ANTI_ANCHORING_NOTE
         task_descriptions = [transcript] * len(agent_ids)
         if manager_agent_id is not None:
-            result = crew_runtime.run_crew(
+            # 팀·크루 실행은 직접 호출 엔진(2026-12-02, #14 E2 — `team_runtime`). 예전 CrewAI 경로는 실측 28분 무응답.
+            result = team_runtime.run(
                 conn,
                 agent_ids,
                 task_descriptions,
@@ -613,7 +607,7 @@ def run_team_mention_job(
                 model=budget_model,
             )
         else:
-            result = crew_runtime.run_crew(
+            result = team_runtime.run(
                 conn,
                 agent_ids,
                 task_descriptions,

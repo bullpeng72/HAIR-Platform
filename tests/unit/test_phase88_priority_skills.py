@@ -68,7 +68,7 @@ def test_skill_creator_uses_catalog_lookup_tool(conn):
 
 
 def test_catalog_lookup_is_registered_crewai_factory():
-    assert pool_registry.NATIVE_TOOL_FACTORIES[pool_catalog.NATIVE_ID] is pool_catalog.as_crewai_tool
+    assert pool_registry.NATIVE_TOOL_FACTORIES[pool_catalog.NATIVE_ID] is pool_catalog.as_tool
 
 
 def test_similar_ignores_generic_words(conn):

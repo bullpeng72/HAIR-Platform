@@ -131,7 +131,7 @@ def test_execute_stage_attempt_passes_resolved_provider_model_to_run_crew():
             "token_usage": {"total_tokens": 1},
         }
 
-    with patch("hair_platform.crew_runtime.run_crew", side_effect=_fake_run_crew):
+    with patch("hair_platform.team_runtime.run", side_effect=_fake_run_crew):
         run_id = pr.start_pipeline_run(conn, admin_id, tid, task_id)
         pr.run_pipeline_stage_job(conn, run_id, admin_id)
 

@@ -32,7 +32,7 @@ def test_new_runs_always_use_langgraph_even_if_old_client_asks_for_legacy(client
     client, conn = client_and_conn
     _, tid, task = _setup(conn)
     client.post("/login", json={"username": "admin1", "password": "adminpass"})
-    with patch("hair_platform.crew_runtime.run_crew", side_effect=_crew):
+    with patch("hair_platform.team_runtime.run", side_effect=_crew):
         r = client.post(f"/api/tasks/{task}/execute-pipeline", json={"pipeline_template_id": tid, "use_graph_engine": False})
     assert r.status_code == 202, r.text
     row = conn.execute("SELECT engine, status FROM pipeline_runs WHERE task_id = ?", (task,)).fetchone()
@@ -69,7 +69,7 @@ def test_old_engine_run_waiting_for_approval_continues_on_langgraph(client_and_c
                       "VALUES (?, ?, 1, 'passed', '1단계 결과')", (run_id, stage1)).lastrowid
     conn.commit()
     pr.resolve_stage_decision(conn, admin, rs, True, "좋습니다")
-    with patch("hair_platform.crew_runtime.run_crew", side_effect=_crew):
+    with patch("hair_platform.team_runtime.run", side_effect=_crew):
         pr.run_pipeline_stage_job(conn, run_id, admin)
     row = conn.execute("SELECT engine, status FROM pipeline_runs WHERE id = ?", (run_id,)).fetchone()
     assert tuple(row) == ("graph", "completed")
@@ -94,7 +94,7 @@ def test_rejected_old_engine_run_retries_with_the_reason(client_and_conn):
         seen.append(" ".join(task_descriptions))
         return _crew(conn_, agent_ids, task_descriptions, actor_id)
 
-    with patch("hair_platform.crew_runtime.run_crew", side_effect=crew):
+    with patch("hair_platform.team_runtime.run", side_effect=crew):
         pr.run_pipeline_stage_job(conn, run_id, admin)
     assert seen and "표를 넣어 주세요" in seen[0]  # 사람 반려 사유가 다음 시도 지시에
     attempts = [r[0] for r in conn.execute("SELECT attempt FROM pipeline_run_stages WHERE pipeline_run_id = ? ORDER BY id", (run_id,))]

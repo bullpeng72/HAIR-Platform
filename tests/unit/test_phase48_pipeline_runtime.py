@@ -234,7 +234,7 @@ def test_single_mode_stage_requiring_approval_pauses_run():
         requires_human_approval=True,
     )
 
-    with patch("hair_platform.crew_runtime.run_crew", side_effect=_good_run_crew()):
+    with patch("hair_platform.team_runtime.run", side_effect=_good_run_crew()):
         run_id = pr.start_pipeline_run(conn, admin_id, tid, task_id)
         pr.run_pipeline_stage_job(conn, run_id, admin_id)
 
@@ -274,7 +274,7 @@ def test_sequential_relay_then_plan_merge_auto_advance_without_approval():
         plan_calls.append((lead["role_name"], [w["role_name"] for w in workers]))
         return _good_run_crew()(conn, [lead["agent_id"]] + [w["agent_id"] for w in workers], [base], actor_id)
 
-    with patch("hair_platform.crew_runtime.run_crew", side_effect=_tracking_run_crew), \
+    with patch("hair_platform.team_runtime.run", side_effect=_tracking_run_crew), \
             patch("hair_platform.plan_merge.run", side_effect=_fake_plan_merge):
         run_id = pr.start_pipeline_run(conn, admin_id, tid, task_id)
         pr.run_pipeline_stage_job(conn, run_id, admin_id)
@@ -310,7 +310,7 @@ def test_on_stage_resolved_callback_fires_once_per_auto_advanced_stage():
     pr.add_stage(conn, admin_id, tid, "구현", "single", [("백엔드 개발자", "")])
 
     calls = []
-    with patch("hair_platform.crew_runtime.run_crew", side_effect=_good_run_crew()):
+    with patch("hair_platform.team_runtime.run", side_effect=_good_run_crew()):
         run_id = pr.start_pipeline_run(conn, admin_id, tid, task_id)
         pr.run_pipeline_stage_job(
             conn, run_id, admin_id, on_stage_resolved=lambda: calls.append(1)
@@ -378,7 +378,7 @@ def test_primary_deliverable_stage_output_identifiable_via_list_pipeline_runs_fo
         conn, admin_id, tid, "품질 관리 최종 판정", "single", [("코드 검증가", "")]
     )
 
-    with patch("hair_platform.crew_runtime.run_crew", side_effect=_good_run_crew()):
+    with patch("hair_platform.team_runtime.run", side_effect=_good_run_crew()):
         run_id = pr.start_pipeline_run(conn, admin_id, tid, task_id)
         pr.run_pipeline_stage_job(conn, run_id, admin_id)
 
@@ -486,7 +486,7 @@ def test_execute_stage_attempt_passes_stage_expected_output_to_run_crew():
             self_review,
         )
 
-    with patch("hair_platform.crew_runtime.run_crew", side_effect=_tracking):
+    with patch("hair_platform.team_runtime.run", side_effect=_tracking):
         run_id = pr.start_pipeline_run(conn, admin_id, tid, task_id)
         pr.run_pipeline_stage_job(conn, run_id, admin_id)
 
@@ -542,7 +542,7 @@ def test_gate_failure_retries_with_feedback_then_escalates():
             self_review,
         )
 
-    with patch("hair_platform.crew_runtime.run_crew", side_effect=_bad_run_crew):
+    with patch("hair_platform.team_runtime.run", side_effect=_bad_run_crew):
         run_id = pr.start_pipeline_run(conn, admin_id, tid, task_id)
         pr.run_pipeline_stage_job(conn, run_id, admin_id)
 
@@ -562,7 +562,7 @@ def test_gate_failure_retries_with_feedback_then_escalates():
     assert approval["subject_id"] == stages[-1]["id"]
 
     # 반려(재시도 소진) → run 완전 실패
-    with patch("hair_platform.crew_runtime.run_crew", side_effect=_bad_run_crew):
+    with patch("hair_platform.team_runtime.run", side_effect=_bad_run_crew):
         pr.resolve_stage_decision(
             conn, admin_id, approval["subject_id"], approved=False
         )
@@ -587,7 +587,7 @@ def test_resolve_stage_decision_approve_advances_to_next_stage():
     )
     pr.add_stage(conn, admin_id, tid, "s2", "single", [("AA", "")])
 
-    with patch("hair_platform.crew_runtime.run_crew", side_effect=_good_run_crew()):
+    with patch("hair_platform.team_runtime.run", side_effect=_good_run_crew()):
         run_id = pr.start_pipeline_run(conn, admin_id, tid, task_id)
         pr.run_pipeline_stage_job(conn, run_id, admin_id)
         approval = conn.execute(
@@ -638,7 +638,7 @@ def test_resolve_stage_decision_reject_also_rejects_the_deliverable():
         max_retry=0,
     )
 
-    with patch("hair_platform.crew_runtime.run_crew", side_effect=_good_run_crew()):
+    with patch("hair_platform.team_runtime.run", side_effect=_good_run_crew()):
         run_id = pr.start_pipeline_run(conn, admin_id, tid, task_id)
         pr.run_pipeline_stage_job(conn, run_id, admin_id)
         approval = conn.execute(
@@ -712,7 +712,7 @@ def test_reject_reason_is_fed_into_the_retry_instructions():
             self_review,
         )
 
-    with patch("hair_platform.crew_runtime.run_crew", side_effect=_tracking_run_crew):
+    with patch("hair_platform.team_runtime.run", side_effect=_tracking_run_crew):
         run_id = pr.start_pipeline_run(conn, admin_id, tid, task_id)
         pr.run_pipeline_stage_job(conn, run_id, admin_id)
         approval = conn.execute(
@@ -790,7 +790,7 @@ def test_reject_without_reason_still_retries_with_generic_notice():
             self_review,
         )
 
-    with patch("hair_platform.crew_runtime.run_crew", side_effect=_tracking_run_crew):
+    with patch("hair_platform.team_runtime.run", side_effect=_tracking_run_crew):
         run_id = pr.start_pipeline_run(conn, admin_id, tid, task_id)
         pr.run_pipeline_stage_job(conn, run_id, admin_id)
         approval = conn.execute(
@@ -856,7 +856,7 @@ def test_approval_resume_keeps_original_requester_not_the_approver(client_and_co
     bad_gate = {
         "A": {"score": 0.1, "passed": False}
     }  # 1.0 기준을 못 넘김 → 에스컬레이션
-    with patch("hair_platform.crew_runtime.run_crew", side_effect=_good_run_crew()):
+    with patch("hair_platform.team_runtime.run", side_effect=_good_run_crew()):
         run_id = pr.start_pipeline_run(conn, member1_id, template_id, task_id)
         pr.run_pipeline_stage_job(conn, run_id, member1_id)
 
@@ -869,7 +869,7 @@ def test_approval_resume_keeps_original_requester_not_the_approver(client_and_co
     # admin1이 1단계를 승인 — 재개된 2단계가 Gate 미달로 바로
     # 에스컬레이션된다(max_retry=1).
     with patch(
-        "hair_platform.crew_runtime.run_crew",
+        "hair_platform.team_runtime.run",
         side_effect=_good_run_crew(gate_scores=bad_gate),
     ):
         resp = client.post(
@@ -959,7 +959,7 @@ def test_pipeline_builder_http_endpoints_round_trip():
         assert detail["stages"][0]["name"] == "설계"
 
         task_id = _make_task(conn)
-        with patch("hair_platform.crew_runtime.run_crew", side_effect=_good_run_crew()):
+        with patch("hair_platform.team_runtime.run", side_effect=_good_run_crew()):
             r = client.post(
                 f"/api/tasks/{task_id}/execute-pipeline",
                 json={"pipeline_template_id": template_id},
@@ -1000,7 +1000,7 @@ def test_pipeline_builder_http_endpoints_round_trip():
         assert pipeline_approval.get("content")
         assert pipeline_approval.get("content_type") == "markdown"
 
-        with patch("hair_platform.crew_runtime.run_crew", side_effect=_good_run_crew()):
+        with patch("hair_platform.team_runtime.run", side_effect=_good_run_crew()):
             r = client.post(
                 f"/api/approvals/{pipeline_approval['id']}/decide",
                 json={"approve": True},

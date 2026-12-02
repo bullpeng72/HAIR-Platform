@@ -158,7 +158,7 @@ const LABELS = {
   // (2026-10-21, "Agent 직접 생성") — agent_pool.framework 표시용.
   manual: "직접 생성",
   // 실행 방식 — 기술 이름 대신(2026-11-30, 사용성 Phase E)
-  crewai: "도구를 쓰는 에이전트", simple_llm: "가볍게 한 번 답하기", stub: "등록만",
+  tools: "도구를 쓰는 에이전트", crewai: "도구를 쓰는 에이전트(예전 방식)", simple_llm: "가볍게 한 번 답하기", stub: "등록만",
   // (2026-11-20, 지식베이스 등록 체계 개편) — 제출 → admin 결재 → 등록.
   knowledge_submission: "지식 등록", conversation_message: "대화 메시지",
   registering: "등록 중", registered: "등록됨", withdrawn: "회수됨", removed: "삭제됨",

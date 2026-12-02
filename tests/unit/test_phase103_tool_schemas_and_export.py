@@ -17,7 +17,7 @@ def _conn():
 
 
 def _tool(conn, name):
-    return pool_registry._custom_python_crewai_tool(
+    return pool_registry._custom_python_tool(
         conn.execute("SELECT * FROM tool_pool WHERE name = ?", (name,)).fetchone()
     )
 

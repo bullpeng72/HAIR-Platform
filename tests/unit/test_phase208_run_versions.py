@@ -42,7 +42,7 @@ def _start(client, conn, tid, admin, prompts, use_graph):
     b = conn.execute("INSERT INTO briefs (submitted_by, raw_text) VALUES (?, '버전 확인')", (admin,)).lastrowid
     task = conn.execute("INSERT INTO tasks (brief_id, role_name) VALUES (?, '정리')", (b,)).lastrowid
     conn.commit()
-    with patch("hair_platform.crew_runtime.run_crew", side_effect=_crew(prompts)):
+    with patch("hair_platform.team_runtime.run", side_effect=_crew(prompts)):
         client.post("/login", json={"username": "admin1", "password": "adminpass"})
         assert client.post(f"/api/tasks/{task}/execute-pipeline",
                            json={"pipeline_template_id": tid, "use_graph_engine": use_graph}).status_code == 202
@@ -52,7 +52,7 @@ def _start(client, conn, tid, admin, prompts, use_graph):
 
 def _finish_human(client, conn, run_id, prompts):
     step = conn.execute("SELECT id FROM human_step_tasks WHERE pipeline_run_id = ? AND status = 'pending'", (run_id,)).fetchone()[0]
-    with patch("hair_platform.crew_runtime.run_crew", side_effect=_crew(prompts)):
+    with patch("hair_platform.team_runtime.run", side_effect=_crew(prompts)):
         client.post("/login", json={"username": "member1", "password": "memberpass"})
         assert client.post(f"/api/human-steps/{step}/complete", json={"output": "확인 완료"}).status_code == 200
 

@@ -20,6 +20,7 @@ Node 관련 테스트는 이 저장소 전체의 "Node 있으면 쓰고 없으�
 
 from __future__ import annotations
 
+from tests.unit.team_engine_fake import fake_engine
 import shutil
 from unittest.mock import MagicMock, patch
 
@@ -226,10 +227,7 @@ def test_run_adhoc_crew_job_html_content_type_measures_unfenced_document(
         conn, task_id, admin_id, [agent1], allow_supervisor_override=True
     )
 
-    def _kickoff_capture(self, *args, **kwargs):
-        return _crew_output("최종", [_VALID_SCRIPT_HTML])
-
-    with patch("crewai.Crew.kickoff", new=_kickoff_capture):
+    with fake_engine([_VALID_SCRIPT_HTML]):  # 팀·크루 = 직접 호출 엔진(2026-12-02, #14 E2)
         deliverable_execution.run_adhoc_crew_job(
             conn,
             job["job_by_agent_id"],

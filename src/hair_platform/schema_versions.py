@@ -28,9 +28,34 @@ def _baseline(conn: sqlite3.Connection) -> None:
     """버전 1 — `db.init_schema()`의 기존 단계(이미 실행됐다). 표시만 한다."""
 
 
+# 실행 엔진 단일화(2026-12-02, 아키텍처 개선 #14 — CrewAI 제거) 뒤 저장된 안내 문구. 시드가 DB에 복사해 둔 도구·스킬 설명이
+# "CrewAI Tool"·"CrewAI Agent 루프가 있는 경로에서만 동작"이라고 남아 있었다 — 지금은 모든 경로(대화·팀·파이프라인)가 같은
+# 직접 호출 엔진이라 틀린 안내다. admin이 직접 고친 설명은 바뀐 부분이 없으면 건드리지 않는다(문구 단위 치환).
+_ENGINE_TEXT_FIXES: list[tuple[str, str]] = [
+    (" CrewAI Agent 루프가 있는 경로(Crew 실행/AI 에이전트 생성)에서만 쓸 수 있다 — 협업 워크스페이스의 단일 실행 경로에서는 "
+     "정적 주입만 가능해 이 도구를 못 쓴다.", ""),
+    (" CrewAI Agent 루프가 있는 실행 경로(Team 멘션·파이프라인)에서만 동작한다.", ""),
+    (" CrewAI Agent 루프가 있는 실행 경로에서만 동작한다.", ""),
+    (" 'Parallel Search'와 달리 순수 HTTP 호출이라 대화창(정적 주입)·Crew 실행 양쪽에서 동일하게 동작한다(사용자 요청, "
+     "2026-10-26, '대화에서 외부 검색이 가능한 방법을 제안해줘').", " 순수 HTTP 호출이다."),
+    ("네이티브 CrewAI Tool", "네이티브 도구"),
+]
+
+
+def _v2_engine_unification_texts(conn: sqlite3.Connection) -> None:
+    """버전 2 — 저장된 도구·스킬 안내 문구의 CrewAI 표현을 고치고, Agent의 생성 방식 기록 `crewai`를 `tools`로."""
+    for old, new in _ENGINE_TEXT_FIXES:
+        conn.execute("UPDATE tool_pool SET description = REPLACE(description, ?, ?) WHERE instr(description, ?) > 0",
+                     (old, new, old))
+        conn.execute("UPDATE skill_pool SET description = REPLACE(description, ?, ?) WHERE instr(description, ?) > 0",
+                     (old, new, old))
+    conn.execute("UPDATE agent_pool SET framework = 'tools' WHERE framework = 'crewai'")
+
+
 # (버전, 이름, 적용 함수). 번호는 1부터 빠짐없이 늘어난다 — 지운 단계의 번호를 다시 쓰지 않는다.
 MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (BASELINE_VERSION, "baseline-2026-12-02", _baseline),
+    (2, "engine-unification-texts-2026-12-02", _v2_engine_unification_texts),
 ]
 
 

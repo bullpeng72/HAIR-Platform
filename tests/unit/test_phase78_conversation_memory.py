@@ -389,7 +389,7 @@ def test_team_mention_job_injects_memory_context_into_task_description(
         conversations.create_message(conn, conv_id, admin_id, "사과 색깔이 뭐야")
         job_id = conversation_jobs.start_team_mention_job(conn, conv_id, team_id, admin_id)
         with patch(
-            "hair_platform.crew_runtime.run_crew", return_value=crew_result
+            "hair_platform.team_runtime.run", return_value=crew_result
         ) as mock_crew:
             conversation_jobs.run_team_mention_job(conn, job_id, conv_id, team_id, admin_id)
 

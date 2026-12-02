@@ -95,7 +95,7 @@ def setup(client_and_conn):
     return conn, admin_id, agent_id, task_id, template_id, run_id
 
 
-# ---------- validate_template_supported() ----------
+# ---------- 예전 병행 위임 단계 → 계획 분담 ----------
 
 
 def test_parallel_delegated_is_rejected_and_old_stages_migrate_to_plan_merge(setup):
@@ -113,12 +113,6 @@ def test_parallel_delegated_is_rejected_and_old_stages_migrate_to_plan_merge(set
     row = conn.execute("SELECT mode, lead_role_name FROM pipeline_stages WHERE id = ?", (sid,)).fetchone()
     assert tuple(row) == ("plan_merge", "리드")  # 리드가 없으면 첫 참여 역할이 리드
     assert _db._migrate_parallel_delegated_to_plan_merge(conn) == 0  # 다시 돌려도 아무 일 없음
-    execution_graph.validate_template_supported(conn, template_id)  # 그래프 엔진도 그대로 실행 가능
-
-
-def test_validate_template_accepts_single_and_sequential_relay(setup):
-    conn, admin_id, agent_id, task_id, template_id, run_id = setup
-    execution_graph.validate_template_supported(conn, template_id)  # 예외 없어야 함
 
 
 # ---------- 정상 완주 ----------
@@ -127,7 +121,7 @@ def test_validate_template_accepts_single_and_sequential_relay(setup):
 def test_run_pipeline_graph_completes_both_stages_on_success(setup):
     conn, admin_id, agent_id, task_id, template_id, run_id = setup
     with SqliteSaver.from_conn_string(":memory:") as saver, patch(
-        "hair_platform.crew_runtime.run_crew", side_effect=_good_run_crew()
+        "hair_platform.team_runtime.run", side_effect=_good_run_crew()
     ):
         execution_graph.run_pipeline_graph(conn, run_id, admin_id, saver)
 
@@ -158,7 +152,7 @@ def test_run_pipeline_graph_retries_then_passes(setup):
         return fn(conn, agent_ids, task_descriptions, actor_id, **kwargs)
 
     with SqliteSaver.from_conn_string(":memory:") as saver, patch(
-        "hair_platform.crew_runtime.run_crew", side_effect=_sequenced
+        "hair_platform.team_runtime.run", side_effect=_sequenced
     ):
         execution_graph.run_pipeline_graph(conn, run_id, admin_id, saver)
 
@@ -188,7 +182,7 @@ def test_run_pipeline_graph_escalates_to_human_approval_on_retry_exhaustion(setu
 
     with SqliteSaver.from_conn_string(":memory:") as saver:
         with patch(
-            "hair_platform.crew_runtime.run_crew",
+            "hair_platform.team_runtime.run",
             side_effect=_good_run_crew(gate_scores=bad),
         ):
             result = execution_graph.run_pipeline_graph(conn, run_id, admin_id, saver)
@@ -206,7 +200,7 @@ def test_run_pipeline_graph_escalates_to_human_approval_on_retry_exhaustion(setu
         assert last_stage["status"] == "escalated"
 
         # 승인 후 재개 — 같은 checkpointer 세션 안에서
-        with patch("hair_platform.crew_runtime.run_crew", side_effect=_good_run_crew()):
+        with patch("hair_platform.team_runtime.run", side_effect=_good_run_crew()):
             execution_graph.resume_pipeline_graph(
                 conn, run_id, saver, decision={"decision": "approve"}
             )
@@ -227,7 +221,7 @@ def test_resume_after_simulated_crash_restart(setup, tmp_path):
     bad = {"A": {"score": 0.1, "passed": False}}
 
     with SqliteSaver.from_conn_string(checkpoint_path) as saver, patch(
-        "hair_platform.crew_runtime.run_crew", side_effect=_good_run_crew(gate_scores=bad)
+        "hair_platform.team_runtime.run", side_effect=_good_run_crew(gate_scores=bad)
     ):
         result = execution_graph.run_pipeline_graph(conn, run_id, admin_id, saver)
     assert "__interrupt__" in result
@@ -239,7 +233,7 @@ def test_resume_after_simulated_crash_restart(setup, tmp_path):
     del saver
 
     with SqliteSaver.from_conn_string(checkpoint_path) as saver2, patch(
-        "hair_platform.crew_runtime.run_crew", side_effect=_good_run_crew()
+        "hair_platform.team_runtime.run", side_effect=_good_run_crew()
     ):
         execution_graph.resume_pipeline_graph(
             conn, run_id, saver2, decision={"decision": "approve"}
@@ -278,7 +272,7 @@ def test_stage_requires_human_approval_pauses_even_on_gate_pass(client_and_conn)
     run_id = pr.start_pipeline_run(conn, admin_id, template_id, task_id)
 
     with SqliteSaver.from_conn_string(":memory:") as saver, patch(
-        "hair_platform.crew_runtime.run_crew", side_effect=_good_run_crew()
+        "hair_platform.team_runtime.run", side_effect=_good_run_crew()
     ):
         result = execution_graph.run_pipeline_graph(conn, run_id, admin_id, saver)
 
@@ -312,7 +306,7 @@ def test_last_automatic_attempt_enables_self_review(setup):
         }
 
     with SqliteSaver.from_conn_string(":memory:") as saver, patch(
-        "hair_platform.crew_runtime.run_crew", side_effect=_capturing
+        "hair_platform.team_runtime.run", side_effect=_capturing
     ):
         execution_graph.run_pipeline_graph(conn, run_id, admin_id, saver)
 
@@ -328,7 +322,7 @@ def test_cancel_requested_stops_graph_before_next_stage(setup):
     conn.commit()
 
     with SqliteSaver.from_conn_string(":memory:") as saver, patch(
-        "hair_platform.crew_runtime.run_crew", side_effect=_good_run_crew()
+        "hair_platform.team_runtime.run", side_effect=_good_run_crew()
     ) as mock_run_crew:
         result = execution_graph.run_pipeline_graph(conn, run_id, admin_id, saver)
 
@@ -353,7 +347,7 @@ def test_task_retry_budget_forces_escalation_before_stage_max_retry(setup):
     bad = {"A": {"score": 0.1, "passed": False}}
 
     with SqliteSaver.from_conn_string(":memory:") as saver, patch(
-        "hair_platform.crew_runtime.run_crew", side_effect=_good_run_crew(gate_scores=bad)
+        "hair_platform.team_runtime.run", side_effect=_good_run_crew(gate_scores=bad)
     ):
         execution_graph.run_pipeline_graph(conn, run_id, admin_id, saver)
 
@@ -375,7 +369,7 @@ def test_passing_stage_creates_deliverable_and_approval_chain_on_escalation(setu
     bad = {"A": {"score": 0.1, "passed": False}}
 
     with SqliteSaver.from_conn_string(":memory:") as saver, patch(
-        "hair_platform.crew_runtime.run_crew", side_effect=_good_run_crew(gate_scores=bad)
+        "hair_platform.team_runtime.run", side_effect=_good_run_crew(gate_scores=bad)
     ):
         execution_graph.run_pipeline_graph(conn, run_id, admin_id, saver)
 
@@ -402,7 +396,7 @@ def test_passing_run_creates_deliverables_and_updates_current_stage_seq(setup):
     conn, admin_id, agent_id, task_id, template_id, run_id = setup
 
     with SqliteSaver.from_conn_string(":memory:") as saver, patch(
-        "hair_platform.crew_runtime.run_crew", side_effect=_good_run_crew()
+        "hair_platform.team_runtime.run", side_effect=_good_run_crew()
     ):
         execution_graph.run_pipeline_graph(conn, run_id, admin_id, saver)
 
@@ -456,7 +450,7 @@ def test_live_trigger_and_approval_decide_bridges_to_graph_engine(client_and_con
 
     bad = {"A": {"score": 0.1, "passed": False}}
     with patch(
-        "hair_platform.crew_runtime.run_crew", side_effect=_good_run_crew(gate_scores=bad)
+        "hair_platform.team_runtime.run", side_effect=_good_run_crew(gate_scores=bad)
     ):
         resp = client.post(
             f"/api/tasks/{task_id}/execute-pipeline",
@@ -483,7 +477,7 @@ def test_live_trigger_and_approval_decide_bridges_to_graph_engine(client_and_con
     # manager1으로 승인한다.
     _login(client, "manager1", "managerpass")
     with patch(
-        "hair_platform.crew_runtime.run_crew", side_effect=_good_run_crew()
+        "hair_platform.team_runtime.run", side_effect=_good_run_crew()
     ):
         resp = client.post(
             f"/api/approvals/{approval['id']}/decide", json={"approve": True}
@@ -510,7 +504,7 @@ def test_completed_run_checkpoint_is_cleaned_up(setup):
     conn, admin_id, agent_id, task_id, template_id, run_id = setup
 
     with SqliteSaver.from_conn_string(":memory:") as saver, patch(
-        "hair_platform.crew_runtime.run_crew", side_effect=_good_run_crew()
+        "hair_platform.team_runtime.run", side_effect=_good_run_crew()
     ):
         execution_graph.run_pipeline_graph(conn, run_id, admin_id, saver)
         config: RunnableConfig = {"configurable": {"thread_id": f"pipeline_run_{run_id}"}}
@@ -524,7 +518,7 @@ def test_escalated_run_checkpoint_is_preserved(setup):
     bad = {"A": {"score": 0.1, "passed": False}}
 
     with SqliteSaver.from_conn_string(":memory:") as saver, patch(
-        "hair_platform.crew_runtime.run_crew", side_effect=_good_run_crew(gate_scores=bad)
+        "hair_platform.team_runtime.run", side_effect=_good_run_crew(gate_scores=bad)
     ):
         result = execution_graph.run_pipeline_graph(conn, run_id, admin_id, saver)
         assert "__interrupt__" in result
@@ -591,7 +585,7 @@ def test_team_mention_with_graph_engine_completes_and_notifies(client_and_conn):
     )
     assert resp.status_code == 201, resp.text
 
-    with patch("hair_platform.crew_runtime.run_crew", side_effect=_good_run_crew()):
+    with patch("hair_platform.team_runtime.run", side_effect=_good_run_crew()):
         resp = client.post(
             f"/api/conversations/{conv_id}/messages",
             json={"content": "@그래프엔진팀 테스트 업무를 진행해줘"},
@@ -629,7 +623,7 @@ def test_team_mention_with_graph_engine_escalation_resumes_via_approval(client_a
 
     bad = {"A": {"score": 0.1, "passed": False}}
     with patch(
-        "hair_platform.crew_runtime.run_crew", side_effect=_good_run_crew(gate_scores=bad)
+        "hair_platform.team_runtime.run", side_effect=_good_run_crew(gate_scores=bad)
     ):
         resp = client.post(
             f"/api/conversations/{conv_id}/messages",
@@ -656,7 +650,7 @@ def test_team_mention_with_graph_engine_escalation_resumes_via_approval(client_a
     messages_before = len(client.get(f"/api/conversations/{conv_id}/messages").json())
 
     _login(client, "manager1", "managerpass")
-    with patch("hair_platform.crew_runtime.run_crew", side_effect=_good_run_crew()):
+    with patch("hair_platform.team_runtime.run", side_effect=_good_run_crew()):
         resp = client.post(
             f"/api/approvals/{approval['id']}/decide", json={"approve": True}
         )
@@ -711,7 +705,7 @@ def test_team_mention_with_graph_engine_posts_progress_per_auto_passed_stage(
         json={"participant_type": "team", "participant_id": team_id},
     )
 
-    with patch("hair_platform.crew_runtime.run_crew", side_effect=_good_run_crew()):
+    with patch("hair_platform.team_runtime.run", side_effect=_good_run_crew()):
         resp = client.post(
             f"/api/conversations/{conv_id}/messages",
             json={"content": "@그래프엔진2단계팀 테스트 업무를 진행해줘"},

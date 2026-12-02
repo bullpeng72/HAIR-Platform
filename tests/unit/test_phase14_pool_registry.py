@@ -406,6 +406,11 @@ class _FakeGeneralWebSearchMCPAdapter:
         return False
 
 
+def _fake_connect_web_search(stack, cfg):
+    """MCP 접속 경계(2026-12-02, #14 E1 — 공식 SDK `mcp_client.connect_tools`)를 바꿔 끼운다."""
+    return _FakeGeneralWebSearchMCPAdapter(cfg).__enter__()
+
+
 def test_gc197_init_schema_seeds_general_websearch_mcp_pool(client_and_conn):
     """사용자 요청(2026-09-29, "일반 웹 검색 기능을 Tool로 제공 가능한지
     확인해줘" → "진행해줘") — Parallel Search(계정·키 불필요 MCP 서버)가
@@ -436,7 +441,7 @@ def test_gc197_init_schema_seeds_general_websearch_mcp_pool(client_and_conn):
     conn.commit()
 
     with (
-        patch("crewai_tools.MCPServerAdapter", _FakeGeneralWebSearchMCPAdapter),
+        patch("hair_platform.mcp_client.connect_tools", _fake_connect_web_search),
         ExitStack() as stack,
     ):
         resolved = pool_registry.resolve_pool_tools(
@@ -683,47 +688,3 @@ def test_gc_create_and_update_skill_show_in_conversation(client_and_conn):
     assert skill["show_in_conversation"] is True
 
 
-def test_gc115_run_crew_resolves_tools_from_data_driven_skill_pool_not_hardcoded_sets(
-    client_and_conn,
-):
-    """실제로 하드코딩이 데이터로 바뀌었는지 확인한다 — `agent_runtime.
-    VECTORDB_SKILL_TAGS`/`GRAPHDB_SKILL_TAGS`를 완전히 지워도(patch로 빈
-    set으로 바꿔도) `run_crew()`가 여전히 도구를 붙여야 한다(더 이상 그
-    상수에 의존하지 않으므로)."""
-    from crewai.crews.crew_output import CrewOutput
-    from crewai.tasks.task_output import TaskOutput
-
-    from hair_platform import crew_runtime
-
-    _client, conn = client_and_conn
-    admin_id = conn.execute(
-        "SELECT id FROM users WHERE username = 'admin1'"
-    ).fetchone()["id"]
-    cur = conn.execute(
-        "INSERT INTO agent_pool (role_name, skill_tags, status) VALUES "
-        "('관계분석 Agent', '[\"조직배정관계조회\"]', 'active')"
-    )
-    agent_id = cur.lastrowid
-    conn.commit()
-
-    captured = {}
-
-    def _kickoff_capture(self, *args, **kwargs):
-        captured["crew"] = self
-        return CrewOutput(
-            raw="완료",
-            tasks_output=[TaskOutput(description="d", agent="agent", raw="완료")],
-        )
-
-    with (
-        patch("hair_platform.agent_runtime.VECTORDB_SKILL_TAGS", set()),
-        patch("hair_platform.agent_runtime.GRAPHDB_SKILL_TAGS", set()),
-        patch("crewai.Crew.kickoff", new=_kickoff_capture),
-    ):
-        crew_runtime.run_crew(
-            conn, [agent_id], ["누가 이 업무를 맡고 있어?"], admin_id, provider="openai"
-        )
-
-    crew = captured["crew"]
-    tool_names = [t.name for t in crew.agents[0].tools]
-    assert "org_relationship_query" in tool_names

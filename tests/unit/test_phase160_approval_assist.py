@@ -119,7 +119,7 @@ def test_auto_approval_runs_through_with_sampling(tpl):
     _make_eligible(conn, tid, sid)
     approval_assist.set_policy(conn, admin, tid, True)
     statuses = []
-    with patch("hair_platform.crew_runtime.run_crew", side_effect=_ok_crew):
+    with patch("hair_platform.team_runtime.run", side_effect=_ok_crew):
         for _ in range(approval_assist.SAMPLE_EVERY):
             run = pr.start_pipeline_run(conn, admin, tid, _task(conn))
             pr.run_pipeline_stage_job(conn, run, admin)
@@ -139,7 +139,7 @@ def test_auto_approval_respects_exclusions_and_graph_engine(tpl):
     _client, conn, admin, tid, sid = tpl
     _make_eligible(conn, tid, sid)
     approval_assist.set_policy(conn, admin, tid, True)
-    with patch("hair_platform.crew_runtime.run_crew", side_effect=_ok_crew):
+    with patch("hair_platform.team_runtime.run", side_effect=_ok_crew):
         # 사람 판단 필수 업무는 항상 사람
         run = pr.start_pipeline_run(conn, admin, tid, _task(conn, judgment=True))
         pr.run_pipeline_stage_job(conn, run, admin)
@@ -156,7 +156,7 @@ def test_auto_approval_respects_exclusions_and_graph_engine(tpl):
     conn.commit()
     ag = approval_assist.agreement(conn, tid)
     assert ag["enabled"] and not ag["eligible"] and not ag["active"]
-    with patch("hair_platform.crew_runtime.run_crew", side_effect=_ok_crew):
+    with patch("hair_platform.team_runtime.run", side_effect=_ok_crew):
         run3 = pr.start_pipeline_run(conn, admin, tid, _task(conn))
         pr.run_pipeline_stage_job(conn, run3, admin)
     assert conn.execute("SELECT status FROM pipeline_runs WHERE id = ?", (run3,)).fetchone()[0] == "paused_for_approval"

@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import json
-from types import SimpleNamespace
 
 from hair_platform import db, llm, model_options, model_output, pipeline_runtime
 
@@ -28,7 +27,6 @@ LEAKED_WITH_BODY = (
 )
 
 
-
 def _id(cur) -> int:
     """INSERT 커서의 새 행 id — 없으면 바로 실패시킨다(None이 다음 호출로 흘러가지 않게)."""
     assert cur.lastrowid is not None
@@ -39,15 +37,6 @@ def test_clean_strips_reasoning_and_tool_calls():
     assert model_output.clean(LEAKED_WITH_BODY) == "## 실적 보고서\n\n3분기 매출 55억 원(목표 52억 원 대비 105.8%)."
     plain = "# 보고서\n\nLet me 강조: 본문 중간의 영어 문장은 그대로 둔다.\n\n본문"
     assert model_output.clean(plain) == plain
-
-
-def test_guardrail_returns_cleaned_output_or_asks_retry():
-    from hair_platform import crew_runtime
-
-    ok, value = crew_runtime._min_length_guardrail(SimpleNamespace(raw=LEAKED_WITH_BODY))
-    assert ok and value.startswith("## 실적 보고서")
-    ok, message = crew_runtime._min_length_guardrail(SimpleNamespace(raw=LEAKED_ONLY))
-    assert not ok and "결과물을 직접 완성" in message
 
 
 # ---------- 2. 2단계 이후가 원 요청(Brief)을 못 보던 문제 ----------
@@ -197,7 +186,7 @@ def test_ollama_calls_have_default_output_cap(monkeypatch):
     monkeypatch.setattr(model_options, "_CACHE", {})
     cap = model_options.DEFAULT_OLLAMA_MAX_OUTPUT_TOKENS
     assert model_options.request_options("ollama", "m")["num_predict"] == cap
-    assert model_options.for_model("ollama", "m")["max_tokens"] == cap  # CrewAI(litellm)
+    assert model_options.for_model("ollama", "m")["num_predict"] == cap  # Ollama 직접 호출 이름(언어 점검)
     # 다른 provider는 등록값이 없으면 보내지 않는다(provider 기본값).
     assert "max_completion_tokens" not in model_options.request_options("openai", "g")
     assert model_options.for_model("anthropic", "c") == {}
@@ -209,7 +198,7 @@ def test_registry_output_cap_overrides_default(monkeypatch):
     model_options.set_cached("openai", "g", model_options.validate({"max_output_tokens": 2048}))
     assert model_options.request_options("ollama", "m")["num_predict"] == 4096
     assert model_options.request_options("openai", "g")["max_completion_tokens"] == 2048
-    assert model_options.for_model("openai", "g") == {"max_tokens": 2048}
+    assert model_options.for_model("openai", "g") == {"max_completion_tokens": 2048}
     monkeypatch.setenv("HAIR_OLLAMA_MAX_OUTPUT_TOKENS", "0")
     assert "num_predict" not in model_options.request_options("ollama", "other")  # 0 = 한도 없음
     import pytest
@@ -219,35 +208,6 @@ def test_registry_output_cap_overrides_default(monkeypatch):
 
 
 # ---------- 8. CrewAI 경로의 도구 호출이 litellm MCP 핸들러 import 오류로 전부 실패하던 문제 ----------
-
-
-def test_crewai_llm_skips_litellm_mcp_handler():
-    """2026-11-24 실측 회귀: crewai 1.15는 `ollama/` 모델을 네이티브 OpenAI 호환 클라이언트로 보내,
-    litellm 전용 인자(`_skip_mcp_handler`)·Ollama 옵션(`num_ctx`)을 SDK가 `unexpected keyword
-    argument`로 거부해 Ollama 파이프라인·Crew 실행이 전부 실패했다. Ollama는 litellm `ollama_chat/`로
-    고정하고, 네이티브로 가는 다른 provider에는 litellm 전용 인자를 붙이지 않는다."""
-    from unittest.mock import patch
-
-    from hair_platform import crew_runtime
-
-    ollama = crew_runtime._crewai_llm("ollama", "x")
-    assert getattr(ollama, "is_litellm", False) is True
-    assert ollama.model == "ollama_chat/x"
-    assert (getattr(ollama, "additional_params", None) or {}).get("_skip_mcp_handler") is True
-
-    made = []
-
-    class FakeLLM:
-        def __init__(self, model, **kwargs):
-            made.append((model, kwargs))
-            self.is_litellm = len(made) == 1 and model.startswith("litellm-only/")
-
-    with patch("crewai.LLM", FakeLLM):
-        crew_runtime._crewai_llm("openai", "gpt-x")  # 네이티브 → 인자 없이 한 번만
-        assert len(made) == 1 and "_skip_mcp_handler" not in made[0][1]
-        made.clear()
-        crew_runtime._crewai_llm("litellm-only", "m")  # litellm으로 떨어지면 인자를 붙여 다시 만든다
-        assert "_skip_mcp_handler" not in made[0][1] and made[1][1]["_skip_mcp_handler"] is True
 
 
 # ---------- 9. 정해진 시작 문구 없이 붙은 영어 작업 메모(사업/기획 파이프라인 실측) ----------
@@ -294,19 +254,6 @@ _WORK_IN_PROGRESS = (
 )
 
 
-def test_work_in_progress_output_is_detected_and_retried():
-    from hair_platform import crew_runtime
-
-    assert model_output.work_in_progress(_WORK_IN_PROGRESS)
-    ok, message = crew_runtime._min_length_guardrail(SimpleNamespace(raw=_WORK_IN_PROGRESS))
-    assert ok is False and "작업 과정" in message
-    # 한국어 결과물 속 영어 한두 문단(인용·용어 설명)이나 영어 결과물은 걸리지 않는다.
-    korean = "## 보고\n\n매출은 55억 원이다.\n\nThe benchmark follows the McKinsey global survey of 2025 results.\n\n영업이익은 6.3억 원이다."
-    assert not model_output.work_in_progress(korean)
-    english = "\n\n".join(["This proposal describes the rollout plan for all three tracks in detail."] * 5)
-    assert not model_output.work_in_progress(english)
-
-
 # ---------- 11. 긴 표가 슬라이드를 넘쳐 제목·마지막 행이 잘리던 문제(제안서 덱 실측) ----------
 
 
@@ -319,25 +266,6 @@ def test_deck_css_keeps_long_tables_inside_slide():
 
 
 # ---------- 12. 같은 추론 문단을 반복하다 출력 한도에서 끊긴 경우(제안서 최종 승인 판정 실측) ----------
-
-
-def test_repetition_loop_is_detected_and_retried():
-    from hair_platform import crew_runtime
-
-    block = (
-        "Let me think about which skill applies here. The relevant skill is the review skill.\n"
-        "- ## 판정 (승인 / 보완 요청 + 한 줄 이유)\n- ## 요구사항 충족 (table)\n"
-        "Wait, but the revised version already has these sections and the discussion.\n\n"
-    )
-    looped = "The user is asking me to act as PM.\n\n" + block * 12
-    assert model_output.repetition_loop(looped)
-    ok, message = crew_runtime._min_length_guardrail(SimpleNamespace(raw=looped))
-    assert ok is False and "반복" in message
-    # 표가 긴 정상 문서(행마다 내용이 다름)는 걸리지 않는다.
-    table = "## 일정\n\n| 월 | 내용 |\n|---|---|\n" + "".join(
-        f"| {i}월 | {i}차 운영: 과정 {i} 진행·만족도 조사·결과 보고서 작성 |\n" for i in range(1, 30)
-    )
-    assert not model_output.repetition_loop(table)
 
 
 def test_traceability_stages_require_both_signals():
@@ -367,33 +295,6 @@ def _looped_output():
         "Wait, but the previous developer already wrote the storage layer in the file above.\n\n"
     )
     return "시작합니다.\n\n" + block * 12
-
-
-def test_output_guardrail_accepts_on_final_attempt(caplog):
-    from hair_platform import crew_runtime
-
-    guard = crew_runtime._output_guardrail(max_retries=2)
-    looped = SimpleNamespace(raw=_looped_output())
-    assert guard(looped)[0] is False  # 1회
-    assert guard(looped)[0] is False  # 2회(재시도 1)
-    ok, value = guard(looped)  # 마지막 — 정리본을 받는다(파이프라인 실패 대신 Gate·사람 검토로)
-    assert ok is True and "storage layer" in value
-    assert guard(SimpleNamespace(raw="  "))[0] is False  # 빈 출력은 마지막에도 실패
-    assert any("rejected (repetition_loop)" in r.getMessage() for r in caplog.records)
-
-
-def test_crewai_task_accepts_output_guardrail():
-    from crewai import Agent, Task
-
-    from hair_platform import crew_runtime
-
-    agent = Agent(role="r", goal="g", backstory="b", llm=crew_runtime._crewai_llm("ollama", "x"))
-    task = Task(
-        description="d", expected_output="e", agent=agent,
-        guardrail=crew_runtime._output_guardrail(),
-        guardrail_max_retries=crew_runtime._GUARDRAIL_MAX_RETRIES,
-    )
-    assert task.guardrail_max_retries == 3
 
 
 # ---------- 14. 코드 산출물에 섞인 혼잣말 작업 과정(SW 개발 구현 실측) ----------
@@ -484,23 +385,6 @@ def test_implementation_stage_is_single_author_with_runnable_gate():
 # ---------- 16. 출력 한도에 걸려 덱이 중간에 잘린 경우(사업/기획 재실행 실측) ----------
 
 
-def test_truncated_deck_is_retried_but_mentions_are_not():
-    from hair_platform import crew_runtime
-
-    cut = (
-        '<main class="hair-deck">\n<section class="slide cover"><h1>사내 AI 교육 도입</h1></section>\n'
-        '<section class="slide compare">\n<h2>위험 요인</h2>\n<table class="num">\n'
-        "<tr><td>직무별 과정 분류 미확정</td><td>고</td><td>20"
-    )
-    assert model_output.truncated_markup(cut)
-    ok, message = crew_runtime._min_length_guardrail(SimpleNamespace(raw=cut))
-    assert ok is False and "잘렸" in message
-    whole = cut + "</td></tr>\n</table>\n</section>\n</main>"
-    assert not model_output.truncated_markup(whole)
-    review = '## 판정\n\n덱 전체를 <main class="hair-deck">로 감싸야 하는데 빠졌다. 보완 요청.'
-    assert not model_output.truncated_markup(review)
-
-
 def test_default_ollama_output_cap_leaves_room_for_thinking():
     assert model_options.DEFAULT_OLLAMA_MAX_OUTPUT_TOKENS >= 32768
 
@@ -578,45 +462,6 @@ def test_brief_role_suggestions_come_from_pool_with_line_fallback():
 
 
 # ---------- 20. 하드코딩·스텁 점검 3순위 — 실제 토큰 사용량·단가·자동 적합도 ----------
-
-
-def test_direct_and_crewai_calls_record_usage_and_price_only_when_entered(monkeypatch):
-    from hair_platform import llm_usage, model_registry
-    from hair_platform.auth import Role, create_user
-
-    conn = _conn()
-    llm_usage.configure(conn)
-    try:
-        class _Resp:
-            def raise_for_status(self):
-                return None
-
-            def json(self):
-                return {"message": {"content": "답"}, "prompt_eval_count": 1200, "eval_count": 300}
-
-        monkeypatch.setattr("httpx.post", lambda *a, **k: _Resp())
-        assert llm.call_llm("ollama", "local-m", "s", "p") == "답"
-        # CrewAI(litellm) 경로 콜백
-        llm_usage._litellm_success(
-            {"model": "openai/gpt-x"}, SimpleNamespace(usage=SimpleNamespace(prompt_tokens=1_000_000, completion_tokens=500_000)), 0, 0
-        )
-        # litellm은 provider 접두사를 떼고 넘긴다 — `ollama_chat/hf.co/org/m` → model `hf.co/org/m`
-        llm_usage._litellm_success(
-            {"model": "hf.co/org/m:latest", "litellm_params": {"custom_llm_provider": "ollama_chat"}},
-            SimpleNamespace(usage=SimpleNamespace(prompt_tokens=10, completion_tokens=5)), 0, 0,
-        )
-        report = llm_usage.report(conn)
-        by = {(m["provider"], m["model"]): m for m in report["models"]}
-        assert by[("ollama", "local-m")]["prompt_tokens"] == 1200 and by[("ollama", "local-m")]["cost"] is None
-        assert by[("ollama", "hf.co/org/m:latest")]["completion_tokens"] == 5
-        assert by[("openai", "gpt-x")]["cost"] is None and report["unpriced_models"] == 3  # 단가 미입력 → 금액 없음
-        admin = create_user(conn, "admin_price", "adminpass", Role.ADMIN)
-        model_id = model_registry.create_model(conn, admin, "openai", "gpt-x")
-        model_registry.set_pricing(conn, admin, model_id, 2.0, 8.0)  # 100만 토큰당
-        priced = {m["model"]: m for m in llm_usage.report(conn)["models"]}
-        assert priced["gpt-x"]["cost"] == 2.0 + 0.5 * 8.0
-    finally:
-        llm_usage.configure(None)
 
 
 def test_auto_fit_uses_gate_a_only_with_enough_samples(monkeypatch):
@@ -729,7 +574,7 @@ def test_failed_review_returns_to_writing_stage_with_review_feedback():
             "tcr": 90.0, "delegations": [],
         }
 
-    with patch("hair_platform.crew_runtime.run_crew", side_effect=fake_run_crew):
+    with patch("hair_platform.team_runtime.run", side_effect=fake_run_crew):
         run_id = pipeline_runtime.start_pipeline_run(conn, admin, tid, task)
         pipeline_runtime.run_pipeline_stage_job(conn, run_id, admin)
 
@@ -780,7 +625,7 @@ def test_graph_engine_returns_to_writing_stage_and_keeps_counting_review_attempt
 
     run_id = pipeline_runtime.start_pipeline_run(conn, admin, tid, task)
     with SqliteSaver.from_conn_string(":memory:") as saver, patch(
-        "hair_platform.crew_runtime.run_crew", side_effect=always_failing_review
+        "hair_platform.team_runtime.run", side_effect=always_failing_review
     ):
         execution_graph.run_pipeline_graph(conn, run_id, admin, saver)
 
@@ -827,14 +672,3 @@ def test_web_ui_header_shows_same_version_as_cli():
 # ---------- 26. pip 기본 설치(선택 extra 없음) — 그래프 엔진·CrewAI 미설치 안내 ----------
 
 
-def test_crewai_missing_gives_install_hint(client_and_conn, monkeypatch):
-    import hair_platform
-
-    _client, conn = client_and_conn
-    # LangGraph는 기본 의존성이 돼(2026-12-01) 설치 안내가 필요 없다 — CrewAI만 확인한다.
-    monkeypatch.setattr(hair_platform, "crewai_available", lambda: False)
-    from hair_platform import crew_runtime
-    import pytest
-
-    with pytest.raises(RuntimeError, match=r"hair-platform\[crewai\]"):
-        crew_runtime.crewai_agent_generator(conn, "x", [])

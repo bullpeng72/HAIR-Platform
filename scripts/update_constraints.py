@@ -25,7 +25,7 @@ EXTRAS = ("dev", "all")
 # 플랫폼마다 휠 구성이 달라 고정하면 오히려 설치가 깨지기 쉬운 빌드 도구는 뺀다.
 SKIP = {"pip", "setuptools", "wheel"}
 # 동작이 버전에 민감했던(실측) 핵심 패키지 — `hair check`가 비교한다.
-KEY_PACKAGES = ("crewai", "crewai-tools", "litellm", "pydantic", "chromadb", "langgraph", "openai", "anthropic", "mcp")
+KEY_PACKAGES = ("pydantic", "chromadb", "langgraph", "openai", "anthropic", "mcp")
 
 
 def _closure() -> dict[str, str]:

@@ -238,7 +238,7 @@ def test_proposal_pipeline_runs_end_to_end():
     }
 
     with (
-        patch("hair_platform.crew_runtime.run_crew", side_effect=_dispatch),
+        patch("hair_platform.team_runtime.run", side_effect=_dispatch),
         patch(
             "hair_platform.requirements_traceability_llm.assess_traceability",
             return_value=dict(traceability_result),
@@ -360,7 +360,7 @@ def test_performance_report_pipeline_runs_end_to_end():
     }
 
     with (
-        patch("hair_platform.crew_runtime.run_crew", side_effect=_dispatch),
+        patch("hair_platform.team_runtime.run", side_effect=_dispatch),
         patch(
             "hair_platform.requirements_traceability_llm.assess_traceability",
             return_value=dict(traceability_result),

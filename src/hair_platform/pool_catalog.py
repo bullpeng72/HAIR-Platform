@@ -6,7 +6,7 @@
 사용 가능한 도구(이름·종류·설명 요약)를 한 덩어리 텍스트로 돌려준다.
 
 - 대화·단일 Agent 경로: `agent_runtime.retrieve_context()`가 정적으로 주입한다.
-- Crew 실행 경로: `as_crewai_tool()`로 감싼 진짜 Tool을 Agent가 스스로 호출한다.
+- Crew 실행 경로: `as_tool()`로 감싼 진짜 Tool을 Agent가 스스로 호출한다.
 
 `pool_registry`를 import하지 않는다(그쪽이 이 모듈을 import하므로 순환 방지).
 """
@@ -85,8 +85,8 @@ def context_for_prompt(conn: sqlite3.Connection, query: str = "") -> str:
     return "\n".join(lines)
 
 
-def as_crewai_tool(conn: sqlite3.Connection):
-    from crewai.tools import tool  # 지연 import — 안 쓰면 crewai 설치가 필요 없다.
+def as_tool(conn: sqlite3.Connection):
+    from hair_platform.tool_shim import tool  # CrewAI가 없어도 도구가 동작(2026-12-02, `tool_shim`)
 
     # 한글 함수명은 crewai가 ASCII로 정규화하며 비워 버린다(graphquery.py 참고).
     @tool("skill_tool_catalog")

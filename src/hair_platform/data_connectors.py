@@ -363,8 +363,8 @@ def run_action(conn: sqlite3.Connection, action: str, connection: str = "", tabl
         return f"DB 조회 실패: {exc}"
 
 
-def as_crewai_tool(conn: sqlite3.Connection):
-    from crewai.tools import tool  # 지연 import — 안 쓰면 crewai 설치가 필요 없다.
+def as_tool(conn: sqlite3.Connection):
+    from hair_platform.tool_shim import tool  # CrewAI가 없어도 도구가 동작(2026-12-02, `tool_shim`)
 
     @tool("database_query")
     def database_query(action: str = "connections", connection: str = "", table: str = "", sql: str = "") -> str:

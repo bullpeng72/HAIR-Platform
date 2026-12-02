@@ -238,7 +238,7 @@ def test_default_no_budget_behaves_exactly_like_before():
 
     calls: list[int] = []
     with patch(
-        "hair_platform.crew_runtime.run_crew",
+        "hair_platform.team_runtime.run",
         side_effect=_bad_run_crew_tracking(calls),
     ):
         run_id = pr.start_pipeline_run(conn, admin_id, tid, task_id)
@@ -262,7 +262,7 @@ def test_retry_budget_escalates_before_stage_max_retry_exhausted():
 
     calls: list[int] = []
     with patch(
-        "hair_platform.crew_runtime.run_crew",
+        "hair_platform.team_runtime.run",
         side_effect=_bad_run_crew_tracking(calls),
     ):
         run_id = pr.start_pipeline_run(conn, admin_id, tid, task_id)
@@ -297,7 +297,7 @@ def test_retry_budget_larger_than_max_retry_has_no_effect():
 
     calls: list[int] = []
     with patch(
-        "hair_platform.crew_runtime.run_crew",
+        "hair_platform.team_runtime.run",
         side_effect=_bad_run_crew_tracking(calls),
     ):
         run_id = pr.start_pipeline_run(conn, admin_id, tid, task_id)

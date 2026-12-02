@@ -53,7 +53,7 @@ def test_legacy_engine_records_tool_against_run_and_passes(client_and_conn):
     _, conn = client_and_conn
     admin, tid, sid, task = _setup(conn)
     run_id = pr.start_pipeline_run(conn, admin, tid, task)
-    with patch("hair_platform.crew_runtime.run_crew", side_effect=_fake_run_crew):
+    with patch("hair_platform.team_runtime.run", side_effect=_fake_run_crew):
         pr.run_pipeline_stage_job(conn, run_id, admin)
     assert _tool_rows(conn, run_id) == [(run_id, sid, 1)]
     assert _required_gate(conn, run_id, sid)["passed"] is True
@@ -63,7 +63,7 @@ def test_graph_engine_records_tool_against_run_and_passes(client_and_conn):
     _, conn = client_and_conn
     admin, tid, sid, task = _setup(conn)
     run_id = pr.start_pipeline_run(conn, admin, tid, task)
-    with patch("hair_platform.crew_runtime.run_crew", side_effect=_fake_run_crew):
+    with patch("hair_platform.team_runtime.run", side_effect=_fake_run_crew):
         execution_graph.run_pipeline_graph_job(conn, run_id, admin)  # 워크스페이스 실행이 쓰는 진입점(job "pipeline.graph")
     assert _tool_rows(conn, run_id) == [(run_id, sid, 1)]
     assert _required_gate(conn, run_id, sid)["passed"] is True
@@ -75,7 +75,7 @@ def test_graph_engine_after_approval_resume_keeps_run_context(client_and_conn):
     _, conn = client_and_conn
     admin, tid, sid, task = _setup(conn, approval_first=True)
     run_id = pr.start_pipeline_run(conn, admin, tid, task)
-    with patch("hair_platform.crew_runtime.run_crew", side_effect=_fake_run_crew):
+    with patch("hair_platform.team_runtime.run", side_effect=_fake_run_crew):
         execution_graph.run_pipeline_graph_job(conn, run_id, admin)
         assert conn.execute("SELECT status FROM pipeline_runs WHERE id = ?", (run_id,)).fetchone()[0] == "paused_for_approval"
         conversation_jobs.resume_pipeline_graph_from_approval_and_notify(conn, run_id, {"decision": "approve", "reason": None})
@@ -106,6 +106,6 @@ def test_graph_engine_external_data_taints_later_stages(client_and_conn):
                 "gate_scores": {"A": {"score": 0.9, "passed": True}}, "tcr": 90.0, "delegations": []}
 
     run_id = pr.start_pipeline_run(conn, admin, tid, task)
-    with patch("hair_platform.crew_runtime.run_crew", side_effect=crew):
+    with patch("hair_platform.team_runtime.run", side_effect=crew):
         execution_graph.run_pipeline_graph_job(conn, run_id, admin)
     assert seen[0] is False and seen[1] is True

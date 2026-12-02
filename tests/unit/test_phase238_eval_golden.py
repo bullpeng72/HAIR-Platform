@@ -33,7 +33,7 @@ def test_platform_verdict_matches_human_label(case):
     if case["label"] == "good":
         assert gate_a["passed"] is True, (case["id"], gate_a)
         assert numeric["status"] in ("pass", "not_measured"), (case["id"], numeric)
-    elif case["id"] == "bad_wrong_numbers":
+    elif case["id"] in ("bad_wrong_numbers", "bad_wrong_rate"):
         # Gate A는 사실을 보지 않는다(질문에 답한 형태는 맞다) — 틀린 금액은 수치 근거 검사가 잡는다.
         assert numeric["status"] != "pass", numeric
     else:
@@ -43,7 +43,8 @@ def test_platform_verdict_matches_human_label(case):
 def test_golden_set_covers_both_labels_and_each_failure_kind():
     ids = {c["id"] for c in CASES}
     assert sum(c["label"] == "good" for c in CASES) >= 4
-    assert {"bad_wrong_numbers", "bad_off_topic", "bad_refusal", "bad_loop", "bad_english", "bad_empty"} <= ids
+    assert {"bad_wrong_numbers", "bad_off_topic", "bad_refusal", "bad_loop", "bad_english", "bad_empty",
+            "bad_wrong_rate", "bad_truncated_deck", "bad_work_notes"} <= ids  # 팀 엔진 재작성 사유도(2026-12-02)
 
 
 def test_completion_score_signals():

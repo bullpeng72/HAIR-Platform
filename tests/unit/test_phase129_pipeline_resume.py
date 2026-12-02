@@ -45,7 +45,7 @@ def test_restart_marks_interrupted_and_resume_continues_from_current_stage(clien
     assert listed["interrupted_at"]
 
     assert client.post("/login", json={"username": "admin1", "password": "adminpass"}).status_code == 200
-    with patch("hair_platform.crew_runtime.run_crew", side_effect=_fake_crew(calls)):
+    with patch("hair_platform.team_runtime.run", side_effect=_fake_crew(calls)):
         r = client.post(f"/api/pipeline-runs/{run_id}/resume")
     assert r.status_code == 200 and r.json()["engine"] == "graph"  # 실행 엔진은 LangGraph 하나(2026-12-01)
     final = conn.execute("SELECT status, interrupted_at FROM pipeline_runs WHERE id = ?", (run_id,)).fetchone()

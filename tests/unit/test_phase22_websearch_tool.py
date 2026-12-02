@@ -6,7 +6,7 @@ VectorDB(과거 산출물 검색)·GraphDB(조직 관계 조회)는 둘 다 조�
 데이터만 다뤄, "조직 밖 일반 지식"이 필요한 질문엔 답을 못 하던 갭을
 메운다. Wikipedia 공개 검색 API(API 키 불필요·무료)를 `websearch.py`로
 감싸고, `vectorstore.py`/`graphquery.py`와 같은 모양(`search()`/
-`context_for_prompt()`/`as_crewai_tool()`)으로 `agent_runtime.py`(정적
+`context_for_prompt()`/`as_tool()`)으로 `agent_runtime.py`(정적
 주입)·`pool_registry.py`(진짜 CrewAI Tool) 양쪽에 연결한다.
 
 이 파일은 `websearch.py` 자체의 순수 단위 테스트다(DB 불필요) — 실제
@@ -154,7 +154,7 @@ def test_gc194_as_crewai_tool_wraps_context_for_prompt():
     필요 없음) — `pool_registry.resolve_pool_tools()`가 모든 native
     factory를 `factory(conn)`으로 동일하게 호출하기 때문에 시그니처만
     맞춘다."""
-    tool = websearch.as_crewai_tool(conn=None, top_k=2)
+    tool = websearch.as_tool(conn=None, top_k=2)
     with patch(
         "hair_platform.websearch.context_for_prompt", return_value="검색 결과 텍스트"
     ) as ctx_mock:
@@ -272,10 +272,10 @@ def test_gc201_tavily_search_surfaces_response_body_on_http_error(monkeypatch):
 
 
 def test_gc199_as_tavily_crewai_tool_has_ascii_name_and_wraps_context_for_prompt():
-    """`as_crewai_tool()`(Wikipedia)과 같은 ASCII 함수명 제약 — 한글만
+    """`as_tool()`(Wikipedia)과 같은 ASCII 함수명 제약 — 한글만
     있는 이름은 CrewAI의 `sanitize_tool_name()`이 빈 문자열로 만들어
     즉시 크래시하므로, LLM에 전달되는 함수명은 ASCII여야 한다."""
-    tool = websearch.as_tavily_crewai_tool(conn=None, top_k=2)
+    tool = websearch.as_tavily_tool(conn=None, top_k=2)
     assert tool.name == "realtime_web_search"
     with patch(
         "hair_platform.websearch.tavily_context_for_prompt",
@@ -351,7 +351,7 @@ def test_tavily_news_context_for_prompt_distinguishes_failure_from_no_results(
 
 
 def test_as_tavily_news_crewai_tool_has_ascii_name_and_wraps_context_for_prompt():
-    tool = websearch.as_tavily_news_crewai_tool(conn=None, top_k=5, days=7)
+    tool = websearch.as_tavily_news_tool(conn=None, top_k=5, days=7)
     assert tool.name == "recent_news_search"
     with patch(
         "hair_platform.websearch.tavily_news_context_for_prompt",

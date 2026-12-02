@@ -168,28 +168,6 @@ def test_validate_rejects_unknown_or_out_of_range():
             model_options.validate(bad)
 
 
-def test_crewai_llm_receives_registered_options(monkeypatch):
-    import sys
-    import types
-
-    from hair_platform import crew_runtime, model_options
-
-    captured = {}
-
-    class FakeLLM:
-        def __init__(self, **kwargs):
-            captured.update(kwargs)
-
-    monkeypatch.setitem(sys.modules, "crewai", types.SimpleNamespace(LLM=FakeLLM))
-    monkeypatch.setattr(model_options, "_CACHE", {})
-    crew_runtime._crewai_llm("ollama", "m")
-    assert "top_k" not in captured and "top_p" not in captured
-
-    model_options.set_cached("openai", "g", {"top_k": 5, "top_p": 0.7})
-    crew_runtime._crewai_llm("openai", "g")
-    assert captured["top_p"] == 0.7 and "top_k" not in captured
-
-
 def test_sampling_options_api_is_admin_only_and_persists(client_and_conn, monkeypatch):
     monkeypatch.setenv("HAIR_OLLAMA_MAX_OUTPUT_TOKENS", "0")  # 샘플링 값만 본다(출력 한도는 phase94)
     from hair_platform import model_options

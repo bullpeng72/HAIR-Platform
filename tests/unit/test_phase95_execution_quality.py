@@ -26,7 +26,7 @@ def _conn():
 
 def _tool(conn, name):
     row = conn.execute("SELECT * FROM tool_pool WHERE name = ?", (name,)).fetchone()
-    t = pool_registry._custom_python_crewai_tool(row)
+    t = pool_registry._custom_python_tool(row)
     return lambda q: tool_calling.run_tool({t.name: t}, t.name, {"query": q})
 
 
@@ -45,7 +45,7 @@ def test_json_tools_describe_their_input_format():
 def test_tool_guidance_keeps_input_format():
     conn = _conn()
     row = conn.execute("SELECT * FROM tool_pool WHERE name = '수치 데이터 분석기'").fetchone()
-    text = skill_prompting.tool_guidance([pool_registry._custom_python_crewai_tool(row)], False)
+    text = skill_prompting.tool_guidance([pool_registry._custom_python_tool(row)], False)
     assert '{"values": [42, 48, 55]}' in text
     assert "```chart" in text and "본문" in text
 

@@ -84,7 +84,7 @@ def test_sequential_relay_concatenates_all_participant_outputs():
         {"agent_id": 3, "role_name": "프론트엔드 개발자", "name": None, "output": "```js\nfunction render(){}\n```"},
     ]
     with patch(
-        "hair_platform.crew_runtime.run_crew", side_effect=_run_crew_returning(agents)
+        "hair_platform.team_runtime.run", side_effect=_run_crew_returning(agents)
     ):
         run_id = pr.start_pipeline_run(conn, admin_id, tid, task_id)
         pr.run_pipeline_stage_job(conn, run_id, admin_id)
@@ -113,7 +113,7 @@ def test_single_participant_sequential_relay_output_unchanged():
 
     agents = [{"agent_id": 1, "role_name": "AA", "name": None, "output": "단독 산출물"}]
     with patch(
-        "hair_platform.crew_runtime.run_crew", side_effect=_run_crew_returning(agents)
+        "hair_platform.team_runtime.run", side_effect=_run_crew_returning(agents)
     ):
         run_id = pr.start_pipeline_run(conn, admin_id, tid, task_id)
         pr.run_pipeline_stage_job(conn, run_id, admin_id)
@@ -148,7 +148,7 @@ def test_sequential_relay_filters_draft_entries_when_self_review():
         {"agent_id": 2, "role_name": "프론트엔드 개발자", "name": None, "output": "최종-프론트", "stage": "final"},
     ]
     with patch(
-        "hair_platform.crew_runtime.run_crew", side_effect=_run_crew_returning(agents)
+        "hair_platform.team_runtime.run", side_effect=_run_crew_returning(agents)
     ):
         run_id = pr.start_pipeline_run(conn, admin_id, tid, task_id)
         pr.run_pipeline_stage_job(conn, run_id, admin_id)

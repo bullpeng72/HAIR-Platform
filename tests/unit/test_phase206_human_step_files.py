@@ -32,7 +32,7 @@ def _open(client, conn, prompts, use_graph=False):
     b = conn.execute("INSERT INTO briefs (submitted_by, raw_text) VALUES (?, '계약 정리')", (admin,)).lastrowid
     task = conn.execute("INSERT INTO tasks (brief_id, role_name) VALUES (?, '정리')", (b,)).lastrowid
     conn.commit()
-    with patch("hair_platform.crew_runtime.run_crew", side_effect=_crew(prompts)):
+    with patch("hair_platform.team_runtime.run", side_effect=_crew(prompts)):
         client.post("/login", json={"username": "admin1", "password": "adminpass"})
         assert client.post(f"/api/tasks/{task}/execute-pipeline",
                            json={"pipeline_template_id": tid, "use_graph_engine": use_graph}).status_code == 202
@@ -61,7 +61,7 @@ def test_files_go_to_next_ai_stage_and_can_be_downloaded(client_and_conn):
     assert _up(client, step, "big.pdf", b"%PDF" + b"0" * (human_steps.MAX_FILE_BYTES + 1)).status_code == 400
     files = client.get(f"/api/human-steps/{step}").json()["files"]
     assert [f["filename"] for f in files] == ["계약 확인서.txt", "현장.png"]
-    with patch("hair_platform.crew_runtime.run_crew", side_effect=_crew(prompts)):
+    with patch("hair_platform.team_runtime.run", side_effect=_crew(prompts)):
         assert client.post(f"/api/human-steps/{step}/complete", json={"output": ""}).status_code == 200  # 파일만으로 끝낼 수 있다
     assert conn.execute("SELECT status FROM pipeline_runs WHERE id = ?", (run_id,)).fetchone()[0] == "completed"
     nxt = prompts[-1]

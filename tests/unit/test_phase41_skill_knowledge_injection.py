@@ -8,12 +8,12 @@ skill, Tool을 적극 활용"(2026-10-13) 작업 중 발견한 실제 갭을 고
 `deliverables.skill_grounded_system_prompt()`(사람의 "LLM으로 도와줘"
 경로)만 이 지식 주입 로직을 갖고 있었다. 이 테스트는 그 로직을
 공용화한 `pool_registry.skill_knowledge_text()`가 Agent 자율 실행
-경로(`llm.system_prompt_for_role()`, `crew_runtime._agent_backstory()`)
+경로(`llm.system_prompt_for_role()`, `agent_profile.agent_backstory()`)
 에도 똑같이 적용됐는지 검증한다."""
 
 from __future__ import annotations
 
-from hair_platform import crew_runtime, llm, pool_registry
+from hair_platform import agent_profile, llm, pool_registry
 
 
 def _make_skill(conn, name, description, mode="none"):
@@ -57,12 +57,12 @@ def test_agent_backstory_includes_skill_descriptions(client_and_conn):
     _client, conn = client_and_conn
     _make_skill(conn, "절차스킬", "Spec을 작성하기 전 실패 모드를 먼저 도출한다.")
 
-    backstory = crew_runtime._agent_backstory(conn, "스펙 작성자", ["절차스킬"])
+    backstory = agent_profile.agent_backstory(conn, "스펙 작성자", ["절차스킬"])
     assert "절차스킬" in backstory
     assert "Spec을 작성하기 전 실패 모드를 먼저 도출한다." in backstory
 
 
 def test_agent_backstory_unchanged_when_no_matching_skill(client_and_conn):
     _client, conn = client_and_conn
-    backstory = crew_runtime._agent_backstory(conn, "개발자", [])
+    backstory = agent_profile.agent_backstory(conn, "개발자", [])
     assert "보유 역량 상세" not in backstory

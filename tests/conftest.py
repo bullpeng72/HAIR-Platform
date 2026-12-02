@@ -48,12 +48,8 @@ for _name in list(os.environ):
 # 가짜 키로 실패하는 테스트가 있다면 그 테스트가 외부 서비스를 실제로 호출하고 있다는 뜻이다.
 os.environ["OPENAI_API_KEY"] = "sk-test-hermetic-not-a-real-key"
 os.environ["TAVILY_API_KEY"] = "tvly-test-hermetic-not-a-real-key"
-# litellm은 import 때 모델 가격표를 인터넷(GitHub)에서 받으려 한다 — 내장 사본을 쓰게 한다.
-os.environ["LITELLM_LOCAL_MODEL_COST_MAP"] = "True"
-# 파이프라인 단계 실행 방식(2026-11-26, P1-7 3단계 — 운영 기본은 direct). 기존 파이프라인 테스트 22개 파일은 진행 흐름
-# (재시도·에스컬레이션·취소·승인)을 `crew_runtime.run_crew`를 가짜로 바꿔 검증한다 — 흐름은 실행 방식과 무관하므로
-# 그 테스트들은 crewai 경로로 고정한다. 기본값(direct) 자체는 test_phase130_stage_runner.py가 두 엔진 종단까지 검증한다.
-os.environ["HAIR_STAGE_RUNTIME"] = "crewai"
+# 파이프라인 단계·팀·크루 실행은 모두 직접 호출 엔진(`team_runtime`, 2026-12-02 #14 E3) — 실행 방식 선택 변수는 없어졌다.
+os.environ.pop("HAIR_STAGE_RUNTIME", None)
 # 코드 테스트를 격리 없이 로컬에서 돌리는 설정은 테스트가 스스로 켠다(셸에 켜 두었어도 지운다).
 os.environ.pop("HAIR_ALLOW_LOCAL_CODE_RUN", None)
 

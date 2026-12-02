@@ -434,10 +434,7 @@ function agentDisplayLabel(a) {
 function crewAdvancedOptionsHtml(prefix, isSupervisor, enableSelfReview) {
   const supervisorFields = isSupervisor
     ? '<div class="inline" style="margin-top:0.3rem">' +
-      '<label><input type="checkbox" id="' + prefix + '-planning"> 사전 계획(planning, 추가 LLM 호출 비용 발생)</label>' +
-      '</div>' +
-      '<div class="inline" style="margin-top:0.3rem">' +
-      '<span class="muted">매니저 전용 LLM(매니저 자동 배정 시에만 적용) — </span>' +
+      '<span class="muted">리드 전용 모델(hierarchical — 리드의 분담 계획·결과 병합에 적용) — </span>' +
       '<select id="' + prefix + '-manager-provider"><option value="">워커와 동일</option>' +
       '<option value="anthropic">Anthropic</option><option value="openai">OpenAI</option>' +
       '<option value="ollama">Ollama(로컬)</option></select>' +
@@ -453,10 +450,7 @@ function crewAdvancedOptionsHtml(prefix, isSupervisor, enableSelfReview) {
       '</div>'
     : "";
   return '<details class="muted" style="margin-top:0.4rem">' +
-    "<summary>고급 설정(메모리" + (isSupervisor ? "·사전 계획·매니저 전용 LLM" : "") + ")</summary>" +
-    '<div class="inline" style="margin-top:0.3rem">' +
-    '<label><input type="checkbox" id="' + prefix + '-memory" checked> 메모리 사용 — 이전 실행 내용을 기억합니다(임베딩은 내부지식검색과 같은 설정). 켜면 작업마다 기억할 내용을 뽑는 모델 호출이 1번 더 나갑니다</label>' +
-    "</div>" +
+    "<summary>고급 설정" + (isSupervisor ? "(자기 검토·리드 전용 모델)" : "(자기 검토)") + "</summary>" +
     selfReviewField +
     supervisorFields +
     "</details>";
@@ -469,9 +463,9 @@ function wireCrewAdvancedOptions(prefix, modelsByProvider, isSupervisor) {
 }
 
 function crewAdvancedOptionsPayload(prefix, isSupervisor, enableSelfReview) {
-  const payload = { memory: document.getElementById(prefix + "-memory").checked };
+  // 크루 메모리·사전 계획(CrewAI 전용)은 없앴다(2026-12-02, #14 E3 — 팀·크루는 직접 호출 엔진).
+  const payload = {};
   if (isSupervisor) {
-    payload.planning = document.getElementById(prefix + "-planning").checked;
     const managerProvider = document.getElementById(prefix + "-manager-provider").value;
     const managerModel = modelSelectValue(prefix + "-manager-model");
     if (managerProvider) payload.manager_provider = managerProvider;
@@ -572,8 +566,7 @@ async function renderCrew(content) {
       '<li>에이전트를 드롭다운으로 고르고 그 옆에 할 일을 입력하세요 — "+ 에이전트 추가"로 참여 인원을 늘릴 수 있습니다.</li>' +
       '<li><b>sequential</b>이면 앞줄 에이전트의 산출물이 다음 에이전트에게 자동으로 전달됩니다(순서대로 릴레이).</li>' +
       '<li><b>sequential</b>에서 에이전트 행의 <b>"병렬(독립 작업)"</b>을 체크하면 그 에이전트는 앞 에이전트 결과를 기다리지 않고 동시에 시작합니다(앞 사람 결과를 받지 않는 독립 작업에만 쓰세요). hierarchical에서는 체크할 수 없습니다.</li>' +
-    '<li><b>hierarchical</b>은 "매니저 에이전트"를 지정하면 그 매니저가 작업을 조율·위임만 하고 직접 산출물을 내지는 않습니다(비워두면 CrewAI가 자동으로 매니저 LLM을 하나 배정) — 아래 결과의 "에이전트별 산출물"에서 매니저 행은 항상 "(없음)"으로 나옵니다. 매니저가 실제로 위임하지 않고 끝나는 경우가 많아("실제 위임/협업 발생 내역"이 0건) sequential을 권장합니다.</li>' +
-      '<li>모든 에이전트는 위임(allow_delegation)이 켜져 있어 필요하면 서로에게 실제로 질문·재위임할 수 있고, 그 내역이 "실제 위임/협업 발생 내역"에 기록됩니다.</li>' +
+    '<li><b>hierarchical</b>은 계획 분담으로 실행됩니다 — "매니저 에이전트"(비워두면 첫 에이전트)가 팀원별 하위 작업을 정하고, 팀원이 각자 수행하고, 매니저가 하나로 합칩니다. 결과물은 합친 것 하나이고, 팀원별 하위 작업과 결과는 "실제 위임/협업 발생 내역"에 남습니다.</li>' +
       '<li>온보딩 승인되지 않은 에이전트는 드롭다운에 안 뜨고 지정할 수도 없습니다.</li>' +
       '<li>실제 AI 모델을 호출하므로 비용이 발생합니다(참여 에이전트 수만큼 커질 수 있음).</li>' +
       '</ul>'

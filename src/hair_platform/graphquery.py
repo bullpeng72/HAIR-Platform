@@ -130,14 +130,14 @@ def context_for_prompt(conn: sqlite3.Connection) -> str:
     return "현재 조직의 확정된 배정 관계:\n" + "\n".join(lines)
 
 
-def as_crewai_tool(conn: sqlite3.Connection):
+def as_tool(conn: sqlite3.Connection):
     """GraphDB 조직배정관계조회를 실제 CrewAI Tool로 감싼다(사용자 요청
     2026-09-27 — "MCP Tool처럼, CrewAI Tool처럼 동작하도록 개선해줘"). 경계는
     `context_for_prompt()` 자체가 성과 컬럼을 절대 SELECT하지 않는
     것으로 이미 보장된다 — Tool로 감싸도 호출하는 함수가 그대로이므로 이
     보장은 변하지 않는다(회귀 테스트 `test_gc86`이 계속 이 파일의 소스
     자체를 검사한다). `crewai`는 지연 import한다."""
-    from crewai.tools import tool  # 지연 import — 안 쓰면 crewai 설치가 필요 없다.
+    from hair_platform.tool_shim import tool  # CrewAI가 없어도 도구가 동작(2026-12-02, `tool_shim`)
 
     # 사용자 보고(2026-10-06, 실제 크루 실행에서 "OpenAI function name
     # cannot be empty" 크래시) — 설치된 crewai 버전의 `sanitize_tool_name()`

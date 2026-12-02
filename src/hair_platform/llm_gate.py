@@ -22,7 +22,6 @@ import itertools
 import os
 import threading
 import time
-from typing import Any
 from hair_platform import diagnostics  # 삼킨 오류 기록(2026-12-02)
 
 INTERACTIVE, NORMAL, BACKGROUND = 0, 1, 2
@@ -139,47 +138,3 @@ def slot(provider: str, model: str):
             _LOCK.notify_all()
 
 
-# ------------------------------------------------------------------ CrewAI(litellm) 경로
-
-
-def _split_litellm_model(name: str) -> tuple[str, str]:
-    prefix, _, rest = (name or "").partition("/")
-    if not rest:
-        return "", name
-    if prefix in ("ollama_chat", "ollama"):
-        return "ollama", rest
-    return prefix, rest
-
-
-def install_litellm_gate() -> None:
-    """crewai가 부르는 `litellm.completion`을 감싸 같은 상한·우선순위를 적용한다(한 번만)."""
-    try:
-        import litellm
-    except ImportError:
-        return
-    if getattr(litellm.completion, "_hair_gated", False):
-        return
-    original = litellm.completion
-
-    def gated(*args: Any, **kwargs: Any):
-        provider, model = _split_litellm_model(str(kwargs.get("model") or (args[0] if args else "")))
-        if kwargs.get("stream"):
-            cm = slot(provider, model)
-            cm.__enter__()
-            try:
-                stream = original(*args, **kwargs)
-            except BaseException:
-                cm.__exit__(None, None, None)
-                raise
-
-            def iterate():
-                try:
-                    yield from stream  # type: ignore[misc]  # stream=True면 동기 제너레이터
-                finally:
-                    cm.__exit__(None, None, None)
-            return iterate()
-        with slot(provider, model):
-            return original(*args, **kwargs)
-
-    gated._hair_gated = True  # type: ignore[attr-defined]
-    litellm.completion = gated

@@ -51,7 +51,7 @@ def test_gc_new_pm_architecture_team_agents_are_seeded():
     assert _REUSED_ROLE_NAMES <= role_names  # 기존 Harness 파이프라인 Agent 재사용 확인
 
 
-def test_gc_new_agents_have_active_status_and_crewai_framework():
+def test_gc_new_agents_have_active_status_and_tools_framework():
     conn = db.get_connection(":memory:")
     db.init_schema(conn)
 
@@ -62,7 +62,7 @@ def test_gc_new_agents_have_active_status_and_crewai_framework():
         ).fetchone()
         assert row is not None, f"{role_name} not seeded"
         assert row["status"] == "active"
-        assert row["framework"] == "crewai"
+        assert row["framework"] == "tools"  # 도구를 쓰는 에이전트(2026-12-02, #14 E3 — CrewAI 제거)
         skills = json.loads(row["skill_tags"])
         assert len(skills) > 0
 

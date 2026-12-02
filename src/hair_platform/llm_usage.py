@@ -259,47 +259,6 @@ def record_ollama(model: str, data: Any) -> None:
                duration_ms=round(total / 1e6) if isinstance(total, (int, float)) else None)
 
 
-def _litellm_success(kwargs, completion_response, start_time, end_time) -> None:
-    try:
-        # litellm은 콜백의 `model`에서 provider 접두사를 떼어 넘기므로(`ollama_chat/hf.co/a/b` →
-        # `hf.co/a/b`) 첫 `/`로 나누면 `hf.co`가 provider가 된다(2026-11-24 실측). provider는
-        # `custom_llm_provider`를 먼저 보고, Ollama의 `ollama_chat` 경로는 모델 목록와
-        # 같은 `ollama`로 맞춘다.
-        full = str(kwargs.get("model") or "")
-        provider = str((kwargs.get("litellm_params") or {}).get("custom_llm_provider") or "")
-        if provider:
-            model = full[len(provider) + 1:] if full.startswith(provider + "/") else full
-        else:
-            provider, _, model = full.partition("/")
-            if not model:
-                provider, model = "", full
-        if provider == "ollama_chat":
-            provider = "ollama"
-        usage = getattr(completion_response, "usage", None)
-        if usage is None and isinstance(completion_response, dict):
-            usage = completion_response.get("usage")
-        get = (lambda k: usage.get(k)) if isinstance(usage, dict) else (lambda k: getattr(usage, k, 0))
-        duration = None
-        try:
-            duration = max(0, round((end_time - start_time).total_seconds() * 1000))
-        except Exception as _exc:  # noqa: BLE001 — 시간 형식이 다르면 시간 없이 기록
-            diagnostics.swallowed("llm_usage._litellm_success", _exc)
-        record(provider, model, get("prompt_tokens"), get("completion_tokens"), source="crewai", duration_ms=duration)
-    except Exception as _exc:  # noqa: BLE001
-        diagnostics.swallowed("llm_usage._litellm_success", _exc)
-
-
-def install_litellm_callback() -> bool:
-    """litellm 성공 콜백 등록(한 번만). litellm이 없으면 False."""
-    try:
-        import litellm
-    except Exception as _exc:  # noqa: BLE001
-        diagnostics.swallowed("llm_usage.install_litellm_callback", _exc)
-        return False
-    callbacks = litellm.success_callback
-    if _litellm_success not in callbacks:
-        callbacks.append(_litellm_success)
-    return True
 
 
 def report(conn: sqlite3.Connection, days: int | None = 30) -> dict:
@@ -480,7 +439,7 @@ def run_trace(conn: sqlite3.Connection, run_id: int) -> dict:
             events.append({"kind": "model", "created_at": r["created_at"], "label": r["provider"] + "/" + r["model"],
                            "stage_id": r["stage_id"], "attempt": r["stage_attempt"], "duration_ms": r["duration_ms"],
                            "prompt_tokens": r["prompt_tokens"], "completion_tokens": r["completion_tokens"],
-                           "via": "CrewAI" if r["source"] == "crewai" else "직접 호출",
+                           "via": "직접 호출",
                            "fallback_from": r["fallback_from"] if "fallback_from" in r.keys() else None,
                            "policy_note": r["policy_note"] if "policy_note" in r.keys() else None,
                            "masked": r["masked"] if "masked" in r.keys() else None,

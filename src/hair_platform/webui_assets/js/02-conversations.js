@@ -53,7 +53,7 @@ function _conversationJobLabel(triggered, participants) {
   if (triggered.trigger_type === "team_mention") {
     const p = participants.find(p => p.participant_type === "team" && p.participant_id === triggered.team_id);
     const name = (p && p.display_name) ? p.display_name : "Team #" + triggered.team_id;
-    return { icon: "👥", text: name + " (그룹 전체 실행 — 멤버별 진행 상황은 CrewAI가 제공하지 않음)" };
+    return { icon: "👥", text: name + " (그룹 전체 실행 중)" };
   }
   return { icon: "🧠", text: "기본 AI" };
 }
@@ -189,7 +189,7 @@ async function pollConversationJob(conversationId, jobId, intervalMs, timeoutMs,
   // 백엔드가 막 완료되는 순간 프런트가 먼저 포기할 수 있으므로, 항상
   // 백엔드 최댓값보다 여유 있게 길게 유지하는 기존 원칙대로 40분으로
   // 같이 올린다.
-  const deadline = Date.now() + (timeoutMs || 2400000); // Team 멘션(CrewAI, 로컬 모델 위임 체인)은 수십 분 걸릴 수 있음
+  const deadline = Date.now() + (timeoutMs || 2400000); // Team 멘션(여러 에이전트를 차례로 — 로컬 모델이면 오래 걸릴 수 있음)
   while (Date.now() < deadline) {
     const jobs = await api("GET", "/api/conversations/" + conversationId + "/jobs");
     const job = jobs.find(j => j.id === jobId);

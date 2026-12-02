@@ -27,7 +27,7 @@ LlmProvider = Literal["anthropic", "openai", "ollama"]
 # 밖(Tier 3)이라 여기엔 없다 — "code"는 신택스 하이라이팅만 된 텍스트로
 # 저장·표시되는 것이지 실행 가능한 파일이 아니다.
 ContentType = Literal["text", "markdown", "html", "code"]
-GeneratorFramework = Literal["stub", "simple_llm", "crewai"]
+GeneratorFramework = Literal["stub", "simple_llm", "tools"]
 CrewProcess = Literal["sequential", "hierarchical"]
 McpTransport = Literal["sse", "streamable-http"]
 ToolPoolKind = Literal["mcp_stdio", "mcp_remote", "native", "custom_python"]
@@ -232,6 +232,9 @@ class ApprovalDecision(BaseModel):
 
     approve: bool
     reason: str | None = None
+    # 수치 근거 확인(2026-12-02) — 근거로 재현되지 않은 숫자가 있는 결과를 승인할 때, 걸린 숫자마다(순서대로)
+    # "correct"(확인해 보니 맞음) 또는 "corrected"(고쳐야 함/고침). 걸린 숫자가 없으면 비워 둔다.
+    numeric_confirmations: list[str] | None = None
     # 결재 후 실행 동작(2026-11-27, 4단계 — `stage_actions`): 참일 때만 승인과 함께 메일·웹훅을 실제로 보낸다.
     run_action: bool = False
 
@@ -388,12 +391,6 @@ class TeamDefaultsUpdate(BaseModel):
     default_process: CrewProcess | None = None
     pipeline_template_id: int | None = None
     default_manager_agent_id: int | None = None
-    # 사용자 요청(2026-11-18, "다음 개선 진행해줘" → conversations.py
-    # 통합) — `pipeline_template_id`로 연결된 팀의 `@팀멘션` 실행을
-    # 신규 LangGraph 엔진(`execution_graph.py`)으로 opt-in 전환한다.
-    # `pipeline_template_id`가 연결 안 된 팀에는 효과 없음(검증 쪽은
-    # `teams.update_team_defaults()` 참고).
-    use_graph_engine: bool | None = None
 
 
 class TeamMemberAdd(BaseModel):
@@ -527,18 +524,12 @@ class AssistRequest(BaseModel):
 class GenerateRequest(BaseModel):
     """생성 버튼. 부족한 역할(Task)들을 지정해 배치로 Agent 생성을 트리거한다.
 
-    2026-11-22부터 `framework`를 지정하지 않으면 crewai(실제 Agent)로 만든다 — 예전 기본값
-    (무료 규칙기반 스텁)은 자리표시자 Agent만 남겼다. 무료 생성은 `framework="stub"` 명시. `framework="crewai"`(2차 요청)면
-    `use_llm`을 안 켜도 CrewAI 경로가 쓰이며(CrewAI 자체가 LLM을 호출하므로),
-    `use_llm=True`+`framework="simple_llm"`(또는 미지정)는 기존 1회성 LLM 호출과
-    동일하다."""
+    `framework`(첫 결과물을 만드는 방식): `tools`(기본 — 스킬의 도구를 쓰며 직접 호출 엔진으로 작성, 2026-12-02 #14 E3에서
+    CrewAI 방식을 대신함) · `simple_llm`(도구 없이 한 번 답하기) · `stub`(등록만 — AI 호출 없음·무료). 지정하지 않으면
+    `use_llm=True`는 simple_llm, 그 밖에는 tools."""
 
     task_ids: list[int]
     use_llm: bool = False
-    # 하드코딩·스텁 점검(2026-11-22) 1순위 — 기본값이 `stub`(역할명·스킬만 되돌려주는 자리표시자)
-    # 이라 API로 생성하면 실제로 일하지 못하는 Agent가 만들어졌다. 지정하지 않으면(None)
-    # `use_llm=True`는 예전처럼 simple_llm, 그 밖에는 화면과 같은 crewai. 무료·결정론적 생성이
-    # 필요하면 `stub`을 명시한다(테스트·데모).
     framework: GeneratorFramework | None = None
     provider: LlmProvider | None = None
     model: str | None = None
@@ -853,14 +844,6 @@ class PipelineStageReorder(BaseModel):
 
 class PipelineExecuteRequest(BaseModel):
     pipeline_template_id: int
-    # 사용자 요청(2026-11-18, "langgraph + langgraph-checkpoint-sqlite...
-    # 진행해줘" → "다음 개선 진행해줘") — LangGraph 기반 신규 실행엔진
-    # (`execution_graph.py`)으로 돌릴지 선택하는 opt-in 플래그. 기본
-    # `False`(기존 `pipeline_runtime.py` 엔진, 전부 무변화) — 이 엔진은
-    # 아직 `single`/`sequential_relay`만 지원해(`parallel_delegated`
-    # 템플릿이면 즉시 400) 모든 템플릿에 안전하게 켤 수 있는 건 아니다.
-    # 2026-12-01 — 실행 엔진은 LangGraph 하나라 이 값은 쓰지 않는다(예전 클라이언트 호환으로 받기만 함).
-    use_graph_engine: bool | None = None
 
 
 class KnowledgeSubmissionCreate(BaseModel):

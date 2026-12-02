@@ -173,7 +173,7 @@ def test_gc_dev_crew_mention_without_linked_task_creates_synthetic_task_and_paus
             self_review,
         )
 
-    with patch("hair_platform.crew_runtime.run_crew", side_effect=_tracking_run_crew):
+    with patch("hair_platform.team_runtime.run", side_effect=_tracking_run_crew):
         resp = client.post(
             f"/api/conversations/{conv_id}/messages",
             json={"content": "@자율 개발 크루 벽돌깨기 게임을 만들어줘"},
@@ -266,7 +266,7 @@ def test_gc_dev_crew_mention_with_linked_task_reuses_it(client_and_conn):
     )
     assert resp.status_code == 201, resp.text
 
-    with patch("hair_platform.crew_runtime.run_crew", side_effect=_good_run_crew()):
+    with patch("hair_platform.team_runtime.run", side_effect=_good_run_crew()):
         resp = client.post(
             f"/api/conversations/{conv_id}/messages",
             json={"content": "@자율 개발 크루 진행해줘"},
@@ -310,7 +310,7 @@ def test_gc_dev_crew_approval_resume_posts_followup_message_to_conversation(
         f"/api/conversations/{conv_id}/participants",
         json={"participant_type": "team", "participant_id": team_id},
     )
-    with patch("hair_platform.crew_runtime.run_crew", side_effect=_good_run_crew()):
+    with patch("hair_platform.team_runtime.run", side_effect=_good_run_crew()):
         client.post(
             f"/api/conversations/{conv_id}/messages",
             json={"content": "@자율 개발 크루 진행해줘"},
@@ -337,7 +337,7 @@ def test_gc_dev_crew_approval_resume_posts_followup_message_to_conversation(
     # 2026-11-22 C안 — "구현" 단계는 실행 가능성 Gate를 통과해야 한다. 이 테스트의 crew mock
     # 산출물은 진짜 앱이 아니라(대화 진행 메시지 흐름만 본다) 통과로 고정한다.
     runnable = {"score": 1.0, "status": "pass", "not_measured": False, "passed": True, "reasons": []}
-    with patch("hair_platform.crew_runtime.run_crew", side_effect=_good_run_crew()), patch(
+    with patch("hair_platform.team_runtime.run", side_effect=_good_run_crew()), patch(
         "hair_platform.requirements_traceability_llm.assess_traceability",
         return_value=full_coverage,
     ), patch(
@@ -402,7 +402,7 @@ def test_gc_team_without_pipeline_link_still_uses_legacy_single_shot_crew(
         "delegation_count": 0,
     }
     with patch(
-        "hair_platform.crew_runtime.run_crew", return_value=crew_result
+        "hair_platform.team_runtime.run", return_value=crew_result
     ) as mock_crew:
         resp = client.post(
             f"/api/conversations/{conv_id}/messages",
@@ -445,7 +445,7 @@ def test_gc_second_team_mention_reuses_same_synthetic_task(client_and_conn):
         json={"participant_type": "team", "participant_id": team_id},
     )
 
-    with patch("hair_platform.crew_runtime.run_crew", side_effect=_good_run_crew()):
+    with patch("hair_platform.team_runtime.run", side_effect=_good_run_crew()):
         resp = client.post(
             f"/api/conversations/{conv_id}/messages",
             json={"content": "@자율 개발 크루 1차 요청"},
@@ -460,7 +460,7 @@ def test_gc_second_team_mention_reuses_same_synthetic_task(client_and_conn):
     assert conv["linked_task_id"] is not None
     first_task_id = conv["linked_task_id"]
 
-    with patch("hair_platform.crew_runtime.run_crew", side_effect=_good_run_crew()):
+    with patch("hair_platform.team_runtime.run", side_effect=_good_run_crew()):
         resp = client.post(
             f"/api/conversations/{conv_id}/messages",
             json={"content": "@자율 개발 크루 2차 요청"},
@@ -505,7 +505,7 @@ def test_gc_member_sees_own_conversation_triggered_deliverable_in_gallery(
         json={"participant_type": "team", "participant_id": team_id},
     )
 
-    with patch("hair_platform.crew_runtime.run_crew", side_effect=_good_run_crew()):
+    with patch("hair_platform.team_runtime.run", side_effect=_good_run_crew()):
         resp = client.post(
             f"/api/conversations/{conv_id}/messages",
             json={"content": "@자율 개발 크루 갤러리 확인용"},

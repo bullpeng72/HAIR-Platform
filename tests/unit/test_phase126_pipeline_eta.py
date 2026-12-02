@@ -30,7 +30,7 @@ def _fake_crew(conn_, agent_ids, task_descriptions, actor_id, **kwargs):
 
 def test_stage_records_get_start_time_and_eta_uses_history():
     conn, admin, tid, (s1, s2), task = _setup()
-    with patch("hair_platform.crew_runtime.run_crew", side_effect=_fake_crew):
+    with patch("hair_platform.team_runtime.run", side_effect=_fake_crew):
         done = pr.start_pipeline_run(conn, admin, tid, task)
         pr.run_pipeline_stage_job(conn, done, admin)
     rows = conn.execute("SELECT started_at FROM pipeline_run_stages WHERE pipeline_run_id = ?", (done,)).fetchall()

@@ -234,7 +234,7 @@ def test_business_planning_pipeline_runs_end_to_end_with_requirement_coverage():
         return _dispatch(conn, ids, [base_description] * len(ids), actor_id)
 
     with (
-        patch("hair_platform.crew_runtime.run_crew", side_effect=_dispatch),
+        patch("hair_platform.team_runtime.run", side_effect=_dispatch),
         patch("hair_platform.plan_merge.run", side_effect=_plan_merge),
         patch(
             "hair_platform.requirements_traceability_llm.assess_traceability",

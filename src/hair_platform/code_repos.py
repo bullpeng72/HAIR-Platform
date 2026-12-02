@@ -289,8 +289,8 @@ def run_action(conn: sqlite3.Connection, action: str, repo: str = "", path: str 
         return f"코드 저장소 조회 실패: {exc}"
 
 
-def as_crewai_tool(conn: sqlite3.Connection):
-    from crewai.tools import tool  # 지연 import — 안 쓰면 crewai 설치가 필요 없다.
+def as_tool(conn: sqlite3.Connection):
+    from hair_platform.tool_shim import tool  # CrewAI가 없어도 도구가 동작(2026-12-02, `tool_shim`)
 
     # 한글 함수명은 crewai가 ASCII로 정규화하며 비워 버린다(graphquery.py 참고).
     @tool("code_repository")

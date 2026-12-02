@@ -269,6 +269,7 @@ def brief_for_run_stage(conn: sqlite3.Connection, run_stage_id: int) -> dict:
         "action": _action_preview(conn, rs["id"]),
         # 사람 확인 도구의 실행 요청(2026-11-29) — "승인하고 실행"을 누르면 실행된다.
         "tool_requests": _tool_requests_preview(conn, rs["id"]),
+        "numeric_review": numeric_flags(gate_scores),
     }
 
 
@@ -319,6 +320,7 @@ def brief_for_deliverable(conn: sqlite3.Connection, deliverable_id: int) -> dict
         "changes": ({**(_diff(prev["content"], d["content"]) or {}), "against": f"이전 판 #{d['revises_id']}",
                      "previous_rejection_reason": None} if prev is not None else None),
         "past_rejections": [], "active_lessons": [], "action": None, "tool_requests": [],
+        "numeric_review": numeric_flags(gate_scores),
     }
 
 
@@ -382,6 +384,8 @@ def agreement(conn: sqlite3.Connection, template_id: int) -> dict:
         "eligible": eligible, "enabled": enabled, "active": enabled and eligible,
         "requirement": {"min_decisions": AUTO_MIN_DECISIONS, "min_approval_rate": AUTO_MIN_APPROVAL_RATE,
                         "lookback_days": AUTO_LOOKBACK_DAYS, "sample_every": SAMPLE_EVERY},
+        # 수치 근거 검사의 헛걸림 비율(결재자 확인 기준, 전체 — 2026-12-02)
+        "numeric_review": numeric_review_stats(conn, AUTO_LOOKBACK_DAYS),
     }
 
 
@@ -415,12 +419,71 @@ def set_policy(conn: sqlite3.Connection, actor_id: int, template_id: int, enable
     return agreement(conn, template_id)
 
 
+# 수치 근거 확인(2026-12-02, 사용자 결정 "require review") — 숫자 근거 검사(`numeric_check`)는 "근거 자료로 재현되지 않는다"만
+# 알리고 틀렸다고 단정하지 않는다(여러 단계 계산·반올림·사람이 준 맥락의 숫자도 걸릴 수 있다). 그래서 결재를 막지 않고:
+# (1) 사람이 없는 자동 승인은 하지 않는다 (2) 사람 결재자는 걸린 숫자마다 "맞음"·"고침"을 표시해야 승인할 수 있다
+# (3) 그 표시를 모아 검사가 헛걸린 비율을 보여 준다(검사 규칙 조정 근거).
+NUMERIC_VERDICTS = ("correct", "corrected")
+
+
+def numeric_flags(gate_scores: dict | None) -> list[dict]:
+    """수치 근거 검사에서 근거로 재현되지 않은 숫자 — 결재자가 하나씩 확인한다."""
+    n = (gate_scores or {}).get("numeric_grounding")
+    if not isinstance(n, dict) or n.get("not_measured") or n.get("passed") is not False:
+        return []
+    return [{"index": i, "text": c.get("text"), "sentence": c.get("sentence")}
+            for i, c in enumerate(n.get("unsupported") or [])]
+
+
+def gate_scores_for_approval(conn: sqlite3.Connection, approval) -> dict:
+    """결재 대상(파이프라인 단계 결과·결과물)의 최신 Gate 기록."""
+    if approval["subject_type"] == "pipeline_run_stage":
+        row = conn.execute("SELECT gate_scores FROM pipeline_run_stages WHERE id = ?", (approval["subject_id"],)).fetchone()
+    elif approval["subject_type"] == "deliverable":
+        row = conn.execute("SELECT gate_scores FROM agent_evaluations WHERE deliverable_id = ? ORDER BY id DESC LIMIT 1",
+                           (approval["subject_id"],)).fetchone()
+    else:
+        return {}
+    try:
+        return json.loads(row["gate_scores"]) if row and row["gate_scores"] else {}
+    except ValueError:
+        return {}
+
+
+def check_numeric_confirmations(flags: list[dict], confirmations: list[str] | None) -> None:
+    """승인하려면 걸린 숫자마다 판정이 있어야 한다 — 없거나 모자라면 `numeric_review_required`."""
+    if not flags:
+        return
+    if not confirmations or len(confirmations) != len(flags) or any(v not in NUMERIC_VERDICTS for v in confirmations):
+        raise ValueError("numeric_review_required")
+
+
+def numeric_review_stats(conn: sqlite3.Connection, days: int = 90) -> dict:
+    """결재자의 수치 확인 결과 — 검사가 헛걸린 비율(맞음) 대 실제로 고친 비율(고침)."""
+    rows = conn.execute(
+        "SELECT after_value FROM audit_log WHERE action = 'numeric_claims_reviewed' "
+        "AND created_at >= datetime('now', ?)", (f"-{int(days)} days",)).fetchall()
+    correct = corrected = 0
+    for r in rows:
+        try:
+            verdicts = (json.loads(r["after_value"]) or {}).get("verdicts") or []
+        except ValueError:
+            continue
+        correct += sum(1 for v in verdicts if v == "correct")
+        corrected += sum(1 for v in verdicts if v == "corrected")
+    total = correct + corrected
+    return {"reviews": len(rows), "flagged": total, "confirmed_correct": correct, "corrected": corrected,
+            "false_alarm_rate": round(correct / total, 3) if total else None}
+
+
 def auto_approval_check(conn: sqlite3.Connection, stage, task_requires_judgment: bool, gate_scores: dict,
                         needs_human_for_gates: bool) -> dict | None:
     """사람 승인 단계를 통과한 결과를 자동 승인해도 되면 위험도 결과를, 아니면 None.
     사람 승인이 '단계 설정' 때문일 때만 대상이다(업무의 사람 판단 필수·Gate 사유는 항상 사람)."""
     if not stage["requires_human_approval"] or task_requires_judgment or needs_human_for_gates:
         return None
+    if numeric_flags(gate_scores):
+        return None  # 근거로 재현되지 않은 숫자가 있으면 사람이 확인한다(2026-12-02)
     from hair_platform import stage_actions
 
     if stage_actions.get_for_stage(conn, stage["id"], active_only=True) is not None:

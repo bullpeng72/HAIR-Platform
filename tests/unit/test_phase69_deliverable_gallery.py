@@ -674,7 +674,7 @@ def test_stage_execution_writes_configured_output_content_type_to_deliverable():
         output_content_type="code",
     )
 
-    with patch("hair_platform.crew_runtime.run_crew", side_effect=_good_run_crew()):
+    with patch("hair_platform.team_runtime.run", side_effect=_good_run_crew()):
         run_id = pr.start_pipeline_run(conn, admin_id, tid, task_id)
         pr.run_pipeline_stage_job(conn, run_id, admin_id)
 

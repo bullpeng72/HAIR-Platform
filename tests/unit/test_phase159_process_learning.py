@@ -109,7 +109,7 @@ def test_active_lesson_reaches_both_engines(tpl):
         return {"final_output": "x", "agents": [{"agent_id": a, "role_name": "r", "output": "o"} for a in agent_ids],
                 "gate_scores": {"A": {"score": 0.9, "passed": True}}, "tcr": 90.0, "delegations": []}
 
-    with patch("hair_platform.crew_runtime.run_crew", side_effect=_capture):
+    with patch("hair_platform.team_runtime.run", side_effect=_capture):
         run1 = pr.start_pipeline_run(conn, admin, tid, _task(conn))
         pr.run_pipeline_stage_job(conn, run1, admin)
         run2 = pr.start_pipeline_run(conn, admin, tid, _task(conn))

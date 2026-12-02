@@ -61,7 +61,7 @@ def test_form_values_checked_stored_and_passed_to_next_stage(client_and_conn, us
     task = conn.execute("INSERT INTO tasks (brief_id, role_name) VALUES (?, '정리')", (b,)).lastrowid
     conn.commit()
     prompts: list[str] = []
-    with patch("hair_platform.crew_runtime.run_crew", side_effect=_crew(prompts)):
+    with patch("hair_platform.team_runtime.run", side_effect=_crew(prompts)):
         assert client.post(f"/api/tasks/{task}/execute-pipeline", json={"pipeline_template_id": tid, "use_graph_engine": use_graph}).status_code == 202
         run_id = conn.execute("SELECT id FROM pipeline_runs WHERE task_id = ?", (task,)).fetchone()[0]
         item = next(i for i in inbox.get_inbox(conn, member, "member") if i["type"] == "human_step")

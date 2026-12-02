@@ -106,7 +106,7 @@ SKILL_GUIDES: dict[str, SkillGuide] = {
     ),
     "일반웹검색": SkillGuide(
         "Parallel Search MCP 도구(web_search/web_fetch)로 인터넷 전체를 검색한다 — Agent가 필요할 때 "
-        "직접 호출한다. CrewAI Agent 루프가 있는 실행 경로(Team 멘션·파이프라인)에서만 동작한다.",
+        "직접 호출한다(대화·팀·파이프라인 어디서나).",
         "답(결론) → 근거 사실 목록([n]) → '## 출처'('[n] 제목 — URL').",
         "검색어 예 — 나쁜 예 'AI 동향' → 좋은 예 '2026 중소기업 생성형 AI 도입률 조사'.",
         "① 검색된 범위에서만 답한다. ② web_fetch로 원문을 확인한 사실만 인용한다. ③ " + _SOURCES,

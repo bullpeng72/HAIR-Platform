@@ -436,8 +436,8 @@ def run_action(conn: sqlite3.Connection, action: str, calendar: str = "", start:
         return f"캘린더 조회 실패: {exc}"
 
 
-def as_crewai_tool(conn: sqlite3.Connection):
-    from crewai.tools import tool  # 지연 import
+def as_tool(conn: sqlite3.Connection):
+    from hair_platform.tool_shim import tool  # CrewAI가 없어도 도구가 동작(2026-12-02, `tool_shim`)
 
     @tool("calendar_events")
     def calendar_events(action: str = "calendars", calendar: str = "", start: str = "", days: int = 7, query: str = "") -> str:

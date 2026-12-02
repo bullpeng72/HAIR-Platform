@@ -21,24 +21,13 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from hair_platform import crew_runtime, pool_registry, retention, vectorstore
+from hair_platform import pool_registry, retention, vectorstore
 
 
 def _login(client, username, password):
     resp = client.post("/login", json={"username": username, "password": password})
     assert resp.status_code == 200, resp.text
     return resp
-
-
-def _crew_output(raw: str, task_raws: list[str]):
-    from crewai.crews.crew_output import CrewOutput
-    from crewai.tasks.task_output import TaskOutput
-
-    tasks_output = [
-        TaskOutput(description=f"task-{i}", agent="agent", raw=r)
-        for i, r in enumerate(task_raws)
-    ]
-    return CrewOutput(raw=raw, tasks_output=tasks_output)
 
 
 # ---------- (5) 팀원 셀프서비스 배정 요청 ----------
@@ -265,111 +254,7 @@ def test_gc203_purge_expired_is_noop_when_nothing_is_old(client_and_conn):
 # ---------- (6) CrewAI 위임 캡처 방어 로직 ----------
 
 
-def test_gc204_delegation_capture_tolerates_renamed_tool_strings():
-    """CrewAI가 정확한 문자열("Delegate work to coworker" 등)을 바꿔도
-    "delegate"/"coworker" 계열 키워드가 들어간 도구 이름이면 위임으로
-    잡아야 한다(관련 리스크에 대한 방어 로직)."""
-    assert crew_runtime._looks_like_delegation("Delegate work to coworker")
-    assert crew_runtime._looks_like_delegation("Ask question to coworker")
-    # 버전업으로 표기가 바뀐 상황을 가정한 변형들
-    assert crew_runtime._looks_like_delegation("Delegate work to co-worker")
-    assert crew_runtime._looks_like_delegation("delegate task to teammate")
-    assert crew_runtime._looks_like_delegation("Ask Question To Coworker")
-    # 위임과 무관한 도구는 여전히 아니라고 판단해야 한다(오탐 방지 확인).
-    assert not crew_runtime._looks_like_delegation("knowledge_base_search")
-    assert not crew_runtime._looks_like_delegation("org_relationship_query")
-
-
 # ---------- (7) skill_pool.augmentation_mode='always' 실제 구현 ----------
-
-
-def test_gc205_always_mode_forces_static_injection_in_run_crew(client_and_conn):
-    """`augmentation_mode='always'`로 등록한 스킬은 `run_crew()`에서
-    Agent 판단 없이 Task description에 강제로 검색 결과가 끼워 들어가야
-    한다 — 기존(`'tool'` 모드는 description 원문 유지)과 대비되는
-    새 동작이다."""
-    _client, conn = client_and_conn
-    admin_id = conn.execute(
-        "SELECT id FROM users WHERE username = 'admin1'"
-    ).fetchone()["id"]
-
-    vectordb_tool_id = conn.execute(
-        "SELECT id FROM tool_pool WHERE name = 'VectorDB 내부지식검색'"
-    ).fetchone()["id"]
-    pool_registry.create_skill(
-        conn,
-        admin_id,
-        "긴급검색",
-        "긴급 상황엔 판단 없이 항상 과거 산출물을 검색해 참고한다",
-        default_tool_pool_ids=[vectordb_tool_id],
-        augmentation_mode="always",
-    )
-
-    cur = conn.execute(
-        "INSERT INTO agent_pool (role_name, skill_tags, status) VALUES "
-        "('긴급대응 Agent', '[\"긴급검색\"]', 'active')"
-    )
-    agent_id = cur.lastrowid
-    conn.commit()
-
-    captured = {}
-
-    def _kickoff_capture(self, *args, **kwargs):
-        captured["crew"] = self
-        return _crew_output("완료", ["완료"])
-
-    with (
-        patch(
-            "hair_platform.vectorstore.search",
-            return_value=[{"id": 1, "text": "과거 장애 대응 기록", "score": 0.9}],
-        ),
-        patch("crewai.Crew.kickoff", new=_kickoff_capture),
-    ):
-        crew_runtime.run_crew(
-            conn,
-            [agent_id],
-            ["지금 장애 대응 방안을 정리해줘"],
-            admin_id,
-            provider="openai",
-        )
-
-    description = captured["crew"].tasks[0].description
-    assert "과거 장애 대응 기록" in description
-    assert "지금 장애 대응 방안을 정리해줘" in description
-    # 'always'는 강제 주입이 목적이라 Tool도 같이 붙일 필요가 없다 — 이미
-    # 컨텍스트를 손에 쥐여줬는데 또 호출하게 하면 중복이다.
-    assert captured["crew"].agents[0].tools == []
-
-
-def test_gc206_tool_mode_skill_still_unaugmented_in_run_crew(client_and_conn):
-    """`'always'` 구현이 기존 `'tool'` 모드 스킬(기본 시드된 rag 등)의
-    동작을 바꾸지 않는지 확인한다 — 회귀 방지 버전. (원래 "vectordb"
-    별칭으로도 됐으나 자동완성 중복 정리로 2026-10-06에 "내부지식검색"로 통합됨.)"""
-    _client, conn = client_and_conn
-    admin_id = conn.execute(
-        "SELECT id FROM users WHERE username = 'admin1'"
-    ).fetchone()["id"]
-    cur = conn.execute(
-        "INSERT INTO agent_pool (role_name, skill_tags, status) VALUES "
-        "('내부지식검색 Agent', '[\"내부지식검색\"]', 'active')"
-    )
-    agent_id = cur.lastrowid
-    conn.commit()
-
-    captured = {}
-
-    def _kickoff_capture(self, *args, **kwargs):
-        captured["crew"] = self
-        return _crew_output("완료", ["완료"])
-
-    with patch("crewai.Crew.kickoff", new=_kickoff_capture):
-        crew_runtime.run_crew(
-            conn, [agent_id], ["결제 모듈 설계 사례 있어?"], admin_id, provider="openai"
-        )
-
-    assert captured["crew"].tasks[0].description == "결제 모듈 설계 사례 있어?"
-    tool_names = [t.name for t in captured["crew"].agents[0].tools]
-    assert "knowledge_base_search" in tool_names
 
 
 def test_gc207_always_mode_also_augments_single_shot_execute_agent(client_and_conn):

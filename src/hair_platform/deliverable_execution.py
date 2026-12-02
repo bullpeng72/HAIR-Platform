@@ -18,11 +18,11 @@ from hair_platform import (
     audit,
     content_validators,
     crew_history,
-    crew_runtime,
     evaluation_reports,
     language_qa,
     llm_usage,  # 업무 맥락별 사용량(2026-11-23, P2-11)
     presentation_deck,
+    team_runtime,
     teams,
 )
 
@@ -665,7 +665,7 @@ def run_adhoc_crew_job(
     )
     crew_run_completed = False
     try:
-        result = crew_runtime.run_crew(
+        result = team_runtime.run(  # 직접 호출 엔진(2026-12-02, #14 E2)
             conn,
             agent_ids,
             task_descriptions,
@@ -675,8 +675,6 @@ def run_adhoc_crew_job(
             model=model,
             manager_agent_id=manager_agent_id,
             on_task_complete=_on_task_complete,
-            memory=memory,
-            planning=planning,
             manager_provider=manager_provider,
             manager_model=manager_model,
             parallel_agent_ids=parallel_agent_ids,
@@ -848,7 +846,7 @@ def run_team_crew_job(
     )
     crew_run_completed = False
     try:
-        result = crew_runtime.run_crew_for_team(
+        result = team_runtime.run_for_team(  # 직접 호출 엔진(2026-12-02, #14 E2)
             conn,
             team_id,
             task_id,
@@ -859,10 +857,6 @@ def run_team_crew_job(
             manager_agent_id=manager_agent_id,
             content_type=content_type,
             on_task_complete=_on_task_complete,
-            memory=memory,
-            planning=planning,
-            manager_provider=manager_provider,
-            manager_model=manager_model,
         )
         crew_history.complete_run(conn, run_id, result)
         crew_run_completed = True

@@ -163,39 +163,6 @@ def _pipeline(conn):
     return admin, task, run_id
 
 
-def test_stage_progress_and_crew_events_are_recorded(conn):
-    pytest.importorskip("crewai")
-    from crewai.events.event_bus import crewai_event_bus
-    from crewai.events.types.task_events import TaskStartedEvent
-    from crewai.events.types.tool_usage_events import ToolUsageStartedEvent
-
-    from hair_platform import crew_runtime
-
-    admin, task, run_id = _pipeline(conn)
-    stage = conn.execute("SELECT * FROM pipeline_stages ORDER BY id DESC LIMIT 1").fetchone()
-    agent_id = conn.execute("SELECT id FROM agent_pool WHERE role_name = '문서 교정자'").fetchone()[0]
-    snapshots = []
-
-    def _kickoff(self, *args, **kwargs):
-        from crewai.crews.crew_output import CrewOutput
-        from crewai.tasks.task_output import TaskOutput
-
-        crewai_event_bus.emit(object(), TaskStartedEvent(context="", task=None, agent_role="문서 교정자"))
-        crewai_event_bus.flush()  # 처리기는 실행기 스레드에서 돈다 — 끝날 때까지 기다린다
-        snapshots.append(conn.execute("SELECT progress FROM pipeline_runs WHERE id = ?", (run_id,)).fetchone()[0])
-        crewai_event_bus.emit(object(), ToolUsageStartedEvent(tool_name="재무 지표 계산기", tool_args={}, agent_role="문서 교정자"))
-        crewai_event_bus.flush()
-        snapshots.append(conn.execute("SELECT progress FROM pipeline_runs WHERE id = ?", (run_id,)).fetchone()[0])
-        return CrewOutput(raw="결과", tasks_output=[TaskOutput(description="d", agent="문서 교정자", raw="결과")])
-
-    with patch("crewai.Crew.kickoff", new=_kickoff), pipeline_runtime.stage_progress(conn, run_id, stage):
-        started = conn.execute("SELECT stage_started_at FROM pipeline_runs WHERE id = ?", (run_id,)).fetchone()[0]
-        crew_runtime.run_crew(conn, [agent_id], ["교정"], admin, provider="openai")
-    assert started is not None
-    assert snapshots[0] == "문서 교정자 작업 중"
-    assert "재무 지표 계산기" in snapshots[1]
-
-
 def test_run_listing_exposes_progress_fields(conn):
     admin, task, run_id = _pipeline(conn)
     conn.execute("UPDATE pipeline_runs SET progress = '문서 교정자 작업 중', stage_started_at = ? WHERE id = ?",

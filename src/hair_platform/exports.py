@@ -6,14 +6,14 @@
 HTML 결과물은 화면에 보이는 글자만 뽑아(문단 단위) 옮긴다 — 발표자료 덱 같은 디자인은 Word로 옮길
 수 없다(그런 결과물은 원본 HTML 다운로드를 쓴다).
 
-`python-docx`는 `documents` extra(업로드 문서 읽기와 같은 묶음)에 있다 — 없으면 설치 안내를 낸다."""
+`python-docx`·`openpyxl`·`python-pptx`는 기본 의존성이다(2026-12-02) — 빠진 설치면 다시 설치하라고 안내한다."""
 
 from __future__ import annotations
 
 import io
 import re
 
-INSTALL_HINT = 'Word 내보내기에는 python-docx가 필요합니다 — pip install "hair-platform[documents]"'
+INSTALL_HINT = 'Word 내보내기에는 python-docx가 필요합니다(기본 의존성) — pip install hair-platform으로 다시 설치하세요'
 
 _TABLE_SEP_RE = re.compile(r"^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$")
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.*)$")
@@ -144,10 +144,10 @@ def to_docx(content: str, content_type: str = "markdown", title: str | None = No
 
 # ---------- Excel·PowerPoint 내보내기(2026-11-24, P1-7 — "xlsx·pptx로 내보낼 수 없다") ----------
 # 실적 보고·재무 분석처럼 표가 핵심인 결과물은 엑셀로, 발표자료는 파워포인트로 바로 받는다. 둘 다
-# `documents` extra의 openpyxl·python-pptx를 쓴다(업로드 문서 읽기와 같은 묶음).
+# openpyxl·python-pptx(기본 의존성)를 쓴다.
 
-XLSX_INSTALL_HINT = 'Excel 내보내기에는 openpyxl이 필요합니다 — pip install "hair-platform[documents]"'
-PPTX_INSTALL_HINT = 'PowerPoint 내보내기에는 python-pptx가 필요합니다 — pip install "hair-platform[documents]"'
+XLSX_INSTALL_HINT = 'Excel 내보내기에는 openpyxl이 필요합니다(기본 의존성) — pip install hair-platform으로 다시 설치하세요'
+PPTX_INSTALL_HINT = 'PowerPoint 내보내기에는 python-pptx가 필요합니다(기본 의존성) — pip install hair-platform으로 다시 설치하세요'
 
 
 def xlsx_available() -> bool:

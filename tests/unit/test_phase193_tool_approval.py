@@ -57,27 +57,6 @@ def test_ask_tool_is_held_not_run_on_direct_path(client_and_conn, meta):
     assert tuple(call) == (1, 0)
 
 
-def test_crew_tools_now_follow_taint_rule_and_mark_external(client_and_conn, meta):
-    _, conn = client_and_conn
-    mail = _Mail()
-    with patch.dict(pool_registry.TOOL_META["send_mail"], {"approval": "auto"}), llm_usage.scope(pipeline_run_id=901):
-        wrapped = {t.name: t for t in pool_registry.guard_crewai_tools([_Inbox(), mail])}
-        first = wrapped["read_inbox"].run()
-        assert first.startswith(tool_audit.EXTERNAL_OPEN)  # 외부 데이터 경계 표시(예전 Crew 경로엔 없었다)
-        blocked = wrapped["send_mail"].run(to="all@example.com")
-    assert mail.sent == [] and "보안 정책으로 실행하지 않았습니다" in blocked
-    rows = [tuple(r) for r in conn.execute("SELECT tool_name, external, blocked FROM tool_calls WHERE pipeline_run_id = 901 ORDER BY id")]
-    assert rows == [("read_inbox", 1, 0), ("send_mail", 0, 1)]
-
-
-def test_crew_tool_in_test_mode_is_not_run(client_and_conn, meta):
-    mail = _Mail()
-    with patch.dict(pool_registry.TOOL_META["send_mail"], {"approval": "auto"}), tool_audit.test_mode():
-        wrapped = pool_registry.guard_crewai_tools([mail])[0]
-    out = wrapped.run(to="a@b")  # 다른 스레드처럼 문맥 밖에서 불려도 만들 때의 테스트 모드를 따른다
-    assert mail.sent == [] and "테스트에서는 실행하지 않았습니다" in out
-
-
 def test_agent_level_mcp_tools_count_as_external_and_writing():
     class _T:
         name = "agent_mcp_tool_x"
@@ -116,7 +95,7 @@ def test_pipeline_stage_with_held_call_goes_to_approval_and_runs_only_on_approve
     client, conn = client_and_conn
     admin, tid, sid, task = _pipeline(conn)
     run_id = pr.start_pipeline_run(conn, admin, tid, task)
-    with patch("hair_platform.crew_runtime.run_crew", side_effect=_crew_that_sends):
+    with patch("hair_platform.team_runtime.run", side_effect=_crew_that_sends):
         pr.run_pipeline_stage_job(conn, run_id, admin)
     assert conn.execute("SELECT status FROM pipeline_runs WHERE id = ?", (run_id,)).fetchone()[0] == "paused_for_approval"
     rs = conn.execute("SELECT id, gate_scores FROM pipeline_run_stages WHERE pipeline_run_id = ?", (run_id,)).fetchone()

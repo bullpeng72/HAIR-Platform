@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import json
 
-import pytest
 
 from hair_platform import db, teams
 from hair_platform.auth import Role, create_user
@@ -22,19 +21,15 @@ def _setup():
 # ---------- 1. 새 팀은 "매니저" 라벨로 위임형이 될 수 없다 ----------
 
 
-def test_new_team_cannot_become_hierarchical_through_manager_label():
+def test_new_team_can_be_hierarchical_now():
+    """위임형 신규 지정 차단을 풀었다(2026-12-02, #14 E3 — 위임형 = 계획 분담, CrewAI 매니저 문제 없음)."""
     conn, admin, agents = _setup()
     team = teams.create_team(conn, admin, "신규팀")
-    with pytest.raises(ValueError, match="manager_role_label_blocked_for_new_teams"):
-        teams.add_team_member(conn, admin, team, "agent", agents[0], "매니저")
-    assert teams.manager_agent_id_for_team(conn, team) is None
-    # 일반 라벨·사람 멤버의 "매니저" 라벨은 그대로 허용(사람은 매니저 추정 대상이 아니다).
-    teams.add_team_member(conn, admin, team, "agent", agents[1], "리드")
-    human = conn.execute("SELECT id FROM human_pool LIMIT 1").fetchone()
-    if human is not None:
-        teams.add_team_member(conn, admin, team, "human", human[0], "프로젝트 매니저")
-    with pytest.raises(ValueError, match="hierarchical_mode_blocked_for_new_teams"):
-        teams.update_team_defaults(conn, admin, team, default_process="hierarchical")
+    teams.add_team_member(conn, admin, team, "agent", agents[0], "매니저")
+    assert teams.manager_agent_id_for_team(conn, team) == agents[0]
+    teams.add_team_member(conn, admin, team, "agent", agents[1], "작성")
+    teams.update_team_defaults(conn, admin, team, default_process="hierarchical")
+    assert conn.execute("SELECT default_process FROM teams WHERE id = ?", (team,)).fetchone()[0] == "hierarchical"
 
 
 def test_existing_hierarchical_team_keeps_working():
@@ -50,7 +45,8 @@ def test_existing_hierarchical_team_keeps_working():
     teams.update_team_defaults(conn, admin, team, default_process="hierarchical")
 
 
-def test_add_member_endpoint_returns_400_with_guidance(client_and_conn):
+def test_add_member_endpoint_accepts_manager_label(client_and_conn):
+    """"매니저" 라벨 Agent도 이제 새 팀에 넣을 수 있다(2026-12-02, #14 E3 — 위임형 = 계획 분담)."""
     client, conn = client_and_conn
     assert client.post("/login", json={"username": "admin1", "password": "adminpass"}).status_code == 200
     team_id = client.post("/api/teams", json={"name": "API 신규팀"}).json()["id"]
@@ -59,7 +55,7 @@ def test_add_member_endpoint_returns_400_with_guidance(client_and_conn):
         f"/api/teams/{team_id}/members",
         json={"member_type": "agent", "member_id": agent_id, "role_label": "매니저"},
     )
-    assert resp.status_code == 400 and "매니저" in resp.json()["detail"]
+    assert resp.status_code == 201, resp.text
 
 
 # ---------- 2. 계산 도구(custom_python) 스킬은 대화창에 보인다 ----------

@@ -15,26 +15,14 @@ Agent의 검토 Task를 추가해, Agent 스스로 원 요구사항과 대조해
 
 from __future__ import annotations
 
-from unittest.mock import patch
 
-import pytest
+from tests.unit.team_engine_fake import fake_engine
 
 
 def _login(client, username, password):
     resp = client.post("/login", json={"username": username, "password": password})
     assert resp.status_code == 200, resp.text
     return resp
-
-
-def _crew_output(raw: str, task_raws: list[str]):
-    from crewai.crews.crew_output import CrewOutput
-    from crewai.tasks.task_output import TaskOutput
-
-    tasks_output = [
-        TaskOutput(description=f"task-{i}", agent="agent", raw=r)
-        for i, r in enumerate(task_raws)
-    ]
-    return CrewOutput(raw=raw, tasks_output=tasks_output)
 
 
 def _make_active_agent(conn, role_name):
@@ -70,196 +58,6 @@ def _make_member_task_participant(conn, task_id, user_id, agent_id):
 
 
 # ---------- run_crew() — Task 생성/체이닝 단위 테스트 ----------
-
-
-def test_run_crew_self_review_inserts_one_extra_review_task_per_worker(client_and_conn):
-    client, conn = client_and_conn
-    _login(client, "admin1", "adminpass")
-    admin_id = conn.execute(
-        "SELECT id FROM users WHERE username='admin1'"
-    ).fetchone()["id"]
-    from hair_platform import crew_runtime
-
-    agent1 = _make_active_agent(conn, "백엔드 개발자")
-    agent2 = _make_active_agent(conn, "프론트엔드 개발자")
-    captured = {}
-
-    def _kickoff_capture(self, *args, **kwargs):
-        captured["count"] = len(self.tasks)
-        captured["contexts"] = [t.context for t in self.tasks]
-        captured["expected_outputs"] = [t.expected_output for t in self.tasks]
-        return _crew_output("최종", ["draft0", "review0", "draft1", "review1"])
-
-    with patch("crewai.Crew.kickoff", new=_kickoff_capture):
-        crew_runtime.run_crew(
-            conn,
-            [agent1, agent2],
-            ["벽돌깨기 게임을 만드세요", "로드러너 게임을 만드세요"],
-            admin_id,
-            process="sequential",
-            self_review=True,
-        )
-    assert captured["count"] == 4  # worker 2명 x (초안+검토)
-    # review0(인덱스 1)은 draft0(인덱스 0)을 context로 받는다.
-    assert captured["contexts"][1] is not None and len(captured["contexts"][1]) == 1
-    assert captured["expected_outputs"][1] == "모든 요구사항이 반영되고 기존 동작은 보존된 최종본"
-    assert captured["expected_outputs"][3] == "모든 요구사항이 반영되고 기존 동작은 보존된 최종본"
-
-
-def test_run_crew_self_review_review_task_description_includes_preservation_instruction(
-    client_and_conn,
-):
-    client, conn = client_and_conn
-    _login(client, "admin1", "adminpass")
-    admin_id = conn.execute(
-        "SELECT id FROM users WHERE username='admin1'"
-    ).fetchone()["id"]
-    from hair_platform import crew_runtime
-
-    agent1 = _make_active_agent(conn, "백엔드 개발자")
-    captured = {}
-
-    def _kickoff_capture(self, *args, **kwargs):
-        captured["descriptions"] = [t.description for t in self.tasks]
-        return _crew_output("최종", ["draft0", "review0"])
-
-    with patch("crewai.Crew.kickoff", new=_kickoff_capture):
-        crew_runtime.run_crew(
-            conn, [agent1], ["로드러너 게임을 만드세요"], admin_id,
-            process="sequential", self_review=True,
-        )
-    review_desc = captured["descriptions"][1]
-    assert "로드러너 게임을 만드세요" in review_desc
-    assert "보존" in review_desc
-
-
-def test_run_crew_self_review_chains_next_worker_from_reviewed_output_not_draft(
-    client_and_conn,
-):
-    """회귀 테스트 — `context = tasks[i-1]` → `tasks[-1]` 수정 확인.
-    worker 2의 초안은 worker 1의 "검토 후 최종본"(review1)에서 이어받아야
-    한다(worker 1의 초안이 아니라)."""
-    client, conn = client_and_conn
-    _login(client, "admin1", "adminpass")
-    admin_id = conn.execute(
-        "SELECT id FROM users WHERE username='admin1'"
-    ).fetchone()["id"]
-    from hair_platform import crew_runtime
-
-    agent1 = _make_active_agent(conn, "백엔드 개발자")
-    agent2 = _make_active_agent(conn, "프론트엔드 개발자")
-    captured = {}
-
-    def _kickoff_capture(self, *args, **kwargs):
-        captured["tasks"] = list(self.tasks)
-        return _crew_output("최종", ["draft0", "review0", "draft1", "review1"])
-
-    with patch("crewai.Crew.kickoff", new=_kickoff_capture):
-        crew_runtime.run_crew(
-            conn, [agent1, agent2], ["작업1", "작업2"], admin_id,
-            process="sequential", self_review=True,
-        )
-    tasks = captured["tasks"]
-    _draft0, review0, draft1, _review1 = tasks
-    assert draft1.context == [review0]  # review0(최종본)에서 이어받음 — draft0 아님
-
-
-def test_run_crew_self_review_result_agents_attribution_is_correct(client_and_conn):
-    """회귀 테스트 — `zip(worker_rows, result.tasks_output, strict=False)`
-    버그 수정 확인. self_review로 Task가 4개(draft0/review0/draft1/review1)
-    인데 worker_rows는 agent 2개뿐이라, 고치기 전엔 뒤 worker의 결과가
-    누락되거나 엉뚱한 agent_id에 귀속됐다."""
-    client, conn = client_and_conn
-    _login(client, "admin1", "adminpass")
-    admin_id = conn.execute(
-        "SELECT id FROM users WHERE username='admin1'"
-    ).fetchone()["id"]
-    from hair_platform import crew_runtime
-
-    agent1 = _make_active_agent(conn, "백엔드 개발자")
-    agent2 = _make_active_agent(conn, "프론트엔드 개발자")
-
-    def _kickoff_capture(self, *args, **kwargs):
-        return _crew_output(
-            "최종", ["agent1-draft", "agent1-review", "agent2-draft", "agent2-review"]
-        )
-
-    with patch("crewai.Crew.kickoff", new=_kickoff_capture):
-        result = crew_runtime.run_crew(
-            conn, [agent1, agent2], ["작업1", "작업2"], admin_id,
-            process="sequential", self_review=True,
-        )
-    assert len(result["agents"]) == 4
-    a1_draft, a1_review, a2_draft, a2_review = result["agents"]
-    assert a1_draft["agent_id"] == agent1
-    assert a1_draft["output"] == "agent1-draft"
-    assert a1_draft["stage"] == "draft"
-    assert a1_review["agent_id"] == agent1
-    assert a1_review["output"] == "agent1-review"
-    assert a1_review["stage"] == "final"
-    assert a2_draft["agent_id"] == agent2
-    assert a2_draft["output"] == "agent2-draft"
-    assert a2_draft["stage"] == "draft"
-    assert a2_review["agent_id"] == agent2
-    assert a2_review["output"] == "agent2-review"
-    assert a2_review["stage"] == "final"
-
-
-def test_run_crew_self_review_without_self_review_has_all_final_stage(client_and_conn):
-    """회귀 가드 — self_review=False(기본값)면 모든 항목이 항상
-    "final"이어야 한다(기존 소비자와 하위호환)."""
-    client, conn = client_and_conn
-    _login(client, "admin1", "adminpass")
-    admin_id = conn.execute(
-        "SELECT id FROM users WHERE username='admin1'"
-    ).fetchone()["id"]
-    from hair_platform import crew_runtime
-
-    agent1 = _make_active_agent(conn, "백엔드 개발자")
-    agent2 = _make_active_agent(conn, "프론트엔드 개발자")
-
-    def _kickoff_capture(self, *args, **kwargs):
-        return _crew_output("최종", ["x", "y"])
-
-    with patch("crewai.Crew.kickoff", new=_kickoff_capture):
-        result = crew_runtime.run_crew(
-            conn, [agent1, agent2], ["작업1", "작업2"], admin_id, process="sequential"
-        )
-    assert len(result["agents"]) == 2
-    assert all(a["stage"] == "final" for a in result["agents"])
-
-
-def test_run_crew_self_review_rejected_when_process_hierarchical(client_and_conn):
-    client, conn = client_and_conn
-    _login(client, "admin1", "adminpass")
-    admin_id = conn.execute(
-        "SELECT id FROM users WHERE username='admin1'"
-    ).fetchone()["id"]
-    from hair_platform import crew_runtime
-
-    agent1 = _make_active_agent(conn, "백엔드 개발자")
-    with pytest.raises(ValueError, match="sequential"):
-        crew_runtime.run_crew(
-            conn, [agent1], ["작업1"], admin_id,
-            process="hierarchical", self_review=True,
-        )
-
-
-def test_run_crew_self_review_rejected_when_parallel_agent_ids_nonempty(client_and_conn):
-    client, conn = client_and_conn
-    _login(client, "admin1", "adminpass")
-    admin_id = conn.execute(
-        "SELECT id FROM users WHERE username='admin1'"
-    ).fetchone()["id"]
-    from hair_platform import crew_runtime
-
-    agent1 = _make_active_agent(conn, "백엔드 개발자")
-    agent2 = _make_active_agent(conn, "프론트엔드 개발자")
-    with pytest.raises(ValueError, match="sequential"):
-        crew_runtime.run_crew(
-            conn, [agent1, agent2], ["작업1", "작업2"], admin_id,
-            process="sequential", self_review=True, parallel_agent_ids=[agent1],
-        )
 
 
 # ---------- API 엔드포인트 ----------
@@ -371,10 +169,8 @@ def test_run_adhoc_crew_job_hierarchical_with_manager_creates_exactly_one_delive
         allow_supervisor_override=True,
     )
 
-    def _kickoff_capture(self, *args, **kwargs):
-        return _crew_output("매니저가 통합한 최종 산출물", ["매니저가 통합한 최종 산출물"])
-
-    with patch("crewai.Crew.kickoff", new=_kickoff_capture):
+    # 계획 분담(2026-12-02, #14 E2): 리드 계획 → 팀원 수행 → 리드 병합. 결과물은 병합본 하나.
+    with fake_engine(['[{"role": "백엔드 개발자", "task": "API 구현"}]', "백엔드 결과", "매니저가 통합한 최종 산출물"]):
         deliverable_execution.run_adhoc_crew_job(
             conn,
             job["job_by_agent_id"],
@@ -417,12 +213,8 @@ def test_run_adhoc_crew_job_creates_only_one_deliverable_per_agent_when_self_rev
         conn, task_id, admin_id, [agent1, agent2], allow_supervisor_override=True
     )
 
-    def _kickoff_capture(self, *args, **kwargs):
-        return _crew_output(
-            "최종", ["agent1-draft", "agent1-review", "agent2-draft", "agent2-review"]
-        )
-
-    with patch("crewai.Crew.kickoff", new=_kickoff_capture):
+    # 직접 호출 엔진(2026-12-02, #14 E2): 참여자마다 초안 호출 → 자기 검토 호출, 차례대로.
+    with fake_engine(["agent1-draft", "agent1-review", "agent2-draft", "agent2-review"]):
         deliverable_execution.run_adhoc_crew_job(
             conn,
             job["job_by_agent_id"],

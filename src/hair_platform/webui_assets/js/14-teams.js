@@ -43,26 +43,17 @@ async function renderTeams(content) {
 
   const teamDefaultsFormHtml = (t) => {
     const activeAgentMembers = activeAgentMembersOf(t);
-    // 사용자 요청(2026-11-19, "CrewAI hierarchical 모드 신규 팀 생성
-    // 차단") — 이미 hierarchical인 팀(이미 매니저가 지정됐거나
-    // default_process가 이미 hierarchical)은 계속 쓸 수 있지만, 새로
-    // hierarchical로 전환하는 건 서버가 막는다(`teams.update_team_
-    // defaults()` 참고) — 백엔드가 400으로 거부하기 전에 UI에서도
-    // 같은 경계를 보여준다.
-    const alreadyHierarchical = t.default_process === "hierarchical" || t.default_manager_agent_id !== null;
-    const hierarchicalDisabledAttr = alreadyHierarchical ? "" : " disabled";
-    const hierarchicalTitle = alreadyHierarchical
-      ? ""
-      : ' title="CrewAI hierarchical 모드의 신뢰성 문제로 새 팀은 더는 전환할 수 없습니다 — sequential_relay 기반 파이프라인을 쓰세요"';
+    // 위임형(hierarchical) = 계획 분담(리드가 나누고 팀원이 수행하고 리드가 합침) — 신규 지정 차단을 풀었다(2026-12-02, #14 E3).
+    const hierarchicalTitle = ' title="계획 분담 — 매니저(리드)가 하위 작업을 나누고, 팀원이 수행하고, 매니저가 하나로 합칩니다"';
     return '<form class="inline" data-team-defaults-form="' + t.id + '" style="margin-top:0.5rem;flex-wrap:wrap">' +
       '<label>기본 process ' +
       '<select data-default-process>' +
       '<option value="">(미지정)</option>' +
       '<option value="sequential"' + (t.default_process === "sequential" ? " selected" : "") + '>sequential</option>' +
-      '<option value="hierarchical"' + (t.default_process === "hierarchical" ? " selected" : "") + hierarchicalDisabledAttr + hierarchicalTitle + '>hierarchical' + (alreadyHierarchical ? "" : "(신규 전환 불가)") + '</option>' +
+      '<option value="hierarchical"' + (t.default_process === "hierarchical" ? " selected" : "") + hierarchicalTitle + '>hierarchical(계획 분담)</option>' +
       '</select></label>' +
       '<label' + hierarchicalTitle + '>기본 매니저 ' +
-      '<select data-default-manager' + (activeAgentMembers.length && alreadyHierarchical ? "" : " disabled") + '>' +
+      '<select data-default-manager' + (activeAgentMembers.length ? "" : " disabled") + '>' +
       '<option value="">(미지정 — 자동 추정)</option>' +
       activeAgentMembers.map(a => '<option value="' + a.id + '"' +
         (t.default_manager_agent_id === a.id ? " selected" : "") + '>' + agentDisplayLabel(a) + " (#" + a.id + ")</option>").join("") +
@@ -177,7 +168,7 @@ async function renderTeams(content) {
       '<ul class="muted help-list">' +
       '<li>사람·에이전트 멤버를 역할 라벨과 함께 묶어두면, "업무 요청" 탭의 할 일 상세에서 이 팀 전체를 한 할 일에 배정할 수 있습니다.</li>' +
     '<li>팀 배정의 결재 주체는 팀 리더(기본값은 배정 요청자, 확정 전까지 변경 가능)입니다 — 배정이 승인되면 팀의 사람 멤버(계정 연결된 경우)·팀 리더 모두 그 할 일의 협업 워크스페이스에 결과물을 쓸 수 있습니다.</li>' +
-    '<li>그 워크스페이스의 "팀 에이전트 실행" 버튼으로 이 팀의 온보딩된 에이전트 멤버 전원을 실제 CrewAI Crew로 함께 실행할 수 있습니다(결과는 에이전트별 결과물+결재 체인으로 그대로 쌓입니다).</li>' +
+    '<li>그 워크스페이스의 "팀 에이전트 실행" 버튼으로 이 팀의 온보딩된 에이전트 멤버 전원을 함께 실행할 수 있습니다(결과는 에이전트별 결과물+결재 체인으로 그대로 쌓입니다).</li>' +
     '<li><b>기본 실행 방식·매니저</b>를 저장해두면 "팀 에이전트 실행"에서 매번 새로 고르지 않아도 이 값이 기본으로 쓰입니다(그 자리에서 여전히 바꿀 수 있습니다). 단 <b>위임형(hierarchical — 매니저 위임)은 새로 지정할 수 없습니다</b> — 신뢰성 문제로 막혀 있어, 이미 위임형으로 쓰던 팀만 매니저를 바꾸거나 유지할 수 있습니다. 새 팀은 sequential로 두고, 단계가 필요한 업무는 "연결 파이프라인"을 쓰세요. 새 팀에는 역할 라벨에 "매니저"가 들어간 에이전트 멤버도 추가할 수 없습니다(매니저로 인식돼 위임형이 되기 때문).</li>' +
     '<li>에이전트를 이 탭에서 바로 만들려면 "새 AI 에이전트 만들기"에서 여러 할 일을 한 번에 골라 생성한 뒤 그 결과 화면의 "팀으로 묶기"를 쓰는 게 더 빠릅니다.</li>' +
     '<li>할 일 번호나 업무 요청 번호를 넣어 만들면 "TF팀"(그 업무에 종속된 팀)이 됩니다 — 생성 즉시 "온보딩 대기" 상태로 시작해, "온보딩 시작"을 눌러야 @멘션/배정 후보에 노출됩니다. 비워두면 기존처럼 바로 쓸 수 있는 범용 팀이 됩니다.</li>' +

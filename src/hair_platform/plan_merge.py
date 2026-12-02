@@ -166,6 +166,14 @@ def run(
         lambda: agent_runtime.execute_agent(conn, lead["agent_id"], actor_id, merge_prompt, provider, model),
         task_type=eval_task_type,
         long_running=True,  # 단계 전체(계획·팀원·병합)를 대표하는 채점 — 응답 시간 SLA로 못 잰다
+        # Gate F(협업) 신호(2026-12-02, #14 후속) — 리드가 하위 작업을 주고, 팀원이 결과를 돌려주고, 리드가 합친다.
+        interactions_fn=lambda: [
+            *({"from_agent": lead["role_name"], "to_agent": r["role_name"], "type": "delegation", "success": True,
+               "context": r["task"][:300], "result": ""} for r in results),
+            *({"from_agent": r["role_name"], "to_agent": lead["role_name"], "type": "task_completion",
+               "success": bool((r["output"] or "").strip()), "context": r["task"][:300], "result": (r["output"] or "")[:300]}
+              for r in results),
+        ],
     )
     merged = scored["output"]
     agents = [*results, {"agent_id": lead["agent_id"], "role_name": lead["role_name"], "output": merged, "stage": "final"}]

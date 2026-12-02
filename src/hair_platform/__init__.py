@@ -13,14 +13,3 @@ def get_version() -> str:
         return "0.0.0"
 
 
-CREWAI_INSTALL_HINT = (
-    "CrewAI 의존성이 설치돼 있지 않습니다 — pip install 'hair-platform[crewai]'(또는 [all])로 "
-    "설치하거나, 생성 방식을 simple_llm/stub으로 고르세요."
-)
-
-
-def crewai_available() -> bool:
-    """CrewAI(선택 extra `crewai`)가 설치돼 있는지(2026-11-23 pip 설치 점검)."""
-    from importlib.util import find_spec
-
-    return find_spec("crewai") is not None

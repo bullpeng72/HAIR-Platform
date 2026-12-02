@@ -122,9 +122,6 @@ ENV_VARS: tuple[EnvVar, ...] = (
         "캘린더 일정을 보여 줄 시간대(IANA 이름, 예: Asia/Seoul — 비우면 서버 PC 시간대)",
     ),
     # 고급 옵션 — 기본값 그대로 두는 것을 권장. `hair init`은 원할 때만 묻는다.
-    EnvVar("HAIR_STAGE_RUNTIME", GROUP_ADVANCED,
-           "파이프라인 단일·순차 릴레이 단계 실행 방식 — direct(기본, 대화와 같은 직접 호출) | crewai(예전 방식)",
-           default="direct"),
     EnvVar("HAIR_STAGE_STALL_SECONDS", GROUP_ADVANCED,
            "파이프라인 단계가 이 초 동안 진행 없이 멈추면 정리하고 '이어서 실행'할 수 있게 함(기본 2700=45분, 0=끔)",
            default="2700"),
@@ -311,8 +308,7 @@ def cross_check(values: dict[str, str]) -> list[tuple[str, str]]:
     def _v(key: str) -> str:
         return (values.get(key) or "").strip()
 
-    choices = {"HAIR_WORKER_MODE": ("embedded", "external"), "HAIR_STAGE_RUNTIME": ("direct", "crewai"),
-               "HAIR_VECTOR_BACKEND": ("chroma", "sqlite"), "HAIR_TOOL_SANDBOX": ("auto", "docker")}
+    choices = {"HAIR_WORKER_MODE": ("embedded", "external"), "HAIR_VECTOR_BACKEND": ("chroma", "sqlite"), "HAIR_TOOL_SANDBOX": ("auto", "docker")}
     for key, allowed in choices.items():
         if _v(key) and _v(key).lower() not in allowed:
             issues.append(("warn", f"{key}={_v(key)!r}는 쓸 수 없는 값입니다 — {'·'.join(allowed)} 중 하나(지금은 기본값 "

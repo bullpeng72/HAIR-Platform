@@ -232,7 +232,7 @@ def test_gc_pipeline_assignment_approval_triggers_pipeline_run_with_requester_as
     assert resp.status_code == 403
 
     _login(client, "admin1", "adminpass")
-    with patch("hair_platform.crew_runtime.run_crew", side_effect=_good_run_crew()):
+    with patch("hair_platform.team_runtime.run", side_effect=_good_run_crew()):
         resp = client.post(
             f"/api/approvals/{approval_id}/decide", json={"approve": True}
         )
@@ -268,7 +268,7 @@ def test_gc_pipeline_assignment_approval_does_not_duplicate_run_if_already_runni
 
     _login(client, "manager1", "managerpass")
     # 먼저 execute-pipeline으로 직접 run을 하나 띄워 'running' 상태로 만든다.
-    with patch("hair_platform.crew_runtime.run_crew", side_effect=_good_run_crew()):
+    with patch("hair_platform.team_runtime.run", side_effect=_good_run_crew()):
         resp = client.post(
             f"/api/tasks/{task_id}/execute-pipeline",
             json={"pipeline_template_id": template_id},
@@ -282,7 +282,7 @@ def test_gc_pipeline_assignment_approval_does_not_duplicate_run_if_already_runni
     approval_id = resp.json()["approval_id"]
 
     _login(client, "admin1", "adminpass")
-    with patch("hair_platform.crew_runtime.run_crew", side_effect=_good_run_crew()):
+    with patch("hair_platform.team_runtime.run", side_effect=_good_run_crew()):
         resp = client.post(
             f"/api/approvals/{approval_id}/decide", json={"approve": True}
         )
@@ -323,7 +323,7 @@ def test_gc_org_chart_shows_correct_names_for_team_and_pipeline_resources(
 
     _login(client, "admin1", "adminpass")
     client.post(f"/api/approvals/{team_approval_id}/decide", json={"approve": True})
-    with patch("hair_platform.crew_runtime.run_crew", side_effect=_good_run_crew()):
+    with patch("hair_platform.team_runtime.run", side_effect=_good_run_crew()):
         client.post(
             f"/api/approvals/{pipeline_approval_id}/decide", json={"approve": True}
         )

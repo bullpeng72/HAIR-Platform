@@ -124,9 +124,9 @@ def test_self_review_off_by_default_makes_single_call():
 
 
 def test_crew_backstory_carries_principles_without_dev_team_framing():
-    from hair_platform import crew_runtime
+    from hair_platform import agent_profile
 
     conn = _conn()
-    text = crew_runtime._agent_backstory(conn, "사업전략 수립가", ["사업전략수립"])
+    text = agent_profile.agent_backstory(conn, "사업전략 수립가", ["사업전략수립"])
     assert "소프트웨어 개발팀" not in text
     assert skill_prompting.QUALITY_BAR in text

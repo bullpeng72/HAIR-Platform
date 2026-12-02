@@ -44,22 +44,13 @@ from unittest.mock import patch
 
 import pytest
 
+from tests.unit.team_engine_fake import fake_engine  # 팀·크루 = 직접 호출 엔진(2026-12-02, #14 E2)
+
 
 def _login(client, username, password):
     resp = client.post("/login", json={"username": username, "password": password})
     assert resp.status_code == 200, resp.text
     return resp
-
-
-def _crew_output(raw: str, task_raws: list[str]):
-    from crewai.crews.crew_output import CrewOutput
-    from crewai.tasks.task_output import TaskOutput
-
-    tasks_output = [
-        TaskOutput(description=f"task-{i}", agent="agent", raw=r)
-        for i, r in enumerate(task_raws)
-    ]
-    return CrewOutput(raw=raw, tasks_output=tasks_output)
 
 
 def _make_active_agent(conn, role_name):
@@ -104,79 +95,6 @@ def _make_team_confirmed_on_task(client, conn, task_id, agent_ids, team_name="�
     return team_id
 
 
-def test_gc237_run_crew_for_team_rejects_unconfirmed_team(client_and_conn):
-    from hair_platform import crew_runtime
-
-    client, conn = client_and_conn
-    _login(client, "manager1", "managerpass")
-    task_id = _make_task(client)
-    agent_id = _make_active_agent(conn, "런칭 발표자료 준비")
-
-    resp = client.post("/api/teams", json={"name": "미배정팀"})
-    team_id = resp.json()["id"]
-    client.post(
-        f"/api/teams/{team_id}/members",
-        json={"member_type": "agent", "member_id": agent_id},
-    )
-    admin_id = conn.execute(
-        "SELECT id FROM users WHERE username = 'admin1'"
-    ).fetchone()["id"]
-
-    # 이 task에 배정·승인된 적 없는 팀 — 실행할 수 없어야 한다.
-    import pytest
-
-    with pytest.raises(ValueError, match="team_not_confirmed_for_task"):
-        crew_runtime.run_crew_for_team(conn, team_id, task_id, admin_id)
-
-
-def test_gc238_run_crew_for_team_shares_task_context_across_active_members_only(
-    client_and_conn,
-):
-    """팀 멤버 중 온보딩(active) 안 된 Agent는 실행 대상에서 빠지고,
-    task_descriptions는 할 일의 role_name + 최신 사람 작성 자료로
-    구성된다(단일 Agent 실행과 같은 프롬프트 패턴)."""
-    from hair_platform import crew_runtime
-
-    client, conn = client_and_conn
-    _login(client, "manager1", "managerpass")
-    task_id = _make_task(client, "런칭 발표자료 준비")
-    agent1 = _make_active_agent(conn, "카피 초안")
-    agent2 = _make_active_agent(conn, "슬라이드 디자인 가이드")
-    cur = conn.execute(
-        "INSERT INTO agent_pool (role_name, skill_tags, status) VALUES (?, '[]', 'pending_onboarding')",
-        ("오프보딩 예정",),
-    )
-    conn.commit()
-    inactive_agent = cur.lastrowid
-
-    team_id = _make_team_confirmed_on_task(
-        client, conn, task_id, [agent1, agent2, inactive_agent]
-    )
-
-    _login(client, "manager1", "managerpass")
-    resp = client.post(
-        f"/api/tasks/{task_id}/deliverables",
-        json={"content": "캠페인 목표: 전환율 15% 증가"},
-    )
-    assert resp.status_code == 201, resp.text
-
-    admin_id = conn.execute(
-        "SELECT id FROM users WHERE username = 'admin1'"
-    ).fetchone()["id"]
-
-    with patch(
-        "crewai.Crew.kickoff",
-        return_value=_crew_output("최종", ["카피 초안 결과", "디자인 가이드 결과"]),
-    ) as m:
-        result = crew_runtime.run_crew_for_team(
-            conn, team_id, task_id, admin_id, process="sequential"
-        )
-
-    m.assert_called_once()
-    assert {a["agent_id"] for a in result["agents"]} == {agent1, agent2}
-    assert inactive_agent not in {a["agent_id"] for a in result["agents"]}
-
-
 def test_gc239_execute_team_crew_endpoint_creates_deliverable_and_approval_per_agent(
     client_and_conn,
 ):
@@ -192,10 +110,7 @@ def test_gc239_execute_team_crew_endpoint_creates_deliverable_and_approval_per_a
     team_id = _make_team_confirmed_on_task(client, conn, task_id, [agent1, agent2])
 
     _login(client, "manager1", "managerpass")
-    with patch(
-        "crewai.Crew.kickoff",
-        return_value=_crew_output("최종", ["카피 초안 결과", "디자인 가이드 결과"]),
-    ):
+    with fake_engine(["카피 초안 결과", "디자인 가이드 결과"]):
         resp = client.post(
             f"/api/tasks/{task_id}/execute-team-crew",
             json={"team_id": team_id, "process": "sequential"},
@@ -259,17 +174,13 @@ def test_gc241_two_teams_on_one_task_execute_independently(client_and_conn):
     assert len(team_assignments) == 2
 
     _login(client, "manager1", "managerpass")
-    with patch(
-        "crewai.Crew.kickoff", return_value=_crew_output("A팀 결과", ["A팀 결과"])
-    ):
+    with fake_engine(["A팀 결과"]):
         resp = client.post(
             f"/api/tasks/{task_id}/execute-team-crew", json={"team_id": team_a}
         )
     assert resp.status_code == 202, resp.text
 
-    with patch(
-        "crewai.Crew.kickoff", return_value=_crew_output("B팀 결과", ["B팀 결과"])
-    ):
+    with fake_engine(["B팀 결과"]):
         resp = client.post(
             f"/api/tasks/{task_id}/execute-team-crew", json={"team_id": team_b}
         )
@@ -304,9 +215,7 @@ def test_adhoc_crew_execution_available_to_any_task_participant_not_just_team(
     assignments.create_delegation(conn, task_id, agent_id, member_id)
 
     _login(client, "member1", "memberpass")
-    with patch(
-        "crewai.Crew.kickoff", return_value=_crew_output("즉석 결과", ["즉석 결과"])
-    ):
+    with fake_engine(["즉석 결과"]):
         resp = client.post(
             f"/api/tasks/{task_id}/execute-adhoc-crew",
             json={"agent_ids": [agent_id], "task_descriptions": ["카피를 작성하세요"]},
@@ -346,13 +255,7 @@ def test_adhoc_crew_execution_lets_each_agent_have_a_different_task_description(
     agent1 = _make_active_agent(conn, "카피 초안")
     agent2 = _make_active_agent(conn, "디자인 가이드")
 
-    captured = {}
-
-    def _kickoff_capture(self, *args, **kwargs):
-        captured["crew"] = self
-        return _crew_output("최종", ["카피 결과", "디자인 결과"])
-
-    with patch("crewai.Crew.kickoff", new=_kickoff_capture):
+    with fake_engine(["카피 결과", "디자인 결과"]) as calls:
         resp = client.post(
             f"/api/tasks/{task_id}/execute-adhoc-crew",
             json={
@@ -365,9 +268,8 @@ def test_adhoc_crew_execution_lets_each_agent_have_a_different_task_description(
         )
     assert resp.status_code == 202, resp.text
 
-    crew = captured["crew"]
-    assert "카피를 작성하세요" in crew.tasks[0].description
-    assert "디자인 가이드를 작성하세요" in crew.tasks[1].description
+    assert "카피를 작성하세요" in calls.prompts_for(agent1)[0]
+    assert "디자인 가이드를 작성하세요" in calls.prompts_for(agent2)[0]
 
     resp = client.get(f"/api/tasks/{task_id}/deliverables")
     contents = {d["content"] for d in resp.json() if d["author_type"] == "agent"}
@@ -436,18 +338,7 @@ def test_adhoc_crew_run_is_recorded_in_crew_history_with_progress(client_and_con
     agent1 = _make_active_agent(conn, "카피 초안")
     agent2 = _make_active_agent(conn, "디자인 가이드")
 
-    def _kickoff_with_task_callback(self, *args, **kwargs):
-        from crewai.tasks.task_output import TaskOutput
-
-        outputs = [
-            TaskOutput(description="task-0", agent="agent", raw="카피 결과"),
-            TaskOutput(description="task-1", agent="agent", raw="디자인 결과"),
-        ]
-        for output in outputs:
-            self.task_callback(output)
-        return _crew_output("최종", ["카피 결과", "디자인 결과"])
-
-    with patch("crewai.Crew.kickoff", new=_kickoff_with_task_callback):
+    with fake_engine(["카피 결과", "디자인 결과"]):
         resp = client.post(
             f"/api/tasks/{task_id}/execute-adhoc-crew",
             json={
@@ -474,11 +365,11 @@ def test_adhoc_crew_run_is_recorded_in_crew_history_with_progress(client_and_con
     assert run["gate_scores"] is not None
     assert run["token_usage"] is not None
     assert run["agents"] is not None
-    assert run["final_output"] == "최종"
+    assert run["final_output"] == "디자인 결과"  # 순차 릴레이 — 마지막 참여자 결과가 최종(2026-12-02, #14 E2)
 
     resp = client.get(f"/api/crew-runs/{run['id']}")
     assert resp.status_code == 200, resp.text
-    assert resp.json()["final_output"] == "최종"
+    assert resp.json()["final_output"] == "디자인 결과"
 
     resp = client.get("/api/crew-runs")
     assert resp.status_code == 200, resp.text
@@ -493,9 +384,7 @@ def test_team_crew_run_is_recorded_in_crew_history_with_team_id(client_and_conn)
     team_id = _make_team_confirmed_on_task(client, conn, task_id, [agent1])
 
     _login(client, "manager1", "managerpass")
-    with patch(
-        "crewai.Crew.kickoff", return_value=_crew_output("팀 결과", ["팀 결과"])
-    ):
+    with fake_engine(["팀 결과"]):
         resp = client.post(
             f"/api/tasks/{task_id}/execute-team-crew", json={"team_id": team_id}
         )
@@ -509,27 +398,6 @@ def test_team_crew_run_is_recorded_in_crew_history_with_team_id(client_and_conn)
     assert runs[0]["team_id"] == team_id
     assert runs[0]["status"] == "completed"
     assert runs[0]["agent_ids"] == [agent1]
-
-
-def test_crew_run_history_records_failure_without_leaving_it_running(client_and_conn):
-    client, conn = client_and_conn
-    _login(client, "admin1", "adminpass")
-    task_id = _make_task(client, "실패 이력 업무")
-    agent_id = _make_active_agent(conn, "카피 초안")
-
-    with patch("crewai.Crew.kickoff", side_effect=RuntimeError("모델 호출 실패")):
-        resp = client.post(
-            f"/api/tasks/{task_id}/execute-adhoc-crew",
-            json={"agent_ids": [agent_id], "task_descriptions": ["아무거나"]},
-        )
-    assert resp.status_code == 202, resp.text
-
-    resp = client.get(f"/api/tasks/{task_id}/crew-runs")
-    runs = resp.json()
-    assert len(runs) == 1
-    assert runs[0]["status"] == "failed"
-    assert runs[0]["error"]
-    assert runs[0]["gate_scores"] is None
 
 
 def test_list_crew_runs_requires_admin_or_manager(client_and_conn):
@@ -668,7 +536,7 @@ def test_gc250_run_crew_for_team_auto_detects_manager_when_hierarchical_and_unse
     실제로 역할별 하위 과업을 쪼개 위임"하는 경로를 전혀 못 탔다.
     `teams.manager_agent_id_for_team()`으로 자동 탐지하도록 고친 뒤의
     동작을 확인한다."""
-    from hair_platform import crew_runtime
+    from hair_platform import team_runtime
 
     client, conn = client_and_conn
     _login(client, "manager1", "managerpass")
@@ -726,13 +594,13 @@ def test_gc250_run_crew_for_team_auto_detects_manager_when_hierarchical_and_unse
     ):
         captured["process"] = process
         captured["manager_agent_id"] = manager_agent_id
-        return _crew_output("최종", ["x"] * len(agent_ids))
+        return {"agents": [], "final_output": ""}
 
     # hierarchical을 골랐는데 manager_agent_id는 안 넘김(UI에 선택
     # 수단이 없는 실제 상황과 동일) — 팀의 "매니저" 라벨 멤버가 자동으로
     # 채워져야 한다.
-    with patch("hair_platform.crew_runtime.run_crew", side_effect=_capture_run_crew):
-        crew_runtime.run_crew_for_team(
+    with patch("hair_platform.team_runtime.run", side_effect=_capture_run_crew):
+        team_runtime.run_for_team(
             conn, team_id, task_id, admin_id, process="hierarchical"
         )
     assert captured["manager_agent_id"] == manager_agent
@@ -740,8 +608,8 @@ def test_gc250_run_crew_for_team_auto_detects_manager_when_hierarchical_and_unse
     # sequential을 고른 경우는 건드리지 않는다(매니저가 있어도 그대로
     # None) — 사용자가 릴레이를 의도적으로 고른 선택을 존중한다.
     captured.clear()
-    with patch("hair_platform.crew_runtime.run_crew", side_effect=_capture_run_crew):
-        crew_runtime.run_crew_for_team(
+    with patch("hair_platform.team_runtime.run", side_effect=_capture_run_crew):
+        team_runtime.run_for_team(
             conn, team_id, task_id, admin_id, process="sequential"
         )
     assert captured["manager_agent_id"] is None
@@ -749,8 +617,8 @@ def test_gc250_run_crew_for_team_auto_detects_manager_when_hierarchical_and_unse
     # 호출자가 이미 명시적으로 manager_agent_id를 지정했으면 자동
     # 탐지로 덮어쓰지 않는다.
     captured.clear()
-    with patch("hair_platform.crew_runtime.run_crew", side_effect=_capture_run_crew):
-        crew_runtime.run_crew_for_team(
+    with patch("hair_platform.team_runtime.run", side_effect=_capture_run_crew):
+        team_runtime.run_for_team(
             conn,
             team_id,
             task_id,
@@ -784,9 +652,7 @@ def test_update_team_defaults_requires_admin_or_manager_and_validates(client_and
     assert resp.status_code == 403
 
     _login(client, "manager1", "managerpass")
-    # 사용자 요청(2026-11-19, "CrewAI hierarchical 모드 신규 팀 생성
-    # 차단") — 아직 hierarchical이 아닌 이 새 팀은 더 이상
-    # hierarchical로 전환할 수 없다(회귀 가드).
+    # 위임형(hierarchical) 신규 지정 차단을 풀었다(2026-12-02, #14 E3 — 위임형 = 계획 분담).
     resp = client.patch(
         f"/api/teams/{team_id}",
         json={
@@ -794,12 +660,12 @@ def test_update_team_defaults_requires_admin_or_manager_and_validates(client_and
             "default_manager_agent_id": manager_agent,
         },
     )
-    assert resp.status_code == 400, resp.text
-    assert "hierarchical" in resp.json()["detail"]
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["default_manager_agent_id"] == manager_agent
 
     resp = client.patch(
         f"/api/teams/{team_id}",
-        json={"default_process": "sequential"},
+        json={"default_process": "sequential", "default_manager_agent_id": None},
     )
     assert resp.status_code == 200, resp.text
     # `pipeline_template_id`(2026-10-29, "TF팀을 teams의 확장으로")/
@@ -811,7 +677,6 @@ def test_update_team_defaults_requires_admin_or_manager_and_validates(client_and
         "default_process": "sequential",
         "default_manager_agent_id": None,
         "pipeline_template_id": None,
-        "use_graph_engine": False,
     }
 
     resp = client.get(f"/api/teams/{team_id}")
@@ -978,141 +843,6 @@ def test_execute_team_crew_endpoint_falls_back_to_team_default_process_and_manag
 # memory/planning 토글 + 매니저 전용 경량 LLM ----------
 
 
-def test_run_crew_memory_and_planning_toggle_pass_through_to_crew(client_and_conn):
-    """`memory`/`planning`이 실제 `Crew(...)` 생성자에 그대로 전달되는지
-    확인한다. `crewai.Crew.kickoff`를 통째로 mock해도 `self`는 이미 정상
-    생성된 실제 Crew 인스턴스이므로, 그 속성을 직접 읽어 검증한다(추측
-    없이 CrewAI 자신이 들고 있는 값). 기본값(둘 다 생략)이 기존 동작
-    (memory=True, planning=False)과 같은지도 같이 확인한다(하위 호환)."""
-    client, conn = client_and_conn
-    _login(client, "admin1", "adminpass")
-    admin_id = conn.execute("SELECT id FROM users WHERE username='admin1'").fetchone()[
-        "id"
-    ]
-    from hair_platform import crew_runtime
-
-    agent1 = _make_active_agent(conn, "작가")
-    agent2 = _make_active_agent(conn, "편집자")
-    captured = {}
-
-    def _kickoff_capture(self, *args, **kwargs):
-        captured["memory"] = self.memory if isinstance(self.memory, bool) else type(self.memory).__name__
-        captured["planning"] = self.planning
-        return _crew_output("최종", ["x", "y"])
-
-    with patch("crewai.Crew.kickoff", new=_kickoff_capture):
-        crew_runtime.run_crew(
-            conn,
-            [agent1, agent2],
-            ["글을 쓰세요", "교정하세요"],
-            admin_id,
-            memory=False,
-            planning=True,
-        )
-    assert captured == {"memory": False, "planning": True}
-
-    captured.clear()
-    with patch("crewai.Crew.kickoff", new=_kickoff_capture):
-        crew_runtime.run_crew(
-            conn,
-            [agent1, agent2],
-            ["글을 쓰세요", "교정하세요"],
-            admin_id,
-        )
-    assert captured == {"memory": "Memory", "planning": False}  # 플랫폼 임베더로 만든 메모리(2026-11-29)
-
-
-def test_run_crew_manager_llm_uses_separate_manager_provider_when_auto_manager(
-    client_and_conn,
-):
-    """매니저를 자동 배정(`manager_agent_id=None`)한 hierarchical 실행에서
-    `manager_provider`/`manager_model`을 지정하면, 워커 전체가 쓰는 LLM과는
-    분리된 매니저 전용 LLM이 구성되는지 확인한다 — Agent 전체를
-    `agent_pool`에 등록하지 않고도 매니저만 더 가볍거나 다른 모델로 돌릴
-    수 있게 하는 것이 이 기능의 목적(사용자 요청, 2026-10-20, "Crew
-    레벨 고급 옵션")."""
-    client, conn = client_and_conn
-    _login(client, "admin1", "adminpass")
-    admin_id = conn.execute("SELECT id FROM users WHERE username='admin1'").fetchone()[
-        "id"
-    ]
-    from hair_platform import crew_runtime
-
-    agent1 = _make_active_agent(conn, "작가")
-    agent2 = _make_active_agent(conn, "편집자")
-    captured = {}
-
-    def _kickoff_capture(self, *args, **kwargs):
-        captured["manager_llm_model"] = (
-            self.manager_llm.model if self.manager_llm else None
-        )
-        captured["worker_llm_model"] = self.agents[0].llm.model
-        return _crew_output("최종", ["x", "y"])
-
-    # provider="openai"(테스트 환경의 `.env`에 OPENAI_API_KEY가 있어
-    # 실제 LLM 생성이 가능), manager_provider="ollama"(API 키가
-    # 필요 없는 로컬 provider)로 서로 다른 provider임을 확인한다 —
-    # anthropic은 이 테스트 환경에 키가 없어 LLM 생성 자체가 실패한다.
-    with patch("crewai.Crew.kickoff", new=_kickoff_capture):
-        crew_runtime.run_crew(
-            conn,
-            [agent1, agent2],
-            ["글을 쓰세요", "교정하세요"],
-            admin_id,
-            process="hierarchical",
-            provider="openai",
-            model="gpt-4o-mini",
-            manager_provider="ollama",
-            manager_model="llama3.1",
-        )
-    # openai는 crewai가 "네이티브 provider"로 다뤄 `self.model`에서
-    # provider 접두어를 벗겨내고(`"gpt-4o-mini"`), ollama는 플랫폼이 litellm
-    # `ollama_chat/` 경로로 고정해(2026-11-24 — crewai 1.15가 ollama를 네이티브로
-    # 보내며 num_ctx 등 Ollama 옵션이 거부되던 회귀 수정) 접두어가 유지된다.
-    assert captured["manager_llm_model"] == "ollama_chat/llama3.1"
-    assert captured["worker_llm_model"] == "gpt-4o-mini"
-    assert captured["manager_llm_model"] != captured["worker_llm_model"]
-
-
-def test_run_crew_manager_llm_falls_back_to_worker_llm_when_manager_provider_not_set(
-    client_and_conn,
-):
-    """`manager_provider`/`manager_model`을 안 주면(기본값) 기존처럼
-    워커와 같은 LLM을 매니저에도 그대로 쓴다(하위 호환 — 이전엔 이게
-    유일한 동작이었다)."""
-    client, conn = client_and_conn
-    _login(client, "admin1", "adminpass")
-    admin_id = conn.execute("SELECT id FROM users WHERE username='admin1'").fetchone()[
-        "id"
-    ]
-    from hair_platform import crew_runtime
-
-    agent1 = _make_active_agent(conn, "작가")
-    agent2 = _make_active_agent(conn, "편집자")
-    captured = {}
-
-    def _kickoff_capture(self, *args, **kwargs):
-        captured["manager_llm_model"] = (
-            self.manager_llm.model if self.manager_llm else None
-        )
-        captured["worker_llm_model"] = self.agents[0].llm.model
-        return _crew_output("최종", ["x", "y"])
-
-    with patch("crewai.Crew.kickoff", new=_kickoff_capture):
-        crew_runtime.run_crew(
-            conn,
-            [agent1, agent2],
-            ["글을 쓰세요", "교정하세요"],
-            admin_id,
-            process="hierarchical",
-            provider="openai",
-            model="gpt-4o-mini",
-        )
-    assert (
-        captured["manager_llm_model"] == captured["worker_llm_model"] == "gpt-4o-mini"
-    )
-
-
 def test_execute_team_crew_rejects_member_setting_planning_or_manager_llm(
     client_and_conn,
 ):
@@ -1177,68 +907,6 @@ def test_execute_adhoc_crew_rejects_member_setting_planning_or_manager_llm(
 
 # ---------- Crew 빌더(2026-10-20) — 5단계: 실패 시 일부 재시도 +
 # Crew 구성 추천 + 독립 작업 병렬 실행 ----------
-
-
-def test_run_crew_parallel_agent_ids_marks_async_execution_and_skips_context(
-    client_and_conn,
-):
-    """지정한 Agent의 Task가 `async_execution=True`로 표시되고 context
-    체이닝(바로 앞 Agent의 산출물을 받는 것)에서 빠지는지 확인한다.
-    지정 안 한 Agent는 기존처럼 그대로 체이닝된다."""
-    client, conn = client_and_conn
-    _login(client, "admin1", "adminpass")
-    admin_id = conn.execute("SELECT id FROM users WHERE username='admin1'").fetchone()[
-        "id"
-    ]
-    from hair_platform import crew_runtime
-
-    agent1 = _make_active_agent(conn, "백엔드 개발자")
-    agent2 = _make_active_agent(conn, "프론트엔드 개발자")
-    agent3 = _make_active_agent(conn, "통합 검증가")
-    captured = {}
-
-    def _kickoff_capture(self, *args, **kwargs):
-        captured["async_flags"] = [t.async_execution for t in self.tasks]
-        captured["contexts"] = [t.context for t in self.tasks]
-        return _crew_output("최종", ["x", "y", "z"])
-
-    with patch("crewai.Crew.kickoff", new=_kickoff_capture):
-        crew_runtime.run_crew(
-            conn,
-            [agent1, agent2, agent3],
-            ["a", "b", "c"],
-            admin_id,
-            process="sequential",
-            parallel_agent_ids=[agent1, agent2],
-        )
-    assert captured["async_flags"] == [True, True, False]
-    assert captured["contexts"][0] is None  # 병렬 — 애초에 i=0이라 체이닝 대상 없음
-    assert captured["contexts"][1] is None  # 병렬 — 앞 Agent 결과를 안 받음
-    # 세 번째(비-병렬) Task는 바로 앞 Task(인덱스 1)를 context로 받는다
-    # — 기존 동작 그대로(병렬 Task를 건너뛰지 않는다, 그냥 평소처럼
-    # "바로 앞"만 본다).
-    assert captured["contexts"][2] is not None and len(captured["contexts"][2]) == 1
-
-
-def test_run_crew_parallel_agent_ids_rejected_when_not_sequential(client_and_conn):
-    client, conn = client_and_conn
-    _login(client, "admin1", "adminpass")
-    admin_id = conn.execute("SELECT id FROM users WHERE username='admin1'").fetchone()[
-        "id"
-    ]
-    from hair_platform import crew_runtime
-
-    agent1 = _make_active_agent(conn, "백엔드 개발자")
-    agent2 = _make_active_agent(conn, "프론트엔드 개발자")
-    with pytest.raises(ValueError, match="sequential"):
-        crew_runtime.run_crew(
-            conn,
-            [agent1, agent2],
-            ["a", "b"],
-            admin_id,
-            process="hierarchical",
-            parallel_agent_ids=[agent1],
-        )
 
 
 def test_execute_adhoc_crew_endpoint_rejects_parallel_agent_ids_when_not_sequential(
@@ -1342,15 +1010,7 @@ def test_adhoc_crew_run_partial_failure_persists_completed_agent_with_not_measur
     agent1 = _make_active_agent(conn, "카피 초안")
     agent2 = _make_active_agent(conn, "디자인 가이드")
 
-    def _kickoff_fail_midway(self, *args, **kwargs):
-        from crewai.tasks.task_output import TaskOutput
-
-        self.task_callback(
-            TaskOutput(description="task-0", agent="agent", raw="카피 결과")
-        )
-        raise RuntimeError("모의 위임 형식 오류")
-
-    with patch("crewai.Crew.kickoff", new=_kickoff_fail_midway):
+    with fake_engine(["카피 결과"], error=RuntimeError("모의 위임 형식 오류"), fail_at=1):  # 두 번째 참여자에서 실패
         resp = client.post(
             f"/api/tasks/{task_id}/execute-adhoc-crew",
             json={
@@ -1404,15 +1064,7 @@ def test_start_crew_run_retry_builds_adhoc_execution_for_remaining_agents_only(
     agent1 = _make_active_agent(conn, "카피 초안")
     agent2 = _make_active_agent(conn, "디자인 가이드")
 
-    def _kickoff_fail_midway(self, *args, **kwargs):
-        from crewai.tasks.task_output import TaskOutput
-
-        self.task_callback(
-            TaskOutput(description="task-0", agent="agent", raw="카피 결과 전문")
-        )
-        raise RuntimeError("모의 실패")
-
-    with patch("crewai.Crew.kickoff", new=_kickoff_fail_midway):
+    with fake_engine(["카피 결과 전문"], error=RuntimeError("모의 실패"), fail_at=1):  # 두 번째 참여자에서 실패
         client.post(
             f"/api/tasks/{task_id}/execute-adhoc-crew",
             json={
@@ -1463,7 +1115,7 @@ def test_retry_crew_run_endpoint_400_when_run_not_failed(client_and_conn):
     task_id = _make_task(client, "성공 실행 업무")
     agent1 = _make_active_agent(conn, "카피 초안")
 
-    with patch("crewai.Crew.kickoff", return_value=_crew_output("최종", ["결과물"])):
+    with fake_engine(["결과물"]):
         resp = client.post(
             f"/api/tasks/{task_id}/execute-adhoc-crew",
             json={"agent_ids": [agent1], "task_descriptions": ["카피를 작성하세요"]},

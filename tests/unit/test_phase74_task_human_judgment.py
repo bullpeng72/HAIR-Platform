@@ -60,7 +60,7 @@ def test_requires_human_judgment_default_false_behaves_exactly_like_before():
     task_id = _make_task(conn)
     tid = _setup_passing_stage(conn, admin_id, task_id, requires_human_approval=False)
 
-    with patch("hair_platform.crew_runtime.run_crew", side_effect=_good_run_crew()):
+    with patch("hair_platform.team_runtime.run", side_effect=_good_run_crew()):
         run_id = pr.start_pipeline_run(conn, admin_id, tid, task_id)
         pr.run_pipeline_stage_job(conn, run_id, admin_id)
 
@@ -89,7 +89,7 @@ def test_requires_human_judgment_forces_approval_even_when_stage_does_not():
     )
     conn.commit()
 
-    with patch("hair_platform.crew_runtime.run_crew", side_effect=_good_run_crew()):
+    with patch("hair_platform.team_runtime.run", side_effect=_good_run_crew()):
         run_id = pr.start_pipeline_run(conn, admin_id, tid, task_id)
         pr.run_pipeline_stage_job(conn, run_id, admin_id)
 
