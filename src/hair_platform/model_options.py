@@ -226,12 +226,12 @@ _PS_TTL_SECONDS = 60.0
 
 
 def ollama_running_context(model: str) -> int | None:
-    """Ollama가 이 모델을 **실제로** 띄운 컨텍스트 창(`/api/ps`의 `context_length`). 모델이 안 떠 있거나 Ollama에
-    닿지 않으면 None. 60초 동안 기억한다.
+    """Ollama가 이 모델을 지금 띄워 둔 컨텍스트 창(`/api/ps`의 `context_length`). 모델이 안 떠 있거나 Ollama에 닿지
+    않으면 None. 60초 동안 기억한다.
 
-    실측(2026-12-02, 사용자 보고 — 빈 "데이터분석" 답): 모델 목록에는 65,536으로 등록돼 있었지만 이 PC의 Ollama가
-    `OLLAMA_CONTEXT_LENGTH=32768`로 떠 있어 실제 창은 32,768이었다. 플랫폼은 창이 두 배라고 믿고 대화록을 약 2만5천
-    토큰까지 채웠고, 추론형 모델이 남은 7,700토큰을 생각으로 다 써 답이 0자였다."""
+    등록값이 없을 때만 쓴다(`ollama_effective_context`) — 그때 플랫폼은 `num_ctx`를 보내지 않아 Ollama 기본값
+    (`OLLAMA_CONTEXT_LENGTH`, 이 PC 32,768)으로 돈다. 실측(2026-12-02): 등록값을 `num_ctx`로 보내면 Ollama는 서버 기본값과
+    달라도 그 크기로 다시 띄운다(65,536 요청 → 6.4초 만에 65,536으로 적재) — 그래서 등록값이 있으면 그 값이 실제 창이다."""
     import time
 
     now = time.monotonic()
@@ -256,9 +256,9 @@ def ollama_running_context(model: str) -> int | None:
 
 
 def ollama_effective_context(model: str) -> int | None:
-    """예산 계산에 쓸 창 — 등록값과 실제로 떠 있는 창 중 작은 값(하나만 알면 그 값)."""
-    values = [v for v in (context_window_for(model), ollama_running_context(model)) if v]
-    return min(values) if values else None
+    """예산 계산에 쓸 창 — 등록값이 있으면 그 값(요청마다 `num_ctx`로 보내 Ollama가 그 크기로 띄운다), 없으면 지금 떠 있는
+    창(`num_ctx`를 안 보내 Ollama 기본값으로 돈다). 둘 다 모르면 None."""
+    return context_window_for(model) or ollama_running_context(model)
 
 
 def ollama_context_length(provider: str, model: str) -> int | None:

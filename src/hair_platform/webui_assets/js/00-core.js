@@ -1810,12 +1810,24 @@ document.addEventListener("focusin", e => {
   const t = e.target;
   if (t && t.closest && !t.closest(_DIALOG_SEL) && t !== document.body) _lastFocusOutsideDialog = t;
 }, true);
+// 초점이 지금 열린 창(대화상자·메뉴 찾기) 안에 있는가(2026-12-02 CI 실패 수정) — 창 덮개는 position: fixed라 offsetParent로는
+// 보이는지 알 수 없어 getClientRects로 본다. 화면 그리기·창 닫기 뒤 초점 옮기기가 열린 창의 초점을 빼앗지 않게 쓴다.
+function _focusIsInOpenDialog() {
+  const a = document.activeElement;
+  const box = a && a.isConnected && a.closest ? a.closest(_DIALOG_SEL) : null;
+  return !!(box && !box.hidden && box.getClientRects().length > 0);
+}
+
 function restoreFocusAfterDialog() {
   setTimeout(() => {
     const a = document.activeElement;
     if (a && a !== document.body && a.isConnected && !a.closest(_DIALOG_SEL)) return;  // 이미 어딘가에 있다(화면 이동 등)
     // 그사이 다른 창이 열렸으면(예: 내 계정을 닫자마자 메뉴 찾기) 그 창의 초점을 빼앗지 않는다 — 느린 PC·CI에서 드러남.
-    const openDialog = [...document.querySelectorAll(_DIALOG_SEL)].some(d => d.isConnected && d.offsetParent !== null && !d.hidden);
+    // 보이는지는 getClientRects로 본다(2026-12-02 CI 실패 수정) — 창 덮개는 position: fixed라 offsetParent가 늘 null이어서
+    // 예전 검사는 열린 메뉴 찾기를 못 알아보고 초점을 빼앗았다. 초점이 이미 열린 창 안에 있어도 그대로 둔다.
+    const shown = d => d.isConnected && !d.hidden && d.getClientRects().length > 0;
+    if (_focusIsInOpenDialog()) return;
+    const openDialog = [...document.querySelectorAll(_DIALOG_SEL)].some(shown);
     if (openDialog) return;
     const back = _lastFocusOutsideDialog;
     if (back && back.isConnected && back.offsetParent !== null) back.focus({ preventScroll: true });

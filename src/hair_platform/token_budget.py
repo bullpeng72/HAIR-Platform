@@ -100,16 +100,17 @@ def resolve_context_window(
         "SELECT context_window FROM model_registry WHERE provider = ? AND name = ?",
         (provider, model),
     ).fetchone()
-    window = row["context_window"] if row is not None and row["context_window"] else \
-        DEFAULT_CONTEXT_WINDOW_BY_PROVIDER.get(provider, 8_192)
+    if row is not None and row["context_window"]:
+        return row["context_window"]  # Ollama에도 이 값을 `num_ctx`로 보내 그 크기로 띄운다
     if provider == "ollama":
-        # Ollama가 실제로 띄운 창이 더 작으면 그 값(2026-12-02 — `model_options.ollama_running_context` 참고)
+        # 등록값이 없으면 `num_ctx`를 안 보내 Ollama 기본값으로 돈다 — 떠 있으면 그 실제 창(2026-12-02,
+        # `model_options.ollama_running_context`)
         from hair_platform import model_options
 
         running = model_options.ollama_running_context(model)
         if running:
-            window = min(window, running)
-    return window
+            return running
+    return DEFAULT_CONTEXT_WINDOW_BY_PROVIDER.get(provider, 8_192)
 
 
 def input_budget_tokens(

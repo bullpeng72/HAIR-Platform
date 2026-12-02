@@ -1094,6 +1094,7 @@ function _focusKeyOf(el) {
 function _restoreFocusKey(content, key) {
   const a = document.activeElement;
   if (a && a !== document.body && content.contains(a)) return;  // 화면 코드가 이미 초점을 정했다
+  if (_focusIsInOpenDialog()) return;  // 그리는 사이 열린 창(메뉴 찾기 등)의 초점을 빼앗지 않는다(2026-12-02)
   const el = key !== "title" ? content.querySelector(key) : null;
   if (el && el.offsetParent !== null) el.focus({ preventScroll: true });
   else _focusScreenTitle(content);
@@ -1102,6 +1103,9 @@ function _restoreFocusKey(content, key) {
 function _focusScreenTitle(content) {
   const active = document.activeElement;
   if (active && active !== document.body && content.contains(active)) return;  // 화면이 스스로 입력칸에 두었으면 그대로
+  // 화면을 다 그리는 사이 사용자가 창(메뉴 찾기·내 계정 등)을 열었으면 그 창의 초점을 빼앗지 않는다(2026-12-02 CI 실패 —
+  // 느린 PC에서 홈 화면이 메뉴 찾기보다 늦게 그려져 초점을 "홈" 제목으로 가져갔다).
+  if (_focusIsInOpenDialog()) return;
   const h = Array.from(content.querySelectorAll("h2")).find(x => x.offsetParent !== null);  // 구역 탭에 숨은 제목은 건너뛴다
   if (!h) return;
   h.setAttribute("tabindex", "-1");

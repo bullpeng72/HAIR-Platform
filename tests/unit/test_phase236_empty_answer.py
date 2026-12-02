@@ -90,23 +90,35 @@ def test_large_html_document_is_left_out_of_the_context():
 
 # ---------------------------------------------------------------- 실제 창과 생각 끄기
 
-def test_effective_window_is_the_smaller_of_registered_and_running(monkeypatch):
+def test_registered_window_wins_because_it_is_sent_as_num_ctx(monkeypatch):
+    """실측(2026-12-02): Ollama는 요청의 num_ctx(65,536)대로 다시 띄운다 — 서버 기본값(32,768)과 달라도. 그래서 등록값이
+    있으면 그 값이 실제 창이고, 없을 때만 지금 떠 있는 창(Ollama 기본값)을 쓴다."""
     from hair_platform import model_options
 
     monkeypatch.setattr(model_options, "context_window_for", lambda m: 65536)
-    monkeypatch.setattr(model_options, "ollama_running_context", lambda m: 32768)  # OLLAMA_CONTEXT_LENGTH=32768
-    assert model_options.ollama_effective_context("m") == 32768
-    monkeypatch.setattr(model_options, "ollama_running_context", lambda m: None)  # 모델이 안 떠 있으면 등록값
+    monkeypatch.setattr(model_options, "ollama_running_context", lambda m: 32768)
     assert model_options.ollama_effective_context("m") == 65536
+    monkeypatch.setattr(model_options, "context_window_for", lambda m: None)
+    assert model_options.ollama_effective_context("m") == 32768
 
 
-def test_budget_uses_the_running_window(client_and_conn, monkeypatch):
+def test_budget_uses_running_window_only_when_nothing_is_registered(client_and_conn, monkeypatch):
     from hair_platform import model_options, token_budget
 
     _, conn = client_and_conn
     conn.execute("INSERT INTO model_registry (provider, name, context_window) VALUES ('ollama', 'big', 65536)")
+    conn.execute("INSERT INTO model_registry (provider, name) VALUES ('ollama', 'plain')")
     monkeypatch.setattr(model_options, "ollama_running_context", lambda m: 32768)
-    assert token_budget.resolve_context_window(conn, "ollama", "big") == 32768
+    assert token_budget.resolve_context_window(conn, "ollama", "big") == 65536
+    assert token_budget.resolve_context_window(conn, "ollama", "plain") == 32768
+
+
+def test_recommendation_explains_server_default_does_not_apply():
+    from hair_platform import model_recommend
+
+    show = {"model_info": {"general.architecture": "x", "x.context_length": 262144}, "capabilities": ["thinking"]}
+    r = model_recommend.recommend_ollama("m", show=show, memory=32 * 2**30, size=21 * 2**30)
+    assert any("OLLAMA_CONTEXT_LENGTH" in x for x in r["reasons"])
 
 
 def test_repetition_loop_reply_is_collapsed_or_refused(client_and_conn):

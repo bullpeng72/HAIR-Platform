@@ -471,3 +471,18 @@ def test_single_tilde_ranges_are_not_strikethrough(login):
     assert "1월~4월 합계, 3~5일 소요" in html
     assert html.count("<del>") == 1 and "<del>지운 줄</del>" in html
     assert page.errors == []  # type: ignore[attr-defined]
+
+
+def test_closing_a_dialog_does_not_steal_focus_from_the_next_one(login):
+    """CI 실패 수정(2026-12-02) — 내 계정을 닫자마자 메뉴 찾기를 열면, 닫은 창의 "초점 되돌리기"가 늦게 돌아 메뉴 찾기
+    입력칸의 초점을 빼앗았다(창 덮개가 position: fixed라 열린 창 검사가 늘 '안 열림'). 느린 PC에서만 나던 순서를 강제한다."""
+    page = login("admin")
+    page.evaluate("openMyAccount()")
+    page.wait_for_selector(".confirm-modal-overlay")
+    focused_inside = page.evaluate("""async () => {
+      document.querySelector('.confirm-modal-overlay').remove();  // 닫힘 → 초점 되돌리기 예약(setTimeout 0)
+      openMenuSearch();                                            // 같은 순간 다음 창을 연다
+      await new Promise(r => setTimeout(r, 100));                  // 예약된 되돌리기가 돈 뒤
+      return document.getElementById('menu-search').contains(document.activeElement);
+    }""")
+    assert focused_inside is True

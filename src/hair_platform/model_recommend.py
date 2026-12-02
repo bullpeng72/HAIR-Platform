@@ -139,6 +139,8 @@ def recommend_ollama(name: str, show: dict | None = None, memory: int | None = N
                        f"{per_token * chosen / 2**30:.1f}GB")
     elif not per_token:
         reasons.append("모델 구조 정보가 없어 메모리 계산 없이 학습 최대치·실용 상한으로만 골랐습니다")
+    reasons.append("저장하면 플랫폼이 요청마다 이 크기를 Ollama에 알려 그 크기로 띄웁니다 — Ollama 서버 기본값"
+                   "(OLLAMA_CONTEXT_LENGTH)과 달라도 됩니다(처음 한 번 다시 적재하느라 몇 초 걸림)")
     if chosen == CANDIDATES[-1] and (not trained or trained > chosen):
         reasons.append(f"{CANDIDATES[-1]:,}토큰은 업무 문서 기준 실용 상한(더 크게 잡으면 첫 응답이 느려지고 메모리를 더 씀)")
     thinking = "thinking" in (show.get("capabilities") or [])
