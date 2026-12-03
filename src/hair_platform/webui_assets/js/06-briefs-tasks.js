@@ -1,3 +1,7 @@
+/* global ME, _homeWizardLink, api, confirmModal, esc, escAttr, helpBox, initSkillPicker, label, refresh */
+/* global renderCollabWorkspace, renderMatchResult, scrollMotion, selectTab, showMsg, skillDatalistHtml */
+/* global skillPickerHtml, table */
+/* exported renderBriefs, renderTaskList */
 /* ---------- 업무 요청/할 일 ---------- */
 
 async function renderBriefs(content) {

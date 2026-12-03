@@ -16,6 +16,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
 ROOT = Path(__file__).resolve().parents[1]
 JS_DIR = ROOT / "src/hair_platform/webui_assets/js"
 
@@ -24,8 +26,10 @@ def build_bundle() -> tuple[str, list[tuple[int, str]]]:
     """(덩어리, [(시작 줄, 파일 이름)]) — 줄 번호를 되돌릴 표와 함께."""
     order = [n.strip() for n in (JS_DIR / "ORDER").read_text().splitlines() if n.strip() and not n.startswith("#")]
     parts, starts, line = [], [], 1
+    import js_deps  # 파일 머리(`/* global */`·`/* exported */`)는 이어 붙이기 전에 뺀다 — 덩어리에서는 다른 파일의 선언과 겹친다
+
     for name in order:
-        text = (JS_DIR / name).read_text()
+        text = js_deps.strip_header((JS_DIR / name).read_text())
         if not text.endswith("\n"):
             text += "\n"
         starts.append((line, name))
@@ -78,6 +82,19 @@ def main() -> int:
             errors += level == "error"
             warnings += level == "warning"
             print(f"js/{name}:{line}:{m.get('column', 0)}: {level} {m.get('ruleId')}: {m.get('message')}")
+    # 파일별 의존 검사(2026-12-02, #10 — `scripts/js_deps.py`): 파일 하나씩, 머리의 `/* global */`·`/* exported */`만
+    # 믿고 검사한다 — 적지 않은 이름을 쓰거나 아무도 안 쓰는 이름을 내주면 오류.
+    import js_deps  # noqa: E402 — 같은 폴더의 도구
+
+    names = js_deps.order()
+    per_file = js_deps._lint({n: (JS_DIR / n).read_text() for n in names})
+    for name in names:
+        for m in per_file.get(name, []):
+            if m.get("ruleId") not in ("no-undef", "no-unused-vars"):
+                continue
+            errors += 1
+            print(f"js/{name}:{m.get('line', 0)}:{m.get('column', 0)}: error {m.get('ruleId')}: {m.get('message')} "
+                  "(파일 머리의 /* global */·/* exported */ — `python scripts/js_deps.py --write`)")
     print(f"{len(starts)}개 파일 · 오류 {errors} · 경고 {warnings}")
     return 1 if errors else 0
 

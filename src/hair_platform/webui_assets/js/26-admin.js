@@ -1,3 +1,6 @@
+/* global ME, ORG_POLICY:writable, api, confirmModal, currentTab, empIdInputAttrs, esc, escAttr, helpBox, refresh */
+/* global showMsg, table */
+/* exported renderAdmin, renderEvaluationConfig, renderSystemStatus */
 /* ---------- 관리자 ---------- */
 
 // 조직 정책 — 사번 형식(2026-11-21). 정규식은 서버(Python re)가 전체 일치로 검사한다.

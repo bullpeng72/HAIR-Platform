@@ -30,7 +30,7 @@ from tests.unit.team_engine_fake import fake_engine
 import json
 from unittest.mock import patch
 
-from hair_platform import agent_evaluation, db
+from hair_platform import agent_evaluation, db, execution_graph
 from hair_platform import pipeline_runtime as pr
 from hair_platform import requirements_traceability_llm as rtl
 from hair_platform.auth import Role, create_user
@@ -240,7 +240,7 @@ def test_impl_stage_adds_code_syntax_without_blocking_on_failure():
         side_effect=_run_crew_with_output(broken_code),
     ):
         run_id = pr.start_pipeline_run(conn, admin_id, tid, task_id)
-        pr.run_pipeline_stage_job(conn, run_id, admin_id)
+        execution_graph.continue_pipeline_graph_job(conn, run_id, admin_id)
 
     stage_result = conn.execute(
         "SELECT * FROM pipeline_run_stages WHERE pipeline_run_id=?", (run_id,)
@@ -299,8 +299,8 @@ def test_code_review_stage_requirements_traceability_forced_not_measured_does_no
         ),
     ):
         run_id = pr.start_pipeline_run(conn, admin_id, tid, task_id)
-        pr.run_pipeline_stage_job(conn, run_id, admin_id)  # stage 1
-        pr.run_pipeline_stage_job(conn, run_id, admin_id)  # stage 2
+        execution_graph.continue_pipeline_graph_job(conn, run_id, admin_id)  # stage 1
+        execution_graph.continue_pipeline_graph_job(conn, run_id, admin_id)  # stage 2
 
     stage_results = conn.execute(
         "SELECT * FROM pipeline_run_stages WHERE pipeline_run_id=? ORDER BY id",
@@ -340,7 +340,7 @@ def test_code_review_stage_without_seq1_prior_skips_requirements_traceability():
         side_effect=_run_crew_with_output("코드 검증 결과"),
     ):
         run_id = pr.start_pipeline_run(conn, admin_id, tid, task_id)
-        pr.run_pipeline_stage_job(conn, run_id, admin_id)
+        execution_graph.continue_pipeline_graph_job(conn, run_id, admin_id)
 
     stage_result = conn.execute(
         "SELECT * FROM pipeline_run_stages WHERE pipeline_run_id=?", (run_id,)
@@ -378,7 +378,7 @@ def test_code_syntax_applies_to_any_primary_deliverable_stage_regardless_of_name
         side_effect=_run_crew_with_output(broken_code),
     ):
         run_id = pr.start_pipeline_run(conn, admin_id, tid, task_id)
-        pr.run_pipeline_stage_job(conn, run_id, admin_id)
+        execution_graph.continue_pipeline_graph_job(conn, run_id, admin_id)
 
     stage_result = conn.execute(
         "SELECT * FROM pipeline_run_stages WHERE pipeline_run_id=?", (run_id,)
@@ -402,7 +402,7 @@ def test_code_syntax_skipped_when_stage_not_flagged_even_if_named_구현():
         side_effect=_run_crew_with_output("```python\ndef f(:\n```\n"),
     ):
         run_id = pr.start_pipeline_run(conn, admin_id, tid, task_id)
-        pr.run_pipeline_stage_job(conn, run_id, admin_id)
+        execution_graph.continue_pipeline_graph_job(conn, run_id, admin_id)
 
     stage_result = conn.execute(
         "SELECT * FROM pipeline_run_stages WHERE pipeline_run_id=?", (run_id,)
@@ -453,8 +453,8 @@ def test_requirements_traceability_applies_to_any_flagged_stage_regardless_of_na
         patch.object(rtl, "assess_traceability", return_value=dict(traceability)),
     ):
         run_id = pr.start_pipeline_run(conn, admin_id, tid, task_id)
-        pr.run_pipeline_stage_job(conn, run_id, admin_id)
-        pr.run_pipeline_stage_job(conn, run_id, admin_id)
+        execution_graph.continue_pipeline_graph_job(conn, run_id, admin_id)
+        execution_graph.continue_pipeline_graph_job(conn, run_id, admin_id)
 
     stage_results = conn.execute(
         "SELECT * FROM pipeline_run_stages WHERE pipeline_run_id=? ORDER BY id",

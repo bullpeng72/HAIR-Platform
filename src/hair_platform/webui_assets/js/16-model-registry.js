@@ -1,3 +1,5 @@
+/* global ME, api, confirmModal, esc, escAttr, fmtTime, helpBox, qs, refresh, showMsg, table, withBusy */
+/* exported renderModelRegistry */
 /* ---------- 모델 목록(사용자 요청, 2026-10-06, "운영 관리에 사용
    가능한 ollama 모델 및 openai, anthropic 모델 등록하는 메뉴를 두고
    등록된 모델을 불러오는 방식으로 UI/UX를 개선") ---------- */

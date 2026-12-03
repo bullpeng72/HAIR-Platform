@@ -345,24 +345,6 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
     이미 만들어진 DB 파일을 쓰는 배포(이 세션의 데모 서버 포함)에서는 이
     마이그레이션 없이 컬럼이 영영 안 생겨 `SELECT *` 결과에 없는 키에 접근할
     때 500 에러가 실제로 발생했다("AI 에이전트 관리"·"Crew 실행" 메뉴)."""
-    _ensure_column(conn, "agent_pool", "llm_provider", "TEXT")
-    _ensure_column(conn, "agent_pool", "llm_model", "TEXT")
-    _ensure_column(conn, "agent_pool", "last_output", "TEXT")
-    _ensure_column(conn, "agent_pool", "framework", "TEXT NOT NULL DEFAULT 'stub'")
-    # 사용자 요청(2026-09-29, "사용자 삭제 기능 필요") — users.id는
-    # audit_log/assignments/approvals/human_pool.user_id 등에서 NOT NULL
-    # FK로 참조되므로 하드 삭제는 감사 이력·배정 이력을 깨뜨린다(append-only
-    # 원칙과 정면 충돌). Human/Agent Pool이 이미 쓰는
-    # "오프보딩"(레코드는 남기고 비활성화) 패턴을 계정에도 그대로
-    # 적용한다.
-    _ensure_column(conn, "users", "is_active", "INTEGER NOT NULL DEFAULT 1")
-    _ensure_column(conn, "agent_pool", "mcp_servers", "TEXT NOT NULL DEFAULT '[]'")
-    # 사용자 요청(2026-09-29, "Tool, Skill을 적극 활용하는 시나리오를
-    # 기획해 진행해줘") 라이브 실행에서 발견한 갭 — VectorDB/GraphDB
-    # 그라운딩이 실제로 프롬프트에 뭘 주입했는지 사후에
-    # 확인할 방법이 어디에도 없었다(결재자가 "이 답변이 실제 근거에
-    # 기반했는지" 검증 불가). 실행 job에 근거를 같이 남긴다.
-    _ensure_column(conn, "agent_execution_jobs", "retrieved_context", "TEXT")
     # 사용자 요청(2026-10-06, "필요 스킬" 자동완성에 "websearch"/"외부검색"이
     # 완전히 같은 뜻(둘 다 web_search native 도구)인데 둘 다 떠 중복으로
     # 보인다는 리포트 → "하나만 표시되도록 개선") — 두 별칭 중 "외부검색"을
@@ -501,20 +483,7 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
         "CHECK (content_type IN ('text', 'markdown', 'html', 'code'))",
     )
 
-    # 2026-10-08, 사용자 요청 "ASANA 모방
-    # 수준의 기능 및 UI 제공을 위한 기획 및 설계안을 제안해줘" → Phase 1
-    # 승인 — Task 자체에 메모를 남길 수 있는 자유 텍스트 공간. 기존
-    # `deliverables.content`(결과물)나 `deliverable_comments`(결과물에 대한
-    # 댓글)와 달리, 결과물이 아직 없는 단계에서도 Task 참가자들이 맥락/
-    # 의사결정을 적어둘 수 있는 곳이 없었다.
-    _ensure_column(conn, "tasks", "notes", "TEXT NOT NULL DEFAULT ''")
 
-    # 2026-11-05, 로드맵 9번 "Task 레벨 비용/재시도 예산 추적" — 기본값
-    # NULL(= 예산 제한 없음, 기존 Task 전부 동작 무변화). 설정하면
-    # `pipeline_runtime._execute_stage_attempt()`가 `dashboard.
-    # task_retry_summary()`의 합산치와 비교해, 단계 내 `max_retry`가
-    # 아직 남아 있어도 Task 전체 예산을 넘으면 바로 에스컬레이션한다.
-    _ensure_column(conn, "tasks", "max_retry_budget", "INTEGER")
 
     # 사용자 요청(2026-11-17, "Human Agency Scale... 인간이 갖고
     # 있어야 할 고유 능력을 보호하는 Task는 Gate 점수와 무관하게 항상
@@ -571,27 +540,7 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
         "CHECK (priority IN ('low', 'medium', 'high', 'urgent'))",
     )
 
-    # 사용자 요청(2026-10-13, "AI Agent에도 이름을 지정하고... 호출시(채팅
-    # 포함)에도 활용될 수 있도록 개선") — 지금까지 Agent는 `role_name`
-    # (생성 당시 역할, 예: "백엔드 개발자 Agent")이 식별자 역할까지
-    # 겸하고 있어, 같은 역할의 Agent가 여럿이면 구분이 안 되고
-    # "에이전트 #7"처럼 ID로만 불러야 했다. Human Pool의 `name`과 같은
-    # 자리 — 선택 입력(NULL 허용)이라 기존 Agent는 전부 비어 있는
-    # 채로 시작하고, 비어 있으면 화면·멘션 전부 `role_name`으로
-    # 그대로 돌아간다(하위 호환 100%, 아무것도 깨지지 않음).
-    _ensure_column(conn, "agent_pool", "name", "TEXT")
 
-    # 사용자 요청(2026-10-13, "문서 내용에서 얻을 인사이트" → 1,2번
-    # 구현) — "AI 재현 가능한 감사로그" 인사이트. 지금까지 `audit_log`의
-    # `agent_executed` 행이 원본(증강 전) 프롬프트만 `before_value`에
-    # 남기고, 실제로 LLM에 들어간 system prompt·RAG/GraphDB/외부검색로
-    # 증강된 최종 프롬프트·그때 쓴 provider/model은 어디에도 안
-    # 남았다(`agent_pool.llm_provider`/`llm_model`은 다음 실행에
-    # 덮어써져 과거 실행 시점 값을 잃는다) — Gate 점수가 낮게 나온
-    # 산출물을 "왜 이렇게 나왔는지" 사후 재현할 방법이 없었다. 이
-    # 실행(`run_agent_execution_job()`)과 직접 연결된
-    # `agent_execution_jobs`에 그 시점 스냅샷을 JSON으로 남긴다.
-    _ensure_column(conn, "agent_execution_jobs", "prompt_snapshot", "TEXT")
     # 결과물 수정 이력(2026-11-23, P1-6 — `deliverables.deliverable_history`).
     from hair_platform import deliverables as _deliverables
 
@@ -706,18 +655,8 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
     from hair_platform import knowledge_access  # 지식 베이스 문서별 공개 범위(2026-11-25, P1-5)
 
     knowledge_access.ensure_schema(conn)
-    # 대화에서 전환한 업무 요청의 출처(2026-11-23, P1-4).
-    _ensure_column(conn, "briefs", "source_conversation_id", "INTEGER REFERENCES conversations(id)")
     # 실행 중 단계 표시(2026-11-23, P0-2 — `progress.py`).
-    for _table in ("conversation_jobs", "agent_execution_jobs"):
-        _ensure_column(conn, _table, "progress", "TEXT")
-        _ensure_column(conn, _table, "progress_at", "TEXT")
-        # 작성 중인 응답 미리보기(2026-11-24, P0-2 스트리밍 — `progress.partial_sink()`).
-        _ensure_column(conn, _table, "partial_output", "TEXT")
-    # 파이프라인 진행률(2026-11-24, P0-2) — 실행 중인 단계의 지금 하는 일·시작 시각·작성 중 미리보기.
-    # 단계 행(pipeline_run_stages)은 단계가 끝나야 생겨, 지금까지는 진행 중 단계를 보여 줄 수 없었다.
-    for _column in ("progress", "progress_at", "stage_started_at", "partial_output"):
-        _ensure_column(conn, "pipeline_runs", _column, "TEXT")
+    # 진행률 열(작업 행·파이프라인 실행 행)은 표 정의(`db.SCHEMA`)에 들어 있다(2026-12-02, #5 2단계로 접음).
 
     # 사용자 요청(2026-10-13, "생성된 CrewAI 에이전트를 선택해 Finetuning
     # 하는 기능") — 실제 LLM 가중치 재학습이 아니라(사용자 확인) CrewAI
@@ -728,7 +667,6 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
     # 실행 둘 다)에 반영하는 기능이다. 전부 선택값이라 JSON 하나로
     # 묶는다(mcp_servers와 같은 관례) — 키가 없으면 CrewAI 기본값을
     # 그대로 쓴다(지정 안 한 Agent는 지금과 100% 동일하게 동작).
-    _ensure_column(conn, "agent_pool", "tuning_config", "TEXT NOT NULL DEFAULT '{}'")
     _migrate_tool_pool_custom_python_kind(conn)
     _migrate_pipeline_stage_plan_merge_mode(conn)
     _migrate_pipeline_stage_human_mode(conn)  # 사람 작업 단계(2026-11-29)
@@ -740,7 +678,6 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
     # 테스트 상황 그대로 — admin이 먼저 세 번 호출하고, pm_kim이 그 뒤에
     # 로그인) 그 멘션들이 전부 "최초 폴링"에 걸려 영원히 알림이 안 뜬다.
     # 서버가 참가자별 "마지막으로 읽은 메시지"를 기억해야 진짜로 고쳐진다.
-    _ensure_column(conn, "conversation_participants", "last_read_message_id", "INTEGER")
     _backfill_conversation_last_read(conn)
     # 사용자 요청(2026-10-14, "10건 이전의 메시지는 요약 형태로 전달되도록
     # 개선해줘") — `_build_transcript()`(conversations.py)가 최근
@@ -748,27 +685,6 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
     # 캐시된 요약으로 대체한다.
     _ensure_column(conn, "conversations", "context_summary", "TEXT")
     _ensure_column(conn, "conversations", "context_summary_through_id", "INTEGER")
-    # 사용자 요청(2026-10-14, "대화창에 사용중인 모델이 명시되도록 UI를
-    # 개선해줘") — 같은 대화라도 트리거(기본 AI/Agent 멘션/Team 멘션)마다
-    # 실제로 쓰이는 provider/model이 다르다(`conversations.py`의
-    # `run_default_ai_job`/`run_agent_mention_job`/`run_team_mention_job`
-    # 참고 — 대화의 `llm_provider`/`llm_model` 설정은 기본 AI 응답에만
-    # 쓰이고, Agent 멘션은 그 Agent 자신의 저장값을, Team 멘션은 환경변수/
-    # API 키 기반 자동판별값을 쓴다). 메시지마다 실제로 쓰인 값을 저장해야
-    # 화면에 정확히 보여줄 수 있어 대화 설정이 아니라 메시지 단위로 둔다.
-    _ensure_column(conn, "conversation_messages", "llm_provider", "TEXT")
-    _ensure_column(conn, "conversation_messages", "llm_model", "TEXT")
-    # 사용자 요청(2026-10-18, "@자율 개발 크루... 생성 결과물의 품질을
-    # 개선하기 위해... 어떤 개선이 필요할지") 분석 후속 — 실측으로 확인한
-    # "Gate가 fail해도 대화창 경로에서는 측정만 하고 버려진다" 문제를
-    # 메우는 최소한의 안전장치. `run_crew()`가 이미 계산해서 반환하는
-    # gate_scores/delegations 개수를 메시지에 같이 저장해, 화면에서
-    # "이 결과가 Gate 기준을 통과했는지"·"매니저가 실제로 위임했는지"를
-    # 바로 보여준다(Task 협업워크스페이스 경로의 agent_evaluations/
-    # 결재 체인만큼 엄격하진 않지만, 적어도 조용히 사라지진 않는다).
-    # 모델별 생성 옵션(2026-11-21, `model_options.py`) — top_k/top_p 등.
-    # 비어 있으면 아무것도 보내지 않는다(그 모델의 기본값).
-    _ensure_column(conn, "model_registry", "sampling_options", "TEXT NOT NULL DEFAULT '{}'")
     # 조직 정책(2026-11-21, `org_policy.py`) — 사번 형식(정규식)·설명. 행이 없으면 기본값
     # (숫자 8~12자리)을 쓴다.
     conn.execute(
@@ -781,9 +697,6 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
 
     integrations.ensure_notify_schema(conn)
     automation.ensure_schema(conn)
-    # 팀별 "공장 초기화 시 보호"(2026-11-21) — 예전엔 `data_admin`이 팀 이름("데이터 분석·
-    # 시각화 전담팀")으로 보호해, 팀 이름을 바꾸면 보호가 풀렸다.
-    _ensure_column(conn, "teams", "protect_on_reset", "INTEGER NOT NULL DEFAULT 0")
     # 대화 컨텍스트 정책(2026-11-20, `context_policy.py` 참고) — 스킬별 기본값,
     # Agent별 덮어쓰기(NULL = 스킬에서 계산), 메시지 단위 요청/적용 기록.
     _ensure_column(
@@ -792,30 +705,22 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
         "history_mode",
         "TEXT NOT NULL DEFAULT 'full' CHECK (history_mode IN ('full', 'recent', 'none'))",
     )
-    _ensure_column(conn, "skill_pool", "use_attachments", "INTEGER NOT NULL DEFAULT 1")
     # 스킬 포함 관계(2026-11-20, "제안서 작성의 경우, 프레젠테이션 스킬을
     # 활용 또는 참조하는 방식으로 개선") — 이 스킬을 쓸 때 함께 적용할 다른
     # 스킬 이름 목록(JSON). `pool_registry.skill_knowledge_text()`가 펼친다.
-    _ensure_column(conn, "skill_pool", "includes", "TEXT NOT NULL DEFAULT '[]'")
     _ensure_column(
         conn,
         "agent_pool",
         "history_mode",
         "TEXT CHECK (history_mode IS NULL OR history_mode IN ('full', 'recent', 'none'))",
     )
-    _ensure_column(conn, "agent_pool", "use_attachments", "INTEGER")
-    _ensure_column(conn, "conversation_messages", "context_override", "TEXT")
-    _ensure_column(conn, "conversation_messages", "context_policy", "TEXT")
     # 지식베이스 등록 체계 개편(2026-11-20) — `documents` CREATE TABLE 설명 참고.
-    _ensure_column(conn, "documents", "source_type", "TEXT NOT NULL DEFAULT 'direct'")
     _ensure_column(
         conn,
         "documents",
         "submission_id",
         "INTEGER REFERENCES knowledge_submissions(id)",
     )
-    _ensure_column(conn, "conversation_messages", "gate_scores", "TEXT")
-    _ensure_column(conn, "conversation_messages", "delegation_count", "INTEGER")
     # 사용자 보고(2026-10-19, "Todo 앱 최종 결과물에 코드가 아니라 품질
     # 리포트만 있다") — `pipeline_stages` CREATE TABLE에 추가한 설명
     # 참고. 어느 단계가 "진짜 최종 산출물"인지 표시하는 플래그.
@@ -840,24 +745,11 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
         "TEXT NOT NULL DEFAULT 'text' "
         "CHECK (output_content_type IN ('text', 'markdown', 'html', 'code'))",
     )
-    # 사용자 요청(2026-10-20, "CrewAI agent의 경우 에이전트 생성은 role,
-    # goal, backstory, tool 등을 설정하고... HAIR-Platform에 crewai
-    # 에이전트 및 에이전트 그룹을 상세조정하고 수정하기 위한 고급 에이전트
-    # 관리 기능 추가를 기획해줘") — 지금까지 `Agent.goal`/`backstory`는
-    # `crew_runtime._agent_goal()`/`_agent_backstory()`가 role_name+
-    # skill_tags로 매번 자동 생성했고, `Task.expected_output`은 플랫폼
-    # 전역에서 하드코딩 문자열 하나뿐이었다(관리자가 덮어쓸 방법 없음).
-    # 전부 NULL 허용 — NULL/빈 문자열이면 기존처럼 자동 생성(100% 하위
-    # 호환, `tuning_config` 빈 값 관례와 동일).
-    _ensure_column(conn, "agent_pool", "goal", "TEXT")
-    _ensure_column(conn, "agent_pool", "backstory", "TEXT")
-    _ensure_column(conn, "agent_pool", "expected_output", "TEXT")
     # Team(재사용 가능한 사람+Agent 그룹, `teams` 테이블)은 멤버 목록뿐
     # process(sequential/hierarchical)·매니저 기본값이 없어, "팀 Agent
     # 실행"을 누를 때마다 매번 새로 골라야 했다(또는
     # `manager_agent_id_for_team()`의 `role_label`="매니저" 문자열 추정에
     # 의존). NULL이면 기존처럼 그 추정/매 실행 시 선택에 그대로 맡긴다.
-    _ensure_column(conn, "teams", "default_process", "TEXT")
     _ensure_column(
         conn, "teams", "default_manager_agent_id", "INTEGER REFERENCES agent_pool(id)"
     )
@@ -873,7 +765,6 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
     # Task를 끝내 deliverable이 만들어진 Agent 목록(남은 Agent만 추려
     # 재시도하기 위함)이 필요하다. 둘 다 NULL/빈 배열이면 기존 run(이
     # 마이그레이션 이전에 생성된 행)은 그냥 "재시도 불가"로 취급된다.
-    _ensure_column(conn, "crew_runs", "task_descriptions", "TEXT")
     _ensure_column(
         conn, "crew_runs", "completed_agent_ids", "TEXT NOT NULL DEFAULT '[]'"
     )
@@ -881,7 +772,6 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
     # `team_members`엔 순서 개념이 전혀 없어(암묵적으로 `id` 삽입 순서만
     # 있음) 사용자가 순차 릴레이 순서를 바꿀 수단이 없었다. NULL = "아직
     # 캔버스로 순서를 정한 적 없음" → 기존처럼 `id` 순서로 폴백(하위 호환).
-    _ensure_column(conn, "team_members", "sequence_order", "INTEGER")
     _ensure_column(
         conn, "skill_pool", "show_in_conversation", "INTEGER NOT NULL DEFAULT 1"
     )
@@ -915,30 +805,7 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
     _ensure_column(
         conn, "model_registry", "optimization_tiers", "TEXT NOT NULL DEFAULT '[]'"
     )
-    # 사용자 요청(2026-11-18, "...엔터프라이즈 환경 적용이 가능한 수준의
-    # 확실한 개선 방안을 도출해줘" 개선축 B) — 기존 DB에도 추가.
-    # NULL(기본값) = provider별 보수적 기본값으로 폴백(위 스키마 주석
-    # 참고), admin이 등록해야 모델별 실제 한도가 정확히 반영된다.
-    _ensure_column(conn, "model_registry", "context_window", "INTEGER")
-    # 성능 테스트 정교화(2026-11-27) — 빠른 측정/전체 점검 구분과 세부 측정값(JSON).
-    _ensure_column(conn, "model_benchmarks", "mode", "TEXT NOT NULL DEFAULT 'quick'")
-    _ensure_column(conn, "model_benchmarks", "details", "TEXT")
-    # 모델별 동시 실행 상한(2026-11-27, 개선 계획 3-1 — `llm_gate`). 비우면 Ollama 1, 클라우드 상한 없음.
-    _ensure_column(conn, "model_registry", "max_concurrent", "INTEGER")
-    # 모델별 단가·실제 사용량(2026-11-22, 하드코딩·스텁 점검 3순위 — `llm_usage.py`).
-    _ensure_column(conn, "model_registry", "price_input_per_1m", "REAL")
-    _ensure_column(conn, "pipeline_stages", "is_requirements_source", "INTEGER NOT NULL DEFAULT 0")
-    _ensure_column(conn, "pipeline_stages", "on_fail_return_stage_id", "INTEGER")
-    # 엄격 검토(2026-11-25, P0-4) — 켜면 "조건부 승인"(승인하면서 고칠 곳을 지적)도 보완 요청으로 처리한다.
-    _ensure_column(conn, "pipeline_stages", "strict_review", "INTEGER NOT NULL DEFAULT 0")
-    # 필수 도구(2026-11-26, 개선 계획 1-2) — JSON 목록(도구 Pool 이름). NULL = 지정 안 함.
-    _ensure_column(conn, "pipeline_stages", "required_tools", "TEXT")
-    # 단계별 모델(2026-11-26, 개선 계획 3-2) — NULL이면 대표 Agent의 모델
-    _ensure_column(conn, "pipeline_stages", "llm_provider", "TEXT")
-    _ensure_column(conn, "pipeline_stages", "llm_model", "TEXT")
     # 외부로 쓰거나 실행하는 도구(2026-11-26, 개선 계획 1-3) — 외부 데이터를 읽은 실행에서는 막힌다.
-    _ensure_column(conn, "tool_pool", "side_effects", "INTEGER NOT NULL DEFAULT 0")
-    _ensure_column(conn, "model_registry", "price_output_per_1m", "REAL")
     from hair_platform import llm_usage
 
     conn.executescript(llm_usage.SCHEMA)
@@ -961,7 +828,6 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
     # 8자리~12자리 입력 및 표시 가능해야 함") — 기존 DB에도 컬럼을
     # 추가한다(위 code 컬럼들과 같은 이유로 정적 SCHEMA에 안 두고
     # 여기서만 인덱스를 만든다).
-    _ensure_column(conn, "human_pool", "employee_id", "TEXT")
     conn.execute(
         "CREATE UNIQUE INDEX IF NOT EXISTS idx_human_pool_employee_id "
         "ON human_pool(employee_id)"
@@ -971,17 +837,11 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
     # 체계로 둔다(두 테이블 간 값을 서로 강제 일치시키진 않는다 — 계정
     # 없는 human_pool 레코드도 있고, 그 반대로 human_pool에 아직 안
     # 올라온 계정도 있어 1:1이 보장되지 않는다).
-    _ensure_column(conn, "users", "employee_id", "TEXT")
     conn.execute(
         "CREATE UNIQUE INDEX IF NOT EXISTS idx_users_employee_id "
         "ON users(employee_id)"
     )
     _sync_dev_pipeline_implementation_stage_agents(conn)
-    # 사용자 요청(2026-10-28, "반려 사유를 재시도 지시문에 직접 끼워
-    # 넣는 식으로 개선") — 기존 DB에도 컬럼을 추가한다.
-    _ensure_column(conn, "pipeline_run_stages", "decision_reason", "TEXT")
-    # 단계 시작 시각(2026-11-25, P0-3 예상 남은 시간) — 단계 기록은 단계가 끝날 때 생겨 created_at은 끝난 시각이다.
-    _ensure_column(conn, "pipeline_run_stages", "started_at", "TEXT")
     # 사용자 요청(2026-10-28, "팀 관리의 '#3 자율 개발 크루'의 경우
     # 파이프라인을 참조해 실제 개발 품질을 보장하며 수행될 수 있도록
     # 재구성해줘") — 정적 SCHEMA의 `teams`/`pipeline_runs`는 새로
@@ -999,29 +859,12 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
     # 플래그. 기본 0(기존 동작 100% 무변화) — admin이 `PATCH /api/
     # teams/{id}/defaults`로 켤 수 있다(단, 그 팀의 템플릿이
     # `parallel_delegated` 단계를 포함하면 거부됨, `teams.py` 참고).
-    _ensure_column(conn, "teams", "use_graph_engine", "INTEGER NOT NULL DEFAULT 0")
     _ensure_column(
         conn,
         "pipeline_runs",
         "source_conversation_id",
         "INTEGER REFERENCES conversations(id)",
     )
-    # 사용자 요청(2026-11-18, "langgraph + langgraph-checkpoint-sqlite
-    # 신규 의존성 추가 방향으로 설계를 구체화하고 진행해줘" → "진행해줘"
-    # — 결재함 승인/반려를 LangGraph 실행엔진(`execution_graph.py`)의
-    # `interrupt()`에 연결) — 기존 `pipeline_runtime.run_pipeline_
-    # stage_job()`으로 계속 실행 중인 run과, 새 그래프 엔진으로
-    # 시작된 run을 구분해야 한다 — 서로 상태 전이 방식이 달라서(그래프
-    # 엔진은 LangGraph 체크포인트가 "진실의 원천", 기존 엔진은 DB
-    # 컬럼이 "진실의 원천") 승인 처리 시 반드시 맞는 엔진으로만
-    # 재개해야 한다. 기본값 'legacy' — 기존 run은 전부 이 값, 그래프
-    # 엔진으로 시작된 run만 `execution_graph.run_pipeline_graph()`가
-    # 'graph'로 바꾼다(기존 동작 100% 무변화).
-    _ensure_column(conn, "pipeline_runs", "engine", "TEXT NOT NULL DEFAULT 'legacy'")
-    # 서버 재시작으로 중단된 실행 표시(2026-11-25, P1-6) — 이어서 실행할 수 있는 실패.
-    _ensure_column(conn, "pipeline_runs", "interrupted_at", "TEXT")
-    # 프로세스 성과(2026-11-27, AI Native 분석 1단계) — 예전 방식으로 이 업무 한 건에 걸리던 시간(분, 사람이 입력).
-    _ensure_column(conn, "pipeline_templates", "baseline_minutes", "INTEGER")
     # 같은 화면이 단계 기록 → 결재 → 결정 시각(활동 기록)을 이어 찾는다. 기록이 쌓여도 느려지지 않게 색인을 둔다.
     conn.execute("CREATE INDEX IF NOT EXISTS idx_approvals_subject ON approvals(subject_type, subject_id)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_audit_log_subject ON audit_log(subject_type, subject_id)")
@@ -1029,14 +872,12 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
     from hair_platform import process_learning
     process_learning.ensure_schema(conn)
     # 결재 도우미·위험 기반 결재(2026-11-27, 3단계 — `approval_assist`).
-    _ensure_column(conn, "pipeline_templates", "auto_approve_low_risk", "INTEGER NOT NULL DEFAULT 0")
     from hair_platform import approval_assist
     approval_assist.ensure_schema(conn)
     # 외부 입력 트리거·결재 후 실행 동작(2026-11-27, 4단계 — `inbound`·`stage_actions`).
     from hair_platform import inbound, process_metrics, stage_actions
     process_metrics.ensure_schema(conn)  # 사람 1시간 비용(2026-11-27, 5단계)
     # 자원 용량·부재 기간(2026-11-27, Resource Management Phase A — `resource_capacity`).
-    _ensure_column(conn, "human_pool", "max_concurrent_tasks", "INTEGER")
     from hair_platform import resource_capacity
     resource_capacity.ensure_schema(conn)
     # 기한·예상 시간·주당 시간(2026-11-27, Resource Management Phase B — `resource_planning`).
@@ -1083,9 +924,6 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
     _ensure_column(
         conn, "teams", "status", "TEXT NOT NULL DEFAULT 'pending_onboarding'"
     )
-    _ensure_column(conn, "teams", "task_id", "INTEGER")
-    _ensure_column(conn, "teams", "brief_id", "INTEGER")
-    _ensure_column(conn, "teams", "completed_at", "TEXT")
     conn.execute(
         "UPDATE teams SET status = 'active' "
         "WHERE is_active = 1 AND status = 'pending_onboarding'"
@@ -1097,19 +935,6 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE INDEX IF NOT EXISTS idx_teams_task_id ON teams(task_id)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_teams_brief_id ON teams(brief_id)")
 
-    # 사용자 요청(2026-11-17, "skill을 정해진 섹션 규격을 참조해
-    # 구조화하고, 외부에서 마크다운 포맷의 Skill을 import하거나...
-    # export, skill의 동작을... 수정하는 기능") — `description` 하나에
-    # 요약·방법론·출력형식이 전부 뭉쳐 있던 것을, 외부 표준 Skill
-    # 포맷(frontmatter + 섹션)과 호환되는 전용 필드로 나눈다. 전부
-    # NULL 허용 — 기존 53개 스킬 전부 이 컬럼 없이 만들어졌으므로
-    # 마이그레이션 시점엔 전부 NULL이고(`skill_markdown.py`의
-    # export/import, `pool_registry.skill_knowledge_text()`가 모두
-    # "없으면 생략" 원칙을 지킨다), 값이 있는 스킬만 더 자세한 지시를
-    # 받는다 — 기존 동작에 회귀가 없다.
-    _ensure_column(conn, "skill_pool", "output_format", "TEXT")
-    _ensure_column(conn, "skill_pool", "examples", "TEXT")
-    _ensure_column(conn, "skill_pool", "constraints", "TEXT")
 
 
 # 위 마이그레이션이 지우는 대상 — 2026-10-26 "자율 개발 크루" 12명→6명

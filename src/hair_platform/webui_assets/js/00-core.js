@@ -1,3 +1,13 @@
+/* global ME, TABS, _focusScreenTitle, _queueKnowledgeButtons, _renderConversationMessage */
+/* global _renderOptimizeRecommendation, _sortTableByColumn, currentTab, openKnowledgeSubmitModal */
+/* global openMyNotifyDialog, refresh, selectTab */
+/* exported GATE_SHORT_NAMES, ROLE_NAMES, _HISTORY_MODE_LABEL, _conversationContextBadge, _fmtCost, _fmtMs */
+/* exported _fmtTokens, _focusIsInOpenDialog, _hasPathedCode, _homeWizardLink, _meIsDeveloper, _meIsDeveloperCache */
+/* exported _renderContextChip, _renderMarkdown, _setSkillSelectDisplay, _skillContextPolicies, api, apiUpload */
+/* exported confirmLeaveUnsaved, confirmModal, decideApproval, downloadDeliverable, esc, escAttr */
+/* exported flushPendingDeletes, fmtTime, isPendingDelete, localOnlyToggleHtml, openMyAccount, qs, renderContent */
+/* exported renderTextDiff, restoreFocusAfterDialog, scrollMotion, sectionTabs, setSelected, showMsg */
+/* exported stripOuterFence, withBusy */
 "use strict";
 
 function esc(s) {
@@ -1964,6 +1974,7 @@ async function openMyAccount() {
     '<div class="acct-actions">' +
       '<button type="button" class="small" id="acct-notify">📧 메일 주소·알림 받기</button>' +
       '<button type="button" class="small" id="acct-password">🔑 비밀번호 바꾸기</button>' +
+      '<button type="button" class="small" id="acct-sessions">🖥 내 로그인 기기</button>' +
       (ME.role !== "viewer" ? '<button type="button" class="small" id="acct-helpers">🤖 내 도우미</button>' : "") +
       (canIntegrations ? '<button type="button" class="small" id="acct-integrations">🔌 개인 API 키·정기 실행·연동</button>' : "") +
     "</div>" +
@@ -1976,11 +1987,53 @@ async function openMyAccount() {
   overlay.querySelector("#acct-close").onclick = close;
   overlay.querySelector("#acct-notify").onclick = () => { close(); openMyNotifyDialog(); };
   overlay.querySelector("#acct-password").onclick = () => { close(); openMyPasswordDialog(); };
+  overlay.querySelector("#acct-sessions").onclick = () => { close(); openMySessionsDialog(); };
   const helpersBtn = overlay.querySelector("#acct-helpers");
   if (helpersBtn) helpersBtn.onclick = () => { close(); openMyHelpersDialog(); };
   const integ = overlay.querySelector("#acct-integrations");
   if (integ) integ.onclick = () => { close(); selectTab("integrations"); };
   overlay.querySelector("#acct-notify").focus();
+}
+
+// 내 로그인 기기(2026-12-02, #11 후속) — 끊기지 않은 내 로그인을 보고, 하나씩 또는 이 기기 빼고 모두 끊는다.
+async function openMySessionsDialog() {
+  const overlay = document.createElement("div");
+  overlay.className = "confirm-modal-overlay";
+  overlay.id = "my-sessions-overlay";
+  const render = async () => {
+    let rows = [];
+    try { rows = await api("GET", "/api/me/sessions"); } catch (e) { rows = []; }
+    const when = t => esc(fmtTime(new Date(t * 1000).toISOString()));
+    overlay.innerHTML =
+      '<div class="confirm-modal-box acct-box" role="dialog" aria-modal="true" aria-labelledby="ses-title">' +
+      '<h3 id="ses-title" style="margin-top:0">내 로그인 기기</h3>' +
+      '<p class="muted">로그아웃하지 않은 로그인입니다. 모르는 기기가 있으면 끊고 비밀번호를 바꾸세요. 12시간 동안 쓰지 않으면 저절로 끊깁니다.</p>' +
+      (rows.length ? '<ul class="hlp-list">' + rows.map(r =>
+        "<li><b>" + esc((r.user_agent || "알 수 없는 브라우저").slice(0, 60)) + "</b>" + (r.current ? ' <span class="gate-badge gate-ok">지금 이 기기</span>' : "") +
+        '<br><span class="muted">' + esc(r.ip || "") + " · 로그인 " + when(r.created_at) + " · 마지막 사용 " + when(r.last_seen_at) + "</span>" +
+        (r.current ? "" : ' <button type="button" class="small" data-ses-end="' + esc(r.key) + '">끊기</button>') + "</li>").join("") + "</ul>"
+        : '<p class="muted">로그인 기록이 없습니다.</p>') +
+      '<div class="confirm-modal-actions">' +
+      (rows.some(r => !r.current) ? '<button type="button" class="small danger" id="ses-end-others">이 기기 빼고 모두 끊기</button>' : "") +
+      '<button type="button" class="small" id="ses-close">닫기</button></div></div>';
+    overlay.querySelector("#ses-close").onclick = () => overlay.remove();
+    const all = overlay.querySelector("#ses-end-others");
+    if (all) all.onclick = async () => {
+      try { const r = await api("POST", "/api/me/sessions/end-others"); showMsg("global-msg", r.ended + "개 로그인을 끊었습니다.", "ok"); }
+      catch (e) { showMsg("global-msg", e.message, "error"); }
+      render();
+    };
+    overlay.querySelectorAll("[data-ses-end]").forEach(btn => {
+      btn.onclick = async () => {
+        try { await api("DELETE", "/api/me/sessions/" + btn.dataset.sesEnd); showMsg("global-msg", "끊었습니다.", "ok"); }
+        catch (e) { showMsg("global-msg", e.message, "error"); }
+        render();
+      };
+    });
+  };
+  overlay.onclick = ev => { if (ev.target === overlay) overlay.remove(); };
+  document.body.appendChild(overlay);
+  await render();
 }
 
 function openMyPasswordDialog() {

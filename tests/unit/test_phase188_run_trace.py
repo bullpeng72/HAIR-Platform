@@ -40,7 +40,7 @@ def test_model_calls_carry_stage_attempt_and_duration(client_and_conn, engine):
     run_id = pr.start_pipeline_run(conn, admin, tid, task)
     with patch("hair_platform.team_runtime.run", side_effect=_fake_crew):
         if engine == "legacy":
-            pr.run_pipeline_stage_job(conn, run_id, admin)
+            execution_graph.continue_pipeline_graph_job(conn, run_id, admin)
         else:
             execution_graph.run_pipeline_graph_job(conn, run_id, admin)
     rows = [tuple(r) for r in conn.execute(
@@ -59,7 +59,7 @@ def test_trace_endpoint_orders_events_and_checks_access(client_and_conn):
     admin, tid, (s1, _s2), task = _setup(conn)
     run_id = pr.start_pipeline_run(conn, admin, tid, task)
     with patch("hair_platform.team_runtime.run", side_effect=_fake_crew):
-        pr.run_pipeline_stage_job(conn, run_id, admin)
+        execution_graph.continue_pipeline_graph_job(conn, run_id, admin)
     with llm_usage.scope(pipeline_run_id=run_id):  # 단계 밖 호출(결재 도우미 등)
         llm_usage.record("anthropic", "claude-x", 10, 5, duration_ms=200)
 

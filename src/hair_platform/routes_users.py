@@ -184,6 +184,36 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             raise HTTPException(status_code=400, detail=f"보내지 못했습니다 — {err}")
         return {"ok": True}
 
+    @app.get("/api/me/sessions")
+    def list_my_sessions(request: Request, user: sqlite3.Row = Depends(get_current_user)):
+        """내 로그인 기기(2026-12-02, #11 후속) — 끊기지 않은 내 세션 목록. 본인 것만."""
+        from hair_platform import user_sessions
+        from hair_platform.auth import current_session_id
+
+        return user_sessions.list_active(conn, user["id"], current_session_id(request))
+
+    @app.post("/api/me/sessions/end-others")
+    def end_my_other_sessions(request: Request, user: sqlite3.Row = Depends(get_current_user)):
+        """지금 쓰는 이 로그인만 남기고 내 다른 로그인을 모두 끊는다(잃어버린 PC·공용 PC 대비)."""
+        from hair_platform import user_sessions
+        from hair_platform.auth import current_session_id
+
+        ended = user_sessions.revoke_all(conn, user["id"], "user_ended", keep=current_session_id(request))
+        audit.record(conn, user["id"], "user_sessions_ended", "user", user["id"], after={"ended": ended})
+        conn.commit()
+        return {"ended": ended}
+
+    @app.delete("/api/me/sessions/{key}")
+    def end_my_session(key: str, user: sqlite3.Row = Depends(get_current_user)):
+        """내 로그인 하나 끊기 — 남의 세션은 키가 맞아도 끊지 못한다(404)."""
+        from hair_platform import user_sessions
+
+        if not user_sessions.revoke_by_key(conn, user["id"], key):
+            raise HTTPException(status_code=404, detail="끊을 로그인을 찾을 수 없습니다")
+        audit.record(conn, user["id"], "user_sessions_ended", "user", user["id"], after={"ended": 1})
+        conn.commit()
+        return {"ended": 1}
+
     @app.post("/api/me/password")
     def change_my_password(
         payload: MyPasswordChange,
@@ -204,9 +234,15 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         audit.record(conn, user["id"], "user_password_changed", "user", user["id"])
         conn.commit()
         pv = password_version(new_hash)
+        from hair_platform import user_sessions
+        from hair_platform.auth import current_session_id
+
+        sid = current_session_id(request)
+        user_sessions.revoke_all(conn, user["id"], "password_changed", keep=sid)  # 다른 기기의 로그인은 끊는다
         if request.session.get("user"):
             request.session["user"] = {**request.session["user"], "pv": pv}
-        return {"status": "password_changed", "token": create_session_token(request.app.state.secret_key, user["id"], pv)}
+        return {"status": "password_changed",
+                "token": create_session_token(request.app.state.secret_key, user["id"], pv, sid)}
 
     @app.patch("/api/users/{user_id}/password")
     def reset_user_password(
@@ -229,6 +265,9 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             (hash_password(payload.password), user_id),
         )
         audit.record(conn, user["id"], "user_password_reset", "user", user_id)
+        from hair_platform import user_sessions
+
+        user_sessions.revoke_all(conn, user_id, "password_reset")  # 그 계정의 로그인을 모두 끊는다(2026-12-02, #11)
         from hair_platform import login_guard  # 재설정하면 그 계정의 로그인 잠금도 푼다(2026-11-27, 5-2)
 
         name = conn.execute("SELECT username FROM users WHERE id = ?", (user_id,)).fetchone()
@@ -270,6 +309,10 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             after={"is_active": payload.is_active},
         )
         released = 0
+        if not payload.is_active:
+            from hair_platform import user_sessions
+
+            user_sessions.revoke_all(conn, user_id, "deactivated")  # 비활성화 즉시 세션도 끊는다(2026-12-02, #11)
         if not payload.is_active and target["is_active"]:
             # 꺼진 계정이 지정 승인자인 결재(대기·다음 차례)를 admin·manager 누구나로 푼다(2026-11-28) — 그대로 두면
             # 아무도 결정하지 못한다. 한 건씩 활동 기록("결재 넘김")에 남는다.

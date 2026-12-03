@@ -1,3 +1,6 @@
+/* global ME, _dueCell, _meIsDeveloper, api, esc, escAttr, label, renderCollabWorkspace, renderConversationDetail */
+/* global renderTaskList, scrollMotion, selectTab, showMsg */
+/* exported _renderAgentDirectory, renderHome */
 /* ---------- 홈(2026-11-23, P2-8) — 처리할 일 + AI에게 일을 맡기는 방법 + (admin) 관리 점검 ---------- */
 async function renderHome(content) {
   const role = ME.role;

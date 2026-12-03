@@ -62,10 +62,6 @@ def test_mode() -> Iterator[None]:
         _TEST_MODE.reset(token)
 
 
-def in_test_mode() -> bool:
-    return _TEST_MODE.get()
-
-
 TEST_BLOCKED_MESSAGE = ("[테스트 실행 — '{label}'은(는) 외부로 쓰거나 실행하는 도구라 테스트에서는 실행하지 않았습니다. "
                         "실제로 실행했다고 가정하지 말고, 무엇을 실행했을지 결과물에 적으세요]")
 
@@ -137,10 +133,6 @@ def for_stage_attempt(conn: sqlite3.Connection, run_id: int, stage_id: int, atte
 
 def for_run(conn: sqlite3.Connection, run_id: int) -> list[dict]:
     return _rows(conn, "pipeline_run_id = ?", (run_id,))
-
-
-def for_job(conn: sqlite3.Connection, table: str, job_id: int) -> list[dict]:
-    return _rows(conn, "job_table = ? AND job_id = ?", (table, job_id))
 
 
 # ------------------------------------------------------------------ 외부 데이터 경계(2026-11-26, 개선 계획 1-3)

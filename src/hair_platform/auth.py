@@ -20,7 +20,7 @@ from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 # 탭마다 독립된 sessionStorage에 담을 수 있는 토큰을 추가로 발급해
 # "Authorization: Bearer <token>" 헤더로 보내면 탭별로 다른 계정을 유지할
 # 수 있다. 쿠키 기반 경로는 기존 테스트/API 클라이언트 호환을 위해 그대로 둔다.
-TOKEN_MAX_AGE_SECONDS = 14 * 24 * 60 * 60  # SessionMiddleware 기본 max_age(14일)와 동일
+from hair_platform.user_sessions import MAX_AGE_SECONDS as TOKEN_MAX_AGE_SECONDS  # 14일(로그인 최대 수명, 2026-12-02 한곳으로)
 
 
 def _serializer(secret_key: str) -> URLSafeTimedSerializer:
@@ -33,10 +33,13 @@ def password_version(password_hash: str) -> str:
     return hashlib.sha256((password_hash or "").encode()).hexdigest()[:16]
 
 
-def create_session_token(secret_key: str, user_id: int, pv: str | None = None) -> str:
+def create_session_token(secret_key: str, user_id: int, pv: str | None = None, sid: str | None = None) -> str:
+    """`sid`(2026-12-02, #11) — 서버 쪽 세션 ID(`user_sessions`). 로그아웃·쉬는 시간 만료로 끊을 수 있게 한다."""
     payload: dict = {"id": user_id}
     if pv:
         payload["pv"] = pv
+    if sid:
+        payload["sid"] = sid
     return _serializer(secret_key).dumps(payload)
 
 
@@ -46,11 +49,6 @@ def _decode_session_payload(secret_key: str, token: str) -> dict | None:
     except (BadSignature, SignatureExpired):
         return None
     return payload if isinstance(payload, dict) else None
-
-
-def decode_session_token(secret_key: str, token: str) -> int | None:
-    payload = _decode_session_payload(secret_key, token)
-    return payload.get("id") if payload else None
 
 
 class Role(str, Enum):
@@ -100,6 +98,25 @@ def authenticate(
     return row
 
 
+def _check_session(request: Request, sid: str | None, user_id: int) -> None:
+    """서버 쪽 세션 확인(2026-12-02, #11 — `user_sessions`): 로그아웃·쉬는 시간 만료면 401."""
+    from hair_platform import user_sessions
+
+    try:
+        user_sessions.check(request.app.state.db, sid, user_id)
+    except user_sessions.SessionInvalid as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+
+
+def current_session_id(request: Request) -> str | None:
+    """이 요청의 세션 ID — Bearer 토큰이 있으면 그것, 없으면 쿠키 세션."""
+    auth_header = request.headers.get("authorization") or ""
+    if auth_header.lower().startswith("bearer "):
+        payload = _decode_session_payload(request.app.state.secret_key, auth_header[len("Bearer "):].strip())
+        return payload.get("sid") if payload else None
+    return (request.session.get("user") or {}).get("sid")
+
+
 def get_current_user(request: Request) -> sqlite3.Row:
     user_id = None
     pv: str | None = None  # 비밀번호 표지(API 키는 비밀번호와 무관 — 키를 폐기해 끊는다)
@@ -120,12 +137,14 @@ def get_current_user(request: Request) -> sqlite3.Row:
             payload = _decode_session_payload(request.app.state.secret_key, token)
             if payload is None or payload.get("id") is None:
                 raise HTTPException(status_code=401, detail="세션이 유효하지 않습니다")
-            user_id, pv = payload["id"], payload.get("pv")
+            user_id, pv, sid = payload["id"], payload.get("pv"), payload.get("sid")
+            _check_session(request, sid, user_id)
     else:
         session_user = request.session.get("user")
         if session_user is None:
             raise HTTPException(status_code=401, detail="로그인이 필요합니다")
         user_id, pv = session_user["id"], session_user.get("pv")
+        _check_session(request, session_user.get("sid"), user_id)
     conn: sqlite3.Connection = request.app.state.db
     row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
     if row is None:

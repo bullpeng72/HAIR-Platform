@@ -60,6 +60,8 @@ jobs:
           python-version: "3.11"
       - run: npm ci
       - run: python scripts/lint_js.py
+      # 파일 사이 의존 머리(2026-12-02, #10 — `scripts/js_deps.py`)가 실제와 같은지
+      - run: python scripts/js_deps.py --check
 
   # 단위·통합 테스트(2026-12-02 속도 개선 — 한 실행 13~15분 → 약 8분 목표). 파일별 실행 시간 기록(tests/test_durations.json)으로
   # `scripts/ci_shard.py`가 고르게 나눈다. Python 3.11은 8묶음(묶음당 약 3분)+커버리지, 3.12·3.13은 아래 compat 잡에서 4묶음씩 —

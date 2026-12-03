@@ -46,13 +46,8 @@ CREATE TABLE IF NOT EXISTS resource_settings (key TEXT PRIMARY KEY, value TEXT, 
 
 
 def ensure_schema(conn: sqlite3.Connection) -> None:
-    from hair_platform.schema_util import ensure_column as _ensure_column
 
     conn.executescript(SCHEMA)
-    _ensure_column(conn, "approvals", "pending_since", "TEXT")
-    _ensure_column(conn, "approvals", "escalation_count", "INTEGER NOT NULL DEFAULT 0")
-    _ensure_column(conn, "human_pool", "hourly_rate", "REAL")
-    _ensure_column(conn, "briefs", "budget_usd", "REAL")
 
 
 def _today() -> str:

@@ -1,3 +1,5 @@
+/* global api, confirmModal, esc, escAttr, helpBox, label, showMsg, table */
+/* exported _fetchAllTasksGroupedByBrief, _taskPickerOptionsHtml, renderMatch, renderMatchResult */
 /* ---------- 인력 매칭·배정 ---------- */
 
 // 사용자 보고(2026-10-13, "할일 ID의 경우 의미없는 숫자로 할일을 찾아야

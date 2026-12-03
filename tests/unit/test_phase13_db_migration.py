@@ -17,37 +17,8 @@ import pytest
 from hair_platform import db
 
 
-def test_gc95_init_schema_migrates_pre_existing_agent_pool_table_without_new_columns():
-    conn = db.get_connection(":memory:")
-    # framework/llm_provider/llm_model/last_output이 생기기 전의 "옛날" 스키마를
-    # 흉내낸다 — 실제로 겪은 상황(기존 hair.db 파일)과 동일한 조건.
-    conn.execute(
-        "CREATE TABLE agent_pool ("
-        "id INTEGER PRIMARY KEY AUTOINCREMENT, "
-        "role_name TEXT NOT NULL, "
-        "skill_tags TEXT NOT NULL DEFAULT '[]', "
-        "cost_estimate REAL NOT NULL DEFAULT 0.0, "
-        "performance_score REAL, "
-        "status TEXT NOT NULL DEFAULT 'pending_onboarding', "
-        "source_job_item_id INTEGER"
-        ")"
-    )
-    conn.execute(
-        "INSERT INTO agent_pool (role_name, status) VALUES ('기존 에이전트', 'active')"
-    )
-    conn.commit()
-
-    # init_schema()를 다시 돌리는 것이 서버 재시작 시 실제로 벌어지는 일이다.
-    db.init_schema(conn)
-
-    row = conn.execute(
-        "SELECT * FROM agent_pool WHERE role_name = '기존 에이전트'"
-    ).fetchone()
-    assert row["framework"] == "stub"  # 기본값으로 안전하게 채워졌다
-    assert row["llm_provider"] is None
-    assert row["llm_model"] is None
-    assert row["last_output"] is None
-    assert row["status"] == "active"  # 기존 데이터는 보존된다
+# 옛 스키마(나중에 더한 열이 없는 agent_pool)를 시작 때 채우던 확인은 없앴다(2026-12-02, #5 2단계 — 열을 표 정의로 접음,
+# 예전 DB와의 호환은 보장하지 않는다는 사용자 결정). 지금 코드로 한 번이라도 돈 DB에는 모든 열이 있다.
 
 
 def test_gc96_init_schema_is_idempotent_on_fresh_db():

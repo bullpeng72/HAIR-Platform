@@ -1,3 +1,6 @@
+/* global MANUAL_MARKDOWN, ME, _renderMarkdown, api, boot, confirmModal, esc, escAttr, fmtTime, helpBox */
+/* global localOnlyToggleHtml, sectionTabs, showMsg, table */
+/* exported _manualReveal, renderIntegrations, renderManual */
 /* ---------- 연동 설정(2026-11-23, "P1 진행해줘" — P1-5 사람이 누르지 않아도 도는 자동화) ----------
    ① 내 API 키 — 외부 시스템(cron·메일 규칙·지라)이 내 계정·권한으로 HAIR API를 부른다.
    ② 정기 실행(admin/manager) — 정해진 시각에 업무 요청 → 할 일 → 파이프라인 실행을 만든다.

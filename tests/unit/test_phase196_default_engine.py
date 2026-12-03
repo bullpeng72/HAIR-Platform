@@ -7,7 +7,7 @@ from __future__ import annotations
 from pathlib import Path
 from unittest.mock import patch
 
-from hair_platform import env_setup
+from hair_platform import env_setup, execution_graph
 from hair_platform import pipeline_runtime as pr
 
 
@@ -70,7 +70,7 @@ def test_old_engine_run_waiting_for_approval_continues_on_langgraph(client_and_c
     conn.commit()
     pr.resolve_stage_decision(conn, admin, rs, True, "좋습니다")
     with patch("hair_platform.team_runtime.run", side_effect=_crew):
-        pr.run_pipeline_stage_job(conn, run_id, admin)
+        execution_graph.continue_pipeline_graph_job(conn, run_id, admin)
     row = conn.execute("SELECT engine, status FROM pipeline_runs WHERE id = ?", (run_id,)).fetchone()
     assert tuple(row) == ("graph", "completed")
     history = conn.execute("SELECT s.seq_order, rs.status FROM pipeline_run_stages rs JOIN pipeline_stages s ON s.id = rs.stage_id "
@@ -95,7 +95,7 @@ def test_rejected_old_engine_run_retries_with_the_reason(client_and_conn):
         return _crew(conn_, agent_ids, task_descriptions, actor_id)
 
     with patch("hair_platform.team_runtime.run", side_effect=crew):
-        pr.run_pipeline_stage_job(conn, run_id, admin)
+        execution_graph.continue_pipeline_graph_job(conn, run_id, admin)
     assert seen and "표를 넣어 주세요" in seen[0]  # 사람 반려 사유가 다음 시도 지시에
     attempts = [r[0] for r in conn.execute("SELECT attempt FROM pipeline_run_stages WHERE pipeline_run_id = ? ORDER BY id", (run_id,))]
     assert attempts == [1, 2]

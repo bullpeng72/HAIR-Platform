@@ -77,6 +77,17 @@ def current_job() -> tuple[str, int] | None:
 
 
 @contextlib.contextmanager
+def job_identity(table: str, job_id: int):
+    """진행 기록 없이 실행 식별만 세운다(2026-12-02) — DB 행이 없는 실행(즉석 테스트 Crew)도 로컬 전용 자료 표시·도구 기록이
+    그 실행 하나에 묶이게(`data_policy.is_marked`·`tool_audit.capture`가 이 값을 본다)."""
+    token = _JOB.set((table, job_id))
+    try:
+        yield
+    finally:
+        _JOB.reset(token)
+
+
+@contextlib.contextmanager
 def reporting(conn: sqlite3.Connection, table: str, job_id: int):
     if table not in _TABLES:
         raise ValueError(f"unsupported_progress_table:{table}")

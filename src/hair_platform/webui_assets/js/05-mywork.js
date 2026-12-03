@@ -1,3 +1,12 @@
+/* global ATTACH_ACCEPT, GATE_SHORT_NAMES, ME, _fmtCost, _fmtMs, _fmtTokens, _hasPathedCode, _hasTable */
+/* global _homeWizardLink, _loadTaskConversation, _pendingCrewBuilderTaskId:writable, _renderMarkdown */
+/* global _showPartialOutput, api, apiUpload, confirmModal, contentTypeSelectHtml, crewAdvancedOptionsHtml */
+/* global crewAdvancedOptionsPayload, decideApproval, downloadDeliverable, esc, escAttr, fetchModelsByProvider */
+/* global fmtTime, helpBox, knowledgeSubmitButton, label, modelSelectHtml, modelSelectValue, renderContent */
+/* global renderTextDiff, runFeedbackHtml, scrollMotion, selectTab, showMsg, table, wireCrewAdvancedOptions */
+/* global wireProviderModelSelect, withBusy */
+/* exported _dueCell, _renderSkillLevels, pollExecutionJob, renderBoard, renderCollabWorkspace, renderGallery */
+/* exported renderMyWork, setupMentionAutocomplete */
 /* ---------- 내 업무(협업 워크스페이스, 사용자 요청 2026-09-28) ---------- */
 
 async function renderMyWork(content) {

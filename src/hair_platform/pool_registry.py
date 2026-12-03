@@ -123,19 +123,6 @@ NATIVE_TOOL_FACTORIES = {
 }
 
 
-def mcp_serverparams(cfg: dict):
-    """MCP 서버 접속 파라미터를 만든다 — `command`가 있으면 stdio(로컬
-    프로세스), 없으면 `url` 기반 SSE/streamable-http로 판별한다(`crewai-
-    tools`/`mcpadapt` 실제 소스로 확인한 형태)."""
-    if cfg.get("command"):
-        from mcp import StdioServerParameters  # 지연 import(기본 의존성)
-
-        return StdioServerParameters(
-            command=cfg["command"], args=cfg.get("args") or [], env=cfg.get("env")
-        )
-    return {"url": cfg["url"], "transport": cfg.get("transport", "sse")}
-
-
 def connect_mcp_tools(stack: ExitStack, cfg: dict) -> list:
     """MCP 서버 설정 하나에 실제로 접속해 도구 목록을 연다 — 공식 `mcp` SDK로 직접(2026-12-02, #14 E1 — `mcp_client`).
     예전엔 CrewAI의 `MCPServerAdapter`로만 접속해 MCP에 CrewAI 묶음이 필요했다. 접속은 생성 시점에 일어난다(지연 실행이

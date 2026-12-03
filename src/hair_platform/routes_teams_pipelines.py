@@ -507,19 +507,25 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         실행한다(Task.context로 산출물 전달 + allow_delegation으로 실제 동료
         위임/질의). 항상 실제 LLM API를 호출하므로 비용이 발생한다."""
         try:
-            result = team_runtime.run(  # 직접 호출 엔진(2026-12-02, #14 E2)
-                conn,
-                payload.agent_ids,
-                payload.task_descriptions,
-                user["id"],
-                process=payload.process,
-                provider=payload.provider,
-                model=payload.model,
-                manager_agent_id=payload.manager_agent_id,
-                manager_provider=payload.manager_provider,
-                manager_model=payload.manager_model,
-                parallel_agent_ids=payload.parallel_agent_ids,
-            )
+            # 즉석 테스트는 DB 행이 없어 로컬 전용 자료 표시를 묶을 실행이 없었다 — 실행마다 고유 식별을 세운다(2026-12-02).
+            import time
+
+            from hair_platform import progress
+
+            with progress.job_identity("crew_sandbox", time.time_ns()):
+                result = team_runtime.run(  # 직접 호출 엔진(2026-12-02, #14 E2)
+                    conn,
+                    payload.agent_ids,
+                    payload.task_descriptions,
+                    user["id"],
+                    process=payload.process,
+                    provider=payload.provider,
+                    model=payload.model,
+                    manager_agent_id=payload.manager_agent_id,
+                    manager_provider=payload.manager_provider,
+                    manager_model=payload.manager_model,
+                    parallel_agent_ids=payload.parallel_agent_ids,
+                )
         except PermissionError as exc:
             raise HTTPException(
                 status_code=409,

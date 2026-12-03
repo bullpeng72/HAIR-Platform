@@ -122,6 +122,14 @@ ENV_VARS: tuple[EnvVar, ...] = (
         "캘린더 일정을 보여 줄 시간대(IANA 이름, 예: Asia/Seoul — 비우면 서버 PC 시간대)",
     ),
     # 고급 옵션 — 기본값 그대로 두는 것을 권장. `hair init`은 원할 때만 묻는다.
+    # 세션·CSRF 강화(2026-12-02, #11 — `user_sessions`·`csrf`)
+    EnvVar("HAIR_SESSION_IDLE_HOURS", GROUP_ADVANCED,
+           "이 시간 동안 아무 요청이 없으면 로그인을 끊는다(기본 12, 0이면 끔 — 최대 수명 14일은 그대로)", default="12"),
+    EnvVar("HAIR_COOKIE_SECURE", GROUP_ADVANCED,
+           "1이면 로그인 쿠키를 HTTPS에서만 보낸다 — HTTPS로 운영할 때 켠다(기본 끔: 로컬 http://)", default="0"),
+    EnvVar("HAIR_TRUSTED_ORIGINS", GROUP_ADVANCED,
+           "쿠키 로그인으로 바꾸기 요청을 보내도 되는 다른 출처(쉼표 구분, 예: https://hair.example.com) — "
+           "리버스 프록시 뒤에서 주소가 다를 때만. 같은 주소의 화면은 따로 적지 않아도 된다"),
     EnvVar("HAIR_STAGE_STALL_SECONDS", GROUP_ADVANCED,
            "파이프라인 단계가 이 초 동안 진행 없이 멈추면 정리하고 '이어서 실행'할 수 있게 함(기본 2700=45분, 0=끔)",
            default="2700"),

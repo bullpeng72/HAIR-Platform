@@ -122,7 +122,7 @@ def test_auto_approval_runs_through_with_sampling(tpl):
     with patch("hair_platform.team_runtime.run", side_effect=_ok_crew):
         for _ in range(approval_assist.SAMPLE_EVERY):
             run = pr.start_pipeline_run(conn, admin, tid, _task(conn))
-            pr.run_pipeline_stage_job(conn, run, admin)
+            execution_graph.continue_pipeline_graph_job(conn, run, admin)
             statuses.append(conn.execute("SELECT status FROM pipeline_runs WHERE id = ?", (run,)).fetchone()[0])
     assert statuses == ["completed"] * (approval_assist.SAMPLE_EVERY - 1) + ["paused_for_approval"]  # 5번째는 표본
     autos = conn.execute("SELECT COUNT(*) FROM approval_recommendations WHERE auto = 1").fetchone()[0]
@@ -142,7 +142,7 @@ def test_auto_approval_respects_exclusions_and_graph_engine(tpl):
     with patch("hair_platform.team_runtime.run", side_effect=_ok_crew):
         # 사람 판단 필수 업무는 항상 사람
         run = pr.start_pipeline_run(conn, admin, tid, _task(conn, judgment=True))
-        pr.run_pipeline_stage_job(conn, run, admin)
+        execution_graph.continue_pipeline_graph_job(conn, run, admin)
         assert conn.execute("SELECT status FROM pipeline_runs WHERE id = ?", (run,)).fetchone()[0] == "paused_for_approval"
         # 그래프 엔진도 같은 판정
         run2 = pr.start_pipeline_run(conn, admin, tid, _task(conn))
@@ -158,7 +158,7 @@ def test_auto_approval_respects_exclusions_and_graph_engine(tpl):
     assert ag["enabled"] and not ag["eligible"] and not ag["active"]
     with patch("hair_platform.team_runtime.run", side_effect=_ok_crew):
         run3 = pr.start_pipeline_run(conn, admin, tid, _task(conn))
-        pr.run_pipeline_stage_job(conn, run3, admin)
+        execution_graph.continue_pipeline_graph_job(conn, run3, admin)
     assert conn.execute("SELECT status FROM pipeline_runs WHERE id = ?", (run3,)).fetchone()[0] == "paused_for_approval"
 
 

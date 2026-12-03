@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
-from hair_platform import db
+from hair_platform import db, execution_graph
 from hair_platform import pipeline_runtime as pr
 from hair_platform.auth import Role, create_user
 from tests.unit.test_phase48_pipeline_runtime import _good_run_crew
@@ -72,7 +72,7 @@ def test_cancel_requested_stops_run_before_next_stage_starts():
 
     with patch("hair_platform.team_runtime.run", side_effect=_tracking_run_crew):
         run_id = pr.start_pipeline_run(conn, admin_id, tid, task_id)
-        pr.run_pipeline_stage_job(conn, run_id, admin_id)
+        execution_graph.continue_pipeline_graph_job(conn, run_id, admin_id)
 
     assert len(calls) == 1  # 2단계의 Crew 호출은 아예 일어나지 않았다
     run = conn.execute("SELECT * FROM pipeline_runs WHERE id=?", (run_id,)).fetchone()
@@ -117,7 +117,7 @@ def test_request_cancel_on_paused_for_approval_cancels_immediately():
 
     with patch("hair_platform.team_runtime.run", side_effect=_good_run_crew()):
         run_id = pr.start_pipeline_run(conn, admin_id, tid, task_id)
-        pr.run_pipeline_stage_job(conn, run_id, admin_id)
+        execution_graph.continue_pipeline_graph_job(conn, run_id, admin_id)
 
     run = conn.execute("SELECT status FROM pipeline_runs WHERE id=?", (run_id,)).fetchone()
     assert run["status"] == "paused_for_approval"
@@ -136,7 +136,7 @@ def test_request_cancel_on_already_finished_run_rejected():
 
     with patch("hair_platform.team_runtime.run", side_effect=_good_run_crew()):
         run_id = pr.start_pipeline_run(conn, admin_id, tid, task_id)
-        pr.run_pipeline_stage_job(conn, run_id, admin_id)
+        execution_graph.continue_pipeline_graph_job(conn, run_id, admin_id)
 
     run = conn.execute("SELECT status FROM pipeline_runs WHERE id=?", (run_id,)).fetchone()
     assert run["status"] == "completed"  # 2단계 모두 승인 불필요라 끝까지 자동 완료

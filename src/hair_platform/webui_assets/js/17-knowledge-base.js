@@ -1,3 +1,6 @@
+/* global LABELS, ME, api, apiUpload, confirmModal, esc, escAttr, fmtTime, helpBox, label, localOnlyToggleHtml, qs */
+/* global refresh, selectTab, showMsg, table, withBusy */
+/* exported renderKnowledgeBase */
 /* ---------- 지식 베이스(VectorDB/GraphDB 관리) ---------- */
 
 // 사용자 요청(2026-10-26, "공통의 지식을 관리하기 위해 Admin에 VectorDB,

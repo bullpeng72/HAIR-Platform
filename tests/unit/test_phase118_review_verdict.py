@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from hair_platform import db, skill_catalog
+from hair_platform import db, skill_catalog, execution_graph
 from hair_platform import pipeline_runtime as pr
 
 
@@ -50,7 +50,7 @@ def test_stage_with_return_target_fails_on_rework_verdict_and_goes_back():
     with patch("hair_platform.team_runtime.run", side_effect=fake_run_crew):
         assert task is not None
         run_id = pr.start_pipeline_run(conn, admin, tid, task)
-        pr.run_pipeline_stage_job(conn, run_id, admin)
+        execution_graph.continue_pipeline_graph_job(conn, run_id, admin)
 
     assert [r for r, _ in calls] == ["기획서 작성자", "문서 검토자", "기획서 작성자", "문서 검토자"]
     assert "제목이 근거 없는 확약처럼 보임" in calls[2][1]  # 검토 의견이 다시 쓰기에 전달됨
@@ -166,7 +166,7 @@ def _run_with_reviewer_outputs(strict: bool, reviewer_outputs: list[str]):
     with patch("hair_platform.team_runtime.run", side_effect=fake_run_crew):
         assert task is not None
         run_id = pr.start_pipeline_run(conn, admin, tid, task)
-        pr.run_pipeline_stage_job(conn, run_id, admin)
+        execution_graph.continue_pipeline_graph_job(conn, run_id, admin)
     return conn, run_id, calls
 
 

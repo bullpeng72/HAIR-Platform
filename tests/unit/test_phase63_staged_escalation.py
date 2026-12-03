@@ -22,7 +22,7 @@ from unittest.mock import patch
 
 import pytest
 
-from hair_platform import conversations, db, reference_pipeline_seeds
+from hair_platform import conversations, db, reference_pipeline_seeds, execution_graph
 from hair_platform import pipeline_runtime as pr
 from hair_platform.auth import Role, create_user
 
@@ -115,7 +115,7 @@ def test_final_retry_attempt_uses_self_review_for_single_mode():
         side_effect=_bad_run_crew_tracking(calls),
     ):
         run_id = pr.start_pipeline_run(conn, admin_id, tid, task_id)
-        pr.run_pipeline_stage_job(conn, run_id, admin_id)
+        execution_graph.continue_pipeline_graph_job(conn, run_id, admin_id)
 
     assert len(calls) == 2  # max_retry=2
     assert calls[0]["self_review"] is False  # 1차 시도 — 일반 재시도
@@ -153,7 +153,7 @@ def test_final_retry_attempt_uses_self_review_for_sequential_relay_mode():
         side_effect=_bad_run_crew_tracking(calls),
     ):
         run_id = pr.start_pipeline_run(conn, admin_id, tid, task_id)
-        pr.run_pipeline_stage_job(conn, run_id, admin_id)
+        execution_graph.continue_pipeline_graph_job(conn, run_id, admin_id)
 
     assert len(calls) == 2
     assert calls[0]["self_review"] is False
@@ -197,7 +197,7 @@ def test_non_final_retry_does_not_use_self_review():
         side_effect=_bad_run_crew_tracking(calls),
     ):
         run_id = pr.start_pipeline_run(conn, admin_id, tid, task_id)
-        pr.run_pipeline_stage_job(conn, run_id, admin_id)
+        execution_graph.continue_pipeline_graph_job(conn, run_id, admin_id)
 
     assert len(calls) == 3
     assert [c["self_review"] for c in calls] == [False, False, True]

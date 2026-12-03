@@ -84,7 +84,8 @@ def test_legacy_ensure_layer_does_not_grow():
     import pathlib
 
     src = (pathlib.Path(db.__file__).parent / "db_migrations.py").read_text()
-    assert src.count("_ensure_column(conn") <= 69
+    # 2026-12-02(#5 2단계): 핵심 표 23개에 나중에 더한 열 96개를 표 정의(`db.SCHEMA`)로 접어 69 → 4.
+    assert src.count("_ensure_column(conn") <= 4
 
 
 def test_v3_drops_crewai_only_tuning_keys(conn):

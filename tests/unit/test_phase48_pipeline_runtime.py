@@ -16,7 +16,7 @@ from unittest.mock import patch
 
 import pytest
 
-from hair_platform import db
+from hair_platform import db, execution_graph
 from hair_platform import pipeline_runtime as pr
 from hair_platform.app import create_app
 from hair_platform.auth import Role, create_user
@@ -236,7 +236,7 @@ def test_single_mode_stage_requiring_approval_pauses_run():
 
     with patch("hair_platform.team_runtime.run", side_effect=_good_run_crew()):
         run_id = pr.start_pipeline_run(conn, admin_id, tid, task_id)
-        pr.run_pipeline_stage_job(conn, run_id, admin_id)
+        execution_graph.continue_pipeline_graph_job(conn, run_id, admin_id)
 
     run = conn.execute("SELECT * FROM pipeline_runs WHERE id=?", (run_id,)).fetchone()
     assert run["status"] == "paused_for_approval"
@@ -277,7 +277,7 @@ def test_sequential_relay_then_plan_merge_auto_advance_without_approval():
     with patch("hair_platform.team_runtime.run", side_effect=_tracking_run_crew), \
             patch("hair_platform.plan_merge.run", side_effect=_fake_plan_merge):
         run_id = pr.start_pipeline_run(conn, admin_id, tid, task_id)
-        pr.run_pipeline_stage_job(conn, run_id, admin_id)
+        execution_graph.continue_pipeline_graph_job(conn, run_id, admin_id)
 
     run = conn.execute("SELECT * FROM pipeline_runs WHERE id=?", (run_id,)).fetchone()
     assert run["status"] == "completed"
@@ -312,7 +312,7 @@ def test_on_stage_resolved_callback_fires_once_per_auto_advanced_stage():
     calls = []
     with patch("hair_platform.team_runtime.run", side_effect=_good_run_crew()):
         run_id = pr.start_pipeline_run(conn, admin_id, tid, task_id)
-        pr.run_pipeline_stage_job(
+        execution_graph.continue_pipeline_graph_job(
             conn, run_id, admin_id, on_stage_resolved=lambda: calls.append(1)
         )
 
@@ -380,7 +380,7 @@ def test_primary_deliverable_stage_output_identifiable_via_list_pipeline_runs_fo
 
     with patch("hair_platform.team_runtime.run", side_effect=_good_run_crew()):
         run_id = pr.start_pipeline_run(conn, admin_id, tid, task_id)
-        pr.run_pipeline_stage_job(conn, run_id, admin_id)
+        execution_graph.continue_pipeline_graph_job(conn, run_id, admin_id)
 
     runs = pr.list_pipeline_runs_for_task(conn, task_id)
     assert len(runs) == 1
@@ -488,7 +488,7 @@ def test_execute_stage_attempt_passes_stage_expected_output_to_run_crew():
 
     with patch("hair_platform.team_runtime.run", side_effect=_tracking):
         run_id = pr.start_pipeline_run(conn, admin_id, tid, task_id)
-        pr.run_pipeline_stage_job(conn, run_id, admin_id)
+        execution_graph.continue_pipeline_graph_job(conn, run_id, admin_id)
 
     assert len(calls) == 1
     assert calls[0] == ["동작하는 코드 한 벌", "동작하는 코드 한 벌"]
@@ -544,7 +544,7 @@ def test_gate_failure_retries_with_feedback_then_escalates():
 
     with patch("hair_platform.team_runtime.run", side_effect=_bad_run_crew):
         run_id = pr.start_pipeline_run(conn, admin_id, tid, task_id)
-        pr.run_pipeline_stage_job(conn, run_id, admin_id)
+        execution_graph.continue_pipeline_graph_job(conn, run_id, admin_id)
 
     assert len(descriptions_seen) == 2  # max_retry=2
     assert "이전 시도" in descriptions_seen[1] and "A(0.1)" in descriptions_seen[1]
@@ -589,7 +589,7 @@ def test_resolve_stage_decision_approve_advances_to_next_stage():
 
     with patch("hair_platform.team_runtime.run", side_effect=_good_run_crew()):
         run_id = pr.start_pipeline_run(conn, admin_id, tid, task_id)
-        pr.run_pipeline_stage_job(conn, run_id, admin_id)
+        execution_graph.continue_pipeline_graph_job(conn, run_id, admin_id)
         approval = conn.execute(
             "SELECT * FROM approvals WHERE subject_type='pipeline_run_stage'"
         ).fetchone()
@@ -615,7 +615,7 @@ def test_resolve_stage_decision_approve_advances_to_next_stage():
             (approved_run_stage["deliverable_id"],),
         ).fetchone()
         assert d["status"] == "approved"
-        pr.run_pipeline_stage_job(conn, run_id, admin_id)
+        execution_graph.continue_pipeline_graph_job(conn, run_id, admin_id)
 
     run = conn.execute("SELECT * FROM pipeline_runs WHERE id=?", (run_id,)).fetchone()
     assert run["status"] == "completed"
@@ -640,7 +640,7 @@ def test_resolve_stage_decision_reject_also_rejects_the_deliverable():
 
     with patch("hair_platform.team_runtime.run", side_effect=_good_run_crew()):
         run_id = pr.start_pipeline_run(conn, admin_id, tid, task_id)
-        pr.run_pipeline_stage_job(conn, run_id, admin_id)
+        execution_graph.continue_pipeline_graph_job(conn, run_id, admin_id)
         approval = conn.execute(
             "SELECT * FROM approvals WHERE subject_type='pipeline_run_stage'"
         ).fetchone()
@@ -714,7 +714,7 @@ def test_reject_reason_is_fed_into_the_retry_instructions():
 
     with patch("hair_platform.team_runtime.run", side_effect=_tracking_run_crew):
         run_id = pr.start_pipeline_run(conn, admin_id, tid, task_id)
-        pr.run_pipeline_stage_job(conn, run_id, admin_id)
+        execution_graph.continue_pipeline_graph_job(conn, run_id, admin_id)
         approval = conn.execute(
             "SELECT * FROM approvals WHERE subject_type='pipeline_run_stage'"
         ).fetchone()
@@ -725,7 +725,7 @@ def test_reject_reason_is_fed_into_the_retry_instructions():
             approved=False,
             reason="요구사항에 비기능 요구사항(성능/보안)이 전혀 없습니다. 추가해주세요.",
         )
-        pr.run_pipeline_stage_job(conn, run_id, admin_id)
+        execution_graph.continue_pipeline_graph_job(conn, run_id, admin_id)
 
     assert len(descriptions_by_attempt) == 2
     assert "사람 반려 사유" in descriptions_by_attempt[1]
@@ -792,14 +792,14 @@ def test_reject_without_reason_still_retries_with_generic_notice():
 
     with patch("hair_platform.team_runtime.run", side_effect=_tracking_run_crew):
         run_id = pr.start_pipeline_run(conn, admin_id, tid, task_id)
-        pr.run_pipeline_stage_job(conn, run_id, admin_id)
+        execution_graph.continue_pipeline_graph_job(conn, run_id, admin_id)
         approval = conn.execute(
             "SELECT * FROM approvals WHERE subject_type='pipeline_run_stage'"
         ).fetchone()
         pr.resolve_stage_decision(
             conn, admin_id, approval["subject_id"], approved=False
         )
-        pr.run_pipeline_stage_job(conn, run_id, admin_id)
+        execution_graph.continue_pipeline_graph_job(conn, run_id, admin_id)
 
     assert "사람이 반려했습니다" in descriptions_by_attempt[1]
     assert "구체적 사유 입력 없음" in descriptions_by_attempt[1]
@@ -858,7 +858,7 @@ def test_approval_resume_keeps_original_requester_not_the_approver(client_and_co
     }  # 1.0 기준을 못 넘김 → 에스컬레이션
     with patch("hair_platform.team_runtime.run", side_effect=_good_run_crew()):
         run_id = pr.start_pipeline_run(conn, member1_id, template_id, task_id)
-        pr.run_pipeline_stage_job(conn, run_id, member1_id)
+        execution_graph.continue_pipeline_graph_job(conn, run_id, member1_id)
 
     stage1_approval = conn.execute(
         "SELECT * FROM approvals WHERE subject_type='pipeline_run_stage' "

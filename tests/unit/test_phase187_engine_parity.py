@@ -54,7 +54,7 @@ def test_legacy_engine_records_tool_against_run_and_passes(client_and_conn):
     admin, tid, sid, task = _setup(conn)
     run_id = pr.start_pipeline_run(conn, admin, tid, task)
     with patch("hair_platform.team_runtime.run", side_effect=_fake_run_crew):
-        pr.run_pipeline_stage_job(conn, run_id, admin)
+        execution_graph.continue_pipeline_graph_job(conn, run_id, admin)
     assert _tool_rows(conn, run_id) == [(run_id, sid, 1)]
     assert _required_gate(conn, run_id, sid)["passed"] is True
 

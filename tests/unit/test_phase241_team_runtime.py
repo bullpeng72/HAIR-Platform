@@ -129,3 +129,40 @@ def test_team_runs_feed_collaboration_gate_f():
     single = agent_evaluation.run_and_score("한 명", lambda: "결과", long_running=True,
                                             interactions_fn=lambda: team_runtime.relay_interactions(two[:1]))
     assert single["gate_scores"]["F"]["not_measured"] is True
+
+
+def test_result_reports_the_local_model_when_local_only_data_forced_it(client_and_conn, monkeypatch):
+    """로컬 전용 자료를 쓴 실행은 호출마다 로컬 모델로 바뀐다 — 결과의 "사용 모델"도 그 모델이어야 한다(2026-12-02)."""
+    from hair_platform import data_policy
+
+    _c, conn = client_and_conn
+    a = _agent(conn, "작성자")
+    monkeypatch.setattr(data_policy, "is_marked", lambda ctx=None: True)
+    monkeypatch.setattr(data_policy, "local_model", lambda: ("ollama", "local-m"))
+    with fake_engine(["결과"]):
+        result = team_runtime.run(conn, [a], ["써라"], _admin(conn), provider="openai", model="gpt-x")
+    assert (result["resolved_provider"], result["resolved_model"]) == ("ollama", "local-m")
+    assert result["policy_note"] and "로컬" in result["policy_note"]
+
+
+def test_sandbox_crew_run_has_its_own_run_identity(client_and_conn):
+    """즉석 테스트 Crew(`/api/crew/run`)도 실행 식별이 있어야 로컬 전용 자료 표시가 그 실행에 묶인다(2026-12-02)."""
+    from unittest.mock import patch
+
+    from hair_platform import progress
+
+    client, conn = client_and_conn
+    a = _agent(conn, "작성자")
+    seen = {}
+
+    def fake_run(*args, **kwargs):
+        seen["job"] = progress.current_job()
+        return {"agents": [], "final_output": "", "gate_scores": {}, "tcr": None, "delegations": [], "tool_evidence": "",
+                "resolved_provider": None, "resolved_model": None, "token_usage": {}, "memory": None}
+
+    assert client.post("/login", json={"username": "admin1", "password": "adminpass"}).status_code == 200
+    with patch("hair_platform.team_runtime.run", side_effect=fake_run):
+        r = client.post("/api/crew/run", json={"agent_ids": [a], "task_descriptions": ["써라"]})
+    assert r.status_code == 201, r.text
+    assert seen["job"] and seen["job"][0] == "crew_sandbox"
+    assert progress.current_job() is None  # 실행이 끝나면 풀린다

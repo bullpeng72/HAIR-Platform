@@ -1,3 +1,6 @@
+/* global api, esc, fetchModelsByProvider, helpBox, initSkillPicker, label, modelSelectHtml, modelSelectValue */
+/* global selectTab, showMsg, skillDatalistHtml, skillPickerHtml, table, wireProviderModelSelect, withBusy */
+/* exported renderJobs */
 /* ---------- AI 에이전트 만들기 ---------- */
 
 async function renderJobs(content) {

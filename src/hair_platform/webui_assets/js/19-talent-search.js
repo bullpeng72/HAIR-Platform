@@ -1,3 +1,5 @@
+/* global api, esc, helpBox, label, qs, showMsg, skillDatalistHtml, table */
+/* exported renderSearch */
 /* ---------- 인력 검색 ---------- */
 
 async function renderSearch(content) {

@@ -1,3 +1,7 @@
+/* global ME, _HISTORY_MODE_LABEL, _fmtMs, _looksLikeFullHtmlDocument, api, confirmModal, currentTab, esc, escAttr */
+/* global fetchModelsByProvider, fmtTime, helpBox, label, modelSelectHtml, modelSelectValue, refresh, renderContent */
+/* global selectTab, showMsg, table, wireProviderModelSelect, withBusy */
+/* exported _OPTIMIZE_TIER_LABELS, _optimizeCandidateOption, _renderOptimizeRecommendation, renderAgentPool */
 /* ---------- AI 에이전트 ---------- */
 
 // 사용자 요청(2026-10-13, "생성된 CrewAI 에이전트를 선택해 Finetuning

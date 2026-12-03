@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import json
 
-from hair_platform import db, llm, model_options, model_output, pipeline_runtime
+from hair_platform import db, llm, model_options, model_output, pipeline_runtime, execution_graph
 
 
 def _conn():
@@ -576,7 +576,7 @@ def test_failed_review_returns_to_writing_stage_with_review_feedback():
 
     with patch("hair_platform.team_runtime.run", side_effect=fake_run_crew):
         run_id = pipeline_runtime.start_pipeline_run(conn, admin, tid, task)
-        pipeline_runtime.run_pipeline_stage_job(conn, run_id, admin)
+        execution_graph.continue_pipeline_graph_job(conn, run_id, admin)
 
     assert [r for r, _ in calls] == ["기획서 작성자", "문서 검토자", "기획서 작성자", "문서 검토자"]
     rewrite_prompt = calls[2][1]

@@ -462,24 +462,6 @@ def reorder_team_members(
     conn.commit()
 
 
-def human_members_with_accounts(conn: sqlite3.Connection, team_id: int) -> list[dict]:
-    """이 팀의 사람 멤버 중 로그인 계정이 연결된(human_pool.user_id) 것만
-    반환한다 — `deliverables.task_participant_relationship()`이 "이
-    사람이 이 팀의 멤버라서 참가자로 인정되는지" 판정할 때 쓴다("계정
-    미연결" 경고와 같은 경계 — 계정 없는 멤버는 애초에 로그인을
-    못 해 구조적으로 이 판정 대상이 될 수 없다)."""
-    rows = conn.execute(
-        """
-        SELECT hp.user_id AS user_id
-        FROM team_members tm
-        JOIN human_pool hp ON hp.id = tm.member_id AND tm.member_type = 'human'
-        WHERE tm.team_id = ? AND hp.user_id IS NOT NULL
-        """,
-        (team_id,),
-    ).fetchall()
-    return [{"user_id": r["user_id"]} for r in rows]
-
-
 def manager_agent_id_for_team(conn: sqlite3.Connection, team_id: int) -> int | None:
     """사용자 보고(2026-10-15, "@자율 개발 크루... 일부 응답이 실패했습니다:
     Expecting value: line 1 column 1 (char 0)") 원인 분석 — 이 팀(12명:

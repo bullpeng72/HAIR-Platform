@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
-from hair_platform import db
+from hair_platform import db, execution_graph
 from hair_platform import pipeline_runtime as pr
 from hair_platform.auth import Role, create_user
 
@@ -87,7 +87,7 @@ def test_sequential_relay_concatenates_all_participant_outputs():
         "hair_platform.team_runtime.run", side_effect=_run_crew_returning(agents)
     ):
         run_id = pr.start_pipeline_run(conn, admin_id, tid, task_id)
-        pr.run_pipeline_stage_job(conn, run_id, admin_id)
+        execution_graph.continue_pipeline_graph_job(conn, run_id, admin_id)
 
     stage = conn.execute(
         "SELECT output, deliverable_id FROM pipeline_run_stages WHERE pipeline_run_id = ?",
@@ -116,7 +116,7 @@ def test_single_participant_sequential_relay_output_unchanged():
         "hair_platform.team_runtime.run", side_effect=_run_crew_returning(agents)
     ):
         run_id = pr.start_pipeline_run(conn, admin_id, tid, task_id)
-        pr.run_pipeline_stage_job(conn, run_id, admin_id)
+        execution_graph.continue_pipeline_graph_job(conn, run_id, admin_id)
 
     stage = conn.execute(
         "SELECT output FROM pipeline_run_stages WHERE pipeline_run_id = ?", (run_id,)
@@ -151,7 +151,7 @@ def test_sequential_relay_filters_draft_entries_when_self_review():
         "hair_platform.team_runtime.run", side_effect=_run_crew_returning(agents)
     ):
         run_id = pr.start_pipeline_run(conn, admin_id, tid, task_id)
-        pr.run_pipeline_stage_job(conn, run_id, admin_id)
+        execution_graph.continue_pipeline_graph_job(conn, run_id, admin_id)
 
     stage = conn.execute(
         "SELECT output FROM pipeline_run_stages WHERE pipeline_run_id = ?", (run_id,)

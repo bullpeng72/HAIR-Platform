@@ -315,21 +315,6 @@ def mask_messages(provider: str | None, messages: Any) -> Any:
     return messages
 
 
-def guard_crew_llm(instance: Any, provider: str) -> Any:
-    """클라우드 CrewAI 모델 — 보내기 전에 메시지의 개인정보를 가린다(인스턴스의 `call`을 감싼다)."""
-    original = getattr(instance, "call", None)
-    if not is_cloud(provider) or not callable(original):
-        return instance
-
-    def call(messages, *args, **kwargs):
-        if masking_enabled():
-            messages = mask_messages(provider, messages)
-        return original(messages, *args, **kwargs)
-
-    object.__setattr__(instance, "call", call)
-    return instance
-
-
 def run_marks(conn: sqlite3.Connection, run_id: int) -> list[dict]:
     try:
         return [dict(r) for r in conn.execute(

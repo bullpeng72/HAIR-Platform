@@ -111,7 +111,7 @@ def test_active_lesson_reaches_both_engines(tpl):
 
     with patch("hair_platform.team_runtime.run", side_effect=_capture):
         run1 = pr.start_pipeline_run(conn, admin, tid, _task(conn))
-        pr.run_pipeline_stage_job(conn, run1, admin)
+        execution_graph.continue_pipeline_graph_job(conn, run1, admin)
         run2 = pr.start_pipeline_run(conn, admin, tid, _task(conn))
         with SqliteSaver.from_conn_string(":memory:") as saver:
             execution_graph.run_pipeline_graph(conn, run2, admin, saver)

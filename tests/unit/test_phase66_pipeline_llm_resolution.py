@@ -22,7 +22,7 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
-from hair_platform import db
+from hair_platform import db, execution_graph
 from hair_platform import pipeline_runtime as pr
 from hair_platform.auth import Role, create_user
 
@@ -133,7 +133,7 @@ def test_execute_stage_attempt_passes_resolved_provider_model_to_run_crew():
 
     with patch("hair_platform.team_runtime.run", side_effect=_fake_run_crew):
         run_id = pr.start_pipeline_run(conn, admin_id, tid, task_id)
-        pr.run_pipeline_stage_job(conn, run_id, admin_id)
+        execution_graph.continue_pipeline_graph_job(conn, run_id, admin_id)
 
     assert captured["provider"] == "ollama"
     assert captured["model"] == "qwen3.8:27b-mlx"

@@ -109,7 +109,7 @@ def test_wizard_pipeline_action_chain_for_manager(client_and_conn):
     tasks = client.post(f"/api/briefs/{brief['id']}/tasks",
                         json={"tasks": [{"role_name": rec["template_name"], "required_skills": []}]}).json()
     task_id = tasks["tasks"][0]["id"]
-    with patch("hair_platform.pipeline_runtime.run_pipeline_stage_job"):
+    with patch("hair_platform.execution_graph.continue_pipeline_graph_job"):
         r = client.post(f"/api/tasks/{task_id}/execute-pipeline", json={"pipeline_template_id": rec["template_id"]})
     assert r.status_code == 202, r.text
     run = conn.execute("SELECT pipeline_template_id, status FROM pipeline_runs WHERE task_id = ?", (task_id,)).fetchone()

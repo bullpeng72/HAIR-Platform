@@ -64,7 +64,7 @@ import contextlib
 import json
 import re
 import sqlite3
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Iterator, Sequence
 
 from hair_platform import diagnostics  # 삼킨 오류 기록(2026-12-02)
 from hair_platform import (
@@ -1095,20 +1095,6 @@ def _resolve_stage_llm(
     if agent_row is None:
         return None, None
     return agent_row["llm_provider"], agent_row["llm_model"]
-
-
-@llm_usage.with_scope(task_id=llm_usage.task_of_pipeline_run, pipeline_run_id="run_id")
-def run_pipeline_stage_job(
-    conn: sqlite3.Connection,
-    run_id: int,
-    actor_id: int,
-    on_stage_resolved: Callable[[], None] | None = None,
-) -> None:
-    """실행을 지금 단계부터 잇는다 — 그래프 엔진으로(2026-12-01, 기존 실행 엔진 제거). 결재 결정(`resolve_stage_decision`)·
-    사람 작업 완료 뒤, 그리고 이미 쌓여 있던 예전 `pipeline.stage` 작업이 이 이름으로 부른다(이름은 그대로 둔다)."""
-    from hair_platform import execution_graph
-
-    execution_graph.continue_pipeline_graph_job(conn, run_id, actor_id, on_stage_resolved=on_stage_resolved)
 
 
 def record_stage_started_at(conn: sqlite3.Connection, run_id: int, run_stage_id: int | None) -> None:

@@ -1,3 +1,6 @@
+/* global ME, _renderSkillLevels, api, confirmModal, empIdHint, empIdInputAttrs, esc, escAttr, helpBox */
+/* global initSkillPicker, label, refresh, scrollMotion, showMsg, skillDatalistHtml, skillPickerHtml, table */
+/* exported renderHumanPool, renderResourceInsights, renderResourcePlanning */
 /* ---------- 사람 인력 ---------- */
 
 async function renderHumanPool(content) {

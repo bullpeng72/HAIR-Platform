@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import pytest
 
-from hair_platform import data_admin, db, model_registry, pool_registry, teams
+from hair_platform import data_admin, db, model_registry, pool_registry, teams, execution_graph
 
 
 def _login(client, username, password):
@@ -586,7 +586,7 @@ def test_gc_delete_brief_cascades_pipeline_runs_and_stages(client_and_conn):
         run_id = pipeline_runtime.start_pipeline_run(
             conn, admin_id, template_id, task_id
         )
-        pipeline_runtime.run_pipeline_stage_job(conn, run_id, admin_id)
+        execution_graph.continue_pipeline_graph_job(conn, run_id, admin_id)
 
     run = conn.execute(
         "SELECT status FROM pipeline_runs WHERE id = ?", (run_id,)

@@ -44,7 +44,7 @@ KINDS: dict[str, str] = {
     "deliverable.team_crew": "hair_platform.deliverable_execution:run_team_crew_job",
     "deliverable.adhoc_crew": "hair_platform.deliverable_execution:run_adhoc_crew_job",
     "deliverable.comment_execution": "hair_platform.deliverables:run_comment_triggered_execution_job",
-    "pipeline.stage": "hair_platform.pipeline_runtime:run_pipeline_stage_job",
+    "pipeline.stage": "hair_platform.execution_graph:continue_pipeline_graph_job",  # 실행 엔진은 LangGraph 하나
     "pipeline.graph": "hair_platform.execution_graph:run_pipeline_graph_job",
     "pipeline.resume_graph": "hair_platform.execution_graph:resume_interrupted_graph_job",
     "agent.test_run": "hair_platform.agent_tests:run_tests_job",  # Agent 테스트(2026-11-29, Phase D)

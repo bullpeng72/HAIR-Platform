@@ -34,7 +34,7 @@ def test_index_html_is_fully_assembled():
     css = (ASSETS / "app.css").read_text(encoding="utf-8")
     assert "<style>\n" + css + "</style>" in html  # CSS가 셸의 <style> 안에 그대로
     # 이용 가이드 마크다운이 JSON 문자열로 들어가고, </script>로 페이지 스크립트를 끊지 않는다
-    manual = (ASSETS / "manual.md").read_text(encoding="utf-8")
+    manual = webui.MANUAL_MARKDOWN
     literal = json.dumps(manual, ensure_ascii=False).replace("</", "<\\/")
     assert f"const MANUAL_MARKDOWN = {literal};" in html
     for name in _order():
@@ -63,4 +63,4 @@ def test_manual_markdown_round_trips_through_the_page_script(tmp_path):
     probe = tmp_path / "probe.js"
     probe.write_text("const MANUAL_MARKDOWN = " + m.group(1) + ";\nprocess.stdout.write(MANUAL_MARKDOWN);", encoding="utf-8")
     out = subprocess.run(["node", str(probe)], capture_output=True, text=True, check=True).stdout
-    assert out == (ASSETS / "manual.md").read_text(encoding="utf-8")
+    assert out == webui.MANUAL_MARKDOWN

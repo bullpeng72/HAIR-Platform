@@ -32,10 +32,17 @@ def _asset(name: str) -> str:
     return (_ASSETS / name).read_text(encoding="utf-8")
 
 
+def _manual() -> str:
+    """이용 가이드 — 절마다 한 파일(`webui_assets/manual/NN-절id.md`, 2026-12-02 #13 분리). 파일 이름 순서로 이어 붙이면
+    예전 한 파일(약 3,000줄)과 글자 하나까지 같다. 화면은 지금처럼 `<h2 id>`마다 절로 나눠 보여 준다."""
+    chapters = sorted(p.name for p in (_ASSETS / "manual").iterdir() if p.name.endswith(".md"))
+    return "".join(_asset("manual/" + name) for name in chapters)
+
+
 def _assemble_index_html() -> str:
     order = [n for n in _asset("js/ORDER").split() if n]
     script = "".join(_asset("js/" + n) for n in order)
-    manual = json.dumps(_asset("manual.md"), ensure_ascii=False).replace("</", "<\\/")  # </script> 조기 종료 방지
+    manual = json.dumps(_manual(), ensure_ascii=False).replace("</", "<\\/")  # </script> 조기 종료 방지
     script = script.replace(_MANUAL_MARK, manual, 1)
     return _asset("index.html").replace(_CSS_MARK, _asset("app.css"), 1).replace(_JS_MARK, script, 1)
 
@@ -43,7 +50,7 @@ def _assemble_index_html() -> str:
 INDEX_HTML = _assemble_index_html()
 # 이용 가이드 원문(마크다운) — 페이지 안에서는 JSON 문자열(따옴표가 \" 로 이스케이프)이라, 낱말확인 어휘
 # (`korean_lexicon._platform_corpus`)처럼 글 자체가 필요한 곳은 이 원문을 쓴다.
-MANUAL_MARKDOWN = _asset("manual.md")
+MANUAL_MARKDOWN = _manual()
 # 덱 클래스 점검용 목록 주입(2026-11-21) — 화면(`_deckLintHtml`)과 서버가 같은 원천을 쓴다.
 INDEX_HTML = INDEX_HTML.replace(
     "__DECK_CLASSES_JSON__", json.dumps(presentation_deck.defined_classes())

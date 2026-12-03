@@ -181,7 +181,7 @@ CREATE TABLE IF NOT EXISTS users (
     password_hash TEXT NOT NULL,
     role TEXT NOT NULL,
     manager_id INTEGER REFERENCES users(id)
-);
+, is_active INTEGER NOT NULL DEFAULT 1, email TEXT, employee_id TEXT);
 
 -- `employee_id`(사용자 요청, 2026-10-27, "다른 UI에도 ID가 남아 있는지
 -- 확인해줘" — "사람의 경우 ID는 향후 사번 적용 예정으로 8자리~12자리
@@ -202,7 +202,7 @@ CREATE TABLE IF NOT EXISTS human_pool (
     user_id INTEGER REFERENCES users(id),
     performance_consent INTEGER NOT NULL DEFAULT 0,
     performance_score REAL
-);
+, department TEXT, max_concurrent_tasks INTEGER, weekly_hours REAL, hourly_rate REAL);
 
 CREATE TABLE IF NOT EXISTS briefs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -210,7 +210,7 @@ CREATE TABLE IF NOT EXISTS briefs (
     raw_text TEXT NOT NULL,
     stub_roles TEXT NOT NULL DEFAULT '[]',
     status TEXT NOT NULL DEFAULT 'submitted'
-);
+, created_at TEXT, goal_id INTEGER, source_conversation_id INTEGER REFERENCES conversations(id), budget_usd REAL);
 
 CREATE TABLE IF NOT EXISTS tasks (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -223,7 +223,7 @@ CREATE TABLE IF NOT EXISTS tasks (
         CHECK (status IN ('backlog', 'queued', 'in_progress', 'done')),
     priority TEXT NOT NULL DEFAULT 'medium'
         CHECK (priority IN ('low', 'medium', 'high', 'urgent'))
-);
+, max_retry_budget INTEGER, requires_human_judgment INTEGER NOT NULL DEFAULT 0, due_date TEXT, estimate_hours REAL);
 
 -- (2026-10-08, Phase 4) — Task 간
 -- 선행관계. `CHECK (task_id != depends_on_task_id)`로 자기참조만 DB
@@ -247,7 +247,7 @@ CREATE TABLE IF NOT EXISTS approvals (
     approver_id INTEGER REFERENCES users(id),
     status TEXT NOT NULL DEFAULT 'pending',
     approved_by INTEGER REFERENCES users(id)
-);
+, pending_since TEXT, escalation_count INTEGER NOT NULL DEFAULT 0);
 
 CREATE TABLE IF NOT EXISTS assignments (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -257,7 +257,7 @@ CREATE TABLE IF NOT EXISTS assignments (
     requested_by INTEGER NOT NULL REFERENCES users(id),
     status TEXT NOT NULL DEFAULT 'requested',
     approval_id INTEGER REFERENCES approvals(id)
-);
+, team_leader_id INTEGER REFERENCES users(id), replaces_assignment_id INTEGER REFERENCES assignments(id));
 
 CREATE TABLE IF NOT EXISTS assignment_history (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -307,7 +307,7 @@ CREATE TABLE IF NOT EXISTS agent_pool (
     mcp_servers TEXT NOT NULL DEFAULT '[]',
     name TEXT,
     tuning_config TEXT NOT NULL DEFAULT '{}'
-);
+, history_mode TEXT CHECK (history_mode IS NULL OR history_mode IN ('full', 'recent', 'none')), use_attachments INTEGER, goal TEXT, backstory TEXT, expected_output TEXT);
 
 -- 사용자 요청(2026-10-06, "복수의 사람이 복수의 Agent와 또는 CrewAI
 -- 장점인 역할에 따른 Agent를 묶어 생성된 그룹과 협업하도록... 다시
@@ -349,7 +349,7 @@ CREATE TABLE IF NOT EXISTS teams (
     task_id INTEGER,
     brief_id INTEGER,
     completed_at TEXT
-);
+, protect_on_reset INTEGER NOT NULL DEFAULT 0, default_process TEXT, default_manager_agent_id INTEGER REFERENCES agent_pool(id), use_graph_engine INTEGER NOT NULL DEFAULT 0);
 
 -- `idx_teams_task_id`/`idx_teams_brief_id`는 여기서 안 만든다 — 기존
 -- DB의 `teams`는 이 시점에 아직 `task_id`/`brief_id` 컬럼이 없어
@@ -364,7 +364,7 @@ CREATE TABLE IF NOT EXISTS team_members (
     team_id INTEGER NOT NULL REFERENCES teams(id),
     member_type TEXT NOT NULL CHECK (member_type IN ('human', 'agent')),
     member_id INTEGER NOT NULL,
-    role_label TEXT NOT NULL DEFAULT '',
+    role_label TEXT NOT NULL DEFAULT '', sequence_order INTEGER,
     UNIQUE(team_id, member_type, member_id)
 );
 
@@ -417,7 +417,7 @@ CREATE TABLE IF NOT EXISTS tool_pool (
     tool_names TEXT NOT NULL DEFAULT '[]',
     is_active INTEGER NOT NULL DEFAULT 1,
     category TEXT NOT NULL DEFAULT 'general' CHECK (category IN ('sw_dev', 'general'))
-);
+, approval TEXT NOT NULL DEFAULT 'auto', side_effects INTEGER NOT NULL DEFAULT 0);
 
 CREATE TABLE IF NOT EXISTS skill_pool (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -429,7 +429,7 @@ CREATE TABLE IF NOT EXISTS skill_pool (
         CHECK (augmentation_mode IN ('tool', 'always', 'none')),
     show_in_conversation INTEGER NOT NULL DEFAULT 1,
     category TEXT NOT NULL DEFAULT 'general' CHECK (category IN ('sw_dev', 'general'))
-);
+, history_mode TEXT NOT NULL DEFAULT 'full' CHECK (history_mode IN ('full', 'recent', 'none')), use_attachments INTEGER NOT NULL DEFAULT 1, includes TEXT NOT NULL DEFAULT '[]', output_format TEXT, examples TEXT, constraints TEXT);
 
 -- `code` 컬럼의 UNIQUE 인덱스는 여기(정적 SCHEMA)가 아니라
 -- `_migrate_schema()`에서 만든다 — 기존 DB는 `executescript(SCHEMA)`
@@ -469,7 +469,7 @@ CREATE TABLE IF NOT EXISTS model_registry (
     name TEXT NOT NULL,
     is_active INTEGER NOT NULL DEFAULT 1,
     optimization_tiers TEXT NOT NULL DEFAULT '[]',
-    context_window INTEGER,
+    context_window INTEGER, sampling_options TEXT NOT NULL DEFAULT '{}', max_concurrent INTEGER, price_input_per_1m REAL, price_output_per_1m REAL,
     UNIQUE(provider, name)
 );
 
@@ -491,7 +491,7 @@ CREATE TABLE IF NOT EXISTS model_benchmarks (
     chars_per_second REAL,
     recommended_tier TEXT,
     error TEXT
-);
+, mode TEXT NOT NULL DEFAULT 'quick', details TEXT);
 
 -- 사용자 요청(2026-10-26, "embedding 모델 설정 기능을 구현해줘 (하드코딩
 -- 하지않도록)") — `vectorstore.py`의 임베딩 provider/모델명이 지금까지
@@ -643,7 +643,7 @@ CREATE TABLE IF NOT EXISTS conversation_participants (
     participant_type TEXT NOT NULL CHECK (participant_type IN ('human', 'agent', 'team')),
     participant_id INTEGER NOT NULL,
     invited_by INTEGER NOT NULL REFERENCES users(id),
-    invited_at TEXT NOT NULL DEFAULT (datetime('now')),
+    invited_at TEXT NOT NULL DEFAULT (datetime('now')), last_read_message_id INTEGER,
     UNIQUE(conversation_id, participant_type, participant_id)
 );
 
@@ -659,7 +659,7 @@ CREATE TABLE IF NOT EXISTS conversation_messages (
     content TEXT NOT NULL,
     used_skill TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
-);
+, helper_id INTEGER, llm_provider TEXT, llm_model TEXT, context_override TEXT, context_policy TEXT, gate_scores TEXT, delegation_count INTEGER);
 
 -- agent_execution_jobs(Task 전용)와 같은 역할이지만 대화는 Task와
 -- 무관하게 여러 멘션(Agent 여러 명 + Team 여러 개 + 기본 AI)이 동시에
@@ -679,7 +679,7 @@ CREATE TABLE IF NOT EXISTS conversation_jobs (
     error TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     finished_at TEXT
-);
+, progress TEXT, progress_at TEXT, partial_output TEXT);
 
 CREATE INDEX IF NOT EXISTS idx_conversation_participants_conversation_id
     ON conversation_participants(conversation_id);
@@ -709,7 +709,7 @@ CREATE TABLE IF NOT EXISTS documents (
     -- `submission_id`로 원 제출 건(출처·제출자·승인자)을 가리킨다.
     source_type TEXT NOT NULL DEFAULT 'direct',
     submission_id INTEGER REFERENCES knowledge_submissions(id)
-);
+, local_only INTEGER NOT NULL DEFAULT 0, review_owner_id INTEGER, review_every_days INTEGER NOT NULL DEFAULT 180, reviewed_at TEXT, visibility TEXT NOT NULL DEFAULT 'all');
 
 -- 사용자 요청(2026-11-20, "지식 베이스는 admin 담당자가 문서로 등록하는
 -- 경우와 대화 및 업무배정을 통해 생성된 산출물 중 '지식베이스로 보내기'
@@ -768,7 +768,7 @@ CREATE TABLE IF NOT EXISTS agent_execution_jobs (
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     finished_at TEXT,
     prompt_snapshot TEXT
-);
+, retrieved_context TEXT, source_comment_id INTEGER REFERENCES deliverable_comments(id), progress TEXT, progress_at TEXT, partial_output TEXT);
 
 CREATE INDEX IF NOT EXISTS idx_agent_execution_jobs_task_id
     ON agent_execution_jobs(task_id);
@@ -789,7 +789,7 @@ CREATE TABLE IF NOT EXISTS pipeline_templates (
     domain TEXT NOT NULL DEFAULT 'general',
     is_active INTEGER NOT NULL DEFAULT 1,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
-);
+, owner_id INTEGER, reviewed_at TEXT, reviewed_by INTEGER, goal_id INTEGER, results_to_knowledge INTEGER NOT NULL DEFAULT 0, results_to_knowledge_since TEXT, results_to_knowledge_by INTEGER, baseline_source TEXT, target_minutes INTEGER, baseline_minutes INTEGER, auto_approve_low_risk INTEGER NOT NULL DEFAULT 0);
 
 CREATE TABLE IF NOT EXISTS pipeline_stages (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -833,7 +833,7 @@ CREATE TABLE IF NOT EXISTS pipeline_stages (
     -- 값("presentation" 등)이나 DB 마이그레이션 없이 "프레젠테이션"
     -- 산출물까지 커버된다.
     output_content_type TEXT NOT NULL DEFAULT 'text'
-        CHECK (output_content_type IN ('text', 'markdown', 'html', 'code')),
+        CHECK (output_content_type IN ('text', 'markdown', 'html', 'code')), human_assignee_user_id INTEGER, human_assignee_role TEXT, human_due_hours INTEGER, human_form TEXT, expected_output TEXT NOT NULL DEFAULT '', is_requirements_source INTEGER NOT NULL DEFAULT 0, on_fail_return_stage_id INTEGER, strict_review INTEGER NOT NULL DEFAULT 0, required_tools TEXT, llm_provider TEXT, llm_model TEXT,
     UNIQUE(pipeline_template_id, seq_order)
 );
 
@@ -868,7 +868,7 @@ CREATE TABLE IF NOT EXISTS pipeline_runs (
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     finished_at TEXT,
     source_conversation_id INTEGER REFERENCES conversations(id)
-);
+, cancel_requested INTEGER NOT NULL DEFAULT 0, progress TEXT, progress_at TEXT, stage_started_at TEXT, partial_output TEXT, engine TEXT NOT NULL DEFAULT 'legacy', interrupted_at TEXT);
 
 CREATE INDEX IF NOT EXISTS idx_pipeline_runs_task_id
     ON pipeline_runs(task_id);
@@ -895,7 +895,7 @@ CREATE TABLE IF NOT EXISTS pipeline_run_stages (
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     finished_at TEXT,
     decision_reason TEXT
-);
+, started_at TEXT);
 
 -- 사용자 요청(2026-10-20, "crewai의 잠재력을 모두 끌어내고... Crew 빌더"
 -- 로드맵 3단계, "실행 이력 + 진행 가시성") — 파이프라인 실행
@@ -930,7 +930,7 @@ CREATE TABLE IF NOT EXISTS crew_runs (
     error TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     finished_at TEXT
-);
+, task_descriptions TEXT, completed_agent_ids TEXT NOT NULL DEFAULT '[]');
 
 CREATE INDEX IF NOT EXISTS idx_crew_runs_task_id ON crew_runs(task_id);
 

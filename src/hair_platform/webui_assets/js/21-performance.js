@@ -1,3 +1,5 @@
+/* global api, esc, helpBox, label, table */
+/* exported renderPerformance */
 /* ---------- 성과 리뷰 ---------- */
 
 async function renderPerformance(content) {

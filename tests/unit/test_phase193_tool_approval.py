@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 import pytest
 
-from hair_platform import llm_usage, pool_registry, tool_calling, tool_requests
+from hair_platform import llm_usage, pool_registry, tool_calling, tool_requests, execution_graph
 from hair_platform import pipeline_runtime as pr
 
 
@@ -96,7 +96,7 @@ def test_pipeline_stage_with_held_call_goes_to_approval_and_runs_only_on_approve
     admin, tid, sid, task = _pipeline(conn)
     run_id = pr.start_pipeline_run(conn, admin, tid, task)
     with patch("hair_platform.team_runtime.run", side_effect=_crew_that_sends):
-        pr.run_pipeline_stage_job(conn, run_id, admin)
+        execution_graph.continue_pipeline_graph_job(conn, run_id, admin)
     assert conn.execute("SELECT status FROM pipeline_runs WHERE id = ?", (run_id,)).fetchone()[0] == "paused_for_approval"
     rs = conn.execute("SELECT id, gate_scores FROM pipeline_run_stages WHERE pipeline_run_id = ?", (run_id,)).fetchone()
     assert json.loads(rs["gate_scores"])["tool_requests"]["pending"] == ["메일발송"]
@@ -107,7 +107,7 @@ def test_pipeline_stage_with_held_call_goes_to_approval_and_runs_only_on_approve
     assert [r["tool"] for r in brief["tool_requests"]] == ["메일발송"]
     mail = _Mail()
     with patch("hair_platform.pool_registry.build_tools", return_value=[mail]), \
-         patch("hair_platform.pipeline_runtime.run_pipeline_stage_job"):
+         patch("hair_platform.execution_graph.continue_pipeline_graph_job"):
         if decision == "reject":
             r = client.post(f"/api/approvals/{approval}/decide", json={"approve": False, "reason": "보내지 마세요"})
         else:

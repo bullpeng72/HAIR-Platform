@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from unittest.mock import patch
 
-from hair_platform import personal_notify
+from hair_platform import personal_notify, execution_graph
 from hair_platform import pipeline_runtime as pr
 
 SMTP = {"host": "smtp.example.com", "port": 587, "ssl": False, "user": "", "password": "", "sender": "hair@example.com"}
@@ -24,7 +24,7 @@ def _human_step(conn, assignee):
     task = conn.execute("INSERT INTO tasks (brief_id, role_name) VALUES (?, '확인')", (b,)).lastrowid
     conn.commit()
     run_id = pr.start_pipeline_run(conn, admin, tid, task)
-    pr.run_pipeline_stage_job(conn, run_id, admin)
+    execution_graph.continue_pipeline_graph_job(conn, run_id, admin)
     return conn.execute("SELECT id FROM human_step_tasks WHERE pipeline_run_id = ?", (run_id,)).fetchone()[0]
 
 

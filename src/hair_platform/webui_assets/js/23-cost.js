@@ -1,3 +1,5 @@
+/* global ME, api, esc, helpBox, label, showMsg, table */
+/* exported renderCost */
 /* ---------- 비용 ---------- */
 
 // AI 사용 한도(2026-11-25, P2-14) — 이번 달 사용·한도. 변경은 admin.

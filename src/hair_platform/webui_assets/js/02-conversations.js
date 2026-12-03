@@ -1,3 +1,13 @@
+/* global ME, _conversationContextBadge, _hasPathedCode, _homeWizardLink, _meIsDeveloper */
+/* global _meIsDeveloperCache:writable, _renderAgentDirectory, _renderContextChip, _setSkillSelectDisplay */
+/* global _skillContextPolicies:writable, api, apiUpload, confirmModal, esc, escAttr, fetchModelsByProvider */
+/* global fmtTime, helpBox, isPendingDelete, knowledgeSubmitButton, label, modelSelectHtml, modelSelectValue, qs */
+/* global refresh, renderContent, selectTab, setupMentionAutocomplete, showMsg, stripOuterFence, table */
+/* global wireProviderModelSelect */
+/* exported ATTACH_ACCEPT, _hasTable, _loadTaskConversation, _looksLikeFullHtmlDocument */
+/* exported _openConversationFromNotification, _renderConversationMessage, _showPartialOutput */
+/* exported _stopConversationPolling, renderConversationDetail, renderConversations */
+/* exported startMentionNotificationPolling, stopMentionNotificationPolling */
 // 첨부할 수 있는 형식(2026-11-30) — 문서 + 소스 코드 + 압축(.zip). 폴더는 따로("📁 폴더" — 안의 코드·글·문서만 묶어 올림).
 const ATTACH_ACCEPT = ".md,.markdown,.txt,.html,.htm,.pdf,.csv,.xlsx,.docx,.pptx,.zip," +
   ".py,.js,.mjs,.jsx,.ts,.tsx,.java,.kt,.go,.rs,.rb,.php,.c,.h,.cc,.cpp,.hpp,.cs,.swift,.scala,.dart,.lua,.r,.sql,.sh,.bash,.ps1,.bat," +

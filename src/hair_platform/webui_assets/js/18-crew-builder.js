@@ -1,3 +1,9 @@
+/* global ME, _fetchAllTasksGroupedByBrief, _taskPickerOptionsHtml, api, confirmModal, esc, escAttr */
+/* global fetchModelsByProvider, fmtTime, helpBox, label, modelSelectHtml, modelSelectValue, pollExecutionJob */
+/* global refresh, renderContent, renderTextDiff, selectTab, setSelected, showMsg, table, wireProviderModelSelect */
+/* global withBusy */
+/* exported _initTeamWorkflowCanvas, _pendingCrewBuilderTaskId, _renderCrewHistory, agentDisplayLabel */
+/* exported crewAdvancedOptionsHtml, crewAdvancedOptionsPayload, renderCrewBuilder, wireCrewAdvancedOptions */
 /* ---------- Crew 빌더(Agent 협업) ---------- */
 
 // 사용자 요청(2026-10-20, "crewai의 잠재력을 모두 끌어내고, 에이전트

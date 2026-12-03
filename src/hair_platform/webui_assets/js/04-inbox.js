@@ -1,3 +1,6 @@
+/* global ME, _pmDur, _pmPct, _pmTemplateId:writable, api, apiUpload, confirmModal, esc, escAttr, fmtTime, helpBox */
+/* global label, openDeepLink, refresh, renderCollabWorkspace, selectTab, showMsg, table */
+/* exported openMyNotifyDialog, renderInbox, runFeedbackHtml */
 /* ---------- 통합 인박스(Phase 5, 사용자 요청 2026-09-28) ---------- */
 
 async function renderInbox(content) {

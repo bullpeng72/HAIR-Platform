@@ -26,7 +26,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 
 from hair_platform import diagnostics  # 삼킨 오류 기록
-from hair_platform import agent_evaluation, agent_runtime, llm, llm_usage, model_output, plan_merge, progress
+from hair_platform import agent_evaluation, agent_runtime, data_policy, llm, llm_usage, model_output, plan_merge, progress
 
 PROCESSES = ("sequential", "hierarchical")
 _EMPTY_RETRY_NOTE = "\n\n[다시 작성] 직전 시도의 결과가 비어 있었습니다. 위 요청에 대한 결과물 본문을 빠짐없이 작성하세요."
@@ -274,6 +274,13 @@ def run(
                                                     interactions_fn=_interactions)
             agents, final_output = holder.get("agents") or [], scored["output"]
             gate_scores, tcr = scored["gate_scores"], scored["tcr"]
+    # 실제로 쓴 모델을 알린다(2026-12-02) — 로컬 전용 자료를 쓴 실행은 호출마다 로컬 모델로 바뀌었는데(`llm` → `data_policy.
+    # enforce`), 결과에는 요청한 클라우드 모델이 적혀 대화·이력의 "사용 모델" 표시가 틀렸다. 같은 규칙으로 다시 판정한다.
+    policy_note = None
+    try:
+        resolved_provider, resolved_model, policy_note = data_policy.enforce(resolved_provider, resolved_model)
+    except data_policy.LocalOnlyError as exc:  # 로컬 모델이 없어 호출이 이미 실패했을 경우 — 요청한 모델 그대로 표시
+        diagnostics.swallowed("team_runtime.resolved_model", exc)
     return {
         "final_output": final_output,
         "process": process,
@@ -284,6 +291,7 @@ def run(
         "tcr": tcr,
         "resolved_provider": resolved_provider,
         "resolved_model": resolved_model,
+        "policy_note": policy_note,
         "token_usage": _token_usage(usage),
         "memory": None,
         "runtime": "direct",

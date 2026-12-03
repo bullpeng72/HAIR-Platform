@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
-from hair_platform import db
+from hair_platform import db, execution_graph
 from hair_platform import pipeline_runtime as pr
 from hair_platform.auth import Role, create_user
 
@@ -32,7 +32,7 @@ def test_stage_records_get_start_time_and_eta_uses_history():
     conn, admin, tid, (s1, s2), task = _setup()
     with patch("hair_platform.team_runtime.run", side_effect=_fake_crew):
         done = pr.start_pipeline_run(conn, admin, tid, task)
-        pr.run_pipeline_stage_job(conn, done, admin)
+        execution_graph.continue_pipeline_graph_job(conn, done, admin)
     rows = conn.execute("SELECT started_at FROM pipeline_run_stages WHERE pipeline_run_id = ?", (done,)).fetchall()
     assert rows and all(r[0] for r in rows)  # 두 엔진 공통 경로가 시작 시각을 남긴다
     # 과거 소요 시간을 알려진 값으로 고정: 조사 10분, 작성 20분

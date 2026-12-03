@@ -1,3 +1,5 @@
+/* global ORG_CHART_COLOR, api, esc, helpBox, table */
+/* exported renderFairness */
 /* ---------- 공정성 ---------- */
 
 // 사용자 요청(2026-10-13) — 사람 vs AI 에이전트 반려율을 숫자 두 줄

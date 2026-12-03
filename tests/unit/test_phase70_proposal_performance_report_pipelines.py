@@ -16,7 +16,7 @@ from __future__ import annotations
 import json
 from unittest.mock import patch
 
-from hair_platform import db, pool_registry, reference_pipeline_seeds
+from hair_platform import db, pool_registry, reference_pipeline_seeds, execution_graph
 from hair_platform import pipeline_runtime as pr
 from hair_platform.auth import Role, create_user
 
@@ -246,13 +246,13 @@ def test_proposal_pipeline_runs_end_to_end():
     ):
         assert task_id is not None
         run_id = pr.start_pipeline_run(conn, admin_id, template["id"], task_id)
-        pr.run_pipeline_stage_job(conn, run_id, admin_id)  # 1단계 실행 → 승인 대기
+        execution_graph.continue_pipeline_graph_job(conn, run_id, admin_id)  # 1단계 실행 → 승인 대기
         pending_approval = conn.execute(
             "SELECT subject_id FROM approvals WHERE subject_type = 'pipeline_run_stage' "
             "ORDER BY id DESC LIMIT 1"
         ).fetchone()
         pr.resolve_stage_decision(conn, admin_id, pending_approval["subject_id"], True)
-        pr.run_pipeline_stage_job(conn, run_id, admin_id)
+        execution_graph.continue_pipeline_graph_job(conn, run_id, admin_id)
 
     run = conn.execute("SELECT status FROM pipeline_runs WHERE id = ?", (run_id,)).fetchone()
     assert run["status"] == "completed"
@@ -368,13 +368,13 @@ def test_performance_report_pipeline_runs_end_to_end():
     ):
         assert task_id is not None
         run_id = pr.start_pipeline_run(conn, admin_id, template["id"], task_id)
-        pr.run_pipeline_stage_job(conn, run_id, admin_id)
+        execution_graph.continue_pipeline_graph_job(conn, run_id, admin_id)
         pending_approval = conn.execute(
             "SELECT subject_id FROM approvals WHERE subject_type = 'pipeline_run_stage' "
             "ORDER BY id DESC LIMIT 1"
         ).fetchone()
         pr.resolve_stage_decision(conn, admin_id, pending_approval["subject_id"], True)
-        pr.run_pipeline_stage_job(conn, run_id, admin_id)
+        execution_graph.continue_pipeline_graph_job(conn, run_id, admin_id)
 
     run = conn.execute("SELECT status FROM pipeline_runs WHERE id = ?", (run_id,)).fetchone()
     assert run["status"] == "completed"

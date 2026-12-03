@@ -1,3 +1,6 @@
+/* global MANUAL_MARKDOWN, ME, TABS, _manualReveal, _openConversationFromNotification, api, currentTab, esc */
+/* global renderCollabWorkspace, renderTaskList, restoreFocusAfterDialog, selectTab */
+/* exported MENU_HINTS, rememberRecentTab */
 /* ---------- 메뉴 찾기·이 화면 도움말(2026-11-26, P2-12 — "화면 수가 많고 배우기 어려움") ----------
    탭이 31개라 "그 기능이 어느 메뉴에 있는지"를 이용 가이드에서 찾아야 했다. 사용자 결정: 기존 메뉴 배치는 그대로 두고
    (1) 메뉴 찾기 — Ctrl+K(⌘K)나 상단 "🔍 메뉴 찾기"로 이름·하는 일·낱말로 화면과 이용 가이드 절을 찾아 바로 이동,

@@ -7,7 +7,7 @@ from __future__ import annotations
 import json
 from unittest.mock import patch
 
-from hair_platform import checker_crosscheck, db
+from hair_platform import checker_crosscheck, db, execution_graph
 from hair_platform import pipeline_runtime as pr
 from hair_platform.auth import Role, create_user
 
@@ -49,7 +49,7 @@ def _run(posting: str, verdict_text: str):
          patch("hair_platform.tool_audit.check_required", return_value=not_measured):
         assert task is not None
         run_id = pr.start_pipeline_run(conn, admin, tid, task)
-        pr.run_pipeline_stage_job(conn, run_id, admin)
+        execution_graph.continue_pipeline_graph_job(conn, run_id, admin)
     row = conn.execute(
         "SELECT prs.status, prs.gate_scores FROM pipeline_run_stages prs JOIN pipeline_stages ps ON ps.id = prs.stage_id "
         "WHERE prs.pipeline_run_id = ? AND ps.name = '최종 검토' ORDER BY prs.id DESC LIMIT 1", (run_id,)).fetchone()

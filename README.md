@@ -219,6 +219,9 @@ hair check --db-path hair.db     # + 연동 비밀값이 채워졌는지, 작업
 | 플랫폼 공통 기본 LLM(선택적 폴백) | `HAIR_PLATFORM_LLM_PROVIDER` | 화면(모델 추천·최적화 → 공통 모델 설정)에서 정하지 않았을 때 쓰는 기본 provider(anthropic/openai/ollama) |
 | | `HAIR_PLATFORM_LLM_MODEL` | 위 provider와 함께 쓰는 기본 모델명(provider 없이 지정하면 무시) |
 | 서버/보안 | `HAIR_PLATFORM_SECRET_KEY` | 세션 서명 키 — 127.0.0.1/localhost 바깥으로 띄우면 필수(아래 7.4) |
+| | `HAIR_SESSION_IDLE_HOURS` | 이 시간 동안 요청이 없으면 로그인을 끊음(기본 12, 0이면 끔). 로그아웃하면 그 로그인은 서버에서 바로 끊긴다 |
+| | `HAIR_COOKIE_SECURE` | 1이면 로그인 쿠키를 HTTPS에서만 보냄 — HTTPS로 운영할 때(기본 0) |
+| | `HAIR_TRUSTED_ORIGINS` | 쿠키 로그인으로 바꾸기 요청을 보내도 되는 다른 출처(쉼표 구분) — 리버스 프록시 뒤에서 주소가 다를 때만(CSRF 보호) |
 | 코드 저장소 PR(GitHub) | `HAIR_GITHUB_TOKEN` | 결과물을 브랜치로 push한 뒤 PR을 자동으로 열 때(Contents·Pull requests 쓰기). 없으면 PR 만들기 링크만 |
 | 메일(SMTP) 알림 | `HAIR_SMTP_HOST`·`HAIR_SMTP_PORT`·`HAIR_SMTP_USER`·`HAIR_SMTP_PASSWORD`·`HAIR_SMTP_FROM`·`HAIR_SMTP_SSL` | 팀 메일 알림과 개인 메일 알림. `HOST`가 있어야 나머지가 의미가 있고, 465 포트면 `SSL=1` |
 | 서버 운영(작업 프로세스·시간대) | `HAIR_WORKER_MODE` | `embedded`(기본) 또는 `external` — 7.1 참고 |
@@ -404,7 +407,8 @@ npm ci && python scripts/lint_js.py   # 웹 화면 JS 검사(ESLint — 파일 �
   설치는 uv(+캐시), 커버리지 합계(실행 요약에 표), 의존성 충돌 검사(`pip check` — 충돌이 있으면 실패), 기본 설치 점검(extra 없이
   설치해 `tests/smoke` — 기본 설치만으로 대화 스킬 도구가 동작하는지), 화면 테스트, ruff, ESLint(화면 JS).
 - **화면 코드**: 빌드 없는 바닐라 JS. `webui_assets/js/NN-화면.js` 30개를 `js/ORDER` 순서로 이어 붙여 `index.html`에 넣습니다 —
-  JS 안에 `<!--`·`</script`를 쓰지 마세요. 이용 가이드는 `webui_assets/manual.md`(화면의 ❓ 도움말이 절 제목으로 찾음).
+  JS 안에 `<!--`·`</script`를 쓰지 마세요. 파일마다 맨 위 `/* global … */`(다른 파일에서 쓰는 이름)·`/* exported … */`(내주는
+  이름)가 파일 사이 의존입니다 — 이름을 더하거나 옮기면 `python scripts/js_deps.py --write`(CI가 `--check`와 파일별 ESLint로 확인). 이용 가이드는 `webui_assets/manual/`에 절마다 한 파일(`00-toc.md`~`14-trouble-ops.md`, 이름 순서로 이어 붙임 — 화면의 ❓ 도움말이 절 제목으로 찾음).
 - **권한 확인**: 새 API를 만들면 허용·불허 역할을 테스트로 확인합니다(`.claude/skills/rbac-permission-audit`).
 
 **Gate A–G 수동 측정**(선택 — 서비스 경로에는 이미 상시 연결돼 있음, `agent_evaluation.py`)
@@ -420,7 +424,7 @@ agent-eval gate results/agent_generation_eval.json --tcr 85
 ```
 src/hair_platform/          # 모듈 154개 — 각 파일 맨 위에 하는 일과 배경 설명
   app.py, routes_*.py       # FastAPI 앱 조립(create_app) + 영역별 API 17개 모듈(엔드포인트 401개 — 업무·리소스는 도메인별로 나눔)
-  webui.py, webui_assets/   # 단일 페이지 화면(36개) — index.html·app.css·js/30개·manual.md(이용 가이드)
+  webui.py, webui_assets/   # 단일 페이지 화면(36개) — index.html·app.css·js/30개·manual/(이용 가이드, 절마다 한 파일)
   cli.py, env_setup.py      # hair 명령 10개, .env 정의·점검
   db.py, db_migrations.py, db_seed.py, reference_pipeline_seeds.py, domain_packs.py   # 스키마·마이그레이션·기본 데이터
   schema_versions.py        # 스키마 버전(PRAGMA user_version) — 새 스키마 변경은 여기 번호를 붙여 더한다

@@ -1,3 +1,6 @@
+/* global ME, ROLE_NAMES, api, confirmModal, decideApproval, esc, fmtTime, helpBox, label, qs, refresh */
+/* global renderContent, scrollMotion, showMsg, table */
+/* exported renderApprovals */
 /* ---------- 결재 ---------- */
 
 async function renderApprovals(content) {

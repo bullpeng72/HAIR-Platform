@@ -20,7 +20,7 @@ from unittest.mock import patch
 
 import pytest
 
-from hair_platform import db, deliverables, webui
+from hair_platform import db, deliverables, webui, execution_graph
 from hair_platform import pipeline_runtime as pr
 from hair_platform.auth import Role, create_user
 
@@ -676,7 +676,7 @@ def test_stage_execution_writes_configured_output_content_type_to_deliverable():
 
     with patch("hair_platform.team_runtime.run", side_effect=_good_run_crew()):
         run_id = pr.start_pipeline_run(conn, admin_id, tid, task_id)
-        pr.run_pipeline_stage_job(conn, run_id, admin_id)
+        execution_graph.continue_pipeline_graph_job(conn, run_id, admin_id)
 
     deliverable = conn.execute(
         "SELECT content_type FROM deliverables WHERE task_id = ?", (task_id,)

@@ -105,7 +105,15 @@ def create_app(db_path: str | None = None) -> FastAPI:
     from hair_platform import login_guard
 
     login_guard.bind(conn)  # 로그인 잠금을 DB에도(2026-12-01) — 서버를 다시 켜도 풀리지 않게
-    app.add_middleware(SessionMiddleware, secret_key=secret_key)
+    # 쿠키 속성(2026-12-02, #11): SameSite=Lax(다른 사이트의 POST에 쿠키를 싣지 않는다)를 명시하고, HTTPS로 운영하면
+    # `HAIR_COOKIE_SECURE=1`로 HTTPS에서만 보내게 한다(기본 끔 — 로컬 http://에서 로그인이 깨지지 않게).
+    from hair_platform.auth import TOKEN_MAX_AGE_SECONDS
+    from hair_platform.csrf import OriginCheckMiddleware
+
+    cookie_secure = (os.environ.get("HAIR_COOKIE_SECURE") or "").strip().lower() in ("1", "true", "yes", "on")
+    app.add_middleware(OriginCheckMiddleware)  # 쿠키로 인증하는 바꾸기 요청은 같은 출처에서만(CSRF, 2026-12-02 #11)
+    app.add_middleware(SessionMiddleware, secret_key=secret_key, same_site="lax", https_only=cookie_secure,
+                       max_age=TOKEN_MAX_AGE_SECONDS)
     # get_current_user가 Bearer 토큰(탭별 다계정 로그인, auth.py 참고)을
     # 복호화할 때 같은 키를 쓴다 — 쿠키 서명과 토큰 서명이 어긋나면 안 된다.
     app.state.secret_key = secret_key
@@ -206,15 +214,19 @@ def create_app(db_path: str | None = None) -> FastAPI:
             )
         login_guard.record_success(payload.username)
         pv = password_version(user["password_hash"])  # 비밀번호가 바뀌면 이 로그인은 끊긴다(2026-11-27)
+        from hair_platform import user_sessions  # 서버 쪽 세션(2026-12-02, #11) — 로그아웃·쉬는 시간 만료로 끊는다
+
+        sid = user_sessions.start(conn, user["id"], ip, request.headers.get("user-agent"))
         request.session["user"] = {
             "id": user["id"],
             "username": user["username"],
             "role": user["role"],
             "pv": pv,
+            "sid": sid,
         }
         # 탭별 다계정 로그인(auth.py 주석 참고) — Web UI는 이 토큰을
         # sessionStorage(탭마다 독립)에 저장해 쿠키 세션과 별도로 쓴다.
-        token = create_session_token(secret_key, user["id"], pv)
+        token = create_session_token(secret_key, user["id"], pv, sid)
         return {
             "id": user["id"],
             "username": user["username"],
@@ -234,7 +246,11 @@ def create_app(db_path: str | None = None) -> FastAPI:
 
     @app.post("/logout")
     def logout(request: Request):
-        """Web UI 세션 종료 — 로그인은 있었는데 로그아웃이 없던 것을 보완."""
+        """Web UI 세션 종료 — 서버 쪽 세션도 끊는다(2026-12-02, #11): 토큰을 복사해 둔 사람도 더는 못 쓴다."""
+        from hair_platform import user_sessions
+        from hair_platform.auth import current_session_id
+
+        user_sessions.revoke(conn, current_session_id(request), "logout")
         request.session.clear()
         return {"status": "logged_out"}
 

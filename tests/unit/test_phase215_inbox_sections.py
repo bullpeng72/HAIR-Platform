@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from hair_platform import inbox
+from hair_platform import inbox, execution_graph
 from hair_platform import pipeline_runtime as pr
 
 
@@ -20,7 +20,7 @@ def _setup(conn):
     run_task = conn.execute("INSERT INTO tasks (brief_id, role_name) VALUES (?, '사람 일')", (b,)).lastrowid
     conn.commit()
     run_id = pr.start_pipeline_run(conn, admin, tid, run_task)
-    pr.run_pipeline_stage_job(conn, run_id, admin)
+    execution_graph.continue_pipeline_graph_job(conn, run_id, admin)
     return admin, run_id
 
 

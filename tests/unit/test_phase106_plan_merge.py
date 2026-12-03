@@ -135,7 +135,7 @@ def test_pipeline_engines_run_plan_merge_stage(engine):
         if engine == "classic":
             assert task is not None
             run_id = pipeline_runtime.start_pipeline_run(conn, admin, tid, task)
-            pipeline_runtime.run_pipeline_stage_job(conn, run_id, admin)
+            _graph().continue_pipeline_graph_job(conn, run_id, admin)
         else:
             execution_graph = _graph()
             assert task is not None

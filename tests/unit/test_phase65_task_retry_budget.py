@@ -20,7 +20,7 @@ from __future__ import annotations
 import json
 from unittest.mock import patch
 
-from hair_platform import cost, dashboard, db
+from hair_platform import cost, dashboard, db, execution_graph
 from hair_platform import pipeline_runtime as pr
 from hair_platform.auth import Role, create_user
 
@@ -242,7 +242,7 @@ def test_default_no_budget_behaves_exactly_like_before():
         side_effect=_bad_run_crew_tracking(calls),
     ):
         run_id = pr.start_pipeline_run(conn, admin_id, tid, task_id)
-        pr.run_pipeline_stage_job(conn, run_id, admin_id)
+        execution_graph.continue_pipeline_graph_job(conn, run_id, admin_id)
 
     assert len(calls) == 2  # max_retry=2, 예산 없음 → 끝까지 재시도
     run = conn.execute("SELECT * FROM pipeline_runs WHERE id=?", (run_id,)).fetchone()
@@ -266,7 +266,7 @@ def test_retry_budget_escalates_before_stage_max_retry_exhausted():
         side_effect=_bad_run_crew_tracking(calls),
     ):
         run_id = pr.start_pipeline_run(conn, admin_id, tid, task_id)
-        pr.run_pipeline_stage_job(conn, run_id, admin_id)
+        execution_graph.continue_pipeline_graph_job(conn, run_id, admin_id)
 
     assert len(calls) == 1  # 예산(1) 때문에 2번째 시도 전에 멈춤
     run = conn.execute("SELECT * FROM pipeline_runs WHERE id=?", (run_id,)).fetchone()
@@ -301,7 +301,7 @@ def test_retry_budget_larger_than_max_retry_has_no_effect():
         side_effect=_bad_run_crew_tracking(calls),
     ):
         run_id = pr.start_pipeline_run(conn, admin_id, tid, task_id)
-        pr.run_pipeline_stage_job(conn, run_id, admin_id)
+        execution_graph.continue_pipeline_graph_job(conn, run_id, admin_id)
 
     assert len(calls) == 2
 

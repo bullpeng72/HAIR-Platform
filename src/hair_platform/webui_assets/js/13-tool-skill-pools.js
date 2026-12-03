@@ -1,3 +1,5 @@
+/* global ME, api, confirmModal, esc, escAttr, helpBox, refresh, scrollMotion, showMsg, table */
+/* exported renderPoolRegistry */
 /* ---------- 도구·스킬 ---------- */
 
 let _poolCategoryFilter = "all";

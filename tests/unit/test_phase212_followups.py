@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
 
-from hair_platform import human_steps, inbox, personal_notify, resource_scenarios, run_deadline, run_outcomes, stage_actions
+from hair_platform import human_steps, inbox, personal_notify, resource_scenarios, run_deadline, run_outcomes, stage_actions, execution_graph
 from hair_platform import pipeline_runtime as pr
 
 SMTP = {"host": "smtp.example.com", "port": 587, "ssl": False, "user": "", "password": "", "sender": "hair@example.com"}
@@ -28,7 +28,7 @@ def _run_with_human_form(conn):
     task = conn.execute("INSERT INTO tasks (brief_id, role_name) VALUES (?, '등록')", (b,)).lastrowid
     conn.commit()
     run_id = pr.start_pipeline_run(conn, admin, tid, task)
-    pr.run_pipeline_stage_job(conn, run_id, admin)
+    execution_graph.continue_pipeline_graph_job(conn, run_id, admin)
     step = conn.execute("SELECT id FROM human_step_tasks WHERE pipeline_run_id = ?", (run_id,)).fetchone()[0]
     human_steps.complete(conn, member, step, "", {"f1": "12,000,000", "f2": "2026-12-01"})
     rs = conn.execute("INSERT INTO pipeline_run_stages (pipeline_run_id, stage_id, attempt, status, output) VALUES (?, ?, 1, 'passed', "
@@ -81,7 +81,7 @@ def test_personal_mail_retries_three_times_then_gives_up(client_and_conn):
     task = conn.execute("INSERT INTO tasks (brief_id, role_name) VALUES (?, '확인')", (b,)).lastrowid
     conn.commit()
     run_id = pr.start_pipeline_run(conn, admin, tid, task)
-    pr.run_pipeline_stage_job(conn, run_id, admin)
+    execution_graph.continue_pipeline_graph_job(conn, run_id, admin)
     calls: list = []
     with patch("hair_platform.integrations.smtp_settings", return_value=SMTP), \
          patch("hair_platform.integrations.send_email", side_effect=lambda *a: (calls.append(a), (False, "연결 거부"))[1]):
@@ -112,7 +112,7 @@ def test_expected_finish_follows_stage_and_human_due(client_and_conn):
     task = conn.execute("INSERT INTO tasks (brief_id, role_name) VALUES (?, 'y')", (b,)).lastrowid
     conn.commit()
     run_id = pr.start_pipeline_run(conn, admin, tid, task)
-    pr.run_pipeline_stage_job(conn, run_id, admin)  # 1단계 사람 작업 — 기한 48시간
+    execution_graph.continue_pipeline_graph_job(conn, run_id, admin)  # 1단계 사람 작업 — 기한 48시간
     now = datetime.now(timezone.utc)
     a = run_deadline.assess(conn, run_id, now=now)
     exp = datetime.strptime(a["expected_finish"], "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)

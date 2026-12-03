@@ -1,3 +1,6 @@
+/* global GATE_SHORT_NAMES, ME, _fmtTokens, api, confirmModal, esc, escAttr, fetchModelsByProvider, fmtTime */
+/* global helpBox, label, refresh, selectTab, showMsg, table */
+/* exported _pmDur, _pmPct, _pmTemplateId, renderAiAdoption, renderDashboard, renderGoals, renderProcessMetrics */
 /* ---------- 매니저 대시보드(Phase 5, 사용자 요청 2026-09-28) ---------- */
 
 // 사용자 요청(2026-10-21, "Layer 3 — 데이터 시각화 정리") — 손수

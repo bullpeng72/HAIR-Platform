@@ -970,6 +970,7 @@ def test_automation_candidates_and_process_owner(login, live_server):
 
 def test_human_step_stage_builder_and_inbox_completion(login, live_server):
     """사람 작업 단계(2026-11-29, AI Native 프로세스 혁신 Phase B) — 파이프라인 관리에서 만들고, 맡은 사람이 인박스에서 완료한다."""
+    from hair_platform import execution_graph
     from hair_platform import pipeline_runtime as pr
 
     conn = live_server["conn"]
@@ -999,7 +1000,7 @@ def test_human_step_stage_builder_and_inbox_completion(login, live_server):
         task = conn.execute("INSERT INTO tasks (brief_id, role_name) VALUES (?, 'E2E 점검')", (b,)).lastrowid
         conn.commit()
         run_id = pr.start_pipeline_run(conn, admin, tid, task)
-        pr.run_pipeline_stage_job(conn, run_id, admin)
+        execution_graph.continue_pipeline_graph_job(conn, run_id, admin)
         assert conn.execute("SELECT status FROM pipeline_runs WHERE id = ?", (run_id,)).fetchone()[0] == "paused_for_approval"
         page = login("member")
         _tab(page, "inbox")
@@ -1108,6 +1109,7 @@ def test_process_guide_and_split_run(login, live_server):
 def test_overdue_human_step_escalates_and_is_reassigned(login, live_server):
     """사람 작업 기한 지남·넘김(2026-11-29) — 상사 인박스에 뜨고, 상사가 다른 사람에게 맡기고, 단계 카드에서 기한을 바꾼다."""
     from hair_platform import human_steps
+    from hair_platform import execution_graph
     from hair_platform import pipeline_runtime as pr
 
     conn = live_server["conn"]
@@ -1121,7 +1123,7 @@ def test_overdue_human_step_escalates_and_is_reassigned(login, live_server):
     task = conn.execute("INSERT INTO tasks (brief_id, role_name) VALUES (?, 'E2E 점검')", (b,)).lastrowid
     conn.commit()
     run_id = pr.start_pipeline_run(conn, admin, tid, task)
-    pr.run_pipeline_stage_job(conn, run_id, admin)
+    execution_graph.continue_pipeline_graph_job(conn, run_id, admin)
     step = conn.execute("SELECT id FROM human_step_tasks WHERE pipeline_run_id = ?", (run_id,)).fetchone()[0]
     conn.execute("UPDATE human_step_tasks SET due_at = datetime('now', '-30 hours') WHERE id = ?", (step,))
     conn.commit()
@@ -1205,6 +1207,7 @@ def test_process_notices_guide_changed_and_weekly(login, live_server):
 
 def test_human_step_file_upload_from_inbox(login, live_server):
     """사람 작업 첨부 파일(2026-11-29) — 인박스에서 파일을 올려도 적던 글이 남고, 끝내면 업무 화면에서 내려받는다."""
+    from hair_platform import execution_graph
     from hair_platform import pipeline_runtime as pr
 
     conn = live_server["conn"]
@@ -1216,7 +1219,7 @@ def test_human_step_file_upload_from_inbox(login, live_server):
     task = conn.execute("INSERT INTO tasks (brief_id, role_name) VALUES (?, 'E2E 첨부')", (b,)).lastrowid
     conn.commit()
     run_id = pr.start_pipeline_run(conn, admin, tid, task)
-    pr.run_pipeline_stage_job(conn, run_id, admin)
+    execution_graph.continue_pipeline_graph_job(conn, run_id, admin)
     step = conn.execute("SELECT id FROM human_step_tasks WHERE pipeline_run_id = ?", (run_id,)).fetchone()[0]
     try:
         page = login("member")
@@ -1282,6 +1285,7 @@ def test_ai_adoption_department_levels_and_candidate_grouping(login, live_server
 
 def test_running_pipeline_blocks_structure_change(login, live_server):
     """실행마다 시작할 때 설정 고정(2026-11-30) — 진행 중인 실행이 있으면 카드에 알리고, 순서 바꾸기는 이유와 함께 막는다."""
+    from hair_platform import execution_graph
     from hair_platform import pipeline_runtime as pr
 
     conn = live_server["conn"]
@@ -1295,7 +1299,7 @@ def test_running_pipeline_blocks_structure_change(login, live_server):
     task = conn.execute("INSERT INTO tasks (brief_id, role_name) VALUES (?, 'E2E 진행')", (b,)).lastrowid
     conn.commit()
     run_id = pr.start_pipeline_run(conn, admin, tid, task)
-    pr.run_pipeline_stage_job(conn, run_id, admin)
+    execution_graph.continue_pipeline_graph_job(conn, run_id, admin)
     try:
         page = login("admin")
         _tab(page, "pipelines")
@@ -1381,6 +1385,7 @@ def test_run_feedback_from_inbox_reaches_process_owner(login, live_server):
 
 def test_human_step_form_and_deadline_warning(login, live_server):
     """사람 작업 입력 칸·기한 위험(2026-11-30) — 칸을 검사해 이유를 보여 주고, 목표 시간을 넘긴 실행은 카드에 알린다."""
+    from hair_platform import execution_graph
     from hair_platform import pipeline_runtime as pr
 
     conn = live_server["conn"]
@@ -1394,7 +1399,7 @@ def test_human_step_form_and_deadline_warning(login, live_server):
     task = conn.execute("INSERT INTO tasks (brief_id, role_name) VALUES (?, 'E2E 계약')", (b,)).lastrowid
     conn.commit()
     run_id = pr.start_pipeline_run(conn, admin, tid, task)
-    pr.run_pipeline_stage_job(conn, run_id, admin)
+    execution_graph.continue_pipeline_graph_job(conn, run_id, admin)
     conn.execute("UPDATE pipeline_runs SET created_at = datetime('now', '-30 minutes') WHERE id = ?", (run_id,))  # 목표 1분 넘김
     conn.commit()
     step = conn.execute("SELECT id FROM human_step_tasks WHERE pipeline_run_id = ?", (run_id,)).fetchone()[0]
@@ -1526,6 +1531,7 @@ def test_my_account_panel_gathers_personal_settings(login, live_server):
 
 def test_inbox_sections_filter_and_dismiss(login, live_server):
     """인박스 구역·걸러 보기·확인(2026-11-30) — 할 일이 맨 위, 알림은 숨기고, 고른 보기는 기억한다."""
+    from hair_platform import execution_graph
     from hair_platform import pipeline_runtime as pr
 
     conn = live_server["conn"]
@@ -1537,7 +1543,7 @@ def test_inbox_sections_filter_and_dismiss(login, live_server):
     task = conn.execute("INSERT INTO tasks (brief_id, role_name) VALUES (?, 'E2E 구역 일')", (b,)).lastrowid
     conn.commit()
     run_id = pr.start_pipeline_run(conn, admin, tid, task)
-    pr.run_pipeline_stage_job(conn, run_id, admin)
+    execution_graph.continue_pipeline_graph_job(conn, run_id, admin)
     done_task = conn.execute("INSERT INTO tasks (brief_id, role_name) VALUES (?, 'E2E 끝난 일')", (b,)).lastrowid
     conn.execute("INSERT INTO pipeline_runs (pipeline_template_id, task_id, actor_id, status, finished_at) "
                  "VALUES (?, ?, ?, 'completed', datetime('now', '-2 days'))", (tid, done_task, admin))  # "평가 대기" 알림

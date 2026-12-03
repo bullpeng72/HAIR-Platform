@@ -1,3 +1,6 @@
+/* global ME, agentDisplayLabel, api, confirmModal, esc, escAttr, fetchModelsByProvider, fmtTime, helpBox, refresh */
+/* global scrollMotion, showMsg */
+/* exported renderPipelines */
 /* ---------- 파이프라인 빌더(사용자 요청, 2026-10-18, "BMAD-METHOD와
    하네스 방법론을 참조해... 개발 Agent 팀을 구성(기존의 개발팀 갱신)...
    각 단계별 단독 또는 복수의 에이전트가 순차/병행 처리... 다른

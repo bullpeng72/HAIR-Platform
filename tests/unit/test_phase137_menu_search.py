@@ -14,7 +14,7 @@ from hair_platform import webui
 
 ASSETS = files("hair_platform") / "webui_assets"
 SEARCH_JS = (ASSETS / "js" / "29-menu-search.js").read_text(encoding="utf-8")
-MANUAL = (ASSETS / "manual.md").read_text(encoding="utf-8")
+MANUAL = webui.MANUAL_MARKDOWN  # 절별 파일을 이어 붙인 것(2026-12-02 #13)
 
 
 def _tabs() -> list[dict]:

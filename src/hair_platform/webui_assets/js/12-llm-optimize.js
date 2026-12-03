@@ -1,3 +1,6 @@
+/* global _OPTIMIZE_TIER_LABELS, _optimizeCandidateOption, api, confirmModal, esc, escAttr, helpBox, refresh */
+/* global sectionTabs, showMsg, table */
+/* exported renderAgentOptimization */
 /* ---------- 모델 추천·최적화(일괄) ---------- */
 
 // 분류(tier)별로 접어 보이기(2026-11-30, 사용성 Phase J) — 펼친 표는 분류 하나만큼 짧다. 체크박스는 접혀 있어도 그대로라

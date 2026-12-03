@@ -72,11 +72,21 @@ def _v3_drop_dead_tuning_keys(conn: sqlite3.Connection) -> None:
         conn.execute("UPDATE agent_pool SET tuning_config = ? WHERE id = ?", (json.dumps(cleaned, ensure_ascii=False), row[0]))
 
 
+def _v4_user_sessions(conn: sqlite3.Connection) -> None:
+    """버전 4 — 서버 쪽 로그인 세션 표(2026-12-02, #11 — `user_sessions`). 마이그레이션은 그때의 모양을 그대로 적는다
+    (기반 모듈이라 플랫폼 모듈을 import하지 않는다 — `test_phase235_layering`)."""
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS user_sessions (id TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), "
+        "created_at REAL NOT NULL, last_seen_at REAL NOT NULL, revoked_at REAL, revoked_reason TEXT, ip TEXT, user_agent TEXT)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_user_sessions_user ON user_sessions(user_id, revoked_at)")
+
+
 # (버전, 이름, 적용 함수). 번호는 1부터 빠짐없이 늘어난다 — 지운 단계의 번호를 다시 쓰지 않는다.
 MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (BASELINE_VERSION, "baseline-2026-12-02", _baseline),
     (2, "engine-unification-texts-2026-12-02", _v2_engine_unification_texts),
     (3, "drop-dead-tuning-keys-2026-12-02", _v3_drop_dead_tuning_keys),
+    (4, "user-sessions-2026-12-02", _v4_user_sessions),
 ]
 
 

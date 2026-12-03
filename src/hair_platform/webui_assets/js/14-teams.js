@@ -1,3 +1,6 @@
+/* global ME, _initTeamWorkflowCanvas, _renderCrewHistory, agentDisplayLabel, api, confirmModal, esc, fmtTime */
+/* global helpBox, label, refresh, showMsg, table */
+/* exported renderTeams */
 /* ---------- 팀(사용자 요청, 2026-10-06, "복수의 사람이 복수의 Agent와
    또는 CrewAI 장점인 역할에 따른 Agent를 묶어 생성된 그룹과 협업하도록...
    다시 기획"). Phase 1+2 —

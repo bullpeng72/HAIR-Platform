@@ -69,9 +69,10 @@ def test_cookie_session_of_other_browser_is_ended(client_and_conn):
     assert other_browser.get("/api/me").status_code == 401
 
 
-def test_tokens_without_password_version_still_work_until_expiry(client_and_conn):
-    """이 기능 전에 발급된 토큰(표지 없음)은 만료까지 그대로 — 업그레이드하자마자 모두 로그아웃되지 않게."""
+def test_tokens_from_before_server_sessions_must_sign_in_again(client_and_conn):
+    """서버 쪽 세션(2026-12-02, #11) 전에 발급된 토큰(세션 ID 없음)은 더 받지 않는다 — 한 번 다시 로그인(호환 보장 불필요)."""
     client, conn = client_and_conn
     member_id = conn.execute("SELECT id FROM users WHERE username = 'member1'").fetchone()[0]
     legacy = auth.create_session_token(client.app.state.secret_key, member_id)
-    assert client.get("/api/me", headers=_bearer(legacy)).status_code == 200
+    r = client.get("/api/me", headers=_bearer(legacy))
+    assert r.status_code == 401 and "다시 로그인" in r.json()["detail"]

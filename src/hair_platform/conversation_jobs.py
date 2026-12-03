@@ -23,6 +23,7 @@ from hair_platform import (
     llm,
     llm_usage,  # 업무 맥락별 사용량(2026-11-23, P2-11)
     model_output,
+    execution_graph,  # 파이프라인 이어 가기(그래프 엔진, 2026-12-02 #4)
     pipeline_runtime,
     presentation_deck,
     teams,
@@ -947,7 +948,7 @@ def run_pipeline_stage_job_and_notify(
     협업 워크스페이스에서 직접 띄운 run은 `post_pipeline_run_status_
     message()`가 `source_conversation_id`가 없음을 보고 조용히 아무
     것도 안 해 기존 동작과 100% 동일하다."""
-    pipeline_runtime.run_pipeline_stage_job(
+    execution_graph.continue_pipeline_graph_job(
         conn,
         run_id,
         actor_id,

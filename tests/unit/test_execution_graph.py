@@ -568,7 +568,7 @@ def _team_graph_engine_fixture(conn, admin_id):
 
 def test_team_mention_with_graph_engine_completes_and_notifies(client_and_conn):
     """`teams.use_graph_engine=True`인 팀을 `@멘션`하면 기존
-    `pipeline_runtime.run_pipeline_stage_job()` 대신 그래프 엔진으로
+    `execution_graph.continue_pipeline_graph_job()` 대신 그래프 엔진으로
     돌고, `pipeline_runs.engine == 'graph'`로 기록되며, 완료 후 진행
     상황 메시지가 실제로 대화에 올라가는지."""
     client, conn = client_and_conn

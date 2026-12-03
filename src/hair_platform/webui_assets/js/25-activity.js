@@ -1,3 +1,5 @@
+/* global api, esc, fmtTime, helpBox, label, qs, table */
+/* exported renderAudit */
 /* ---------- 활동 기록 ---------- */
 
 async function renderAudit(content) {

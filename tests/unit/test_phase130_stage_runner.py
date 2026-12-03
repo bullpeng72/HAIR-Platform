@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import pytest
 
-from hair_platform import db, stage_runner
+from hair_platform import db, stage_runner, execution_graph
 from hair_platform import pipeline_runtime as pr
 from hair_platform.auth import Role, create_user
 
@@ -91,7 +91,7 @@ def test_pipeline_runs_end_to_end_with_direct_runtime(conn, monkeypatch):
     assert task is not None
     with patch("hair_platform.agent_runtime.execute_agent", return_value="결과 본문"):
         run_id = pr.start_pipeline_run(conn, admin, tid, task)
-        pr.run_pipeline_stage_job(conn, run_id, admin)
+        execution_graph.continue_pipeline_graph_job(conn, run_id, admin)
     assert conn.execute("SELECT status FROM pipeline_runs WHERE id = ?", (run_id,)).fetchone()[0] == "completed"
     assert conn.execute("SELECT COUNT(*) FROM pipeline_run_stages WHERE pipeline_run_id = ?", (run_id,)).fetchone()[0] == 2
 
@@ -153,7 +153,7 @@ def test_stall_watchdog_abandons_stuck_stage_and_allows_resume(conn, monkeypatch
 
     run_id = pr.start_pipeline_run(conn, admin, tid, task)
     with patch("hair_platform.agent_runtime.execute_agent", side_effect=stuck_agent):
-        pr.run_pipeline_stage_job(conn, run_id, admin)
+        execution_graph.continue_pipeline_graph_job(conn, run_id, admin)
     assert release.is_set()
     row = conn.execute("SELECT status, interrupted_at, progress FROM pipeline_runs WHERE id = ?", (run_id,)).fetchone()
     assert row["status"] == "failed" and row["interrupted_at"] and "멈춤 감지" in row["progress"]

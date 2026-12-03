@@ -1,3 +1,19 @@
+/* global MENU_HINTS, ROLE_NAMES, _focusIsInOpenDialog, _openConversationFromNotification, _stopConversationPolling */
+/* global api, confirmLeaveUnsaved, confirmModal, esc, escAttr, flushPendingDeletes, openMyAccount, qs */
+/* global rememberRecentTab, renderAdmin, renderAgentOptimization, renderAgentPool, renderAiAdoption */
+/* global renderApprovals, renderAudit, renderBoard, renderBriefs, renderCollabWorkspace, renderContent */
+/* global renderConversations, renderCost, renderCrewBuilder, renderDashboard, renderEvaluationConfig */
+/* global renderFairness, renderGallery, renderGoals, renderHome, renderHumanPool, renderInbox, renderIntegrations */
+/* global renderJobs, renderKnowledgeBase, renderManual, renderMatch, renderModelRegistry, renderMyWork */
+/* global renderOrgChart, renderPerformance, renderPipelines, renderPoolRegistry, renderProcessMetrics */
+/* global renderResourceInsights, renderResourcePlanning, renderSearch, renderSystemStatus, renderTaskList */
+/* global renderTeams, scrollMotion, showMsg, startMentionNotificationPolling, stopMentionNotificationPolling */
+/* global withBusy */
+/* exported LABELS, ME, ORG_POLICY, TABS, _focusScreenTitle, _queueKnowledgeButtons, _sortTableByColumn, boot */
+/* exported contentTypeSelectHtml, currentTab, empIdHint, empIdInputAttrs, fetchModelsByProvider, helpBox */
+/* exported initSkillPicker, knowledgeSubmitButton, label, modelSelectHtml, modelSelectValue, openDeepLink */
+/* exported openKnowledgeSubmitModal, refresh, selectTab, skillDatalistHtml, skillPickerHtml, table */
+/* exported wireProviderModelSelect */
 /* ---------- 지식베이스 등록(제출 → admin 결재 → 등록) ---------- */
 // 사용자 요청(2026-11-20, "지식 베이스는 admin 담당자가 문서로 등록하는
 // 경우와 대화 및 업무배정을 통해 생성된 산출물 중 '지식베이스로 보내기'

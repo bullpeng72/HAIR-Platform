@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
-from hair_platform import conversation_jobs
+from hair_platform import conversation_jobs, execution_graph
 from hair_platform import conversations, integrations, links, personal_notify, work_status
 from hair_platform import pipeline_runtime as pr
 
@@ -22,7 +22,7 @@ def _human_step_for(conn, owner_name, assignee_name):
     task = conn.execute("INSERT INTO tasks (brief_id, role_name) VALUES (?, '확인 담당')", (b,)).lastrowid
     conn.commit()
     run_id = pr.start_pipeline_run(conn, owner, tid, task)
-    pr.run_pipeline_stage_job(conn, run_id, owner)
+    execution_graph.continue_pipeline_graph_job(conn, run_id, owner)
     return task
 
 

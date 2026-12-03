@@ -1,3 +1,5 @@
+/* global api, esc, helpBox, label, table */
+/* exported ORG_CHART_COLOR, renderOrgChart */
 /* ---------- 조직도 ---------- */
 
 const ORG_CHART_COLOR = { human: "#4a90d9", agent: "#8e5fd9", team: "#3fa34d", pipeline: "#d9824a" };

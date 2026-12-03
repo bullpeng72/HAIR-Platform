@@ -13,7 +13,7 @@ from pathlib import Path
 
 SRC = Path(__file__).resolve().parents[2] / "src" / "hair_platform"
 ASSETS = SRC / "webui_assets"
-MANUAL = (ASSETS / "manual.md").read_text(encoding="utf-8")
+MANUAL = "".join(p.read_text(encoding="utf-8") for p in sorted((ASSETS / "manual").glob("*.md")))  # 절별 파일(2026-12-02 #13)
 NAV_JS = (ASSETS / "js" / "01-knowledge-submissions.js").read_text(encoding="utf-8")
 
 # 지금은 없는 화면·용어 이름(화면·도움말·가이드·CLI 도움말에 다시 나오면 안 된다)
