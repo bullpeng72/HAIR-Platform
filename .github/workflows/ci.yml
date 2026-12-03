@@ -32,7 +32,7 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.0  # 이 액션은 v10 같은 메이저 태그를 내지 않는다 — 정확한 버전으로
         with:
           enable-cache: true
           cache-dependency-glob: constraints.txt
@@ -80,7 +80,7 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.0  # 이 액션은 v10 같은 메이저 태그를 내지 않는다 — 정확한 버전으로
         with:
           enable-cache: true
           cache-dependency-glob: constraints.txt
@@ -121,7 +121,7 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.0  # 이 액션은 v10 같은 메이저 태그를 내지 않는다 — 정확한 버전으로
         with:
           enable-cache: true
           cache-dependency-glob: constraints.txt
@@ -165,7 +165,7 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.0  # 이 액션은 v10 같은 메이저 태그를 내지 않는다 — 정확한 버전으로
         with:
           enable-cache: true
           cache-dependency-glob: constraints.txt
@@ -219,7 +219,7 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.0  # 이 액션은 v10 같은 메이저 태그를 내지 않는다 — 정확한 버전으로
         with:
           enable-cache: true
           cache-dependency-glob: constraints.txt
