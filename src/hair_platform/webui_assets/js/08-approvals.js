@@ -1,5 +1,5 @@
 /* global ME, ROLE_NAMES, api, confirmModal, decideApproval, esc, fmtTime, helpBox, label, qs, refresh */
-/* global renderContent, scrollMotion, showMsg, table */
+/* global renderContent, renderTextDiff, scrollMotion, showMsg, table */
 /* exported renderApprovals */
 /* ---------- 결재 ---------- */
 
@@ -12,7 +12,7 @@ async function renderApprovals(content) {
       '<ul class="muted help-list">' +
       '<li>배정 요청은 요청자의 상사 체인(조직도 "상사" 지정)을 따라 자동으로 단계가 만들어집니다 — 1단계가 처리돼야 2단계가 열립니다(다단계 결재).</li>' +
       '<li>상사가 지정 안 돼 있으면(예: 관리자 본인 요청) 특정 승인자 없이 1단계만 만들어져 admin/manager 누구나 처리할 수 있습니다.</li>' +
-      '<li>본인이 요청한 건은 본인이 승인할 수 없습니다(자기 승인 방지) — "내 승인 대기함"에는 애초에 안 뜹니다.</li>' +
+      '<li>본인이 요청한 건은 본인이 승인할 수 없습니다(자기 승인 방지) — "내 승인 대기함"에는 애초에 안 뜹니다. 단, 그 결재를 결정할 수 있는 다른 admin·manager가 한 명도 없으면(예: admin 한 명뿐인 설치) 멈추지 않도록 본인 대기함에 "결정할 다른 결재권자가 없음"으로 뜨고 직접 결정합니다(활동 기록에 따로 남음).</li>' +
       '</ul>'
     );
     inbox = await api("GET", qs("/api/approvals", { scope: "inbox" }));
@@ -28,6 +28,7 @@ async function renderApprovals(content) {
     helpBox(
       '<ul class="muted help-list">' +
       '<li><b>승인</b>하면 배정이 확정되어 조직도·비용·성과 리뷰에 실제로 반영됩니다.</li>' +
+      '<li>결재를 기다리는 <b>파이프라인 단계</b>는 "내용 보기" → <b>✏️ 직접 고치기</b>로 결과물 일부를 고친 뒤 승인할 수 있습니다 — 다음 단계가 고친 글을 받고, AI 원문은 비교용으로 보관됩니다.</li>' +
       '<li>결과물·파이프라인 단계 결재에 <b>근거로 계산되지 않은 숫자</b>가 있으면, 승인할 때 숫자마다 "맞음"·"틀림(고침)"을 표시하는 창이 뜹니다. 모두 표시해야 승인됩니다.</li>' +
       '<li><b>반려</b>하면 그 배정 요청은 거기서 끝나고(재사용 불가), 다시 배정하려면 "사람·AI 배정"에서 새로 요청해야 합니다.</li>' +
       '</ul>'
@@ -62,7 +63,8 @@ async function renderApprovals(content) {
     btn.onclick = async () => {
       const a = contentById[Number(btn.dataset.approvalContentToggle)];
       if (!a || !detailPanel) return;
-      if (!a.content && a.has_content) {  // 목록에 본문을 싣지 않으므로 그때 받는다(2026-11-28)
+      // 목록에 본문을 싣지 않으므로 그때 받는다(2026-11-28). 파이프라인 단계는 고치기 권한·AI 원문도 여기서 받는다(2026-12-03).
+      if ((!a.content && a.has_content) || (a.subject_type === "pipeline_run_stage" && a.can_edit_output === undefined)) {
         try { Object.assign(a, await api("GET", "/api/approvals/" + a.id + "/content")); }
         catch (e) { showMsg("global-msg", e.message, "error"); return; }
       }
@@ -71,9 +73,11 @@ async function renderApprovals(content) {
         '<div class="actions" style="justify-content:space-between"><b>#' + a.id + " " +
         esc(a.resource_name || label(a.subject_type)) + '</b>' +
         '<button type="button" class="small" data-approval-content-close>닫기</button></div>' +
-        '<div class="ab-slot"></div>' +
+        '<div class="ab-slot"></div>' + _stageEditBarHtml(a) +
+        '<div class="stage-edit-slot"></div>' +
         renderContent(a.content, a.content_type || "text") + "</div>";
       detailPanel.querySelector("[data-approval-content-close]").onclick = () => { detailPanel.innerHTML = ""; };
+      _bindStageEdit(detailPanel, a, () => { a.content = null; a.can_edit_output = undefined; btn.click(); });
       detailPanel.scrollIntoView({ behavior: scrollMotion(), block: "nearest" });
       // 결재 도우미(2026-11-27, AI Native 분석 3단계) — 파이프라인 단계·결과물 결재만. 실패해도 본문은 그대로 보인다.
       if (a.subject_type === "pipeline_run_stage" || a.subject_type === "deliverable") {
@@ -85,6 +89,82 @@ async function renderApprovals(content) {
       }
     };
   });
+}
+
+// 파이프라인 단계 결과물을 사람이 직접 고치기(2026-12-03, 사용자 요청 "파이프라인 중 AI 생성 결과물에 대해 사람이 일부 내용을
+// 수정하는 기능") — 결재를 기다리는 단계만. 제목(#)으로 나눈 부분 하나를 골라 고치거나 전체를 고친다. 저장하면 결재 화면의
+// 내용이 바뀌고, 승인하면 다음 단계가 고친 글을 받는다(서버 `stage_edits`). AI 원문은 보관돼 비교·학습에 쓰인다.
+function _stageSections(text) {
+  const lines = (text || "").split("\n");
+  const starts = [];
+  lines.forEach((line, i) => { if (/^#{1,4}\s+\S/.test(line)) starts.push(i); });
+  if (!starts.length) return [];
+  if (starts[0] !== 0) starts.unshift(0);
+  return starts.map((start, k) => {
+    const end = k + 1 < starts.length ? starts[k + 1] : lines.length;
+    const head = lines[start];
+    return { title: /^#{1,4}\s+/.test(head) ? head.replace(/^#{1,4}\s+/, "") : "(맨 앞부분)", start, end };
+  });
+}
+
+function _stageEditBarHtml(a) {
+  if (a.subject_type !== "pipeline_run_stage") return "";
+  const parts = [];
+  if (a.can_edit_output) parts.push('<button type="button" class="small" data-stage-edit-open>✏️ 직접 고치기</button>');
+  if (a.ai_original) parts.push('<button type="button" class="small" data-stage-diff>AI 원문과 비교</button>' +
+    ' <span class="gate-badge gate-warn">사람이 고침</span>');
+  return parts.length ? '<div class="actions stage-edit-bar">' + parts.join(" ") + "</div>" : "";
+}
+
+function _bindStageEdit(panel, a, reload) {
+  const slot = panel.querySelector(".stage-edit-slot");
+  const diffBtn = panel.querySelector("[data-stage-diff]");
+  if (diffBtn && slot) diffBtn.onclick = () => {
+    slot.innerHTML = slot.dataset.mode === "diff" ? "" :
+      '<p class="muted">빨간 줄은 AI 원문에서 지운 것, 초록 줄은 사람이 고친 것입니다.</p>' + renderTextDiff(a.ai_original, a.content);
+    slot.dataset.mode = slot.dataset.mode === "diff" ? "" : "diff";
+  };
+  const openBtn = panel.querySelector("[data-stage-edit-open]");
+  if (!openBtn || !slot) return;
+  openBtn.onclick = () => {
+    const full = a.content || "";
+    const lines = full.split("\n");
+    const sections = _stageSections(full);
+    slot.dataset.mode = "edit";
+    slot.innerHTML =
+      '<div class="card stage-edit-box">' +
+      '<p class="muted">고칠 부분만 바꾸고 저장하세요. 저장한 글이 결재 화면에 보이고, <b>승인하면 다음 단계가 이 글을 받습니다.</b> ' +
+      'AI 원문은 따로 보관돼 비교할 수 있고, 같은 단계에서 사람이 되풀이해 고치는 내용은 "배운 점" 제안이 됩니다.</p>' +
+      (sections.length ? '<label>고칠 부분 <select data-stage-edit-section><option value="-1">전체</option>' +
+        sections.map((sec, i) => '<option value="' + i + '">' + esc(sec.title.slice(0, 60)) + "</option>").join("") +
+        "</select></label>" : "") +
+      '<textarea data-stage-edit-text rows="14" style="width:100%;font-family:var(--font-mono,monospace)" aria-label="고칠 내용"></textarea>' +
+      '<div class="actions"><button type="button" class="small primary" data-stage-edit-save>저장</button>' +
+      '<button type="button" class="small" data-stage-edit-cancel>취소</button>' +
+      ' <span class="muted" data-stage-edit-msg role="status"></span></div></div>';
+    const ta = slot.querySelector("[data-stage-edit-text]");
+    const sel = slot.querySelector("[data-stage-edit-section]");
+    const current = () => {
+      const i = sel ? Number(sel.value) : -1;
+      return i < 0 ? { start: 0, end: lines.length } : sections[i];
+    };
+    const fill = () => { const r = current(); ta.value = lines.slice(r.start, r.end).join("\n"); };
+    fill();
+    if (sel) sel.onchange = fill;
+    ta.focus();
+    slot.querySelector("[data-stage-edit-cancel]").onclick = () => { slot.innerHTML = ""; slot.dataset.mode = ""; };
+    slot.querySelector("[data-stage-edit-save]").onclick = async () => {
+      const r = current();
+      const next = lines.slice(0, r.start).concat(ta.value.split("\n"), lines.slice(r.end)).join("\n");
+      const msg = slot.querySelector("[data-stage-edit-msg]");
+      try {
+        const res = await api("PATCH", "/api/approvals/" + a.id + "/stage-output", { content: next });
+        showMsg("global-msg", res.changed ? "고쳐 저장했습니다(" + res.changed_lines + "줄 바뀜). 승인하면 다음 단계가 이 글을 받습니다."
+          : "바뀐 내용이 없습니다.", "ok");
+        reload();
+      } catch (e) { if (msg) msg.textContent = e.message; }
+    };
+  };
 }
 
 // 결재 도우미(2026-11-27, AI Native 분석 3단계 — 9번) — 품질 점검·이전 판과의 차이·확인할 점·과거 반려 사유·위험도 추천을
@@ -270,7 +350,9 @@ function approvalTable(rows, withActions, personColumn) {
         row.push('<span class="muted">미지정(Admin/매니저 누구나)</span>');
       }
     }
-    row.push(a.step, esc(label(a.status)) + (a.on_behalf_of ? '<div class="muted pm-note">' + esc(a.on_behalf_of) + " 님 대신(위임)</div>" : ""), contentCell);
+    row.push(a.step, esc(label(a.status)) + (a.on_behalf_of ? '<div class="muted pm-note">' + esc(a.on_behalf_of) + " 님 대신(위임)</div>" : "") +
+      // 결정할 다른 결재권자가 없는 내 요청(2026-12-03) — 본인이 결정한다(활동 기록에 따로 남음).
+      (a.sole_approver ? '<div class="muted pm-note" title="이 결재를 결정할 수 있는 다른 admin·manager가 없어 요청자가 직접 결정합니다. 활동 기록에 따로 남습니다.">내 요청 — 결정할 다른 결재권자가 없음</div>' : ""), contentCell);
     if (withActions) {
       row.push(a.status === "pending"
         ? '<div class="actions">' +

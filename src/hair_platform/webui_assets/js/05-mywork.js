@@ -433,7 +433,18 @@ function _pipelineLiveHtml(run) {
     preview + "</div>";
 }
 let _pipelineLiveToken = 0;  // 화면을 다시 그릴 때마다 새 폴러가 생기므로, 가장 최근 것만 돈다
-async function _pollPipelineLive(taskId, containerId, runId) {
+// "진행 이력"을 펼쳐 둔 할 일(2026-12-03) — 단계가 끝나 화면을 다시 그려도 펼친 채로 둔다.
+const _wsTimelineOpen = new Set();
+
+// 사람이 이 워크스페이스에서 글을 쓰는 중인가 — 그때는 다시 그리지 않는다(쓰던 글이 사라지지 않게).
+function _typingIn(containerId) {
+  const el = document.activeElement, box = document.getElementById(containerId);
+  if (!el || !box || !box.contains(el)) return false;
+  return el.isContentEditable || el.tagName === "TEXTAREA" ||
+    (el.tagName === "INPUT" && !["button", "submit", "checkbox", "radio", "file"].includes(el.type) && !!el.value);
+}
+
+async function _pollPipelineLive(taskId, containerId, runId, knownStages) {
   const token = ++_pipelineLiveToken;
   while (isViewingWorkspace(taskId, containerId)) {
     await new Promise(r => setTimeout(r, 5000));
@@ -442,6 +453,14 @@ async function _pollPipelineLive(taskId, containerId, runId) {
     try { runs = await api("GET", "/api/tasks/" + taskId + "/pipeline-runs"); } catch (e) { return; }
     const run = runs.find(r => r.id === runId);
     if (!run || run.status !== "running") { renderCollabWorkspace(taskId, containerId); return; }
+    // 단계가 하나 끝나면(2026-12-03, 사용자 보고 "파이프라인 진행이력에 첫번째 것만 표시됨") — 진행 이력·단계 결과는 실행이
+    // 다 끝나야 다시 그려져, 앞 단계가 끝난 뒤 연 화면에는 새 결과물이 안 보였다. 쓰는 중이 아니면 그 자리에서 다시 그린다.
+    if ((run.stage_results || []).length > (knownStages || 0) && !_typingIn(containerId)) {
+      const y = window.scrollY;
+      await renderCollabWorkspace(taskId, containerId);
+      window.scrollTo(0, y);
+      return;  // 다시 그린 화면이 새 폴러를 시작한다
+    }
     const box = document.getElementById("pipeline-live-" + runId);
     if (!box) return;
     box.innerHTML = _pipelineLiveHtml(run);
@@ -802,8 +821,11 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
       '<option value="sequential">sequential(순서대로 전달)</option>' +
       '<option value="hierarchical">hierarchical(매니저가 조율)</option></select>' +
       teamCrewModelFields +
-      '<button class="small" id="ws-execute-team-crew-btn"' + (hasRunningJob ? " disabled" : "") + '>' +
+      // 팀 실행은 팀 리더·팀원과 admin·manager만(2026-12-03 — 서버와 같은 판정 `permission.team_crew`).
+      '<button class="small" id="ws-execute-team-crew-btn"' + (hasRunningJob || permission.team_crew === false ? " disabled" : "") +
+      (permission.team_crew === false ? ' title="팀 실행은 이 팀의 리더·팀원과 admin·manager만 할 수 있습니다"' : "") + '>' +
       esc(hasRunningJob ? "생성 중…" : "팀 에이전트 실행(Crew, 비용 발생)") + '</button>' +
+      (permission.team_crew === false ? '<span class="muted"> 팀 리더·팀원만 실행할 수 있습니다</span>' : "") +
       crewAdvancedOptionsHtml("ws-team-crew", isSupervisor) +
       (confirmedTeams.length > 1
         ? '<p class="muted">이 업무에 확정된 팀이 ' + confirmedTeams.length + '개입니다 — 실행할 팀을 위에서 선택하세요(그 팀만 실행됩니다).</p>'
@@ -981,7 +1003,8 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
     ? '<select id="ws-pipeline-template-picker" style="margin-right:0.5rem">' +
       pipelineTemplates.map(t => '<option value="' + t.id + '">' + esc(t.name) + " (" + t.stage_count + "단계)</option>").join("") +
       '</select>' +
-      '<button class="small" id="ws-execute-pipeline-btn">파이프라인 실행(비용 발생)</button>' +
+      '<button class="small" id="ws-execute-pipeline-btn"' + (permission.pipeline === false
+        ? ' disabled title="파이프라인 실행은 이 할 일의 참가자와 admin·manager만 할 수 있습니다"' : "") + '>파이프라인 실행(비용 발생)</button>' +
       // 실행 엔진 고르기는 없앴다(2026-12-01) — LangGraph 하나(서버가 다시 시작돼도 중단 지점부터 이어 감).
       '<p class="muted">선택한 파이프라인의 1단계부터 순서대로 진행됩니다 — "사람 승인 필요"로 표시된 단계가 아니면 Gate 기준 통과 시 자동으로 다음 단계로 넘어갑니다.</p>'
     // 사용자 요청(2026-11-17, "Human Agency Scale... 코파일럿... 실행
@@ -1243,13 +1266,17 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
       : '') +
     // 참가자는 파이프라인을 실행할 수 있다(서버 `execute-pipeline`) — 열람자에게만, 그리고 실행할 것도 진행 중인 것도 없을 때 숨긴다
     (ME.role !== "viewer" && (isSupervisor || latestPipelineRun || pipelineTemplates.length) ? pipelineSectionHtml : '') +
-    '<details class="workspace-timeline-section">' +
+    '<details class="workspace-timeline-section"' + (_wsTimelineOpen.has(taskId) ? " open" : "") + '>' +
     '<summary class="muted" style="cursor:pointer">진행 이력(중간 과정 포함)</summary>' +
     '<div id="workspace-timeline">' + timeline + '</div>' +
     '</details>' +
     activitySection +
     '<div id="ws-result"></div>';
 
+  const timelineSection = document.querySelector("#" + containerId + " .workspace-timeline-section");
+  if (timelineSection) timelineSection.addEventListener("toggle", () => {
+    if (timelineSection.open) _wsTimelineOpen.add(taskId); else _wsTimelineOpen.delete(taskId);
+  });
   if (isSupervisor) wireProviderModelSelect("ws-provider", "ws-model", modelsByProvider);
   if (confirmedTeams.length) {
     if (isSupervisor) {
@@ -1777,7 +1804,7 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
   // 눌러야만 완료를 알 수 있는 건 아니다.
   // 실행 중인 파이프라인이면 진행률 블록을 주기적으로 갱신한다(2026-11-24, P0-2).
   if (latestPipelineRun && latestPipelineRun.status === "running") {
-    _pollPipelineLive(taskId, containerId, latestPipelineRun.id);
+    _pollPipelineLive(taskId, containerId, latestPipelineRun.id, (latestPipelineRun.stage_results || []).length);
   }
   if (hasRunningJob) {
     pollExecutionJob(taskId, latestJob.id).then(job => {

@@ -26,6 +26,7 @@ from hair_platform import (
     stage_actions,
     pipeline_runtime,
     process_learning,
+    stage_edits,
 )
 from hair_platform.auth import (
     Role,
@@ -34,6 +35,7 @@ from hair_platform.auth import (
 )
 from hair_platform.models import (
     ApprovalDecision,
+    StageOutputEdit,
 )
 
 
@@ -121,8 +123,35 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         if row["requested_by"] != user["id"] and user["role"] not in (Role.ADMIN.value, Role.MANAGER.value):
             raise HTTPException(status_code=403, detail="이 결재의 내용을 볼 권한이 없습니다")
         d = approvals_mod.describe_subject(conn, row["subject_type"], row["subject_id"])
-        return {"id": approval_id, "content": d.get("content"), "content_type": d.get("content_type"),
-                "resource_name": d.get("resource_name"), "subject_type": row["subject_type"]}
+        out = {"id": approval_id, "content": d.get("content"), "content_type": d.get("content_type"),
+               "resource_name": d.get("resource_name"), "subject_type": row["subject_type"]}
+        if row["subject_type"] == "pipeline_run_stage":
+            # 사람이 고치기(2026-12-03, `stage_edits`) — 결재 대기 중이면 고칠 수 있는지와, 고쳤으면 AI 원문을 함께 준다.
+            out["can_edit_output"] = row["status"] == "pending" and stage_edits.can_edit(user, row)
+            out["ai_original"] = stage_edits.ai_original(conn, row["subject_id"])
+        return out
+
+    @app.patch("/api/approvals/{approval_id}/stage-output")
+    def edit_approval_stage_output(approval_id: int, payload: StageOutputEdit,
+                                   user: sqlite3.Row = Depends(get_current_user)):
+        """결재 대기 중인 파이프라인 단계 결과물을 사람이 고친다(2026-12-03, `stage_edits.edit_stage_output`).
+        고친 글을 승인하면 다음 단계가 그 글을 받는다."""
+        row = conn.execute("SELECT * FROM approvals WHERE id = ?", (approval_id,)).fetchone()
+        if row is None or row["subject_type"] != "pipeline_run_stage":
+            raise HTTPException(status_code=404, detail="파이프라인 단계 결재를 찾을 수 없습니다")
+        if row["status"] != "pending":
+            raise HTTPException(status_code=409, detail="결재가 끝난 단계는 고칠 수 없습니다")
+        try:
+            return stage_edits.edit_stage_output(conn, row["subject_id"], user, payload.content)
+        except LookupError:
+            raise HTTPException(status_code=404, detail="단계 기록을 찾을 수 없습니다") from None
+        except PermissionError:
+            raise HTTPException(status_code=403,
+                                detail="이 단계 결과물을 고칠 권한이 없습니다(결재할 수 있는 사람과 요청한 사람만)") from None
+        except ValueError as exc:
+            msg = {"empty": "빈 내용으로 바꿀 수 없습니다", "too_long": "내용이 너무 깁니다",
+                   "not_awaiting_approval": "결재를 기다리는 단계만 고칠 수 있습니다"}.get(str(exc), str(exc))
+            raise HTTPException(status_code=400 if str(exc) != "not_awaiting_approval" else 409, detail=msg) from None
 
     @app.get("/api/approvals/{approval_id}/brief")
     def get_approval_brief(approval_id: int, user: sqlite3.Row = Depends(get_current_user)):
@@ -196,8 +225,9 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         if approval["status"] != "pending":
             # 이미 처리된 승인을 재처리해 결재라인을 우회하지 못하게 막는다.
             raise HTTPException(status_code=409, detail="이미 처리된 승인입니다")
-        if approval["requested_by"] == user["id"]:
-            # self-approval 방지
+        # self-approval 방지 — 단, 결정할 수 있는 다른 사람이 아무도 없으면 본인이 결정한다(2026-12-03, `sole_approver`).
+        self_decided = approval["requested_by"] == user["id"]
+        if self_decided and not approvals_mod.sole_approver(conn, approval):
             raise HTTPException(
                 status_code=403,
                 detail="본인이 요청한 건은 승인할 수 없습니다",
@@ -514,6 +544,11 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                 new_pipeline_run_actor_id,
                 background_tasks=background_tasks,
             )
+        if self_decided:
+            audit.record(conn, user["id"], "approval_self_decided_sole_approver", "approval", approval_id,
+                         None, {"approve": bool(payload.approve), "subject_type": approval["subject_type"],
+                                "reason": "결정할 수 있는 다른 결재권자가 없음"})
+            conn.commit()
         return {
             "id": approval_id,
             "status": new_status,

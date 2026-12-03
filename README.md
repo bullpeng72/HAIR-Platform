@@ -10,8 +10,8 @@ HAIR(Human-AI Resource Management)는 사람과 AI 에이전트를 하나의 조
 |---|---|
 | **형태** | Python 패키지 하나(`hair-platform`) — 웹 화면·API·CLI(`hair`)가 함께 들어 있고, 데이터는 SQLite 파일 하나 |
 | **AI 모델** | Anthropic·OpenAI(클라우드) 또는 Ollama(로컬, 무료) — 에이전트마다 다르게 고를 수 있음 |
-| **규모(지금 기준)** | 화면 36개 · API 404개 · 기본 에이전트 39개 · 스킬 85개 · 도구 24개 · 파이프라인 템플릿 8개 · 테스트 2,300건 이상 |
-| **버전** | 0.5.0(`pyproject.toml`) — 변경 이력은 맨 아래 |
+| **규모(지금 기준)** | 화면 36개 · API 405개 · 기본 에이전트 39개 · 스킬 85개 · 도구 24개 · 파이프라인 템플릿 8개 · 테스트 2,300건 이상 |
+| **버전** | 0.5.1(`pyproject.toml`) — 변경 이력은 맨 아래 |
 | **라이선스** | MIT |
 
 **문서 안내**
@@ -430,8 +430,8 @@ agent-eval gate results/agent_generation_eval.json --tcr 85
 ## 9. 구조
 
 ```
-src/hair_platform/          # 모듈 173개 — 각 파일 맨 위에 하는 일과 배경 설명
-  app.py, routes_*.py       # FastAPI 앱 조립(create_app) + 영역별 API 17개 모듈(엔드포인트 404개 — 업무·리소스는 도메인별로 나눔)
+src/hair_platform/          # 모듈 174개 — 각 파일 맨 위에 하는 일과 배경 설명
+  app.py, routes_*.py       # FastAPI 앱 조립(create_app) + 영역별 API 17개 모듈(엔드포인트 405개 — 업무·리소스는 도메인별로 나눔)
   webui.py, webui_assets/   # 단일 페이지 화면(36개) — index.html·app.css·js/30개·manual/(이용 가이드, 절마다 한 파일)
   cli.py, env_setup.py      # hair 명령 10개, .env 정의·점검
   db.py, db_migrations.py, db_seed.py, reference_pipeline_seeds.py, domain_packs.py   # 스키마·마이그레이션·기본 데이터
@@ -452,7 +452,7 @@ constraints.txt             # 테스트를 통과한 의존성 조합
 | 업무·결과물 | `deliverables`·`deliverable_execution`·`edit_proposals`·`exports`·`brief_decompose_llm`·`goals`·`time_entries` |
 | 에이전트 실행 | `agent_runtime`·`team_runtime`(팀·크루·파이프라인 단계)·`stage_runner`·`plan_merge`·`mcp_client`·`tool_shim`(도구 호출 틀)·`agent_profile`·`change_revert`·`crew_history`·`llm`·`llm_gate`(모델별 동시 호출)·`llm_usage`·`tool_calling`·`token_budget`·`model_output`·`progress`·`jobs`·`job_queue` |
 | 에이전트 관리 | `agent_optimizer`·`agent_changes`(변경 기록)·`agent_tests`·`id_scheme`·`data_policy`(로컬 전용·개인정보 가리기) |
-| 파이프라인 | `pipeline_runtime`·`execution_graph`(LangGraph)·`stage_runner`·`plan_merge`·`human_steps`·`run_versions`·`pipeline_drafting`·`pipeline_transfer` |
+| 파이프라인 | `pipeline_runtime`·`execution_graph`(LangGraph)·`stage_runner`·`plan_merge`·`human_steps`·`stage_edits`(단계 결과물 사람이 고치기)·`run_versions`·`pipeline_drafting`·`pipeline_transfer` |
 | 품질 검증 | `agent_evaluation`·`evaluation_config`·`evaluation_reports`·`numeric_check`·`text_checks`·`language_qa`·`korean_lexicon`·`code_tests`·`browser_check`·`content_validators`·`requirements_traceability_llm`·`checker_crosscheck`·`tool_audit`·`tool_requests`·`sandbox` |
 | 프로세스 개선 | `process_metrics`·`process_learning`·`process_experiments`·`process_owners`·`process_notices`·`process_guide`·`approval_assist`·`automation_candidates`·`run_outcomes`·`run_deadline`·`capacity`·`ai_adoption`·`my_ai_value` |
 | 자원 관리 | `resource_capacity`·`resource_planning`·`resource_lifecycle`·`resource_insights`·`resource_scenarios`·`skill_levels` |
@@ -473,6 +473,7 @@ PostgreSQL 구성은 아직 없습니다. 자세한 내용은 [`docs/OVERVIEW.md
 
 | 버전 | 날짜 | 핵심 변경 |
 |------|------|-----------|
+| v0.5.1 | 2026-12-03 | 파이프라인 단계 결과물을 사람이 직접 고치기(결재 화면에서 부분만 수정 → 다음 단계가 고친 글을 받음, AI 원문 보관·비교·학습) · 결정할 다른 결재권자가 없으면 요청자가 직접 결재(admin 한 명뿐인 설치의 결재 교착 해소, 활동 기록) · 권한 없는 실행 버튼은 미리 꺼짐(업무 요청 진행 보기·워크스페이스 팀/파이프라인 실행) · 실행 중 파이프라인의 진행 이력이 단계마다 갱신 · 결과물 "새 탭에서 보기" 슬라이드 재생 · HTML 결과물 채점 수정(평가 SDK 1.1) · 확인 창 스크롤 · CI 액션 setup-uv 고정 |
 | v0.5.0 | 2026-12-03 | 에이전트 실행엔진 단일화(CrewAI 제거 — 대화·팀·크루·파이프라인 단계 모두 직접 호출 엔진, 파이프라인은 LangGraph, MCP 공식 SDK, 필수 기능 기본 설치) · 숫자 확인 후 승인(근거 없는 수치는 하나씩 표시해야 승인) · 서버 쪽 로그인 세션(로그아웃·쉬는 시간 만료·비밀번호 변경 시 정리, "내 로그인 기기")·같은 출처 검사(CSRF) · 모듈 순환 0·스키마 버전(4)·표 정의 접기 · 이용 가이드 절별 파일 · 화면 JS 파일별 의존 머리 · 부하 측정(초당 약 120요청, SQLite 유지) · CI 3버전·커버리지·액션 최신화 · 이전 버전과 호환하지 않음(로그인 한 번 다시) |
 | v0.4.0 | 2026-12-01 | 프로세스 성과·배운 점·결재 도우미·위험 기반 결재 · 사람 작업 단계·비교 실행·업무 안내서·자동화 후보 · 자원 관리(용량·부재·기한·자원 운용/분석·인계·스킬 숙련도) · 외부 입력 트리거·결재 후 실행 동작 · LangGraph 기본 실행 엔진 · 에이전트 실행 추적·백업 모델·변경 기록·테스트 · 로컬 모델 전용·개인정보 가리기 · 목표별 성과·AI 활용 현황·내 도우미 · 지식 검토 주기·지식 후보 · 알림 바로 열기·개인 메일 알림 · 사용성·접근성 개선 · 이용 가이드·README·OVERVIEW 전면 개편 |
 | v0.3.2 | 2026-11-27 | 사용성 개선(첫 화면 홈·업무 흐름 메뉴·업무 요청 진행 보기·빈 상태 안내·위험 버튼 정리·쉬운 말·이용 가이드 이용자/운영자 편) · 시스템 상태·`/health` · 백업·복원 · 로그인 시도 제한·내 비밀번호 · 작업 프로세스·모델별 동시 호출 상한·대화 우선 · 성능 테스트 정교화 · Ollama 추론 끄기·단계별 모델 · 도구 사용 기록·필수 도구·외부 데이터 경계·점검기 대조 · JS 테스트·HTML 화면 실행 검증 · 사내 DB·메일·캘린더 읽기 · 인사 템플릿 · 벡터 DB · AI 사용 한도 · PR 커밋 · 메뉴 찾기(Ctrl+K) · CI 병렬(약 27분 → 8분) |

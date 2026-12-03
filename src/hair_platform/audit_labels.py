@@ -56,6 +56,7 @@ ACTION_OVERRIDES: dict[str, str] = {
     "local_only_updated": "로컬 모델 전용 설정 수정",
     "tool_approval_updated": "도구 실행 방식(사람 확인) 수정",
     "pipeline_stage_awaiting_approval": "파이프라인 단계 결재 대기",
+    "approval_self_decided_sole_approver": "결정할 다른 결재권자가 없어 요청자가 직접 결재",  # 2026-12-03
     "task_requires_human_judgment_updated": "할 일 사람 판단 필요 여부 수정",
     "conversation_message_saved_as_deliverable": "대화 메시지를 결과물로 저장",
     "conversation_transferred_to_brief": "대화를 업무 요청으로 전환",

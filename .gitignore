@@ -12,6 +12,8 @@ results/
 *.db-wal
 *.db.bak-*
 hair.db.backup-*
+# 파이프라인 실행 엔진(LangGraph) 체크포인트 — DB 옆에 생기는 실행 데이터(2026-12-03)
+*.langgraph_checkpoints.sqlite3*
 server.log
 # agent-evaluator 가드레일 세션 기록 — 명령을 실행한 폴더마다 생긴다(하위 폴더 포함, 2026-12-03)
 **/.claude/.agent-evaluator/

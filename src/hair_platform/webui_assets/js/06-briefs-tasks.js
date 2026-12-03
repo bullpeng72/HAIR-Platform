@@ -266,7 +266,10 @@ function _briefStepperHtml(tasks) {
 
 function _taskNextAction(t) {
   const canAssign = ["admin", "manager"].includes(ME.role);
-  const ws = (label, primary) => '<button class="small' + (primary ? " primary" : "") + '" data-task-workspace="' + t.id + '">' + label + "</button>";
+  // 워크스페이스를 열 수 없는 사람에게는 눌러야 "권한 없음"을 보게 하지 않고 처음부터 끈다(2026-12-03 — 서버 `can_open_workspace`).
+  const ws = (label, primary) => t.can_open_workspace === false
+    ? '<button class="small" disabled title="이 할 일을 맡은 사람·배정을 요청한 사람·팀원과 admin·manager만 열 수 있습니다">' + label + "</button>"
+    : '<button class="small' + (primary ? " primary" : "") + '" data-task-workspace="' + t.id + '">' + label + "</button>";
   if (t.has_final_result) return '<span class="gate-badge gate-ok">✓ 완료</span> ' + ws("결과 보기");
   if (t.active_job === "paused_for_approval") return ws("승인할 단계 보기", true);
   if (t.active_job) return ws("진행 보기");

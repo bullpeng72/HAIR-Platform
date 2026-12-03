@@ -434,6 +434,10 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                 "id": row["id"],
                 "assigned_count": assign.get(row["id"], {}).get("confirmed", 0),
                 "assignment_pending_count": assign.get(row["id"], {}).get("requested", 0),  # 배정 결재 대기
+                # 협업 워크스페이스를 열 수 있나(2026-12-03, "실행권한이 없는 경우는 디스에이블") — 서버 판정
+                # (`GET /api/tasks/{id}/deliverables`)과 같은 규칙: admin·manager 또는 이 할 일의 참가자.
+                "can_open_workspace": user["role"] in ("admin", "manager")
+                or deliverables.task_participant_relationship(conn, row["id"], user["id"]) is not None,
                 "role_name": row["role_name"],
                 "required_skills": json.loads(row["required_skills"]),
                 "headcount": row["headcount"],

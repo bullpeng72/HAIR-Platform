@@ -1631,7 +1631,7 @@ const ERROR_TEXT = {
   request_not_pending: "이미 처리된 요청입니다", submission_not_pending: "이미 처리된 제출입니다", not_in_draft_status: "초안 상태일 때만 할 수 있습니다",
   only_failed_items_can_be_retried: "실패한 항목만 다시 할 수 있습니다", assignment_not_cancellable: "이 배정은 취소할 수 없습니다",
   auto_approval_not_eligible: "자동 승인 조건을 아직 채우지 못했습니다", deliverable_not_approved: "승인된 결과물이 아닙니다",
-  team_has_no_active_agents: "팀에 쓸 수 있는 AI 에이전트가 없습니다", no_agents: "실행할 AI 에이전트를 한 명 이상 고르세요", numeric_review_required: "근거로 확인되지 않은 숫자를 하나씩 확인해야 승인할 수 있습니다", no_confirmed_agent_assignment: "확정된 AI 에이전트 배정이 없습니다",
+  team_has_no_active_agents: "팀에 쓸 수 있는 AI 에이전트가 없습니다", too_long: "내용이 너무 깁니다", no_agents: "실행할 AI 에이전트를 한 명 이상 고르세요", numeric_review_required: "근거로 확인되지 않은 숫자를 하나씩 확인해야 승인할 수 있습니다", no_confirmed_agent_assignment: "확정된 AI 에이전트 배정이 없습니다",
   stage_role_not_active_or_missing: "단계에 지정한 역할의 에이전트가 없거나 꺼져 있습니다", some_agents_not_active: "꺼진 에이전트가 섞여 있습니다",
   no_agents_selected: "에이전트를 하나 이상 고르세요", no_categories: "받을 일을 하나 이상 고르세요", email_required: "메일 주소가 필요합니다",
   test_running: "시험이 이미 진행 중입니다", no_messages: "메시지가 없습니다", no_cases: "사례가 없습니다", no_json: "JSON 형식이 아닙니다",

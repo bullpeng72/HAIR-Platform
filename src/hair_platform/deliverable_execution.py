@@ -54,16 +54,25 @@ def execution_eligibility(
     if task is None:
         raise ValueError("task_not_found")
     rel = task_participant_relationship(conn, task_id, actor_id)
+    # 실행 종류별 권한(2026-12-03, 사용자 요청 "실행권한이 없는 경우는 디스에이블") — 화면이 버튼을 그리기 전에 서버 판정과
+    # 같은 규칙으로 안다. 팀 실행 = 팀 리더·팀원(`start_team_crew_execution`), 파이프라인·즉석 Crew = 참가자 누구나
+    # (`execute-pipeline`·`start_adhoc_crew_execution`). admin·manager는 감독으로 모두 허용.
+    others = {
+        "relationship": rel,
+        "team_crew": allow_supervisor_override or rel in ("team_leader", "team_member"),
+        "pipeline": allow_supervisor_override or rel is not None,
+        "adhoc_crew": allow_supervisor_override or rel is not None,
+    }
     if rel != "requester" and not allow_supervisor_override:
-        return {"eligible": False, "reason": "not_requester"}
+        return {"eligible": False, "reason": "not_requester", **others}
     agent_assignment = conn.execute(
         "SELECT id FROM assignments WHERE task_id = ? AND status = 'confirmed' "
         "AND resource_type = 'agent'",
         (task_id,),
     ).fetchone()
     if agent_assignment is None:
-        return {"eligible": False, "reason": "no_confirmed_agent"}
-    return {"eligible": True, "reason": None}
+        return {"eligible": False, "reason": "no_confirmed_agent", **others}
+    return {"eligible": True, "reason": None, **others}
 
 
 def start_agent_execution(

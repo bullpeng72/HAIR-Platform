@@ -245,6 +245,33 @@ def describe_subject(
     return empty
 
 
+def could_decide(user, approval) -> bool:
+    """이 사람(켜진 계정)이 이 결재를 결정할 자격이 있나 — 요청자 여부는 따지지 않는다."""
+    if not user or not user["is_active"]:
+        return False
+    if user["role"] == "admin":
+        return True
+    if user["role"] != "manager" or approval["subject_type"] == "knowledge_submission":
+        return False
+    return approval["approver_id"] is None or approval["approver_id"] == user["id"]
+
+
+def sole_approver(conn: sqlite3.Connection, approval) -> bool:
+    """요청자가 이 결재를 결정할 수 있는 유일한 사람인가(2026-12-03, 사용자 보고 — admin 한 명뿐인 설치에서 admin이
+    낸 파이프라인·배정 요청이 "내가 요청한 건"에 대기로만 남고 아무도 결정할 수 없었다).
+
+    자기 승인 금지는 "다른 사람이 확인한다"가 목적인데, 결정할 수 있는 다른 사람이 아예 없으면 그 일이 영영 멈춘다.
+    그때만 요청자 본인이 결정하게 하고(활동 기록 `approval_self_decided_sole_approver`), 결정할 수 있는 다른 켜진
+    admin·manager가 한 명이라도 있으면 예전처럼 막는다."""
+    requester = conn.execute("SELECT id, role, is_active FROM users WHERE id = ?",
+                             (approval["requested_by"],)).fetchone()
+    if not could_decide(requester, approval):
+        return False
+    others = conn.execute("SELECT id, role, is_active FROM users WHERE is_active = 1 AND id != ? "
+                          "AND role IN ('admin', 'manager')", (approval["requested_by"],)).fetchall()
+    return not any(could_decide(u, approval) for u in others)
+
+
 def list_inbox(conn: sqlite3.Connection, user_id: int, role: str) -> list[dict]:
     """Phase 5(통합 인박스)를 위해
     `app.py`의 `GET /api/approvals?scope=inbox`에 있던 로직을 재사용
@@ -294,6 +321,13 @@ def list_inbox(conn: sqlite3.Connection, user_id: int, role: str) -> list[dict]:
     else:
         return []
     out = [dict(row) for row in rows]
+    # 결정할 다른 사람이 없는 내 요청(2026-12-03) — 본인이 결정하도록 보여 준다(`sole_approver`).
+    own = conn.execute(base_select + "WHERE a.status = 'pending' AND a.requested_by = ? ORDER BY a.id ASC",
+                       (user_id,)).fetchall()
+    for row in own:
+        if sole_approver(conn, row):
+            out.append({**dict(row), "sole_approver": True})
+    out.sort(key=lambda r: r["id"])
     if role == "manager":
         for r in out:
             r["on_behalf_of"] = r["approver_username"] if r["approver_id"] not in (None, user_id) else None

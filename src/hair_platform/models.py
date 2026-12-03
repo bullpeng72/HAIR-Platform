@@ -1211,3 +1211,9 @@ class ConversationModelUpdate(BaseModel):
 
 class ConversationAutoReplyUpdate(BaseModel):
     enabled: bool
+
+
+class StageOutputEdit(BaseModel):
+    """결재 대기 중인 파이프라인 단계 결과물을 사람이 고친 전체 글(2026-12-03, `stage_edits`)."""
+
+    content: str

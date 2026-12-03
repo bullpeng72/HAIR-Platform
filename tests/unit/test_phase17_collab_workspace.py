@@ -1284,7 +1284,7 @@ def test_gc182_human_assignee_not_agent_requester_is_not_execution_eligible(
     _login(client, "member1", "memberpass")
     resp = client.get(f"/api/tasks/{task_id}/execution-permission")
     assert resp.status_code == 200, resp.text
-    assert resp.json() == {"eligible": False, "reason": "not_requester"}
+    assert {k: resp.json()[k] for k in ("eligible", "reason")} == {"eligible": False, "reason": "not_requester"}
 
     resp = client.post(f"/api/tasks/{task_id}/execute-agent", json={})
     assert resp.status_code == 403
@@ -1300,11 +1300,11 @@ def test_gc183_requester_and_supervisor_are_execution_eligible(client_and_conn):
 
     _login(client, "manager1", "managerpass")
     resp = client.get(f"/api/tasks/{task_id}/execution-permission")
-    assert resp.json() == {"eligible": True, "reason": None}
+    assert {k: resp.json()[k] for k in ("eligible", "reason")} == {"eligible": True, "reason": None}
 
     _login(client, "admin1", "adminpass")
     resp = client.get(f"/api/tasks/{task_id}/execution-permission")
-    assert resp.json() == {"eligible": True, "reason": None}
+    assert {k: resp.json()[k] for k in ("eligible", "reason")} == {"eligible": True, "reason": None}
 
 
 def test_gc184_no_confirmed_agent_assignment_is_not_execution_eligible(
@@ -1318,7 +1318,7 @@ def test_gc184_no_confirmed_agent_assignment_is_not_execution_eligible(
 
     _login(client, "manager1", "managerpass")
     resp = client.get(f"/api/tasks/{task_id}/execution-permission")
-    assert resp.json() == {"eligible": False, "reason": "no_confirmed_agent"}
+    assert {k: resp.json()[k] for k in ("eligible", "reason")} == {"eligible": False, "reason": "no_confirmed_agent"}
 
 
 # ---------- Tool/Skill 그라운딩 근거 노출 — 사용자 요청(2026-09-29,
