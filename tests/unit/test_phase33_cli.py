@@ -407,5 +407,5 @@ def test_gc_reset_data_help_matches_wipe_tables_and_agent_count(capsys):
 
 def test_gc_serve_help_lists_env_vars(capsys):
     out = _sub_help(capsys, "serve")
-    for var in ("HAIR_PLATFORM_SECRET_KEY", "HAIR_EVAL_HTML_REPORT", "HAIR_OLLAMA_AGENT_PLANNING"):
+    for var in ("HAIR_PLATFORM_SECRET_KEY", "HAIR_EVAL_HTML_REPORT", "HAIR_COOKIE_SECURE", "HAIR_TRUSTED_ORIGINS"):
         assert var in out

@@ -161,10 +161,10 @@ def resolve_callable_tools(
                 tuple(linked_ids),
             ).fetchall()
             tool_ids.update(r["id"] for r in rows)
+    tools: list = _agent_mcp_tools(conn, agent_id) if agent_id is not None else []
     if not tool_ids:
-        return []
+        return tools
 
-    tools: list = []
     for tool_id in tool_ids:
         row = conn.execute(
             "SELECT * FROM tool_pool WHERE id = ? AND is_active = 1", (tool_id,)
@@ -197,6 +197,37 @@ def resolve_callable_tools(
             continue
         made = [pool_registry._custom_python_tool(row)]
         pool_registry.register_tool_meta(row, made)
+        tools.extend(made)
+    return tools
+
+
+def _agent_mcp_tools(conn: sqlite3.Connection, agent_id: int) -> list:
+    """에이전트마다 직접 적은 MCP 서버(`agent_pool.mcp_servers`, AI 에이전트 관리 → ⚙ 설정)의 도구(2026-12-03).
+
+    실행 엔진을 하나로 합칠 때(2026-12-02) 이 연결이 빠져, 설정은 저장되지만 어떤 실행에도 붙지 않았다. 도구 Pool의
+    MCP 도구와 같은 접속 경로(`connect_mcp_tools`)·같은 실패 처리(그 서버만 건너뜀)를 쓰고, 무엇을 하는 도구인지
+    모르므로 외부 데이터·쓰기 도구로 본다(`register_agent_mcp_meta`)."""
+    stack = _MCP_STACK.get()
+    if stack is None:
+        return []
+    row = conn.execute("SELECT mcp_servers FROM agent_pool WHERE id = ?", (agent_id,)).fetchone()
+    try:
+        servers = json.loads(row["mcp_servers"]) if row and row["mcp_servers"] else []
+    except ValueError:
+        return []
+    tools: list = []
+    for cfg in servers if isinstance(servers, list) else []:
+        if not isinstance(cfg, dict):
+            continue
+        from hair_platform import progress
+
+        progress.report("에이전트 도구 서버 연결 중")
+        try:
+            made = list(pool_registry.connect_mcp_tools(stack, cfg))
+        except Exception as _exc:  # noqa: BLE001 — 접속 실패는 그 서버만 건너뛴다(도구 Pool MCP와 같음)
+            diagnostics.swallowed("tool_calling._agent_mcp_tools", _exc)
+            continue
+        pool_registry.register_agent_mcp_meta(made)
         tools.extend(made)
     return tools
 

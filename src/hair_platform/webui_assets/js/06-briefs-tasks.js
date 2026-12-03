@@ -123,7 +123,7 @@ async function renderDecomposeForm(briefId, stubRoles) {
     helpBox(
       '<ul class="muted help-list">' +
       '<li>필요 스킬은 하나씩 입력 후 Enter 또는 "추가"로 칩에 담습니다(여러 개 등록 가능, 칩의 ×로 제거).</li>' +
-      '<li>자동완성 중 "실시간웹검색"(Tavily)은 대화창·Crew 실행 양쪽에서 동작하고, "일반웹검색"(Parallel Search, MCP)도 대화창·Crew 실행 양쪽에서 동작합니다(MCP 서버에 접속할 수 있을 때).</li>' +
+      '<li>자동완성 중 "실시간웹검색"(Tavily, API 키 필요)과 "일반웹검색"(Parallel Search, MCP — 서버에 접속할 수 있을 때)은 대화·업무 실행·팀·Crew·파이프라인 어디서나 동작합니다.</li>' +
       '<li>목록에 없는 이름도 자유롭게 추가할 수 있습니다.</li>' +
       '</ul>'
     ) +

@@ -637,9 +637,17 @@ function _pmPolicyHtml(p) {
   return "<h3>결재 정책</h3>" +
     '<p class="muted">결재마다 위험도(낮음·보통·높음)와 추천을 계산해 결재 도우미에 보여 주고, 사람이 실제로 어떻게 결정했는지 함께 남깁니다(최근 ' + r.lookback_days + "일). " +
     "'낮음' 추천을 사람이 " + r.min_decisions + "건 이상 결정했고 그중 " + Math.round(r.min_approval_rate * 100) + "% 이상 승인했으면 admin이 <b>낮은 위험 자동 승인</b>을 켤 수 있습니다. " +
-    "켜도 사람 판단 필수 업무·자동 재시도 실패·외부 데이터로 쓰기가 막힌 경우·점검기와 검토 판정이 다른 경우·위험 보통/높음은 항상 사람에게 가고, 낮음 " + r.sample_every + "건마다 1건은 표본으로 사람이 봅니다. 조건이 깨지면 저절로 멈춥니다.</p>" +
+    "켜도 사람 판단 필수 업무·자동 재시도 실패·외부 데이터로 쓰기가 막힌 경우·점검기와 검토 판정이 다른 경우·근거로 재현되지 않은 숫자가 있는 경우·위험 보통/높음은 항상 사람에게 가고, 낮음 " + r.sample_every + "건마다 1건은 표본으로 사람이 봅니다. 조건이 깨지면 저절로 멈춥니다.</p>" +
     '<div class="pm-wide-sm">' + table(["추천 위험도", "사람 결정", "승인", "승인율"], rows) + "</div>" +
-    '<p class="pm-policy">' + state + " 자동 승인 " + p.auto_approved + "건 " + btn + ' <span class="muted" id="pm-policy-msg"></span></p>';
+    '<p class="pm-policy">' + state + " 자동 승인 " + p.auto_approved + "건 " + btn + ' <span class="muted" id="pm-policy-msg"></span></p>' +
+    _pmNumericReviewHtml(p.numeric_review, r.lookback_days);
+}
+
+// 숫자 확인 결과(2026-12-03) — 결재자가 "맞음"이라고 한 숫자가 많으면 검사가 헛걸리는 것이라 규칙을 다듬을 근거가 된다.
+function _pmNumericReviewHtml(n, days) {
+  if (!n || !n.flagged) return "";
+  return '<p class="muted">숫자 확인(최근 ' + days + "일, 모든 파이프라인): 결재자가 확인한 숫자 " + n.flagged + "개 중 " +
+    "<b>맞음 " + n.confirmed_correct + "개</b>(검사가 헛걸림 " + _pmPct(n.false_alarm_rate) + ") · <b>고침 " + n.corrected + "개</b></p>";
 }
 
 function _pmBindPolicy(content, templateId) {

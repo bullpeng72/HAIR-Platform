@@ -150,8 +150,6 @@ ENV_VARS: tuple[EnvVar, ...] = (
            default="1"),
     EnvVar("HAIR_NUMERIC_CHECK", GROUP_ADVANCED,
            "0이면 결과물 퍼센트 수치 근거 검사('수치근거')를 끔(기본 1)", default="1"),
-    EnvVar("HAIR_OLLAMA_AGENT_PLANNING", GROUP_ADVANCED,
-           "1이면 로컬(Ollama) 모델에서도 에이전트 작업 전 계획을 켬(기본 0 — 속도 우선)", default="0"),
     EnvVar("HAIR_OLLAMA_MAX_OUTPUT_TOKENS", GROUP_ADVANCED,
            "Ollama 모델의 최대 출력 토큰 재정의(비우면 모델 목록 설정값)"),
     EnvVar("HAIR_OLLAMA_MAX_CONCURRENT", GROUP_ADVANCED,
@@ -322,7 +320,7 @@ def cross_check(values: dict[str, str]) -> list[tuple[str, str]]:
             issues.append(("warn", f"{key}={_v(key)!r}는 쓸 수 없는 값입니다 — {'·'.join(allowed)} 중 하나(지금은 기본값 "
                                    f"{allowed[0]}로 동작)"))
     for key in ("HAIR_EVAL_HTML_REPORT", "HAIR_LANGUAGE_QA", "HAIR_LEXICON_CHECK", "HAIR_NUMERIC_CHECK", "HAIR_CLOUD_PII_MASKING",
-                "HAIR_OLLAMA_AGENT_PLANNING", "HAIR_ALLOW_LOCAL_CODE_RUN"):
+                "HAIR_ALLOW_LOCAL_CODE_RUN"):
         if _v(key) and _v(key) not in ("0", "1"):
             issues.append(("warn", f"{key}={_v(key)!r} — 0 또는 1로 적으세요"))
     for key in ("HAIR_STAGE_STALL_SECONDS", "HAIR_OLLAMA_MAX_OUTPUT_TOKENS", "HAIR_OLLAMA_MAX_CONCURRENT",

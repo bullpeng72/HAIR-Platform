@@ -216,7 +216,11 @@ def run_job(conn: sqlite3.Connection, job_id: int, worker: str, reraise: bool = 
         args = json.loads(row["args"] or "[]")
         decode = _ARG_DECODERS.get(row["kind"])
         # 이 작업의 모델 호출 우선순위(2026-11-27, 3-1) — 대화 응답이 파이프라인 호출보다 먼저 모델 자리를 받는다.
-        with llm_gate.priority(llm_gate.kind_priority(row["kind"])):
+        # MCP 도구 접속(2026-12-03) — 작업 하나 동안 연다. 예전엔 대화·워크스페이스 실행 작업만 열어, 파이프라인 단계·
+        # 팀·Crew 실행에서는 MCP 도구(기본 "일반웹검색" 등)와 에이전트별 MCP 서버가 조용히 빠졌다(안쪽에서 다시 열어도 무해).
+        from hair_platform import tool_calling
+
+        with llm_gate.priority(llm_gate.kind_priority(row["kind"])), tool_calling.mcp_session():
             func(conn, *(decode(args) if decode else args), **json.loads(row["kwargs"] or "{}"))
     except Exception as exc:  # noqa: BLE001 — 작업 함수가 자기 실패를 기록하지만, 큐 기록도 남긴다
         if not reraise:

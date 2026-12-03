@@ -221,11 +221,14 @@ if (DATA.content_type === "html") {{
   // 못 쓰면 이 페이지(부모) 쪽에 알려온다 — 이 페이지 전체를 대신
   // 전체화면으로 돌린다(SPA와 달리 "새 탭 열기"로 위임할 곳이 없으므로
   // 이 페이지 자체를 전체화면으로).
+  // 사용자 보고(2026-12-03, "갤러리 새 탭에서 보기 — 슬라이드 재생 시 화면은 확대되나 슬라이드 재생처럼 되지 않음") —
+  // 예전엔 이 페이지 전체를 전체화면으로 돌려, 결과물 iframe은 페이지 안의 원래 크기 그대로 남았다(슬라이드가 화면을 채우지
+  // 못함). 결과물 iframe 자체를 전체화면으로 — 그 안의 슬라이드(100vw·100vh)가 화면 전체를 채운다. 다시 누르면 끝낸다.
   window.addEventListener("message", (ev) => {{
-    if (!ev.data || !ev.data.__hair_slideshow_fullscreen) return;
-    if (document.documentElement.requestFullscreen) {{
-      document.documentElement.requestFullscreen().catch(() => {{}});
-    }}
+    if (!ev.data || !ev.data.__hair_slideshow_fullscreen || ev.source !== iframe.contentWindow) return;
+    if (document.fullscreenElement) {{ document.exitFullscreen().catch(() => {{}}); return; }}
+    const target = iframe.requestFullscreen ? iframe : document.documentElement;
+    if (target.requestFullscreen) target.requestFullscreen().catch(() => {{}});
   }});
 }} else if (DATA.content_type === "code") {{
   const pre = document.createElement("pre");

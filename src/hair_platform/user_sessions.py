@@ -43,7 +43,7 @@ _REVOKED_MESSAGES = {
     "password_changed": "비밀번호가 바뀌어 다시 로그인해야 합니다",
     "password_reset": "비밀번호가 바뀌어 다시 로그인해야 합니다",
     "idle": "오래 사용하지 않아 로그아웃됐습니다 — 다시 로그인하세요",
-    "deactivated": "세션이 유효하지 않습니다",
+    "deactivated": "계정이 비활성화됐습니다 — 관리자에게 문의하세요",
     "user_ended": "다른 기기에서 이 로그인을 끊었습니다 — 다시 로그인하세요",
 }
 

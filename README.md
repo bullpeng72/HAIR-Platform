@@ -10,8 +10,8 @@ HAIR(Human-AI Resource Management)는 사람과 AI 에이전트를 하나의 조
 |---|---|
 | **형태** | Python 패키지 하나(`hair-platform`) — 웹 화면·API·CLI(`hair`)가 함께 들어 있고, 데이터는 SQLite 파일 하나 |
 | **AI 모델** | Anthropic·OpenAI(클라우드) 또는 Ollama(로컬, 무료) — 에이전트마다 다르게 고를 수 있음 |
-| **규모(지금 기준)** | 화면 36개 · API 401개 · 기본 에이전트 39개 · 스킬 85개 · 도구 24개 · 파이프라인 템플릿 8개 · 테스트 2,200건 이상 |
-| **버전** | 0.4.0(`pyproject.toml`) — 변경 이력은 맨 아래 |
+| **규모(지금 기준)** | 화면 36개 · API 404개 · 기본 에이전트 39개 · 스킬 85개 · 도구 24개 · 파이프라인 템플릿 8개 · 테스트 2,300건 이상 |
+| **버전** | 0.5.0(`pyproject.toml`) — 변경 이력은 맨 아래 |
 | **라이선스** | MIT |
 
 **문서 안내**
@@ -69,6 +69,8 @@ HAIR(Human-AI Resource Management)는 사람과 AI 에이전트를 하나의 조
 - 한 할 일에 사람 여러 명·에이전트 여러 개·팀을 함께 확정할 수 있습니다.
 - **결재 도우미** — 결재마다 위험도·추천·점검 요약·이전 판과의 차이·확인할 점. 추천과 사람 결정이 충분히 맞으면(낮음 20건·95%
   승인) 파이프라인별로 낮은 위험 자동 승인을 켤 수 있습니다(5건마다 1건 표본 검토, 조건이 깨지면 자동 중단).
+- **숫자 확인 후 승인** — 근거 자료로 계산이 재현되지 않은 숫자가 있으면 자동 승인하지 않고, 결재자가 숫자마다 "맞음"·"틀림(고침)"을
+  표시해야 승인됩니다. 표시는 활동 기록에 남아 검사가 헛걸린 비율로 집계됩니다(검사 규칙을 다듬는 근거).
 - **결재 위임·에스컬레이션** — 부재 기간의 대결자, 오래 머문 결재의 자동 넘김(기본 끔).
 - **결과물** — 버전 이력·줄 단위 비교, 고른 부분만 AI가 다시 쓰는 부분 수정(수락해야 반영), Word·Excel·PowerPoint 내보내기,
   승인된 코드의 저장소 커밋 또는 PR.
@@ -90,7 +92,7 @@ HAIR(Human-AI Resource Management)는 사람과 AI 에이전트를 하나의 조
 | 검사 | 내용 |
 |---|---|
 | Gate A~G | 평가 도구(Agent-Evaluator)로 7가지 기준 채점, 결과물·대화마다 HTML 평가 리포트. 기준은 admin이 "평가 기준" 화면에서 조정 |
-| 수치근거 | 퍼센트·금액 변화 문장이 근거 자료의 숫자로 재현되는지 계산, 틀린 문장만 고쳐 씀 |
+| 수치근거 | 퍼센트·금액 변화 문장이 근거 자료의 숫자로 재현되는지 계산, 틀린 문장만 고쳐 씀. 남은 숫자는 결재 때 사람이 하나씩 확인 |
 | 인용·용어 | 따옴표로 옮긴 문장이 근거에 있는지, 한 글자 빠지거나 바뀐 용어가 있는지 |
 | 코드·화면 실행 | Python·JavaScript·TypeScript 코드+테스트를 네트워크를 막은 Docker에서, HTML 결과물을 Chromium 샌드박스에서 실제 실행 |
 | 필수 도구 | 단계에 지정한 도구(예: 계약 조항 점검기)를 실제로 불렀는지 호출 기록으로 확인 |
@@ -138,7 +140,9 @@ HAIR(Human-AI Resource Management)는 사람과 AI 에이전트를 하나의 조
 ### 3.9 운영·보안
 
 - 계정 유형 4가지(admin·manager·member·viewer) — 권한은 서버 코드의 검사 하나로 정하고 자동 테스트로 확인합니다.
-- 로그인 시도 제한(아이디별 5회·주소별 20회 → 15분), 비밀번호를 바꾸면 다른 로그인 끊김, 고칠 수 없는 활동 기록(CSV 내보내기).
+- 로그인 시도 제한(아이디별 5회·주소별 20회 → 15분), 서버가 관리하는 로그인 세션(로그아웃하면 바로 끊김, 12시간 동안 쓰지 않으면
+  만료, 비밀번호 변경·재설정·계정 비활성화 때 정리, **내 로그인 기기**에서 다른 기기 끊기), 다른 사이트에서 보낸 요청 차단(CSRF),
+  고칠 수 없는 활동 기록(CSV 내보내기).
 - 시스템 상태 화면·`GET /health`, 하루 한 번 자동 백업·복원, AI 사용 한도(사용자별·조직 월 한도), 작업 프로세스(웹 서버를
   재시작해도 실행 유지), OpenTelemetry로 실행 추적 내보내기.
 - 접근성: 키보드만으로 사용, 화면 읽기 프로그램 지원(이름 없는 입력 칸 0), 색만으로 알리지 않기, WCAG AA 대비.
@@ -149,7 +153,7 @@ HAIR(Human-AI Resource Management)는 사람과 AI 에이전트를 하나의 조
 # 1) 설치(개발 소스 기준 — PyPI는 pip install "hair-platform[all]")
 python -m venv .venv && source .venv/bin/activate
 pip install -e ".[all]" -c constraints.txt
-# (최소 설치: pip install -e . — 대화·스킬·도구·파이프라인은 동작, 팀/크루 협업·MCP·문서 업로드는 extra 필요 — 5절)
+# (최소 설치: pip install -e . — 모든 기능 동작. extra는 낱말 분석·ChromaDB·사내 PostgreSQL/MySQL 같은 선택 기능만 — 5절)
 
 # 2) 환경변수 — 묻는 대로 답하거나 Enter(전부 선택 항목, 비워도 서버는 뜸)
 hair init
@@ -219,21 +223,21 @@ hair check --db-path hair.db     # + 연동 비밀값이 채워졌는지, 작업
 | 플랫폼 공통 기본 LLM(선택적 폴백) | `HAIR_PLATFORM_LLM_PROVIDER` | 화면(모델 추천·최적화 → 공통 모델 설정)에서 정하지 않았을 때 쓰는 기본 provider(anthropic/openai/ollama) |
 | | `HAIR_PLATFORM_LLM_MODEL` | 위 provider와 함께 쓰는 기본 모델명(provider 없이 지정하면 무시) |
 | 서버/보안 | `HAIR_PLATFORM_SECRET_KEY` | 세션 서명 키 — 127.0.0.1/localhost 바깥으로 띄우면 필수(아래 7.4) |
-| | `HAIR_SESSION_IDLE_HOURS` | 이 시간 동안 요청이 없으면 로그인을 끊음(기본 12, 0이면 끔). 로그아웃하면 그 로그인은 서버에서 바로 끊긴다 |
-| | `HAIR_COOKIE_SECURE` | 1이면 로그인 쿠키를 HTTPS에서만 보냄 — HTTPS로 운영할 때(기본 0) |
-| | `HAIR_TRUSTED_ORIGINS` | 쿠키 로그인으로 바꾸기 요청을 보내도 되는 다른 출처(쉼표 구분) — 리버스 프록시 뒤에서 주소가 다를 때만(CSRF 보호) |
 | 코드 저장소 PR(GitHub) | `HAIR_GITHUB_TOKEN` | 결과물을 브랜치로 push한 뒤 PR을 자동으로 열 때(Contents·Pull requests 쓰기). 없으면 PR 만들기 링크만 |
 | 메일(SMTP) 알림 | `HAIR_SMTP_HOST`·`HAIR_SMTP_PORT`·`HAIR_SMTP_USER`·`HAIR_SMTP_PASSWORD`·`HAIR_SMTP_FROM`·`HAIR_SMTP_SSL` | 팀 메일 알림과 개인 메일 알림. `HOST`가 있어야 나머지가 의미가 있고, 465 포트면 `SSL=1` |
 | 서버 운영(작업 프로세스·시간대) | `HAIR_WORKER_MODE` | `embedded`(기본) 또는 `external` — 7.1 참고 |
 | | `HAIR_PUBLIC_URL` | 사람들이 여는 HAIR 주소(예: `http://hair.company.local:8000`) — 메일·Slack/Teams 알림에 바로 열기 링크를 붙임 |
 | | `HAIR_TIMEZONE` | 캘린더 일정 시간대(IANA 이름, 예: `Asia/Seoul`, 비우면 서버 PC 시간대) |
 | | `HAIR_TLS_CA_FILE` | 사내 인증서(사내 CA·자체 서명) 파일 경로. 메일 수신함·메일 알림은 서버 인증서를 검증하므로, "인증서를 확인할 수 없습니다"로 실패할 때만 지정 |
-| 고급 옵션(기본값 권장) | 아래 표의 18개 | `hair init`은 원할 때만 묻고, `hair check`는 범위 밖 값을 경고 |
+| 고급 옵션(기본값 권장) | 아래 표의 19개 | `hair init`은 원할 때만 묻고, `hair check`는 범위 밖 값을 경고 |
 
 **고급 옵션**(기본값을 그대로 둬도 됩니다)
 
 | 변수 | 기본값 | 효과 |
 |------|--------|------|
+| `HAIR_SESSION_IDLE_HOURS` | `12` | 이 시간 동안 요청이 없으면 로그인을 끊음. `0`이면 끔(로그아웃하면 그 로그인은 서버에서 바로 끊김) |
+| `HAIR_COOKIE_SECURE` | `0` | `1`이면 로그인 쿠키를 HTTPS에서만 보냄 — HTTPS로 운영할 때 |
+| `HAIR_TRUSTED_ORIGINS` | (비움) | 쿠키 로그인으로 바꾸기 요청을 보내도 되는 다른 출처(쉼표 구분) — 리버스 프록시 뒤에서 주소가 다를 때만(CSRF 보호) |
 | `HAIR_STAGE_STALL_SECONDS` | `2700`(45분) | 단계가 이 시간 동안 진척이 없으면 정리하고(모든 스레드 스택을 활동 기록에) "이어서 실행" 가능하게. `0`이면 끔 |
 | `HAIR_VECTOR_BACKEND` | `chroma` | 지식 검색 엔진. `sqlite`면 SQLite 임베딩 전체 비교. chromadb가 없거나 메모리 DB면 자동으로 `sqlite` |
 | `HAIR_VECTOR_DIR` | `<db 파일>-vectors` | 벡터 색인 폴더. 원본은 SQLite라 지워도 `hair reindex-vectors`가 비용 없이 다시 만듦 |
@@ -244,7 +248,6 @@ hair check --db-path hair.db     # + 연동 비밀값이 채워졌는지, 작업
 | `HAIR_CLOUD_PII_MASKING` | `1`(켬) | 클라우드 모델로 보내는 글에서 주민등록번호·카드번호·전화번호·이메일을 가림(로컬 Ollama에는 그대로). `0`이면 끔. 기밀 자료 자체를 막으려면 "로컬 모델 전용" |
 | `HAIR_OTEL_ENDPOINT` | (비움 — 끔) | 실행 추적을 보낼 OpenTelemetry OTLP/HTTP 주소(예: `http://collector:4318/v1/traces`). 끝난 파이프라인 실행마다 실행 → 단계·시도 → 모델·도구 호출 span. **요청·결과물 본문은 보내지 않음.** 상태는 `GET /api/admin/otel-status` |
 | `HAIR_OTEL_HEADERS` | (비움) | 수집기 인증 헤더 — `이름=값`을 쉼표로(예: `x-api-key=...`) |
-| `HAIR_OLLAMA_AGENT_PLANNING` | `0`(끔) | `1`이면 로컬 모델에서도 에이전트 작업 전 계획을 켬(느려짐) |
 | `HAIR_OLLAMA_MAX_OUTPUT_TOKENS` | 모델 목록 설정값 | Ollama 모델의 최대 출력 토큰 재정의 |
 | `HAIR_OLLAMA_MAX_CONCURRENT` | `1` | Ollama 모델에 한 번에 보내는 호출 수 기본값. 넘는 호출은 플랫폼에서 기다리며 대화 응답이 먼저 자리를 받음(실측: 대화 응답 107–121초 → 39–42초). `0`이면 상한 없음. 모델별 값은 모델 목록 "동시 실행 상한" |
 | `HAIR_BACKUP_DIR` | (비움 = DB 옆 `backups/`) | 백업 저장 폴더 — 다른 디스크·NAS 권장 |
@@ -295,8 +298,8 @@ admin이 정하고(대문자·숫자·`_`), 값은 `.env`에 넣습니다. `hair
   확인하고, 모델마다 tier를 직접 매핑하면 이름 추정보다 먼저 추천됩니다. 도구를 쓰는 에이전트에는 도구 호출을 못 하는 모델을
   추천하지 않습니다.
 - **로컬 모델 주의**: 미리 받아 둬야 합니다(`ollama pull`). 35B급은 호출 한 번에 수 분이 걸릴 수 있어, 대화에는 7B~14B급,
-  큰 모델은 파이프라인처럼 비동기 작업에 쓰는 것을 권합니다. 로컬 모델에서는 에이전트 작업 전 계획을 끄고 도구 반복을 8회로
-  둡니다(실측: 조사 단계 1시간 50분 → 24분). 검토 역할은 기본으로 추론(생각)을 끕니다(실측: 파이프라인 34분 → 8분).
+  큰 모델은 파이프라인처럼 비동기 작업에 쓰는 것을 권합니다. 로컬 모델 호출 한 번은 최대 30분까지 기다립니다(에이전트의
+  "실행 시간 제한"으로 바꿈). 검토 역할은 기본으로 추론(생각)을 끕니다(실측: 파이프라인 34분 → 8분).
 - **임베딩 모델**(지식 검색): 긴 문서가 많으면 컨텍스트가 넓은 모델(예: `nomic-embed-text`, 8,192토큰)을 권합니다.
   임베딩 모델을 바꾸면 이전 자료는 다시 등록해야 검색됩니다.
 - **보조 작업 모델**(짧은 교정 호출)·**백업 모델**(접속 실패·과부하 때 한 번 다시)을 따로 정할 수 있습니다.
@@ -372,7 +375,11 @@ hair bootstrap-admin -u admin -p '...'   # 보통 바로 이어서
 - `hair serve`는 프로세스 하나입니다. 동시 접속은 문제없지만, 여러 명이 동시에 무거운 실행을 겹치면 응답이 차례로 밀립니다.
   모델별 동시 호출 상한이 대화 응답을 먼저 처리합니다.
 - SQLite(WAL)라 읽기는 동시에, 쓰기(결재·배정 확정)는 짧게 직렬화됩니다 — 수 명~수십 명 규모에서는 체감되지 않습니다.
-- 로그인은 평문 HTTP로 오갑니다. 민감한 조직이면 앞단 리버스 프록시로 HTTPS를 붙이세요.
+- 로그인은 평문 HTTP로 오갑니다. 민감한 조직이면 앞단 리버스 프록시로 HTTPS를 붙이고 `HAIR_COOKIE_SECURE=1`을 정하세요.
+  프록시가 바깥 주소를 `Host`·`X-Forwarded-Host`로 넘기지 않으면 바꾸기 요청이 "다른 사이트에서 온 요청"으로 막히니,
+  그때는 그 주소를 `HAIR_TRUSTED_ORIGINS`에 적습니다.
+- 로그인은 12시간 쓰지 않으면 끊깁니다(`HAIR_SESSION_IDLE_HOURS`). 공용 PC를 쓴 사람은 헤더의 내 계정 → **내 로그인 기기**에서
+  다른 기기의 로그인을 끊을 수 있습니다.
 - 같은 아이디로 5번·한 주소에서 20번 틀리면 15분 잠깁니다(관리자가 비밀번호를 재설정하면 풀림).
 
 ### 7.5 그 밖의 명령
@@ -395,7 +402,8 @@ pytest tests/unit -q            # 단위·통합 테스트(오프라인 — 실�
 pip install -e ".[e2e]" && python -m playwright install chromium
 pytest tests/e2e -q -m e2e      # 화면 테스트(실제 서버 + Chromium — 모든 화면 JS 오류 0건·폰 폭·역할별 메뉴·접근성)
 ruff check src tests            # CI와 같은 정적 검사
-npm ci && python scripts/lint_js.py   # 웹 화면 JS 검사(ESLint — 파일 사이 이름 충돌·정의 안 된 이름)
+npm ci && python scripts/lint_js.py   # 웹 화면 JS 검사(ESLint — 이어 붙인 덩어리 + 파일마다 의존 머리 기준)
+python scripts/js_deps.py --check     # 화면 JS 파일 머리의 쓰는·내주는 이름이 실제와 같은지(바꿨으면 --write)
 ```
 
 - **테스트 격리**(`tests/conftest.py`): `.env`를 읽지 않고, 셸의 API 키·provider·SMTP 설정을 지우고 가짜 키를 넣으며, 외부
@@ -405,7 +413,7 @@ npm ci && python scripts/lint_js.py   # 웹 화면 JS 검사(ESLint — 파일 �
   `hair check`가 핵심 패키지 버전 차이를 경고합니다.
 - **CI**(`.github/workflows/ci.yml`): 단위 테스트를 파일별 실행 시간으로 나눠 병렬로(`scripts/ci_shard.py` — Python 3.11은 8묶음, 3.12·3.13은 4묶음씩),
   설치는 uv(+캐시), 커버리지 합계(실행 요약에 표), 의존성 충돌 검사(`pip check` — 충돌이 있으면 실패), 기본 설치 점검(extra 없이
-  설치해 `tests/smoke` — 기본 설치만으로 대화 스킬 도구가 동작하는지), 화면 테스트, ruff, ESLint(화면 JS).
+  설치해 `tests/smoke` — 기본 설치만으로 대화 스킬 도구가 동작하는지), 화면 테스트, ruff, ESLint(화면 JS)·파일 사이 의존 머리 확인.
 - **화면 코드**: 빌드 없는 바닐라 JS. `webui_assets/js/NN-화면.js` 30개를 `js/ORDER` 순서로 이어 붙여 `index.html`에 넣습니다 —
   JS 안에 `<!--`·`</script`를 쓰지 마세요. 파일마다 맨 위 `/* global … */`(다른 파일에서 쓰는 이름)·`/* exported … */`(내주는
   이름)가 파일 사이 의존입니다 — 이름을 더하거나 옮기면 `python scripts/js_deps.py --write`(CI가 `--check`와 파일별 ESLint로 확인). 이용 가이드는 `webui_assets/manual/`에 절마다 한 파일(`00-toc.md`~`14-trouble-ops.md`, 이름 순서로 이어 붙임 — 화면의 ❓ 도움말이 절 제목으로 찾음).
@@ -422,15 +430,15 @@ agent-eval gate results/agent_generation_eval.json --tcr 85
 ## 9. 구조
 
 ```
-src/hair_platform/          # 모듈 154개 — 각 파일 맨 위에 하는 일과 배경 설명
-  app.py, routes_*.py       # FastAPI 앱 조립(create_app) + 영역별 API 17개 모듈(엔드포인트 401개 — 업무·리소스는 도메인별로 나눔)
+src/hair_platform/          # 모듈 173개 — 각 파일 맨 위에 하는 일과 배경 설명
+  app.py, routes_*.py       # FastAPI 앱 조립(create_app) + 영역별 API 17개 모듈(엔드포인트 404개 — 업무·리소스는 도메인별로 나눔)
   webui.py, webui_assets/   # 단일 페이지 화면(36개) — index.html·app.css·js/30개·manual/(이용 가이드, 절마다 한 파일)
   cli.py, env_setup.py      # hair 명령 10개, .env 정의·점검
   db.py, db_migrations.py, db_seed.py, reference_pipeline_seeds.py, domain_packs.py   # 스키마·마이그레이션·기본 데이터
   schema_versions.py        # 스키마 버전(PRAGMA user_version) — 새 스키마 변경은 여기 번호를 붙여 더한다
 docs/OVERVIEW.md            # 개념·설계 이유·아키텍처
 tests/unit/, tests/e2e/     # 단위·통합 테스트, 화면 테스트
-scripts/                    # constraints 갱신·CI 묶음 나누기
+scripts/                    # constraints 갱신·CI 묶음 나누기·화면 JS 검사(lint_js·js_deps)
 constraints.txt             # 테스트를 통과한 의존성 조합
 ```
 
@@ -438,11 +446,11 @@ constraints.txt             # 테스트를 통과한 의존성 조합
 
 | 영역 | 모듈 |
 |---|---|
-| 인증·권한·사용자 | `auth`·`login_guard`·`bootstrap`·`org_policy`·`audit`·`audit_labels`·`retention` |
+| 인증·권한·사용자 | `auth`·`user_sessions`(로그인 세션)·`csrf`(같은 출처 검사)·`login_guard`·`bootstrap`·`org_policy`·`audit`·`audit_labels`·`retention` |
 | 조직·배정·결재 | `pool`·`assignment`(매칭)·`match_llm_judge`·`assignments`·`approvals`·`teams`·`performance`·`fairness`·`cost` |
 | 대화 | `conversations`·`conversation_jobs`·`conversation_memory`·`context_policy`·`wizard`(AI에게 일 맡기기)·`work_status`(업무 현황 묻기)·`helpers`(내 도우미) |
 | 업무·결과물 | `deliverables`·`deliverable_execution`·`edit_proposals`·`exports`·`brief_decompose_llm`·`goals`·`time_entries` |
-| 에이전트 실행 | `agent_runtime`·`team_runtime`(팀·크루·파이프라인 단계)·`stage_runner`·`plan_merge`·`mcp_client`·`agent_profile`·`change_revert`·`crew_history`·`llm`·`llm_gate`(모델별 동시 호출)·`llm_usage`·`tool_calling`·`token_budget`·`model_output`·`progress`·`jobs`·`job_queue` |
+| 에이전트 실행 | `agent_runtime`·`team_runtime`(팀·크루·파이프라인 단계)·`stage_runner`·`plan_merge`·`mcp_client`·`tool_shim`(도구 호출 틀)·`agent_profile`·`change_revert`·`crew_history`·`llm`·`llm_gate`(모델별 동시 호출)·`llm_usage`·`tool_calling`·`token_budget`·`model_output`·`progress`·`jobs`·`job_queue` |
 | 에이전트 관리 | `agent_optimizer`·`agent_changes`(변경 기록)·`agent_tests`·`id_scheme`·`data_policy`(로컬 전용·개인정보 가리기) |
 | 파이프라인 | `pipeline_runtime`·`execution_graph`(LangGraph)·`stage_runner`·`plan_merge`·`human_steps`·`run_versions`·`pipeline_drafting`·`pipeline_transfer` |
 | 품질 검증 | `agent_evaluation`·`evaluation_config`·`evaluation_reports`·`numeric_check`·`text_checks`·`language_qa`·`korean_lexicon`·`code_tests`·`browser_check`·`content_validators`·`requirements_traceability_llm`·`checker_crosscheck`·`tool_audit`·`tool_requests`·`sandbox` |
@@ -452,7 +460,7 @@ constraints.txt             # 테스트를 통과한 의존성 조합
 | 스킬·도구·모델 | `pool_registry`·`skill_catalog`·`skill_markdown`·`skill_prompting`·`pool_catalog`·`presentation_deck`·`websearch`·`model_registry`·`model_benchmark`·`model_recommend`·`model_options` |
 | 연동·자동화 | `integrations`·`automation`·`automation_owner`·`triggers`·`inbound`·`stage_actions`·`personal_notify`·`links`·`data_connectors`·`mail_inbox`·`calendar_feeds`·`code_repos`·`repo_commit`·`tls` |
 | 화면 지원·운영 | `inbox`·`dashboard`·`content_find`·`system_status`·`connection_health`·`config_check`·`backup`·`data_admin`·`ai_budget`·`otel_export`·`eval_wiring`·`diagnostics`(넘어간 오류 기록·로깅)·`sandbox`(도구 격리 실행) |
-| 기반(다른 플랫폼 모듈을 부르지 않음) | `db`(스레드별 연결·트랜잭션)·`schema_util`·`diagnostics`·`browser_check`·`schedule_calc`(자동 실행 일정)·`tool_meta`(도구 보안 속성 표)·`run_context`(사용량·도구 감사·데이터 정책이 함께 쓰는 실행 문맥) — 의존 방향은 `test_phase235_layering`이 지킨다(API 계층은 아래 계층이 부르지 않음, 기동 시 순환 0, 서로 부르는 모듈 짝은 줄어들기만) |
+| 기반(다른 플랫폼 모듈을 부르지 않음) | `db`(스레드별 연결·트랜잭션)·`schema_util`·`diagnostics`·`browser_check`·`schedule_calc`(자동 실행 일정)·`tool_meta`(도구 보안 속성 표)·`run_context`(사용량·도구 감사·데이터 정책이 함께 쓰는 실행 문맥) — 의존 방향은 `test_phase235_layering`이 지킨다(API 계층은 아래 계층이 부르지 않음, 기동 시 순환 0, 서로 부르는 모듈 짝 0) |
 
 ## 10. 알려진 한계
 
@@ -465,6 +473,7 @@ PostgreSQL 구성은 아직 없습니다. 자세한 내용은 [`docs/OVERVIEW.md
 
 | 버전 | 날짜 | 핵심 변경 |
 |------|------|-----------|
+| v0.5.0 | 2026-12-03 | 에이전트 실행엔진 단일화(CrewAI 제거 — 대화·팀·크루·파이프라인 단계 모두 직접 호출 엔진, 파이프라인은 LangGraph, MCP 공식 SDK, 필수 기능 기본 설치) · 숫자 확인 후 승인(근거 없는 수치는 하나씩 표시해야 승인) · 서버 쪽 로그인 세션(로그아웃·쉬는 시간 만료·비밀번호 변경 시 정리, "내 로그인 기기")·같은 출처 검사(CSRF) · 모듈 순환 0·스키마 버전(4)·표 정의 접기 · 이용 가이드 절별 파일 · 화면 JS 파일별 의존 머리 · 부하 측정(초당 약 120요청, SQLite 유지) · CI 3버전·커버리지·액션 최신화 · 이전 버전과 호환하지 않음(로그인 한 번 다시) |
 | v0.4.0 | 2026-12-01 | 프로세스 성과·배운 점·결재 도우미·위험 기반 결재 · 사람 작업 단계·비교 실행·업무 안내서·자동화 후보 · 자원 관리(용량·부재·기한·자원 운용/분석·인계·스킬 숙련도) · 외부 입력 트리거·결재 후 실행 동작 · LangGraph 기본 실행 엔진 · 에이전트 실행 추적·백업 모델·변경 기록·테스트 · 로컬 모델 전용·개인정보 가리기 · 목표별 성과·AI 활용 현황·내 도우미 · 지식 검토 주기·지식 후보 · 알림 바로 열기·개인 메일 알림 · 사용성·접근성 개선 · 이용 가이드·README·OVERVIEW 전면 개편 |
 | v0.3.2 | 2026-11-27 | 사용성 개선(첫 화면 홈·업무 흐름 메뉴·업무 요청 진행 보기·빈 상태 안내·위험 버튼 정리·쉬운 말·이용 가이드 이용자/운영자 편) · 시스템 상태·`/health` · 백업·복원 · 로그인 시도 제한·내 비밀번호 · 작업 프로세스·모델별 동시 호출 상한·대화 우선 · 성능 테스트 정교화 · Ollama 추론 끄기·단계별 모델 · 도구 사용 기록·필수 도구·외부 데이터 경계·점검기 대조 · JS 테스트·HTML 화면 실행 검증 · 사내 DB·메일·캘린더 읽기 · 인사 템플릿 · 벡터 DB · AI 사용 한도 · PR 커밋 · 메뉴 찾기(Ctrl+K) · CI 병렬(약 27분 → 8분) |
 | v0.3.1 | 2026-11-25 | 평가 리포트·평가 기준 화면 · 인용·용어 검사·검토 판정 반영 · 코드 저장소 읽기·커밋 · 작성 중 미리보기·진행률 · 부분 수정·Excel/PowerPoint 내보내기 · 메일 알림·이벤트 트리거 · 홈 "AI에게 일 맡기기" · `create_app` 분리 · 삭제 오류·DB 잠금 수정 |

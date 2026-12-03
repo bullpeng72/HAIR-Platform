@@ -65,6 +65,17 @@
 - 처음 막힐 때 활동 기록에 `login_locked`가 남습니다.
 - 잠금은 DB에도 남아 서버를 다시 켜도 풀리지 않습니다. 관리자가 비밀번호를 재설정하면 풀립니다.
 
+**로그인 세션**
+
+- 로그인할 때마다 서버에 세션이 만들어지고, 아래 경우에 끊깁니다: 로그아웃 · 12시간 동안 쓰지 않음(`HAIR_SESSION_IDLE_HOURS`, 0이면 끔) · 비밀번호 변경(본인이 바꾸면 지금 기기는 유지) · 관리자 재설정 · 계정 비활성화 · 본인이 **내 로그인 기기**에서 끊음.
+- 끊긴 사람에게는 이유가 그대로 보입니다(1절 "로그인이 끊기는 경우"). 오래된 세션 기록은 매시간 정리합니다.
+
+**다른 사이트에서 보낸 요청 막기(CSRF)**
+
+- 로그인 쿠키로 저장·실행·삭제를 하는 요청은 **HAIR 화면에서 보낸 것**(출처가 같은 주소)만 받습니다. 다른 사이트가 몰래 보낸 요청은 "다른 사이트에서 보낸 요청이라 막았습니다"로 거절합니다.
+- 개인 API 키로 부르는 외부 시스템은 해당되지 않습니다.
+- HTTPS 리버스 프록시 뒤에서 운영하면 `HAIR_COOKIE_SECURE=1`을 정하세요. 프록시가 바깥 주소를 넘기지 않아 화면의 저장이 위 문구로 막히면, 그 주소를 `HAIR_TRUSTED_ORIGINS`에 적습니다(아래 "서버 PC 환경 설정").
+
 **조직 정책과 기본 구성 점검**
 
 - **조직 정책** — 사번 형식, **결과물 언어**. 모든 에이전트가 이 언어로 씁니다. 한국어가 아니면 한국어 전용 자동 교정은 꺼집니다.
@@ -164,7 +175,7 @@ API 키·메일 서버·작업 방식처럼 **화면이 아니라 서버 PC에�
 | | `HAIR_TIMEZONE` | 캘린더 일정 시간대(예: `Asia/Seoul`). 비우면 서버 PC 시간대입니다. |
 | | `HAIR_TLS_CA_FILE` | 메일 수신함·메일 알림은 서버 인증서를 검증합니다. 사내 메일 서버가 사내 인증서를 써서 "서버 인증서를 확인할 수 없습니다"가 나올 때만, 그 인증서 파일 경로를 지정합니다. |
 | 백업 | `HAIR_BACKUP_DIR`·`HAIR_BACKUP_KEEP` | 백업 저장 폴더(다른 디스크·NAS 권장)·자동 백업 보관 개수(0이면 끔). 위 "백업과 복원"을 보세요. |
-| 고급 옵션 | `HAIR_STAGE_STALL_SECONDS`·`HAIR_VECTOR_BACKEND`·`HAIR_VECTOR_DIR`·`HAIR_EVAL_HTML_REPORT`·`HAIR_LANGUAGE_QA`·`HAIR_LEXICON_CHECK`·`HAIR_NUMERIC_CHECK`·`HAIR_CLOUD_PII_MASKING`·`HAIR_OTEL_ENDPOINT`·`HAIR_OTEL_HEADERS`·`HAIR_OLLAMA_AGENT_PLANNING`·`HAIR_OLLAMA_MAX_OUTPUT_TOKENS`·`HAIR_OLLAMA_MAX_CONCURRENT`·`HAIR_TOOL_SANDBOX`·`HAIR_ALLOW_LOCAL_CODE_RUN` | 보통은 기본값 그대로 둡니다. 실행 방식·검색 엔진·자동 검사 끄기 등입니다. 설명은 `hair init --help`와 README에 있습니다. |
+| 고급 옵션 | `HAIR_STAGE_STALL_SECONDS`·`HAIR_VECTOR_BACKEND`·`HAIR_VECTOR_DIR`·`HAIR_EVAL_HTML_REPORT`·`HAIR_LANGUAGE_QA`·`HAIR_LEXICON_CHECK`·`HAIR_NUMERIC_CHECK`·`HAIR_CLOUD_PII_MASKING`·`HAIR_OTEL_ENDPOINT`·`HAIR_OTEL_HEADERS`·`HAIR_OLLAMA_MAX_OUTPUT_TOKENS`·`HAIR_OLLAMA_MAX_CONCURRENT`·`HAIR_TOOL_SANDBOX`·`HAIR_ALLOW_LOCAL_CODE_RUN` | 보통은 기본값 그대로 둡니다. 단계 멈춤 감시·검색 엔진·자동 검사 끄기·실행 추적 내보내기·로컬 모델 호출·도구 격리 등입니다. 설명은 README "환경변수"에 있습니다. `hair init`은 위 보안 행의 로그인 세션 값도 이 "고급 옵션"에서 묻습니다. |
 
 **연동 비밀값 — 이름은 연동 설정 화면에서 정합니다**
 

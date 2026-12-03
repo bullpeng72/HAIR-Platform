@@ -97,7 +97,7 @@ HAIR-Platform 통합 CLI — 사람과 AI 에이전트를 하나의 조직도에
   check             .env/환경변수 점검
   serve             Web UI + API 서버 실행
   worker            작업 프로세스 실행(HAIR_WORKER_MODE=external — 웹 서버를 재시작해도 AI 실행 유지)
-  bootstrap-admin   최초 ADMIN 계정 생성(콜드스타트 전용)
+  bootstrap-admin   첫 관리자(admin) 계정 만들기(계정이 하나도 없을 때 한 번만)
   reset-data        운영 데이터 초기화(에이전트·도구·스킬·파이프라인은 유지, 팀은 '초기화 시 보호' 팀만 유지)
   backup            데이터 백업(.tar.gz 한 파일) · --list로 목록
   restore           백업으로 되돌리기(서버를 끄고 실행)
@@ -115,6 +115,20 @@ def _get_version() -> str:
     from hair_platform import get_version
 
     return get_version()
+
+
+def _localize(parser: argparse.ArgumentParser) -> None:
+    """argparse가 넣는 영어 문구(options·positional arguments·-h 설명)를 한국어로(2026-12-03)."""
+    parser._positionals.title = "인자"
+    parser._optionals.title = "옵션"
+    for action in parser._actions:
+        if isinstance(action, argparse._HelpAction):
+            action.help = "이 도움말을 보여 주고 끝낸다"
+        elif isinstance(action, argparse._VersionAction):
+            action.help = "버전을 보여 주고 끝낸다"
+        elif isinstance(action, argparse._SubParsersAction):
+            for sub_parser in action.choices.values():
+                _localize(sub_parser)
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -150,7 +164,7 @@ def _build_parser() -> argparse.ArgumentParser:
             "\n"
             "묻는 그룹: LLM Provider API 키 · 로컬 LLM(Ollama) · 외부 웹 검색(Tavily) · 플랫폼 공통 기본 LLM ·\n"
             "  서버/보안 · 코드 저장소 PR(GitHub) · 메일(SMTP) 알림(선택) · 서버 운영(작업 프로세스·시간대) ·\n"
-            "  고급 옵션(선택 — 실행 방식·검색 엔진·자동 검사 끄기 등)\n"
+            "  고급 옵션(선택 — 로그인 세션·HTTPS 쿠키·검색 엔진·자동 검사 끄기·백업 등)\n"
             "저장한 값 확인: hair check\n"
         ),
     )
@@ -205,18 +219,19 @@ def _build_parser() -> argparse.ArgumentParser:
             "  hair init   # HAIR_PLATFORM_SECRET_KEY를 물어보면 자동 생성해 .env에 저장\n"
             "  hair serve --host 0.0.0.0 --no-browser   다른 PC에서 "
             "http://<이 PC의 사내망 IP>:8000/\n"
-            "  (키를 안 주면 기동 시 경고가 뜬다 — 첫 기동 때 만든 무작위 "
-            "키를 DB 파일에 저장해 쓰므로\n"
-            "   DB 파일 접근 권한이 곧 세션 위조 권한이 된다. --reload는 "
-            "공용 인스턴스에 쓰지 않는다 —\n"
-            "   파일 변경마다 재시작되며 접속이 전부 끊긴다.)\n"
+            "  · 키를 정하지 않으면 기동할 때 경고가 뜬다. 첫 기동 때 만든 무작위 키를 DB 파일에 저장해 쓰므로,\n"
+            "    DB 파일을 읽을 수 있는 사람은 로그인을 위조할 수 있다.\n"
+            "  · 여러 명이 쓰는 서버에는 --reload를 쓰지 않는다 — 파일이 바뀔 때마다 재시작돼 모든 접속이 끊긴다.\n"
+            "  · HTTPS(리버스 프록시)로 운영하면 HAIR_COOKIE_SECURE=1. 프록시가 바깥 주소를 Host·X-Forwarded-Host로\n"
+            "    넘기지 않아 화면의 저장·실행이 \"다른 사이트에서 보낸 요청\"으로 막히면 그 주소를 HAIR_TRUSTED_ORIGINS에 적는다.\n"
             "\n"
             "관련 환경변수(.env에 넣어도 된다 — 설정은 hair init, 점검은 hair check):\n"
             "  HAIR_PLATFORM_SECRET_KEY      세션 서명 키(사내망 공개 시 필수)\n"
+            "  HAIR_SESSION_IDLE_HOURS=12    이 시간 동안 쓰지 않은 로그인을 끊음(0이면 끔)\n"
+            "  HAIR_COOKIE_SECURE=1          로그인 쿠키를 HTTPS에서만 보냄(HTTPS로 운영할 때)\n"
+            "  HAIR_TRUSTED_ORIGINS=<주소>   리버스 프록시 뒤에서 주소가 다를 때, 화면 요청을 받아 줄 출처(쉼표 구분)\n"
             "  HAIR_EVAL_HTML_REPORT=0       평가마다 만드는 Gate A-G HTML 리포트(결과물 카드 "
             "\"평가 리포트\") 끄기\n"
-            "  HAIR_OLLAMA_AGENT_PLANNING=1  로컬(Ollama) 모델에서도 에이전트 작업 전 계획 켜기"
-            "(기본 꺼짐)\n"
             "  HAIR_OLLAMA_MAX_CONCURRENT=1  Ollama 모델에 한 번에 보내는 호출 수(기본 1 — 넘으면 대화 응답이 먼저,\n"
             "                                0이면 상한 없음, 모델별 값은 모델 목록 '동시 실행 상한')\n"
             "  HAIR_WORKER_MODE=external        AI 실행을 별도 작업 프로세스(hair worker)로 — 웹 서버를\n"
@@ -282,10 +297,10 @@ def _build_parser() -> argparse.ArgumentParser:
 
     p_boot = sub.add_parser(
         "bootstrap-admin",
-        help="최초 ADMIN 계정 생성(콜드스타트 전용, 최초 1회만 동작)",
+        help="첫 관리자(admin) 계정 만들기(계정이 하나도 없을 때 한 번만)",
         description=(
-            "users 테이블이 비어 있을 때만 동작한다(최초 1회).\n"
-            "그 이후 계정 추가는 로그인해서 화면 설정 → 운영 관리 → 사용자 관리(admin)에서 한다\n"
+            "첫 관리자(admin) 계정을 만든다. 계정이 하나도 없을 때만 동작한다(설치 직후·hair reset-data 직후).\n"
+            "그 뒤의 계정은 이 관리자로 로그인해 화면 설정 → 운영 관리 → 사용자 관리에서 만든다\n"
             "(API로는 POST /api/users)."
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -345,10 +360,9 @@ def _build_parser() -> argparse.ArgumentParser:
             "  - 활동 기록(audit_log), 팀/팀원('초기화 시 보호'를 켠 팀은 남김)\n"
             "\n"
             "남김:\n"
-            "  - 에이전트(기본 39종)·도구·스킬·파이프라인 템플릿 — 재기동 시 다시\n"
-            "    채워지는 레퍼런스 데이터. 단 에이전트의 비용·성과점수·LLM provider/model\n"
-            "    지정·마지막 산출물은 비우고, 기본 에이전트는 활성으로 되돌린다(관리자가\n"
-            "    만든 에이전트는 상태 유지). 에이전트 시험 문항과 에이전트·스킬 변경 기록도 남긴다.\n"
+            "  - 에이전트(기본 39종)·도구·스킬·파이프라인 템플릿(서버를 다시 켤 때 기본값이 채워지는 기준 데이터).\n"
+            "    단 에이전트의 비용·성과점수·모델 지정·마지막 결과물은 비우고, 기본 에이전트는 '활성'으로\n"
+            "    되돌린다(관리자가 만든 에이전트는 상태 유지). 에이전트 시험 문항과 에이전트·스킬 변경 기록도 남긴다.\n"
             "  - 조직 정책(사번 형식·결과물 언어·알림 설정)·플랫폼 기본/보조/백업 모델·검색 설정\n"
             "  - 평가 기준 설정(Gate별 통과 기준·SLA)·AI 사용 한도·사람 1시간 비용·결재 에스컬레이션 설정\n"
             "  - 세션 서명 키·보호 팀"
@@ -358,7 +372,7 @@ def _build_parser() -> argparse.ArgumentParser:
             "예시:\n"
             "  hair reset-data\n"
             "  hair reset-data --db-path hair.db --yes   확인 프롬프트 생략\n\n"
-            "보통 바로 이어서 다시 콜드스타트:\n"
+            "초기화하면 계정도 지워지므로, 이어서 첫 관리자 계정을 다시 만든다:\n"
             "  hair bootstrap-admin -u admin -p '...'\n"
         ),
     )
@@ -416,8 +430,9 @@ def _build_parser() -> argparse.ArgumentParser:
         "eval",
         help="Gate A/B/D/E/G 측정 1회 + HTML 리포트 생성(results/에 저장, 비용 없음)",
         description=(
-            "Agent-Evaluator SDK로 AI 에이전트 만들기 경로(결정론적 스텁)를 측정한다.\n"
-            "LLM을 호출하지 않아 비용이 없다. 현재 폴더의 results/에 저장한다:\n"
+            "평가 도구(Agent-Evaluator SDK)가 제대로 연결됐는지 확인하는 측정이다. 'AI 에이전트 만들기'를\n"
+            "모델 없이 정해진 응답으로 한 번 돌려 Gate A/B/D/E/G를 채점한다(AI 모델을 부르지 않아 비용 없음).\n"
+            "결과는 지금 폴더의 results/에 저장한다:\n"
             "  results/agent_generation_eval.json   측정 결과(agent-eval gate 입력)\n"
             "  results/agent_generation_eval.html   Gate A-G 종합 리포트(지표·원인 진단·개선 제안)\n"
             "HTML 리포트는 HAIR_EVAL_HTML_REPORT=0이면 만들지 않는다.\n"
@@ -435,6 +450,8 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     p_eval.set_defaults(func=_cmd_eval)
 
+    _localize(parser)
+    parser._positionals.title = "명령"
     return parser
 
 

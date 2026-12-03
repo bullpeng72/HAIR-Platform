@@ -40,6 +40,8 @@ Agent 실행은 도구 호출이 없는 단발 LLM 호출이라 Gate B(행동 �
 from __future__ import annotations
 
 import contextlib
+import dataclasses
+from typing import Any
 import json
 import logging
 import re
@@ -199,6 +201,19 @@ def _local_only_unmeasured(calls: list) -> bool:
         if ov.get("provider") == "ollama" and {"C", "D"} & set(ov.get("gates") or {}):
             return False
     return True
+
+
+def _with_response(task_result: Any, text: str) -> Any:
+    """채점용 결과 객체의 응답만 바꾼 사본(2026-12-03). SDK 1.1의 `TaskResult`는 바꿀 수 없는(frozen) dataclass라
+    속성 대입이 늘 실패해, HTML 결과물이 태그째 채점되고 있었다 — 사본을 만들어 넘긴다."""
+    if dataclasses.is_dataclass(task_result) and not isinstance(task_result, type):
+        return dataclasses.replace(task_result, response=text)
+    plain: Any = task_result  # dataclass가 아닌 결과 객체(테스트 대역 등)는 그 자리에서 바꾼다
+    try:
+        plain.response = text
+    except Exception as exc:  # noqa: BLE001 — 바꿀 수 없는 결과 객체면 원본으로 채점
+        diagnostics.swallowed("agent_evaluation.record_task_plain_text", exc)
+    return task_result
 
 
 def _mark_not_measured(harness_groups: dict, gate_ids: list[str], reason_key: str) -> None:
@@ -414,10 +429,7 @@ def run_and_score(
         if expected and "expected_elements" not in kwargs:
             kwargs["expected_elements"] = expected
         if isinstance(response, str) and _HTML_TAG_RE.search(response):
-            try:
-                task_result.response = _visible_text(response)
-            except Exception as exc:  # noqa: BLE001 — 바꿀 수 없는 결과 객체면 원본으로 채점
-                diagnostics.swallowed("agent_evaluation.record_task_plain_text", exc)
+            task_result = _with_response(task_result, _visible_text(response))
         return original_record(task_result, *args, **kwargs)
 
     monitor.record_task = _record_task  # type: ignore[method-assign]  # 이 호출의 monitor 인스턴스에만
