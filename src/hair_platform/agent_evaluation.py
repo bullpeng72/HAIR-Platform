@@ -62,6 +62,7 @@ from agent_evaluator import (
 from agent_evaluator.gates.base import evaluate_gate_scores
 
 from hair_platform import diagnostics  # 삼킨 오류 기록
+from hair_platform import evaluation_config as _evaluation_config  # Gate G 표지 정본(2026-12-06)
 from hair_platform import browser_check  # HTML 문서 찾기(2026-12-02 — 순환 제거, 표준 라이브러리만 쓰는 모듈)
 
 GATE_IDS = ["A", "B", "C", "D", "E", "F", "G"]
@@ -137,11 +138,9 @@ _SLA = SLAConfig(p95_ms=30000.0, p99_ms=60000.0)
 # 위주에 한국어는 "왜냐하면"·"따라서" 둘뿐이라, 근거를 "근거"·"므로"·"때문"으로 쓰는 한국어
 # 보고서가 내용과 무관하게 0점이었다(실측: 같은 보고서에 "따라서" 한 단어만 넣으면 0 → 1).
 # 업무 문서에서 실제로 쓰는 근거 표현을 더한다.
-KOREAN_REASONING_MARKERS = ["근거", "때문", "므로", "이유", "판단", "그러므로", "그래서"]
-_EXPLAINABILITY = ExplainabilityConfig(
-    require_reasoning=True,
-    reasoning_markers=[*ExplainabilityConfig().reasoning_markers, *KOREAN_REASONING_MARKERS],
-)
+# 표지의 정본은 평가 기준 설정의 기본값(`evaluation_config.DEFAULTS`, admin "평가 기준" 화면에서 바꿀 수 있다). 2026-12-06 평가
+# 실측: 여기 따로 둔 표지 목록·Config는 채점에 쓰이지 않았다(채점은 `_current_settings()`가 설정에서 읽는다) — 하나로 모은다.
+KOREAN_REASONING_MARKERS = list(_evaluation_config.DEFAULTS["reasoning_markers"])
 
 # 측정 신호가 없는 Gate(2026-11-24 같은 분석) — SDK는 표본이 1건뿐이어도(경고만 남기고)
 # 점수를 낸다. CrewAI 크루·파이프라인 단계처럼 한 번에 여러 LLM 호출이 몇 분씩 걸리는
@@ -154,7 +153,24 @@ _NOT_MEASURED_REASONS = {
     "single_agent": "참여 Agent가 1명이라 협업 구조를 잴 수 없음",
     "local_model": "로컬 모델(Ollama) 응답 시간은 이 컴퓨터의 성능에 달려 있어 클라우드 기준 응답 시간 SLA로 잴 수 없음",
     "evaluation_failed": "평가 SDK의 Gate 집계가 실패해 이번 실행은 잴 수 없음(원인은 진단 기록 `agent_evaluation.harness_groups`)",
+    "structured_output": "코드·HTML·표 위주 결과물이라 문장 속 근거 표현으로 설명가능성을 잴 수 없음",
 }
+
+# Gate G(설명가능성)는 문장 속 근거 표현("근거", "때문" …)을 센다. 평가 실측(2026-12-06): 코드·HTML·표 위주 결과물
+# (프론트엔드·풀스택·데이터 개발자, QA 테스트 표)은 내용이 맞아도 늘 0점이라 Agent 평균을 왜곡했다. 코드 블록·HTML 태그·
+# 표 줄을 뺀 문장이 이 비율보다 적으면 G를 "측정 안 됨"으로 둔다.
+_MIN_PROSE_RATIO_FOR_G = 0.35
+_CODE_FENCE_RE = re.compile(r"```.*?(?:```|\Z)", re.DOTALL)
+_TAG_RE = re.compile(r"<[^>]+>")
+
+
+def _mostly_structured(output: str | None) -> bool:
+    text = (output or "").strip()
+    if not text:
+        return False
+    rest = _TAG_RE.sub("", _CODE_FENCE_RE.sub("", text))
+    prose = "\n".join(ln for ln in rest.splitlines() if ln.strip() and not ln.lstrip().startswith("|"))
+    return len(prose) / len(text) < _MIN_PROSE_RATIO_FOR_G
 
 
 class _HarnessFailureCapture(logging.Handler):
@@ -454,6 +470,8 @@ def run_and_score(
         _mark_not_measured(harness_groups, ["C", "D"], "local_model")
     if interactions_fn is not None and len(team_agents) < 2:
         _mark_not_measured(harness_groups, ["F"], "single_agent")
+    if _mostly_structured(output if isinstance(output, str) else None):
+        _mark_not_measured(harness_groups, ["G"], "structured_output")
     gate_scores = _score_gates(harness_groups, settings)
     _attach_html_report(gate_scores, monitor)
     tcr_block = (report.accuracy_metrics or {}).get("tcr") or {}

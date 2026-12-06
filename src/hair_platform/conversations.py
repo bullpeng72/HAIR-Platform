@@ -125,6 +125,7 @@ def create_conversation(
     actor_id: int,
     title: str,
     linked_task_id: int | None = None,
+    allow_supervisor_override: bool = False,
 ) -> dict:
     """`linked_task_id`를 주면 그 Task에 종속된 대화다 — 생성자가 그
     Task의 참가자여야 한다(무관한 사람이 아무 Task에나 대화를 붙이는
@@ -135,7 +136,8 @@ def create_conversation(
         ).fetchone()
         if task is None:
             raise ValueError("task_not_found")
-        if (
+        # admin·manager는 감독으로 허용(2026-12-06 — 워크스페이스의 다른 기능과 같은 규칙).
+        if not allow_supervisor_override and (
             deliverables.task_participant_relationship(conn, linked_task_id, actor_id)
             is None
         ):

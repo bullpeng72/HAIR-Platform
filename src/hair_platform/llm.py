@@ -377,17 +377,39 @@ def _call_llm_raw(
     # 지정됐을 때만 넘겨 기존 호출 모양(테스트 대역 포함)을 그대로 둔다. 스트리밍 경로는 쓰지 않는다.
     if max_output_tokens is not None:
         extra["max_output_tokens"] = max_output_tokens
-    if on_partial is not None and provider in ("anthropic", "openai", "ollama"):
-        with llm_gate.slot(provider, model):  # 모델별 동시 호출 상한·우선순위(2026-11-27, 3-1)
-            return _STREAMERS[provider](model, system, prompt, timeout_seconds, on_partial, temperature)
-    with llm_gate.slot(provider, model), _waiting_heartbeat(model):  # 스트리밍이 아닌 호출 — 끝날 때까지 경과 시간 표시(2026-11-26, 1-5)
-        if provider == "anthropic":
-            return _call_anthropic(model, system, prompt, timeout_seconds, **extra)
-        if provider == "openai":
-            return _call_openai(model, system, prompt, timeout_seconds, **extra)
-        if provider == "ollama":
-            return _call_ollama(model, system, prompt, timeout_seconds, **extra)
-    raise ValueError(f"지원하지 않는 provider입니다: {provider!r}")
+    def _once() -> str:
+        if on_partial is not None and provider in ("anthropic", "openai", "ollama"):
+            with llm_gate.slot(provider, model):  # 모델별 동시 호출 상한·우선순위(2026-11-27, 3-1)
+                return _STREAMERS[provider](model, system, prompt, timeout_seconds, on_partial, temperature)
+        with llm_gate.slot(provider, model), _waiting_heartbeat(model):  # 스트리밍이 아닌 호출 — 끝날 때까지 경과 시간 표시(2026-11-26, 1-5)
+            if provider == "anthropic":
+                return _call_anthropic(model, system, prompt, timeout_seconds, **extra)
+            if provider == "openai":
+                return _call_openai(model, system, prompt, timeout_seconds, **extra)
+            if provider == "ollama":
+                return _call_ollama(model, system, prompt, timeout_seconds, **extra)
+        raise ValueError(f"지원하지 않는 provider입니다: {provider!r}")
+
+    return _retry_without_temperature(provider, model, _once)
+
+
+def _retry_without_temperature(provider: str, model: str, once):
+    """temperature를 받지 않는 모델(2026-12-06 — `model_options.rejects_temperature`)이면 빼고 한 번 다시 부른다.
+    도구가 이미 하나라도 실행됐으면 다시 부르지 않는다(쓰기 도구가 두 번 돌지 않게)."""
+    executed = tool_calling._EXECUTED.get()
+    ran_before = len(executed) if executed is not None else 0
+    try:
+        return once()
+    except Exception as exc:
+        ran_now = (len(executed) if executed is not None else 0) > ran_before
+        if ran_now or not (model_options.rejects_temperature(exc) and model_options.disable_temperature(provider, model)):
+            raise
+        audit_note = f"{provider}/{model}: temperature 미지원 — 빼고 다시 호출"
+        diagnostics.swallowed("llm.temperature_unsupported", exc)
+        from hair_platform import progress
+
+        progress.report(audit_note)
+        return once()
 
 
 # 추론(생각) 켜고 끄기(2026-11-26, 개선 계획 3-2 실측) — 지금까지 Ollama 호출에 `think`를 넘기지 않아, 추론형 모델
@@ -535,20 +557,23 @@ def _call_with_tools_raw(provider: str, model: str, system: str, prompt: str, to
     # 도구 호출 루프는 스트리밍이 아니다 — 끝날 때까지 경과 시간 표시(2026-11-26, 1-5 — 인사 실측: 도구가 붙은 검토
     # 단계가 34분 동안 진행 표시 없이 "응답 생성 중"에 멈춰 보였다).
     # 모델별 동시 호출 상한·우선순위(2026-11-27, 개선 계획 3-1 — `llm_gate`). 도구 루프 전체가 한 자리를 쓴다.
-    with llm_gate.slot(provider, model), _waiting_heartbeat(model):
-        if provider == "anthropic":
-            return _call_anthropic_with_tools(
-                model, system, prompt, tools, timeout_seconds, max_iterations, **extra
-            )
-        if provider == "openai":
-            return _call_openai_with_tools(
-                model, system, prompt, tools, timeout_seconds, max_iterations, **extra
-            )
-        if provider == "ollama":
-            return _call_ollama_with_tools(
-                model, system, prompt, tools, timeout_seconds, max_iterations, **extra
-            )
-    raise ValueError(f"지원하지 않는 provider입니다: {provider!r}")
+    def _once() -> str:
+        with llm_gate.slot(provider, model), _waiting_heartbeat(model):
+            if provider == "anthropic":
+                return _call_anthropic_with_tools(
+                    model, system, prompt, tools, timeout_seconds, max_iterations, **extra
+                )
+            if provider == "openai":
+                return _call_openai_with_tools(
+                    model, system, prompt, tools, timeout_seconds, max_iterations, **extra
+                )
+            if provider == "ollama":
+                return _call_ollama_with_tools(
+                    model, system, prompt, tools, timeout_seconds, max_iterations, **extra
+                )
+        raise ValueError(f"지원하지 않는 provider입니다: {provider!r}")
+
+    return _retry_without_temperature(provider, model, _once)
 
 
 _TOOL_CALL_LIMIT_EXCEEDED_MESSAGE = (

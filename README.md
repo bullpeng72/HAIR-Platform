@@ -143,6 +143,7 @@ HAIR(Human-AI Resource Management)는 사람과 AI 에이전트를 하나의 조
 - 로그인 시도 제한(아이디별 5회·주소별 20회 → 15분), 서버가 관리하는 로그인 세션(로그아웃하면 바로 끊김, 12시간 동안 쓰지 않으면
   만료, 비밀번호 변경·재설정·계정 비활성화 때 정리, **내 로그인 기기**에서 다른 기기 끊기), 다른 사이트에서 보낸 요청 차단(CSRF),
   고칠 수 없는 활동 기록(CSV 내보내기).
+- 머리글 **⏳ 작업** — 진행 중·차례를 기다리는 작업과 AI 모델 호출(무엇이·누가·생성 중/대기 몇 번째)을 보고 중단, 같은 모델 요청을 겹쳐 보내면 막음.
 - 시스템 상태 화면·`GET /health`, 하루 한 번 자동 백업·복원, AI 사용 한도(사용자별·조직 월 한도), 작업 프로세스(웹 서버를
   재시작해도 실행 유지), OpenTelemetry로 실행 추적 내보내기.
 - 접근성: 키보드만으로 사용, 화면 읽기 프로그램 지원(이름 없는 입력 칸 0), 색만으로 알리지 않기, WCAG AA 대비.
@@ -450,7 +451,7 @@ constraints.txt             # 테스트를 통과한 의존성 조합
 | 조직·배정·결재 | `pool`·`assignment`(매칭)·`match_llm_judge`·`assignments`·`approvals`·`teams`·`performance`·`fairness`·`cost` |
 | 대화 | `conversations`·`conversation_jobs`·`conversation_memory`·`context_policy`·`wizard`(AI에게 일 맡기기)·`work_status`(업무 현황 묻기)·`helpers`(내 도우미) |
 | 업무·결과물 | `deliverables`·`deliverable_execution`·`edit_proposals`·`exports`·`brief_decompose_llm`·`goals`·`time_entries` |
-| 에이전트 실행 | `agent_runtime`·`team_runtime`(팀·크루·파이프라인 단계)·`stage_runner`·`plan_merge`·`mcp_client`·`tool_shim`(도구 호출 틀)·`agent_profile`·`change_revert`·`crew_history`·`llm`·`llm_gate`(모델별 동시 호출)·`llm_usage`·`tool_calling`·`token_budget`·`model_output`·`progress`·`jobs`·`job_queue` |
+| 에이전트 실행 | `agent_runtime`·`team_runtime`(팀·크루·파이프라인 단계)·`stage_runner`·`plan_merge`·`mcp_client`·`tool_shim`(도구 호출 틀)·`agent_profile`·`change_revert`·`crew_history`·`llm`·`llm_gate`(모델별 동시 호출)·`work`·`work_requests`(작업 목록·중단·같은 요청 겹침 막기)·`llm_usage`·`tool_calling`·`token_budget`·`model_output`·`progress`·`jobs`·`job_queue` |
 | 에이전트 관리 | `agent_optimizer`·`agent_changes`(변경 기록)·`agent_tests`·`id_scheme`·`data_policy`(로컬 전용·개인정보 가리기) |
 | 파이프라인 | `pipeline_runtime`·`execution_graph`(LangGraph)·`stage_runner`·`plan_merge`·`human_steps`·`stage_edits`(단계 결과물 사람이 고치기)·`run_versions`·`pipeline_drafting`·`pipeline_transfer` |
 | 품질 검증 | `agent_evaluation`·`evaluation_config`·`evaluation_reports`·`numeric_check`·`text_checks`·`language_qa`·`korean_lexicon`·`code_tests`·`browser_check`·`content_validators`·`requirements_traceability_llm`·`checker_crosscheck`·`tool_audit`·`tool_requests`·`sandbox` |

@@ -78,7 +78,8 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
     ):
         try:
             return conversations.create_conversation(
-                conn, user["id"], payload.title, payload.linked_task_id
+                conn, user["id"], payload.title, payload.linked_task_id,
+                allow_supervisor_override=user["role"] in ("admin", "manager"),
             )
         except ValueError:
             raise HTTPException(

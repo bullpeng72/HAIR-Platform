@@ -19,8 +19,9 @@ REPORT = (
 
 
 def test_korean_reasoning_markers_count_for_gate_g():
-    assert {"근거", "때문", "므로"} <= set(ae._EXPLAINABILITY.reasoning_markers)
-    assert "따라서" in ae._EXPLAINABILITY.reasoning_markers  # SDK 기본 표지는 그대로 유지
+    markers = ae._current_settings()["explainability"].reasoning_markers  # 채점에 실제로 쓰는 표지
+    assert {"근거", "때문", "므로", "원인", "따라"} <= set(markers)
+    assert "따라서" in markers  # SDK 기본 표지는 그대로 유지
     result = ae.run_and_score("재무 분석가", lambda: REPORT)
     assert result["gate_scores"]["G"]["score"] == 1.0
 

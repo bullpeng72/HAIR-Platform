@@ -108,6 +108,9 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
     # 우선순위(2026-11-27, 개선 계획 3-1 — `llm_gate.kind_priority`: 0 대화 응답, 1 기본, 2 파이프라인·Crew·지식 등록)
     if not any(r[1] == "priority" for r in conn.execute("PRAGMA table_info(background_jobs)")):
         conn.execute("ALTER TABLE background_jobs ADD COLUMN priority INTEGER NOT NULL DEFAULT 1")
+    # 시작한 사람(2026-12-06, 작업 목록 — `work`) — 구성원은 자기가 시작한 작업만 보고 멈춘다.
+    if not any(r[1] == "requested_by" for r in conn.execute("PRAGMA table_info(background_jobs)")):
+        conn.execute("ALTER TABLE background_jobs ADD COLUMN requested_by INTEGER")
     conn.execute(
         "CREATE TABLE IF NOT EXISTS worker_heartbeats ("
         " worker TEXT PRIMARY KEY,"
@@ -151,10 +154,11 @@ def enqueue(conn: sqlite3.Connection, kind: str, *args: Any, background_tasks: A
         raise KeyError(f"등록되지 않은 작업 종류: {kind}")
     payload = json.dumps(list(args), ensure_ascii=False)  # JSON으로 못 바꾸는 인자면 여기서 TypeError
     kw = json.dumps(kwargs, ensure_ascii=False)
-    from hair_platform import llm_gate
+    from hair_platform import llm_gate, work
 
-    cur = conn.execute("INSERT INTO background_jobs (kind, args, kwargs, priority) VALUES (?, ?, ?, ?)",
-                       (kind, payload, kw, llm_gate.kind_priority(kind)))
+    ctx = work.current()
+    cur = conn.execute("INSERT INTO background_jobs (kind, args, kwargs, priority, requested_by) VALUES (?, ?, ?, ?, ?)",
+                       (kind, payload, kw, llm_gate.kind_priority(kind), ctx.user_id if ctx else None))
     conn.commit()
     job_id = int(cur.lastrowid or 0)
     if mode() == "embedded":
@@ -209,7 +213,7 @@ def run_job(conn: sqlite3.Connection, job_id: int, worker: str, reraise: bool = 
     row = _claim(conn, job_id, worker)
     if row is None:
         return "skipped"
-    from hair_platform import llm_gate
+    from hair_platform import llm_gate, work
 
     try:
         func = _resolve(row["kind"])
@@ -220,8 +224,14 @@ def run_job(conn: sqlite3.Connection, job_id: int, worker: str, reraise: bool = 
         # 팀·Crew 실행에서는 MCP 도구(기본 "일반웹검색" 등)와 에이전트별 MCP 서버가 조용히 빠졌다(안쪽에서 다시 열어도 무해).
         from hair_platform import tool_calling
 
-        with llm_gate.priority(llm_gate.kind_priority(row["kind"])), tool_calling.mcp_session():
+        requested_by = row["requested_by"] if "requested_by" in row.keys() else None
+        with llm_gate.priority(llm_gate.kind_priority(row["kind"])), tool_calling.mcp_session(), \
+                work.context(job_label(row["kind"], args), user_id=requested_by, job_id=job_id, kind="job"):
             func(conn, *(decode(args) if decode else args), **json.loads(row["kwargs"] or "{}"))
+    except work.WorkCancelled as exc:  # 작업 목록에서 중단(2026-12-06)
+        _finish(conn, job_id, "cancelled", str(exc))
+        work.forget_job(job_id)
+        return "cancelled"
     except Exception as exc:  # noqa: BLE001 — 작업 함수가 자기 실패를 기록하지만, 큐 기록도 남긴다
         if not reraise:
             log.exception("background job %s (%s) failed", job_id, row["kind"])
@@ -229,8 +239,27 @@ def run_job(conn: sqlite3.Connection, job_id: int, worker: str, reraise: bool = 
         if reraise:
             raise
         return "failed"
-    _finish(conn, job_id, "done")
-    return "done"
+    finished = "cancelled" if work.job_cancel_requested(job_id) else "done"
+    _finish(conn, job_id, finished, "작업 목록에서 중단했습니다" if finished == "cancelled" else None)
+    work.forget_job(job_id)
+    return finished
+
+
+def job_label(kind: str, args: list | None = None) -> str:
+    """작업 이름 — "파이프라인 실행 #19"처럼 대상 번호를 붙인다(작업 목록·모델 대기 문구)."""
+    from hair_platform import work
+
+    name = work.KIND_LABELS.get(kind, kind)
+    first = (args or [None])[0]
+    return f"{name} #{first}" if isinstance(first, int) else name
+
+
+def cancel_queued(conn: sqlite3.Connection, job_id: int) -> bool:
+    """아직 시작하지 않은 작업을 빼낸다 — 실행되지 않는다(`_claim`은 queued만 가져간다)."""
+    cur = conn.execute("UPDATE background_jobs SET status = 'cancelled', error = ?, finished_at = datetime('now') "
+                       "WHERE id = ? AND status = 'queued'", ("작업 목록에서 중단했습니다", job_id))
+    _commit(conn)
+    return cur.rowcount == 1
 
 
 # ------------------------------------------------------------------ 기동 정리

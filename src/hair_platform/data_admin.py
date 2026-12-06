@@ -226,6 +226,21 @@ def _delete_assignments_for_tasks(conn: sqlite3.Connection, task_ids: list[int])
     return len(assignment_ids)
 
 
+def _refuse_running_pipelines(conn: sqlite3.Connection, task_ids: list[int]) -> None:
+    """실행 중인 파이프라인이 있으면 지우지 않는다(2026-12-06 — 배정을 취소해도 파이프라인은 계속 돌아, 지우면 기록이
+    사라진 채 실행이 모델을 계속 쓸 수 있었다). 결재·사람 작업을 기다리는 실행은 돌고 있는 작업이 없어 그대로 지운다."""
+    if not task_ids:
+        return
+    marks = ",".join("?" * len(task_ids))
+    rows = conn.execute(
+        f"SELECT id, task_id FROM pipeline_runs WHERE task_id IN ({marks}) AND status = 'running'", task_ids,  # noqa: S608
+    ).fetchall()
+    if rows:
+        runs = ", ".join(f"#{r['id']}(할 일 #{r['task_id']})" for r in rows)
+        raise DeleteBlocked(f"실행 중인 파이프라인이 있어 지울 수 없습니다: {runs} — 협업 워크스페이스에서 "
+                            "\"실행 중단 요청\"으로 멈춘 뒤 지우세요.")
+
+
 def _delete_pipeline_runs_for_tasks(
     conn: sqlite3.Connection, task_ids: list[int]
 ) -> int:
@@ -381,6 +396,7 @@ def delete_task(conn: sqlite3.Connection, actor_id: int, task_id: int) -> None:
         raise ValueError("task_not_found")
     if confirmed_assignment_exists(conn, task_ids=[task_id]):
         raise ConfirmedAssignmentError(_confirmed_detail(conn, task_ids=[task_id]))
+    _refuse_running_pipelines(conn, [task_id])
 
     deleted_assignments = _delete_assignments_for_tasks(conn, [task_id])
     _delete_pipeline_runs_for_tasks(conn, [task_id])
@@ -420,6 +436,7 @@ def delete_brief(conn: sqlite3.Connection, actor_id: int, brief_id: int) -> None
     ]
     if confirmed_assignment_exists(conn, task_ids=task_ids):
         raise ConfirmedAssignmentError(_confirmed_detail(conn, task_ids=task_ids))
+    _refuse_running_pipelines(conn, task_ids)
 
     deleted_assignments = _delete_assignments_for_tasks(conn, task_ids)
     _delete_pipeline_runs_for_tasks(conn, task_ids)

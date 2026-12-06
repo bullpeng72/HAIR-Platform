@@ -342,6 +342,53 @@ _INTERIM_MIN_CHARS = 300
 _INTERIM_COVERED_RATIO = 0.5
 
 
+# 실행하지 않은 도구의 결과 인용(2026-12-06 평가 실측) — 채용 담당자 Agent가 '채용 공고 점검기'를 한 번도 부르지 않고
+# "점검기 판정: 차별 소지 문구 없음 / 빠진 필수 항목 없음"이라고 썼다(실제로는 7개 항목이 '확인 필요'). 도구 이름 뒤에
+# 결과·판정·확인을 뜻하는 말이 붙은 곳만 "결과를 인용했다"로 본다 — "점검기로 확인하세요" 같은 권고는 이 꼴이 아니다.
+_CLAIM_AFTER = (r"\s*(?:의\s*)?(?:판정|결과|점검\s*결과|계산\s*결과|확인\s*결과|출력)"
+                r"|(?:에|에서|에서의|로|으로)\s*(?:넣|돌|돌려|확인|계산|점검|검사|분석)[가-힣]*\s*(?:한|했|하니|해\s*보니|결과|합니다|한다|봤|본)"
+                r"|(?:를|을)\s*(?:실행|돌려|돌렸|적용해\s*보)")
+_TOOL_NOUNS = ("점검기", "계산기", "분석기", "생성기", "체커", "린터", "검사기")
+
+
+def uncalled_tool_claims(output: str | None, callable_tools: list, called: list[tuple[str, str]]) -> list[str]:
+    """이 실행에서 부를 수 있었지만 부르지 않은 도구 중, 답이 그 결과를 인용한 도구의 표시 이름."""
+
+    from hair_platform import progress
+
+    if not output or not callable_tools:
+        return []
+    called_names = {name for name, _result in called}
+    labels = {getattr(t, "name", ""): progress.TOOL_LABELS.get(getattr(t, "name", ""), getattr(t, "name", "")) for t in callable_tools}
+    called_nouns = {n for name in called_names for n in _TOOL_NOUNS if n in labels.get(name, "")}
+    found = []
+    for name, label in labels.items():
+        if not label or name in called_names:
+            continue
+        aliases = {label, label.replace(" ", "")}
+        noun = next((n for n in _TOOL_NOUNS if label.endswith(n)), None)
+        if noun and noun not in called_nouns:  # 같은 종류(점검기 등)를 실제로 부른 게 있으면 짧은 이름은 누구인지 모른다
+            aliases.add(noun)
+        if any(_claims(output, a) for a in aliases):
+            found.append(label)
+    return found
+
+
+# 앞으로 할 일·권고("실행하기 전에", "돌려 보세요", "확인해야")는 결과 인용이 아니다.
+_INTENT_AFTER = ("하기 전", "하기전", "하려", "할 수", "할수", "해 주", "해주", "하세요", "하십시오", "해야", "하면", "할 때",
+                 "할 예정", "하겠", "해 보세요", "해보세요", "보세요")
+
+
+def _claims(output: str, alias: str) -> bool:
+    import re
+
+    for m in re.finditer(re.escape(alias) + "(?:" + _CLAIM_AFTER + ")", output):
+        tail = output[m.end(): m.end() + 8].lstrip()
+        if not tail.startswith(_INTENT_AFTER):
+            return True
+    return False
+
+
 def merge_interim_text(interim: list[str], final: str) -> str:
     """도구 호출 턴에 쓴 텍스트 중 실제 본문만 최종 답 앞에 붙인다.
 

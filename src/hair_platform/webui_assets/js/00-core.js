@@ -5,9 +5,9 @@
 /* exported _fmtTokens, _focusIsInOpenDialog, _hasPathedCode, _homeWizardLink, _meIsDeveloper, _meIsDeveloperCache */
 /* exported _renderContextChip, _renderMarkdown, _setSkillSelectDisplay, _skillContextPolicies, api, apiUpload */
 /* exported confirmLeaveUnsaved, confirmModal, decideApproval, downloadDeliverable, esc, escAttr */
-/* exported flushPendingDeletes, fmtTime, isPendingDelete, localOnlyToggleHtml, openMyAccount, qs, renderContent */
-/* exported renderTextDiff, restoreFocusAfterDialog, scrollMotion, sectionTabs, setSelected, showMsg */
-/* exported stripOuterFence, withBusy */
+/* exported flushPendingDeletes, fmtTime, isPendingDelete, localOnlyToggleHtml, openMyAccount, openWorkPanel, qs */
+/* exported renderContent, renderTextDiff, restoreFocusAfterDialog, scrollMotion, sectionTabs, setSelected, showMsg */
+/* exported startWorkIndicator, stripOuterFence, withBusy */
 "use strict";
 
 function esc(s) {
@@ -1696,7 +1696,79 @@ function friendlyError(raw) {
   return (msg || "요청을 처리하지 못했습니다") + extraKo + tail;
 }
 
+// AI가 일하는 중 표시(2026-12-06, 사용자 보고 "AI로 분해 제안 받기 등 클릭 시 LLM이 동작 중인데 작업 중임을 알려 주는 UI가
+// 없음") — 모델을 바로 부르는 화면 요청(서버 `work.REQUEST_LABELS`와 같은 목록, 테스트가 맞춰 본다)은 누른 버튼을 끄고,
+// 화면 아래에 "⏳ AI가 '…'을(를) 만드는 중 — N초"를 띄우며, 머리글 "⏳ 작업"을 바로 갱신한다. 로컬 대형 모델은 수 분이 걸린다.
+const AI_REQUEST_LABELS = [
+  [/^\/api\/model-registry\/\d+\/benchmark$/, "모델 성능 테스트"],
+  [/^\/api\/agent-pool\/\d+\/optimize-recommendation\/refine$/, "AI 의견 보기"],
+  [/^\/api\/agent-pool\/\d+\/execute$/, "AI 에이전트 실행(관리 화면)"],
+  [/^\/api\/briefs\/\d+\/decompose-suggest$/, "할 일 나누기 제안"],
+  [/^\/api\/briefs\/\d+\/generate$/, "AI 에이전트 만들기"],
+  [/^\/api\/tasks\/\d+\/match$/, "AI 후보 추천"],
+  [/^\/api\/pipeline-templates\/draft$/, "파이프라인 초안 만들기"],
+  [/^\/api\/pipeline-templates\/from-draft$/, "파이프라인 초안 만들기"],
+  [/^\/api\/deliverables\/\d+\/suggest-fix$/, "결과물 고칠 점 제안"],
+  [/^\/api\/deliverables\/\d+\/edit-proposals$/, "결과물 부분 수정"],
+  [/^\/api\/conversations\/\d+\/brief-draft$/, "대화로 업무 요청 초안 만들기"],
+  [/^\/api\/conversations\/\d+\/messages\/\d+\/suggest-fix$/, "대화 메시지 고칠 점 제안"],
+  [/^\/api\/tasks\/\d+\/assist$/, "AI 도움으로 결과물 만들기"],
+  [/^\/api\/jobs\/\d+\/items\/\d+\/retry$/, "에이전트 만들기 실패 항목 다시 실행"],
+];
+function _aiRequestLabel(method, path) {
+  if (method === "GET") return null;
+  const p = String(path).split("?")[0];
+  const hit = AI_REQUEST_LABELS.find(([rx]) => rx.test(p));
+  return hit ? hit[1] : null;
+}
+const _aiBusy = new Map();
+let _aiBusySeq = 0, _aiBusyTimer = null;
+function _renderAiBusy() {
+  let bar = document.getElementById("ai-busy-bar");
+  if (!_aiBusy.size) { if (bar) bar.remove(); if (_aiBusyTimer) { clearInterval(_aiBusyTimer); _aiBusyTimer = null; } return; }
+  if (!bar) {
+    bar = document.createElement("div");
+    bar.id = "ai-busy-bar";
+    bar.className = "ai-busy-bar";
+    bar.setAttribute("role", "status");
+    bar.setAttribute("aria-live", "polite");
+    document.body.appendChild(bar);
+  }
+  bar.innerHTML = Array.from(_aiBusy.values()).map(b => {
+    const sec = Math.floor((Date.now() - b.started) / 1000);
+    return '<div>⏳ AI가 <b>' + esc(b.label) + "</b>을(를) 만드는 중 — " + (sec >= 60 ? Math.floor(sec / 60) + "분 " : "") + (sec % 60) + "초" +
+      (sec >= 20 ? ' <span class="muted">· 로컬 모델은 몇 분 걸릴 수 있습니다 — 다시 누르지 마세요</span>' : "") + "</div>";
+  }).join("") + '<button type="button" class="small" data-ai-busy-open>작업 목록</button>';
+  const open = bar.querySelector("[data-ai-busy-open]");
+  if (open) open.onclick = () => { if (typeof openWorkPanel === "function") openWorkPanel(); };
+}
+function _aiBusyStart(label) {
+  const id = ++_aiBusySeq;
+  const el = document.activeElement;
+  const btn = el && el.tagName === "BUTTON" && !el.disabled ? el : null;
+  if (btn) { btn.disabled = true; btn.setAttribute("aria-busy", "true"); }
+  _aiBusy.set(id, { label, started: Date.now(), btn });
+  _renderAiBusy();
+  if (!_aiBusyTimer) _aiBusyTimer = setInterval(_renderAiBusy, 1000);
+  setTimeout(() => { if (typeof _refreshWorkIndicator === "function") _refreshWorkIndicator(); }, 400);
+  return id;
+}
+function _aiBusyEnd(id) {
+  const b = _aiBusy.get(id);
+  _aiBusy.delete(id);
+  if (b && b.btn) { b.btn.disabled = false; b.btn.removeAttribute("aria-busy"); }
+  _renderAiBusy();
+  if (typeof _refreshWorkIndicator === "function") _refreshWorkIndicator();
+}
+
 async function api(method, path, body) {
+  const aiLabel = _aiRequestLabel(method, path);
+  if (!aiLabel) return _apiFetch(method, path, body);
+  const busy = _aiBusyStart(aiLabel);
+  try { return await _apiFetch(method, path, body); } finally { _aiBusyEnd(busy); }
+}
+
+async function _apiFetch(method, path, body) {
   const opts = { method, headers: {}, credentials: "same-origin" };
   if (body !== undefined) {
     opts.headers["Content-Type"] = "application/json";
@@ -1996,6 +2068,88 @@ async function openMyAccount() {
 }
 
 // 내 로그인 기기(2026-12-02, #11 후속) — 끊기지 않은 내 로그인을 보고, 하나씩 또는 이 기기 빼고 모두 끊는다.
+// 진행 중인 작업 표시·목록·중단(2026-12-06, 사용자 요청 "작업 중임을 알리는 UI가 거의 노출되지 않아 중복으로 요청하는 경우가
+// 많고, 어떤 작업이 진행 중인지(큐에 남아 있는지) 알 수 없다") — 머리글에 "⏳ 작업 N"을 몇 초마다 갱신하고, 누르면 작업 큐의
+// 작업·모델 호출(생성 중·기다림 차례)·모델을 바로 부르는 화면 요청을 이름·시작한 사람·경과 시간과 함께 보여 주고 멈출 수 있다.
+let _workTimer = null;
+function _workCount(w) {
+  const jobCalls = new Set(w.jobs.map(j => j.id));
+  const loose = w.model_calls.filter(c => c.job_id === null || !jobCalls.has(c.job_id)).length;
+  return w.jobs.length + loose;
+}
+async function _refreshWorkIndicator() {
+  const btn = document.getElementById("work-indicator");
+  if (!btn || !ME) return;
+  try {
+    const w = await api("GET", "/api/work");
+    const n = _workCount(w);
+    // 늘 보인다(2026-12-06, 사용자 보고 "작업 리스트를 확인하는 메뉴가 확인되지 않아") — 일이 없을 때 숨기면 찾을 수 없었다.
+    // 일이 있으면 주황색, 없으면 차분하게.
+    btn.hidden = false;
+    document.getElementById("work-count").textContent = String(n);
+    btn.classList.toggle("busy", n > 0);
+  } catch (_) { /* 표시만 — 실패해도 화면은 그대로 */ }
+}
+function startWorkIndicator() {
+  const btn = document.getElementById("work-indicator");
+  if (!btn) return;
+  btn.onclick = openWorkPanel;
+  btn.hidden = false;
+  if (_workTimer) clearInterval(_workTimer);
+  _refreshWorkIndicator();
+  _workTimer = setInterval(() => { if (ME) _refreshWorkIndicator(); else { clearInterval(_workTimer); _workTimer = null; } }, 8000);
+}
+const _secs = s => (s >= 60 ? Math.floor(s / 60) + "분 " : "") + (s % 60) + "초";
+async function openWorkPanel() {
+  const overlay = document.createElement("div");
+  overlay.className = "confirm-modal-overlay";
+  overlay.id = "work-panel-overlay";
+  const opener = document.activeElement;
+  let timer = null;
+  const close = () => { if (timer) clearInterval(timer); overlay.remove(); if (opener && opener.focus) opener.focus(); };
+  const render = async () => {
+    let w;
+    try { w = await api("GET", "/api/work"); } catch (e) { overlay.querySelector(".work-body").textContent = e.message; return; }
+    const rows = [];
+    w.model_calls.forEach(c => rows.push('<li><b>' + esc(c.label) + '</b> <span class="gate-badge ' + (c.state === "running" ? "gate-ok" : "gate-warn") + '">' +
+      (c.state === "running" ? "생성 중 " + _secs(c.seconds) : "모델 대기 " + c.position + "번째 · " + _secs(c.seconds)) + "</span>" +
+      '<br><span class="muted">' + esc(c.model) + (c.user ? " · " + esc(c.user) : "") + "</span>" +
+      (c.cancel_requested ? ' <span class="muted">— 중단 요청됨</span>' : ' <button type="button" class="small danger" data-work-call="' + c.id + '">중단</button>') + "</li>"));
+    const callJobs = new Set(w.model_calls.map(c => c.job_id).filter(x => x !== null));
+    w.jobs.forEach(j => rows.push('<li><b>' + esc(j.label) + '</b> <span class="gate-badge ' + (j.status === "running" ? "gate-ok" : "") + '">' +
+      (j.status === "running" ? (callJobs.has(j.id) ? "실행 중(위 모델 호출)" : "실행 중") : "큐 대기") + "</span>" +
+      '<br><span class="muted">' + (j.requested_by ? esc(j.requested_by) + " · " : "") + (j.progress ? esc(j.progress) : "시작 " + fmtTime(j.started_at || j.created_at)) + "</span>" +
+      (j.cancel_requested ? ' <span class="muted">— 중단 요청됨</span>' : ' <button type="button" class="small danger" data-work-job="' + j.id + '">중단</button>') + "</li>"));
+    (w.requests || []).forEach(r => rows.push('<li><b>' + esc(r.label) + '</b> <span class="gate-badge">화면 요청 ' + _secs(r.seconds) + "</span>" +
+      (r.user ? '<br><span class="muted">' + esc(r.user) + "</span>" : "") + "</li>"));
+    overlay.querySelector(".work-body").innerHTML = rows.length
+      ? '<ul class="hlp-list">' + rows.join("") + "</ul>"
+      : '<p class="muted">지금 진행 중이거나 기다리는 작업이 없습니다.</p>';
+    overlay.querySelectorAll("[data-work-call]").forEach(b => { b.onclick = () => _cancelWork("/api/work/calls/" + b.dataset.workCall + "/cancel", render); });
+    overlay.querySelectorAll("[data-work-job]").forEach(b => { b.onclick = () => _cancelWork("/api/work/jobs/" + b.dataset.workJob + "/cancel", render); });
+    _refreshWorkIndicator();
+  };
+  overlay.innerHTML =
+    '<div class="confirm-modal-box" role="dialog" aria-modal="true" aria-labelledby="work-title" style="max-width:640px">' +
+    '<h3 id="work-title" style="margin-top:0">진행 중인 작업</h3>' +
+    '<p class="muted">작업 큐의 실행과 AI 모델 호출(생성 중·기다리는 차례)입니다. 로컬 모델(Ollama)은 한 번에 하나씩 처리해 나머지는 차례를 기다립니다. ' +
+    '<b>중단</b>하면 기다리던 호출은 바로 빠지고, 이미 생성 중인 응답은 끝난 뒤 그 작업이 멈춥니다. 같은 요청을 다시 보내지 말고 여기서 확인하세요.</p>' +
+    '<div class="work-body" aria-live="polite"><p class="muted">불러오는 중…</p></div>' +
+    '<div class="confirm-modal-actions"><button type="button" class="small" data-work-close>닫기</button></div></div>';
+  document.body.appendChild(overlay);
+  overlay.querySelector("[data-work-close]").onclick = close;
+  overlay.addEventListener("keydown", ev => { if (ev.key === "Escape") close(); });
+  overlay.querySelector("[data-work-close]").focus();
+  await render();
+  timer = setInterval(() => { if (document.body.contains(overlay)) render(); else clearInterval(timer); }, 3000);
+}
+async function _cancelWork(url, render) {
+  if (!(await confirmModal("이 작업을 멈출까요? 이미 생성 중인 응답은 끝난 뒤 멈춥니다."))) return;
+  try { const r = await api("POST", url); showMsg("global-msg", r.message || "중단했습니다.", "ok"); }
+  catch (e) { showMsg("global-msg", e.message, "error"); }
+  render();
+}
+
 async function openMySessionsDialog() {
   const overlay = document.createElement("div");
   overlay.className = "confirm-modal-overlay";

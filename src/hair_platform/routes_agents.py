@@ -224,6 +224,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             retrieval_sink.get("llm_model"),
             user["id"],
             "agent_execute_api",
+            evidence=payload.prompt,
         )
         return {
             "id": agent_id,

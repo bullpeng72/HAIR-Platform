@@ -23,7 +23,9 @@ def _seed(conn):
     sid = conn.execute("INSERT INTO pipeline_stages (pipeline_template_id, seq_order, name) VALUES (?, 1, 's')", (tid,)).lastrowid
     bid = conn.execute("INSERT INTO briefs (submitted_by, raw_text) VALUES (?, 'x')", (admin,)).lastrowid
     task = conn.execute("INSERT INTO tasks (brief_id, role_name) VALUES (?, 'r')", (bid,)).lastrowid
-    run = conn.execute("INSERT INTO pipeline_runs (pipeline_template_id, task_id, actor_id) VALUES (?, ?, ?)", (tid, task, admin)).lastrowid
+    # 끝난 실행(2026-12-06 — 실행 중인 파이프라인은 지우지 못하게 바뀌었다, `data_admin._refuse_running_pipelines`)
+    run = conn.execute("INSERT INTO pipeline_runs (pipeline_template_id, task_id, actor_id, status) VALUES (?, ?, ?, 'completed')",
+                       (tid, task, admin)).lastrowid
     rs = conn.execute("INSERT INTO pipeline_run_stages (pipeline_run_id, stage_id, status) VALUES (?, ?, 'approved')", (run, sid)).lastrowid
     h = conn.execute("INSERT INTO human_pool (name, role, skill_tags) VALUES ('사람', 'r', '[\"python\"]')").lastrowid
     trig = conn.execute("INSERT INTO inbound_triggers (name, source, action_template_id, role_name, brief_text, created_by) "

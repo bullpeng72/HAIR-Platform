@@ -115,7 +115,7 @@ def test_stage_word_repair_records_audit(client_and_conn, monkeypatch):
     monkeypatch.setattr(korean_lexicon, "odd_words",
                         lambda text, evidence=None: [{"word": "건건비", "context": "(건건비·마케팅비"}])
     monkeypatch.setattr(korean_lexicon, "_known", lambda w: w == "인건비")
-    out = pipeline_runtime.repair_stage_words(conn, "비용(건건비·마케팅비)", "ollama", "m", admin, None)
+    out = pipeline_runtime.repair_stage_language(conn, "비용(건건비·마케팅비)", "ollama", "m", admin, None)
     assert out == "비용(인건비·마케팅비)"
     row = conn.execute("SELECT after_value FROM audit_log WHERE action = 'lexicon_repaired'").fetchone()
     assert row is not None and "인건비" in row[0]

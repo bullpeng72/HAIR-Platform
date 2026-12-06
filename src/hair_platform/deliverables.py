@@ -115,6 +115,10 @@ def task_participant_relationship(
                 return "assignee"
         elif row["resource_type"] == "agent" and row["requested_by"] == user_id:
             return "requester"
+        elif row["resource_type"] == "pipeline" and row["requested_by"] == user_id:
+            # 파이프라인 배정을 요청한 사람(2026-12-06, 사용자 보고 — 자기 파이프라인 업무에 메모·대화 연결이 403이었다).
+            # "requester"(단일 에이전트 실행 자격)와 섞이지 않게 따로 이름 붙인다.
+            return "pipeline_requester"
         elif row["resource_type"] == "team":
             if row["team_leader_id"] == user_id:
                 return "team_leader"
@@ -1278,7 +1282,7 @@ def get_task_detail(conn: sqlite3.Connection, task_id: int) -> dict | None:
 
 
 def update_task_notes(
-    conn: sqlite3.Connection, task_id: int, actor_id: int, notes: str
+    conn: sqlite3.Connection, task_id: int, actor_id: int, notes: str, allow_supervisor_override: bool = False
 ) -> dict:
     """`PATCH /api/tasks/{task_id}/notes` — `create_comment()`와 같은
     참가자 판정(`task_participant_relationship()`)을 재사용한다. 결재가
@@ -1286,7 +1290,8 @@ def update_task_notes(
     task = conn.execute("SELECT id FROM tasks WHERE id = ?", (task_id,)).fetchone()
     if task is None:
         raise ValueError("task_not_found")
-    if task_participant_relationship(conn, task_id, actor_id) is None:
+    # admin·manager는 감독으로 허용(2026-12-06 — 워크스페이스의 다른 기능과 같은 규칙).
+    if not allow_supervisor_override and task_participant_relationship(conn, task_id, actor_id) is None:
         raise PermissionError("not_a_participant")
 
     conn.execute("UPDATE tasks SET notes = ? WHERE id = ?", (notes, task_id))

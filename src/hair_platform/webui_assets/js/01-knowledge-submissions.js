@@ -7,8 +7,8 @@
 /* global renderJobs, renderKnowledgeBase, renderManual, renderMatch, renderModelRegistry, renderMyWork */
 /* global renderOrgChart, renderPerformance, renderPipelines, renderPoolRegistry, renderProcessMetrics */
 /* global renderResourceInsights, renderResourcePlanning, renderSearch, renderSystemStatus, renderTaskList */
-/* global renderTeams, scrollMotion, showMsg, startMentionNotificationPolling, stopMentionNotificationPolling */
-/* global withBusy */
+/* global renderTeams, scrollMotion, showMsg, startMentionNotificationPolling, startWorkIndicator */
+/* global stopMentionNotificationPolling, withBusy */
 /* exported LABELS, ME, ORG_POLICY, TABS, _focusScreenTitle, _queueKnowledgeButtons, _sortTableByColumn, boot */
 /* exported contentTypeSelectHtml, currentTab, empIdHint, empIdInputAttrs, fetchModelsByProvider, helpBox */
 /* exported initSkillPicker, knowledgeSubmitButton, label, modelSelectHtml, modelSelectValue, openDeepLink */
@@ -724,6 +724,7 @@ async function boot() {
     document.getElementById("app-view").style.display = "block";
     document.getElementById("whoami").textContent = ME.username + " (" + (ROLE_NAMES[ME.role] || ME.role) + ")";
     document.getElementById("whoami").onclick = openMyAccount;  // 내 계정(2026-11-30) — 비밀번호·메일 알림·연동을 한 곳에
+    startWorkIndicator();  // 진행 중인 작업 표시·목록·중단(2026-12-06)
     buildNav();
     // 첫 화면은 홈(2026-11-27, 사용성 평가 1번) — 이용 가이드·홈 안내가 "홈 → AI에게 일 맡기기"부터 시작하라고 하는데
     // 예전엔 메뉴 첫 탭(빈 "대화" 표)에 떨어졌다.

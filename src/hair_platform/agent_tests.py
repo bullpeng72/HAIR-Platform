@@ -138,9 +138,21 @@ def _gate_pass_ratio(gate_scores: dict) -> float | None:
     return round(sum(1 for g in measured if g.get("passed")) / len(measured), 3)
 
 
+def _execute_like_users(conn: sqlite3.Connection, agent_id: int, actor_id: int, prompt: str) -> str:
+    """실제 실행과 같은 결과(2026-12-06 평가 실측) — 단독 실행 API·대화·결과물 경로는 응답 뒤에 한국어 교정
+    (`language_qa.repair_output` — 한자·지어낸 낱말)을 거치는데 테스트만 빠져, 사람이 받는 결과와 다른 것을 채점했다
+    (계약서 검토자 답의 "甲方"이 테스트 결과에만 남음)."""
+    from hair_platform import agent_runtime, language_qa
+
+    sink: dict = {}
+    output = agent_runtime.execute_agent(conn, agent_id, actor_id, prompt, allow_inactive=True, retrieval_sink=sink)
+    return language_qa.repair_output(conn, output, sink.get("llm_provider"), sink.get("llm_model"), actor_id,
+                                     "agent_test", evidence=prompt)
+
+
 def run_tests_job(conn: sqlite3.Connection, run_id: int) -> None:
     """작업 큐 처리기 — 요청마다 실제 실행·채점. 한 요청이 실패해도 나머지는 돈다."""
-    from hair_platform import agent_evaluation, agent_runtime, llm_usage, progress, tool_audit
+    from hair_platform import agent_evaluation, llm_usage, progress, tool_audit
 
     run = conn.execute("SELECT * FROM agent_test_runs WHERE id = ?", (run_id,)).fetchone()
     if run is None or run["status"] != "running":
@@ -156,8 +168,7 @@ def run_tests_job(conn: sqlite3.Connection, run_id: int) -> None:
                 with tool_audit.test_mode(), llm_usage.scope(agent_id=run["agent_id"]):
                     result = agent_evaluation.run_and_score(
                         agent["role_name"] if agent else "Agent",
-                        lambda c=case: agent_runtime.execute_agent(conn, run["agent_id"], run["requested_by"], c["prompt"],
-                                                                   allow_inactive=True),
+                        lambda c=case: _execute_like_users(conn, run["agent_id"], run["requested_by"], c["prompt"]),
                         request=case["prompt"])
                 output, gate_scores, tcr = result["output"], result["gate_scores"], result["tcr"]
             except Exception as exc:  # noqa: BLE001 — 한 요청의 실패를 기록하고 다음 요청으로

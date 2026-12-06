@@ -111,6 +111,9 @@ def create_app(db_path: str | None = None) -> FastAPI:
     from hair_platform.csrf import OriginCheckMiddleware
 
     cookie_secure = (os.environ.get("HAIR_COOKIE_SECURE") or "").strip().lower() in ("1", "true", "yes", "on")
+    from hair_platform.work_requests import WorkRequestMiddleware
+
+    app.add_middleware(WorkRequestMiddleware)  # 요청에 이름·요청한 사람, 같은 모델 요청 겹침 막기(2026-12-06, 작업 목록)
     app.add_middleware(OriginCheckMiddleware)  # 쿠키로 인증하는 바꾸기 요청은 같은 출처에서만(CSRF, 2026-12-02 #11)
     app.add_middleware(SessionMiddleware, secret_key=secret_key, same_site="lax", https_only=cookie_secure,
                        max_age=TOKEN_MAX_AGE_SECONDS)

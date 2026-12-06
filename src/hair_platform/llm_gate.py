@@ -23,6 +23,7 @@ import os
 import threading
 import time
 from hair_platform import diagnostics  # 삼킨 오류 기록(2026-12-02)
+from hair_platform import work  # 작업 목록·중단(2026-12-06) — 호출마다 이름·차례를 남긴다
 
 INTERACTIVE, NORMAL, BACKGROUND = 0, 1, 2
 _PRIORITY: contextvars.ContextVar[int] = contextvars.ContextVar("llm_gate_priority", default=NORMAL)
@@ -93,48 +94,70 @@ def snapshot() -> dict:
 
 @contextlib.contextmanager
 def slot(provider: str, model: str):
-    """이 모델 호출 하나의 자리. 상한이 없으면 바로 통과."""
+    """이 모델 호출 하나의 자리. 상한이 없으면 바로 통과.
+
+    작업 목록(2026-12-06, `work`) — 호출마다 이름(어느 작업·화면 요청인지)·시작한 사람·기다림/생성 중을 남겨 `GET /api/work`가
+    보여 주고, 중단하면 기다리던 호출은 바로 `work.WorkCancelled`로 빠진다. 기다림 문구에 지금 생성 중인 일의 이름을 붙인다."""
     key = (provider or "", model or "")
-    if limit_for(*key) is None or key in _HELD.get():
-        yield
-        return
-    from hair_platform import progress
-
-    reporter = progress._REPORTER.get()
-    ticket = (_PRIORITY.get(), next(_SEQ))
-    with _LOCK:
-        queue = _WAITING.setdefault(key, [])
-        queue.append(ticket)
-        queue.sort()
-        last_report = 0.0
-        started = time.monotonic()
-        while True:
-            limit = limit_for(*key)
-            if limit is None or (_ACTIVE.get(key, 0) < limit and queue[0] == ticket):
-                break
-            now = time.monotonic()
-            if reporter is not None and now - last_report >= REPORT_SECONDS:
-                ahead = queue.index(ticket) + _ACTIVE.get(key, 0)
-                try:
-                    reporter(f"모델 대기 — {model}을(를) 다른 작업이 쓰는 중(앞에 {ahead}건, {int(now - started)}초 대기)")
-                except Exception as _exc:  # noqa: BLE001, S110 — 표시 실패가 호출을 막으면 안 된다
-                    diagnostics.swallowed("llm_gate.slot", _exc)
-                last_report = now
-            _LOCK.wait(timeout=REPORT_SECONDS)
-        queue.remove(ticket)
-        _ACTIVE[key] = _ACTIVE.get(key, 0) + 1
-        _LOCK.notify_all()  # 상한이 2 이상이면 다음 차례도 들어올 수 있다
-    held = _HELD.set(_HELD.get() + (key,))
+    call = work.begin_call(*key, _PRIORITY.get())
     try:
-        yield
-    finally:
-        _HELD.reset(held)
+        work.check(call)
+        if limit_for(*key) is None or key in _HELD.get():
+            work.mark_running(call)
+            yield
+            return
+        from hair_platform import progress
+        reporter = progress._REPORTER.get()
+        ticket = (_PRIORITY.get(), next(_SEQ))
         with _LOCK:
-            _ACTIVE[key] -= 1
-            if not _ACTIVE[key]:
-                _ACTIVE.pop(key, None)
-            if not _WAITING.get(key):
-                _WAITING.pop(key, None)
-            _LOCK.notify_all()
+            queue = _WAITING.setdefault(key, [])
+            queue.append(ticket)
+            queue.sort()
+            last_report = 0.0
+            started = time.monotonic()
+            while True:
+                if call.cancel:
+                    queue.remove(ticket)
+                    if not queue:
+                        _WAITING.pop(key, None)
+                    _LOCK.notify_all()
+                    raise work.WorkCancelled("작업 목록에서 중단했습니다")
+                limit = limit_for(*key)
+                if limit is None or (_ACTIVE.get(key, 0) < limit and queue[0] == ticket):
+                    break
+                now = time.monotonic()
+                if reporter is not None and now - last_report >= REPORT_SECONDS:
+                    ahead = queue.index(ticket) + _ACTIVE.get(key, 0)
+                    busy = next((c["label"] for c in work.calls()
+                                 if c["state"] == "running" and (c["provider"], c["model"]) == key), None)
+                    doing = f" — 지금 생성 중: {busy}" if busy else ""
+                    try:
+                        reporter(f"모델 대기 — {model}을(를) 다른 작업이 쓰는 중(앞에 {ahead}건, {int(now - started)}초 대기){doing}")
+                    except Exception as _exc:  # noqa: BLE001, S110 — 표시 실패가 호출을 막으면 안 된다
+                        diagnostics.swallowed("llm_gate.slot", _exc)
+                    last_report = now
+                _LOCK.wait(timeout=1.0 if call.cancel else REPORT_SECONDS)
+            queue.remove(ticket)
+            _ACTIVE[key] = _ACTIVE.get(key, 0) + 1
+            _LOCK.notify_all()  # 상한이 2 이상이면 다음 차례도 들어올 수 있다
+        work.mark_running(call)
+        held = _HELD.set(_HELD.get() + (key,))
+        try:
+            yield
+        finally:
+            _HELD.reset(held)
+            with _LOCK:
+                _ACTIVE[key] -= 1
+                if not _ACTIVE[key]:
+                    _ACTIVE.pop(key, None)
+                if not _WAITING.get(key):
+                    _WAITING.pop(key, None)
+                _LOCK.notify_all()
+    finally:
+        work.end_call(call)
 
 
+def wake_all() -> None:
+    """기다리는 호출을 깨운다 — 중단 표시를 바로 보게(작업 목록의 중단 직후)."""
+    with _LOCK:
+        _LOCK.notify_all()

@@ -344,7 +344,8 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         메모라 대리 작성 제한만 `create_comment()`와 동일하게 건다)."""
         try:
             return deliverables.update_task_notes(
-                conn, task_id, user["id"], payload.notes
+                conn, task_id, user["id"], payload.notes,
+                allow_supervisor_override=user["role"] in ("admin", "manager"),
             )
         except ValueError:
             raise HTTPException(

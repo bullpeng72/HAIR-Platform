@@ -1,5 +1,5 @@
 /* global MANUAL_MARKDOWN, ME, TABS, _manualReveal, _openConversationFromNotification, api, currentTab, esc */
-/* global renderCollabWorkspace, renderTaskList, restoreFocusAfterDialog, selectTab */
+/* global openWorkPanel, renderCollabWorkspace, renderTaskList, restoreFocusAfterDialog, selectTab */
 /* exported MENU_HINTS, rememberRecentTab */
 /* ---------- 메뉴 찾기·이 화면 도움말(2026-11-26, P2-12 — "화면 수가 많고 배우기 어려움") ----------
    탭이 31개라 "그 기능이 어느 메뉴에 있는지"를 이용 가이드에서 찾아야 했다. 사용자 결정: 기존 메뉴 배치는 그대로 두고
@@ -116,6 +116,10 @@ function _menuSearchResults(query) {
       if (hit) { hit.score = 200 - i; hit.recent = true; }
     });
   }
+  // 진행 중인 작업(2026-12-06) — 화면이 아니라 머리글 "⏳ 작업" 창이라 메뉴에 없어, 이름으로 찾아 열 수 있게 한다.
+  if (q && ["작업", "진행", "대기", "큐", "queue", "ollama", "올라마", "중단", "모델호출", "ㅈㅇ"].some(w => _norm(w).includes(q) || q.includes(_norm(w)))) {
+    scored.push({ score: 90, kind: "work", kindLabel: "작업", title: "진행 중인 작업", desc: "작업 큐·AI 모델 호출(Ollama 등)의 생성 중·대기 차례를 보고 중단" });
+  }
   if (q) {
     for (const g of _guideEntries()) {
       const title = _norm(g.title);
@@ -208,6 +212,7 @@ function _chooseMenuSearch(i) {
   if (!r) return;
   closeMenuSearch();
   if (r.kind === "tab") selectTab(r.id);
+  else if (r.kind === "work") openWorkPanel();
   else if (r.kind === "conv") _openConversationFromNotification(r.id);
   else if (r.kind === "brief") selectTab("briefs").then(ok => { if (ok !== false && currentTab === "briefs") renderTaskList(r.id); });
   else if (r.kind === "deliv") selectTab("mywork").then(ok => { if (ok !== false && currentTab === "mywork") renderCollabWorkspace(r.taskId, "mywork-detail"); });

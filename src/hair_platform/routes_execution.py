@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from functools import partial
 
@@ -20,6 +21,7 @@ from fastapi import (
 
 from hair_platform import deliverable_execution
 from hair_platform import job_queue  # 백그라운드 작업 큐(2026-11-26, P1-6 2단계)
+from hair_platform import llm_gate, work  # 작업 목록·중단(2026-12-06)
 from hair_platform import (
     audit,
     crew_history,
@@ -680,6 +682,106 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                 detail="이 업무의 협업 워크스페이스에 접근할 권한이 없습니다",
             )
         return crew_history.list_runs_for_task(conn, task_id)
+
+    # ── 작업 목록·중단(2026-12-06, 사용자 요청 "어떤 작업이 진행 중인지(큐에 남아 있는지) 알 수 없다 — 작업 목록·중단") ──
+    # 작업 큐의 아직 끝나지 않은 작업 + 지금 모델 호출(생성 중·기다림, `work`) + 모델을 바로 부르는 화면 요청.
+    # admin·manager는 모두, 그 밖의 사람은 자기가 시작한 것만 본다·멈춘다.
+    def _work_names() -> dict[int, str]:
+        return {r["id"]: r["username"] for r in conn.execute("SELECT id, username FROM users")}
+
+    def _job_progress(kind: str, args: list) -> tuple[str | None, int | None]:
+        table = job_queue._ROW_TABLE.get(kind)  # noqa: SLF001 — 작업 종류 → 진행 기록 표(같은 모듈의 표를 그대로 쓴다)
+        first = args[0] if args else None
+        if isinstance(first, dict):  # 팀 실행: {agent_id: job_id}
+            first = next(iter(first.values()), None)
+        if not table or not isinstance(first, int):
+            return None, None
+        cols = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}  # noqa: S608 — 고정 표 이름
+        if "progress" not in cols:
+            return None, (first if table == "pipeline_runs" else None)
+        row = conn.execute(f"SELECT progress FROM {table} WHERE id = ?", (first,)).fetchone()  # noqa: S608
+        return (row["progress"] if row else None), (first if table == "pipeline_runs" else None)
+
+    def _may_see(user, owner_id) -> bool:
+        return user["role"] in ("admin", "manager") or (owner_id is not None and owner_id == user["id"])
+
+    @app.get("/api/work")
+    def list_work(user: sqlite3.Row = Depends(get_current_user)):
+        names = _work_names()
+        jobs = []
+        for r in conn.execute("SELECT * FROM background_jobs WHERE status IN ('queued', 'running') ORDER BY id"):
+            owner = r["requested_by"] if "requested_by" in r.keys() else None
+            if not _may_see(user, owner):
+                continue
+            args = json.loads(r["args"] or "[]")
+            progress_text, run_id = _job_progress(r["kind"], args)
+            jobs.append({"id": r["id"], "kind": r["kind"], "label": job_queue.job_label(r["kind"], args),
+                         "status": r["status"], "created_at": r["created_at"], "started_at": r["started_at"],
+                         "requested_by": names.get(owner) if owner else None, "progress": progress_text,
+                         "pipeline_run_id": run_id, "cancel_requested": work.job_cancel_requested(r["id"])})
+        calls = []
+        for c in work.calls():
+            owner = c["user_id"]
+            if owner is None and c["job_id"] is not None:
+                row = conn.execute("SELECT requested_by FROM background_jobs WHERE id = ?", (c["job_id"],)).fetchone()
+                owner = row["requested_by"] if row else None
+            if not _may_see(user, owner):
+                continue
+            calls.append({**c, "user": names.get(owner) if owner else None, "user_id": owner})
+        requests = [{**r, "user": names.get(r["user_id"])} for r in work.active_requests() if _may_see(user, r["user_id"])]
+        return {"jobs": jobs, "model_calls": calls, "requests": requests,
+                "summary": {"jobs": len(jobs), "running_calls": sum(1 for c in calls if c["state"] == "running"),
+                            "waiting_calls": sum(1 for c in calls if c["state"] == "waiting")}}
+
+    @app.post("/api/work/jobs/{job_id}/cancel")
+    def cancel_work_job(job_id: int, user: sqlite3.Row = Depends(get_current_user)):
+        r = conn.execute("SELECT * FROM background_jobs WHERE id = ?", (job_id,)).fetchone()
+        if r is None:
+            raise HTTPException(status_code=404, detail="작업을 찾을 수 없습니다")
+        owner = r["requested_by"] if "requested_by" in r.keys() else None
+        if not _may_see(user, owner):
+            raise HTTPException(status_code=403, detail="이 작업을 멈출 권한이 없습니다(시작한 사람과 admin·manager만)")
+        if r["status"] not in ("queued", "running"):
+            raise HTTPException(status_code=409, detail="이미 끝난 작업입니다")
+        args = json.loads(r["args"] or "[]")
+        _progress, run_id = _job_progress(r["kind"], args)
+        if run_id is not None:  # 파이프라인 — 기존 "실행 중단 요청"(진행 중인 단계가 끝나면 멈춤)
+            try:
+                pipeline_runtime.request_pipeline_run_cancel(conn, user["id"], run_id)
+            except ValueError:
+                pass  # 이미 끝난 실행
+        if r["status"] == "queued" and job_queue.cancel_queued(conn, job_id):
+            audit.record(conn, user["id"], "work_job_cancelled", "background_job", job_id, None,
+                         {"kind": r["kind"], "was": "queued"})
+            conn.commit()
+            return {"id": job_id, "status": "cancelled", "message": "시작하기 전에 뺐습니다."}
+        work.cancel_job(job_id)
+        llm_gate.wake_all()
+        audit.record(conn, user["id"], "work_job_cancelled", "background_job", job_id, None,
+                     {"kind": r["kind"], "was": "running"})
+        conn.commit()
+        return {"id": job_id, "status": "cancel_requested",
+                "message": "중단을 요청했습니다 — 모델을 기다리던 호출은 바로, 생성 중인 응답은 끝난 뒤 멈춥니다."}
+
+    @app.post("/api/work/calls/{call_id}/cancel")
+    def cancel_work_call(call_id: int, user: sqlite3.Row = Depends(get_current_user)):
+        call = next((c for c in work.calls() if c["id"] == call_id), None)
+        if call is None:
+            raise HTTPException(status_code=404, detail="이미 끝난 모델 호출입니다")
+        owner = call["user_id"]
+        if owner is None and call["job_id"] is not None:
+            row = conn.execute("SELECT requested_by FROM background_jobs WHERE id = ?", (call["job_id"],)).fetchone()
+            owner = row["requested_by"] if row else None
+        if not _may_see(user, owner):
+            raise HTTPException(status_code=403, detail="이 모델 호출을 멈출 권한이 없습니다(시작한 사람과 admin·manager만)")
+        done = work.cancel_call(call_id)
+        llm_gate.wake_all()
+        audit.record(conn, user["id"], "work_call_cancelled", "model_call", call_id, None,
+                     {"label": call["label"], "model": call["model"], "was": call["state"]})
+        conn.commit()
+        return {"id": call_id, "state": (done or {}).get("state"),
+                "message": "기다리던 호출을 뺐습니다." if call["state"] == "waiting"
+                else "중단을 요청했습니다 — 지금 생성 중인 응답이 끝나면 그 작업이 멈춥니다."}
 
     @app.get("/api/tasks/{task_id}/execution-permission")
     def get_execution_permission(

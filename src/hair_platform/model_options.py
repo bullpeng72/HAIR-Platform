@@ -286,6 +286,26 @@ def for_model(provider: str, model: str) -> dict:
 # 400). 에이전트 튜닝 UI는 0~2를 허용하므로(OpenAI·Ollama 기준) 여기서 맞춘다.
 _TEMPERATURE_MAX = {"anthropic": 1.0, "openai": 2.0, "ollama": 2.0}
 
+# temperature를 받지 않는 모델(2026-12-06 평가 실측 — OpenAI `gpt-6-luna`가 "Unsupported value: 'temperature'"로
+# 모든 호출을 400으로 거절해, 튜닝에 temperature가 있는 Agent(품질 관리자)가 한 번도 실행되지 못했다). 거절을 한 번
+# 받으면 그 모델은 이 프로세스가 끝날 때까지 temperature를 빼고 보낸다(`llm`이 같은 호출을 한 번 다시 보낸다).
+_NO_TEMPERATURE: set[tuple[str, str]] = set()
+
+
+def rejects_temperature(exc: BaseException) -> bool:
+    """이 오류가 "temperature를 지원하지 않음" 거절인지."""
+    text = str(exc).lower()
+    return "temperature" in text and any(w in text for w in ("unsupported", "not supported", "does not support"))
+
+
+def disable_temperature(provider: str, model: str) -> bool:
+    """이 모델에 temperature를 더는 보내지 않는다. 이미 꺼져 있었으면 False(다시 보내도 소용없음)."""
+    key = (provider or "", model or "")
+    if key in _NO_TEMPERATURE:
+        return False
+    _NO_TEMPERATURE.add(key)
+    return True
+
 
 def request_options(provider: str, model: str, temperature: float | None = None,
                     max_output_tokens: int | None = None) -> dict:
@@ -304,7 +324,9 @@ def request_options(provider: str, model: str, temperature: float | None = None,
     num_ctx = ollama_context_length(provider, model)
     if num_ctx:
         options["num_ctx"] = num_ctx
-    if temperature is not None:
+    if (provider or "", model or "") in _NO_TEMPERATURE:
+        options.pop("temperature", None)  # 모델 목록 값에 있어도 뺀다
+    elif temperature is not None:
         options["temperature"] = max(0.0, min(float(temperature), _TEMPERATURE_MAX.get(provider, 2.0)))
     return options
 

@@ -435,6 +435,24 @@ def execute_agent(
                     timeout_seconds=timeout_seconds,
                     **tool_extra,
                 )
+            # 실행하지 않은 도구의 결과를 인용했으면(2026-12-06 평가 실측 — 채용 담당자·계약서 검토자가 점검기를 부르지
+            # 않고 "점검기 판정"을 썼다) 한 번 다시 쓰게 한다. 그래도 남으면 사람이 알 수 있게 끝에 밝힌다.
+            claimed = tool_calling.uncalled_tool_claims(output, callable_tools, tool_calls)
+            if claimed:
+                names = "·".join(f"'{n}'" for n in claimed)
+                progress.report(f"도구 결과 확인 중 — {names}")
+                retry_prompt = (augmented_prompt + "\n\n[다시 작성] 직전 답이 실행하지 않은 도구 " + names + "의 결과(판정·계산값)를 "
+                                "인용했다. 그 도구를 실제로 호출해 받은 결과로 쓰거나, 호출하지 않았다면 도구 결과를 언급하지 말고 "
+                                "직접 검토한 내용임을 밝혀라.")
+                with tool_calling.record_calls() as retry_calls, llm.reasoning(think):
+                    retried = llm.call_llm_with_tools(resolved_provider, resolved_model, system, retry_prompt, callable_tools,
+                                                      timeout_seconds=timeout_seconds, **tool_extra)
+                if retried and retried.strip():
+                    output, tool_calls = retried, [*tool_calls, *retry_calls]
+                still = tool_calling.uncalled_tool_claims(output, callable_tools, tool_calls)
+                if still:
+                    output += ("\n\n> ※ 확인 필요: 이 답에 나온 " + "·".join(f"'{n}'" for n in still)
+                               + " 결과는 실제 도구 실행 기록이 없습니다 — 도구를 직접 돌려 확인하세요.")
             # 차트 생성기 결과를 답에서 빼먹으면 붙인다(`tool_calling.ensure_charts_included()`).
             output = tool_calling.ensure_charts_included(output, tool_calls)
         else:

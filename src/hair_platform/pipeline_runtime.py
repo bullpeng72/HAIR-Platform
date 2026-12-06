@@ -1012,40 +1012,8 @@ def repair_stage_language(
     except Exception as _exc:  # noqa: BLE001 — 교정 모델을 못 정하면 교정 없이 진행
         diagnostics.swallowed("pipeline_runtime.repair_stage_language", _exc)
         return stage_output
-    stage_output = language_qa.repair_output(conn, stage_output, provider, model, actor_id, "pipeline_stage")
-    return repair_stage_words(conn, stage_output, provider, model, actor_id, evidence)
-
-
-def repair_stage_words(
-    conn: sqlite3.Connection, stage_output: str, provider: str | None, model: str | None, actor_id: int,
-    evidence: str | None,
-) -> str:
-    """사전에 없는 낱말 교정(2026-12-01 실측 — `korean_lexicon.repair_words`). 걸린 낱말이 없으면 LLM을 부르지 않는다.
-    어떤 실패도 단계를 막지 않는다(원문 그대로)."""
-    from hair_platform import korean_lexicon, language_qa, progress
-
-    try:
-        helper_provider, helper_model = language_qa.helper_target(provider, model)
-        if not helper_provider or not helper_model:
-            return stage_output
-
-        def _call(system: str, prompt: str) -> str:
-            progress.report("낱말 교정 중")
-            return language_qa._call(helper_provider, helper_model, system, prompt)
-
-        repaired, changes = korean_lexicon.repair_words(stage_output, evidence, _call)
-    except Exception as _exc:  # noqa: BLE001
-        diagnostics.swallowed("pipeline_runtime.repair_stage_words", _exc)
-        return stage_output
-    if changes:
-        try:
-            audit.record(conn, actor_id, "lexicon_repaired", "language_qa", None,
-                         after={"where": "pipeline_stage", "changes": changes,
-                                "model": f"{helper_provider}/{helper_model}"})
-            conn.commit()
-        except Exception as _exc:  # noqa: BLE001, S110
-            diagnostics.swallowed("pipeline_runtime.repair_stage_words", _exc)
-    return repaired
+    # 사전에 없는 낱말 교정도 같은 함수가 한다(2026-12-06 — 모든 응답 경로 공통으로 옮김).
+    return language_qa.repair_output(conn, stage_output, provider, model, actor_id, "pipeline_stage", evidence=evidence)
 
 
 def _resolve_stage_llm(

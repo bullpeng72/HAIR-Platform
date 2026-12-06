@@ -34,6 +34,7 @@ async function renderMyWork(content) {
         requester: "내가 맡긴 일",
         team_leader: "내 팀이 할 일(팀 리더)",
         team_member: "내 팀이 할 일(팀원)",
+        pipeline_requester: "내가 맡긴 일(파이프라인)",
       })[r.my_relationship] || "내가 맡긴 일",
       // 사용자 요청(2026-11-12, "진행과정과 결과물 확인이 어려워(숨겨져
       // 있는 느낌)") — 기존엔 이 컬럼이 deliverable 상태만 봐서 "아직

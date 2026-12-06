@@ -386,25 +386,30 @@ def _call(provider: str, model: str, system: str, prompt: str) -> str:
             {"role": "user", "content": prompt},
         ],
     }
-    resp = httpx.post(f"{base_url}/api/chat", json=body, timeout=_OLLAMA_REPAIR_TIMEOUT_SECONDS)
-    if resp.status_code == 400 and "think" in resp.text:
-        body.pop("think")
-        resp = httpx.post(
-            f"{base_url}/api/chat", json=body, timeout=_OLLAMA_REPAIR_TIMEOUT_SECONDS
-        )
+    # 모델 자리를 거친다(2026-12-06, 작업 목록 점검) — 이 다듬기 호출만 Ollama를 직접 불러, 같은 모델의 동시 호출 상한을
+    # 건너뛰고 "⏳ 작업" 목록에도 안 보였다(본 생성 직후 같은 대형 모델에 한 번 더 생성하는데 아무 표시가 없었다).
+    from hair_platform import llm_gate
+
+    with llm_gate.slot("ollama", model):
+        resp = httpx.post(f"{base_url}/api/chat", json=body, timeout=_OLLAMA_REPAIR_TIMEOUT_SECONDS)
+        if resp.status_code == 400 and "think" in resp.text:
+            body.pop("think")
+            resp = httpx.post(
+                f"{base_url}/api/chat", json=body, timeout=_OLLAMA_REPAIR_TIMEOUT_SECONDS
+            )
     resp.raise_for_status()
     return resp.json()["message"]["content"]
 
 
 @overload
 def repair_output(
-    conn, text: str, provider: str | None, model: str | None, actor_id: int, where: str
+    conn, text: str, provider: str | None, model: str | None, actor_id: int, where: str, evidence: str | None = None
 ) -> str: ...
 
 
 @overload
 def repair_output(
-    conn, text: None, provider: str | None, model: str | None, actor_id: int, where: str
+    conn, text: None, provider: str | None, model: str | None, actor_id: int, where: str, evidence: str | None = None
 ) -> None: ...
 
 
@@ -415,10 +420,15 @@ def repair_output(
     model: str | None,
     actor_id: int,
     where: str,
+    evidence: str | None = None,
 ) -> str | None:
     """응답 경로용 래퍼 — 같은 provider/model로 한 번 교정하고, 발견이 있었으면
     감사로그(`language_qa_repaired`)를 남긴다. 어떤 예외도 밖으로 내보내지 않는다.
-    영어 작업 독백 줄은 LLM 없이 먼저 지운다(2026-11-26, 개선 계획 1-4)."""
+    영어 작업 독백 줄은 LLM 없이 먼저 지운다(2026-11-26, 개선 계획 1-4).
+
+    사전에 없는 낱말 교정(2026-12-06 평가 실측 — 영업 제안 메일의 "품질검스")도 여기서 한다. 지금까지는
+    파이프라인 단계만 `korean_lexicon.repair_words`를 거쳐, 대화·단독 실행·결과물·Agent 테스트에는 지어낸
+    낱말이 그대로 남았다. `evidence`(요청·근거 자료)에 나온 낱말은 고치지 않는다."""
     if not enabled():
         return text
     text, narration_removed = strip_narration(text)
@@ -431,11 +441,16 @@ def repair_output(
             conn.commit()
         except Exception as _exc:  # noqa: BLE001, S110
             diagnostics.swallowed("language_qa.repair_output", _exc)
-    if not find_issue_segments(text):
-        return text
     provider, model = helper_target(provider, model)  # 보조 작업 모델(있으면)
-    if not provider or not model:
+    if not provider or not model or text is None:
         return text
+    if find_issue_segments(text):
+        text = _repair_scripts(conn, text, provider, model, actor_id, where)
+    return _repair_words(conn, text, provider, model, actor_id, where, evidence)
+
+
+def _repair_scripts(conn, text: str, provider: str, model: str, actor_id: int, where: str) -> str:
+    """한자·가나·베트남 문자·깨진 글자 교정 1회."""
     from hair_platform import (  # 지연 import — 순수 검사 함수는 의존성 없이 테스트
         audit,
         progress,
@@ -457,4 +472,29 @@ def repair_output(
         conn.commit()
     except Exception as _exc:  # noqa: BLE001, S110 — 감사 기록 실패가 응답을 막으면 안 된다
         diagnostics.swallowed("language_qa.repair_output", _exc)
+    return repaired
+
+
+def _repair_words(conn, text: str, provider: str, model: str, actor_id: int, where: str, evidence: str | None) -> str:
+    """사전에 없는 낱말 교정(`korean_lexicon.repair_words`). 걸린 낱말이 없으면 모델을 부르지 않는다. 실패하면 원문."""
+    from hair_platform import korean_lexicon, progress
+
+    def _word_call(system: str, prompt: str) -> str:
+        progress.report("낱말 교정 중")
+        return _call(provider, model, system, prompt)
+
+    try:
+        repaired, changes = korean_lexicon.repair_words(text, evidence, _word_call)
+    except Exception as _exc:  # noqa: BLE001 — 교정 실패는 원문 유지
+        diagnostics.swallowed("language_qa.repair_words", _exc)
+        return text
+    if changes:
+        try:
+            from hair_platform import audit
+
+            audit.record(conn, actor_id, "lexicon_repaired", "language_qa", None,
+                         after={"where": where, "changes": changes, "model": f"{provider}/{model}"})
+            conn.commit()
+        except Exception as _exc:  # noqa: BLE001, S110 — 감사 기록 실패가 응답을 막으면 안 된다
+            diagnostics.swallowed("language_qa.repair_words", _exc)
     return repaired
