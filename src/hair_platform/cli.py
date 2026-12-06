@@ -288,6 +288,7 @@ def _build_parser() -> argparse.ArgumentParser:
             "또는 .env에 HAIR_WORKER_MODE=external을 넣고 hair serve / hair worker(hair init의 '서버 운영'에서도 설정).\n"
             "작업 프로세스는 웹 서버와 같은 .env(API 키·연동 비밀값 등)를 읽는다 — 같은 폴더에서 실행하세요.\n"
             "상태 확인: 화면 설정 → 운영 관리 → 시스템 상태의 '작업 큐'(admin) 또는 hair check --db-path <DB>.\n"
+            "무엇이 돌고 무엇이 차례를 기다리는지(AI 모델 호출 포함)는 화면 머리글 '⏳ 작업'에서 보고 중단한다.\n"
             "작업 프로세스를 재시작하면 실행 중이던 작업은 '중단됨'이 되고 화면에서 이어서 실행할 수 있다.\n"
         ),
     )
