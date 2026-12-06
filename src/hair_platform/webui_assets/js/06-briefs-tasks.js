@@ -269,7 +269,11 @@ function _taskNextAction(t) {
   // 워크스페이스를 열 수 없는 사람에게는 눌러야 "권한 없음"을 보게 하지 않고 처음부터 끈다(2026-12-03 — 서버 `can_open_workspace`).
   const ws = (label, primary) => t.can_open_workspace === false
     ? '<button class="small" disabled title="이 할 일을 맡은 사람·배정을 요청한 사람·팀원과 admin·manager만 열 수 있습니다">' + label + "</button>"
-    : '<button class="small' + (primary ? " primary" : "") + '" data-task-workspace="' + t.id + '">' + label + "</button>";
+    // 업무 요청을 낸 사람은 읽기만(2026-12-06) — 행동을 부르는 이름("승인할 단계 보기"·"작업 시작") 대신 진행을 보는 단추로
+    : t.workspace_read_only
+      ? '<button class="small" data-task-workspace="' + t.id + '" title="요청하신 업무의 진행·결과물을 봅니다 — 처리는 맡은 사람과 admin·manager가 합니다">' +
+        (t.has_final_result ? "결과 보기" : "진행 보기") + "(읽기 전용)</button>"
+      : '<button class="small' + (primary ? " primary" : "") + '" data-task-workspace="' + t.id + '">' + label + "</button>";
   if (t.has_final_result) return '<span class="gate-badge gate-ok">✓ 완료</span> ' + ws("결과 보기");
   if (t.active_job === "paused_for_approval") return ws("승인할 단계 보기", true);
   if (t.active_job) return ws("진행 보기");

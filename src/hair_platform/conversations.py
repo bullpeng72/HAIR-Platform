@@ -138,7 +138,8 @@ def create_conversation(
             raise ValueError("task_not_found")
         # admin·manager는 감독으로 허용(2026-12-06 — 워크스페이스의 다른 기능과 같은 규칙).
         if not allow_supervisor_override and (
-            deliverables.task_participant_relationship(conn, linked_task_id, actor_id)
+            # 업무 요청을 낸 사람도 자기 요청의 대화에 참여한다(2026-12-06 — `task_view_relationship`)
+            deliverables.task_view_relationship(conn, linked_task_id, actor_id)
             is None
         ):
             raise PermissionError("not_a_task_participant")

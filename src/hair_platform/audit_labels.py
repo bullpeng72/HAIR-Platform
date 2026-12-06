@@ -58,6 +58,7 @@ ACTION_OVERRIDES: dict[str, str] = {
     "pipeline_stage_awaiting_approval": "파이프라인 단계 결재 대기",
     "approval_self_decided_sole_approver": "결정할 다른 결재권자가 없어 요청자가 직접 결재",  # 2026-12-03
     "work_job_cancelled": "작업 목록에서 작업 중단",  # 2026-12-06
+    "pipeline_run_returned_to_stage": "파이프라인을 앞 단계로 되돌려 다시 진행",  # 2026-12-06
     "work_call_cancelled": "작업 목록에서 모델 호출 중단",  # 2026-12-06
     "task_requires_human_judgment_updated": "할 일 사람 판단 필요 여부 수정",
     "conversation_message_saved_as_deliverable": "대화 메시지를 결과물로 저장",

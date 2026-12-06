@@ -545,13 +545,26 @@ def _node_human_approval(state: PipelineGraphState, config) -> dict:
         (state["run_id"],),
     ).fetchone()
     reason = decision.get("reason")
+    target = None
+    if status == "rejected" and decision.get("return_to_stage_id"):
+        # 반려하며 되돌아갈 앞 단계를 골랐다(2026-12-06 — `pr.restart_from_stage`와 같은 지시). 고른 단계가 지금 단계면
+        # 아래 기존 동작(같은 단계 다시)과 같다.
+        run_row = conn.execute("SELECT * FROM pipeline_runs WHERE id = ?", (state["run_id"],)).fetchone()
+        try:
+            picked = pr.return_target(conn, run_row, int(decision["return_to_stage_id"]))
+        except (ValueError, TypeError):
+            picked = None  # 결재 화면이 미리 확인한다 — 그 사이 바뀌었으면 같은 단계 다시로
+        if picked is not None and picked["id"] != run_stage_row["stage_id"]:
+            target = picked
     # 반려 사유를 단계 기록에도 남긴다(기존 엔진과 같다 — 결재 도우미의 "최근 반려 사유"·배운 점이 이 값을 읽는다).
     conn.execute(
         "UPDATE pipeline_run_stages SET status = ?, decision_reason = ? WHERE id = ?",
         (status, reason if status == "rejected" else None, run_stage_row["id"]),
     )
     # 반려인데 이 단계의 시도 한도를 다 썼으면 실행을 실패로 끝낸다(기존 엔진과 같다 — 예전 그래프 엔진은 한도 없이 다시 돌았다).
-    rejected_final = status == "rejected" and run_stage_row["attempt"] >= (state.get("stage_max_retry") or 0)
+    # 앞 단계로 되돌렸으면 끝내지 않는다 — 사람이 고칠 곳을 정했다.
+    rejected_final = (status == "rejected" and target is None
+                      and run_stage_row["attempt"] >= (state.get("stage_max_retry") or 0))
     if rejected_final:
         conn.execute("UPDATE pipeline_runs SET status = 'failed', finished_at = datetime('now') WHERE id = ?", (state["run_id"],))
     else:
@@ -571,6 +584,22 @@ def _node_human_approval(state: PipelineGraphState, config) -> dict:
         return {"passed": True, "retry_feedback": "", "rejected_final": False}
     if rejected_final:
         return {"passed": False, "rejected_final": True}
+    if target is not None:
+        from_stage = conn.execute("SELECT * FROM pipeline_stages WHERE id = ?", (run_stage_row["stage_id"],)).fetchone()
+        conn.execute("UPDATE pipeline_runs SET current_stage_seq = ? WHERE id = ?", (target["seq_order"], state["run_id"]))
+        audit.record(conn, state["actor_id"], "pipeline_run_returned_to_stage", "pipeline_runs", state["run_id"],
+                     before={"stage": from_stage["name"] if from_stage else None},
+                     after={"stage_id": target["id"], "stage": target["name"], "stage_seq": target["seq_order"],
+                            "reason": (reason or "")[:500], "via": "approval_reject"})
+        conn.commit()
+        return {
+            "passed": False,
+            "rejected_final": False,
+            "seq_index": state["seq_orders"].index(target["seq_order"]),
+            "attempt": _next_attempt(conn, state["run_id"], target["id"]),
+            "retry_feedback": pr.return_note(conn, state["run_id"], from_stage, target, reason),
+            "base_input": pr.return_base_input(conn, state["run_id"], state["task_id"], target),
+        }
     # 같은 단계를 다음 시도로 바로 다시 돈다 — 예전엔 Gate 재시도 노드(`prepare_retry`)를 거쳐 시도 번호가 한 번 더 올라가고
     # (1차 반려 → 3차), 사람 반려 사유가 Gate 요약으로 덮여 다시 쓰는 Agent에게 전달되지 않았다(2026-11-29 두 엔진 비교에서 발견).
     # 문구는 기존 엔진(`_execute_stage_attempt`)과 같다.
@@ -723,6 +752,16 @@ def _continue_state(conn: sqlite3.Connection, run_id: int, actor_id: int, run: s
             feedback = (f"\n\n[이전 시도({attempt - 1}차) Gate 결과] 다음 기준을 통과하지 못했습니다: {summary}. "
                         "이를 구체적으로 보완해 다시 작성하세요.")
     feedback += pr.rework_feedback(conn, run_id, stage)
+    note = run["return_note"] if "return_note" in run.keys() else None
+    if note:
+        # 사람이 이 단계로 되돌렸다(2026-12-06, `pr.restart_from_stage`) — 사유·직전 결과로 고쳐 쓰고, 입력은 처음 받았던 것.
+        state.update({
+            "seq_index": state["seq_orders"].index(seq),
+            "attempt": attempt,
+            "retry_feedback": note,
+            "base_input": pr.return_base_input(conn, run_id, run["task_id"], stage),
+        })
+        return state
     prior = conn.execute(
         "SELECT output FROM pipeline_run_stages WHERE pipeline_run_id = ? AND status IN ('passed', 'approved') "
         "ORDER BY id DESC LIMIT 1", (run_id,)).fetchone()
@@ -755,7 +794,8 @@ def continue_pipeline_graph(
         if on_stage_resolved is not None:
             on_stage_resolved()
         return
-    conn.execute("UPDATE pipeline_runs SET engine = 'graph' WHERE id = ?", (run_id,))
+    # 되돌림 지시는 상태에 실었으니 비운다(다시 이어 갈 때 또 쓰지 않게).
+    conn.execute("UPDATE pipeline_runs SET engine = 'graph', return_note = NULL WHERE id = ?", (run_id,))
     conn.commit()
     checkpointer.delete_thread(f"pipeline_run_{run_id}")
     graph = build_graph().compile(checkpointer=checkpointer)

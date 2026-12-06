@@ -135,6 +135,18 @@ def task_participant_relationship(
     return None
 
 
+def task_view_relationship(conn: sqlite3.Connection, task_id: int, user_id: int) -> str | None:
+    """열람 자격(2026-12-06, 협업 워크스페이스 점검) — 참가자(`task_participant_relationship`)이거나, 이 할 일이 속한
+    **업무 요청을 낸 사람**("brief_requester")이면 워크스페이스를 읽을 수 있다. 실측: 요청한 사람이 자기 요청의 진행·결과물·
+    대화를 볼 수 없었다(워크스페이스 버튼이 꺼져 있었다). 읽기만 넓힌다 — 결과물 작성·실행·메모 수정은 참가자 판정 그대로."""
+    rel = task_participant_relationship(conn, task_id, user_id)
+    if rel is not None:
+        return rel
+    row = conn.execute("SELECT b.submitted_by FROM tasks t JOIN briefs b ON b.id = t.brief_id WHERE t.id = ?",
+                       (task_id,)).fetchone()
+    return "brief_requester" if row is not None and row["submitted_by"] == user_id else None
+
+
 def can_comment_on_task(conn: sqlite3.Connection, task_id: int, actor_id: int) -> bool:
     """2026-10-08, Phase 2 — 댓글
     작성·열람 권한은 `task_participant_relationship()`보다 넓다: 결재

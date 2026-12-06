@@ -2,7 +2,7 @@
 /* global fetchModelsByProvider, fmtTime, helpBox, label, modelSelectHtml, modelSelectValue, pollExecutionJob */
 /* global refresh, renderContent, renderTextDiff, selectTab, setSelected, showMsg, table, wireProviderModelSelect */
 /* global withBusy */
-/* exported _initTeamWorkflowCanvas, _pendingCrewBuilderTaskId, _renderCrewHistory, agentDisplayLabel */
+/* exported _initTeamWorkflowCanvas, _renderAdhocCrewForm, _renderCrewHistory, agentDisplayLabel */
 /* exported crewAdvancedOptionsHtml, crewAdvancedOptionsPayload, renderCrewBuilder, wireCrewAdvancedOptions */
 /* ---------- Crew 빌더(Agent 협업) ---------- */
 
@@ -218,9 +218,12 @@ async function _suggestedCrewRowsHtml(taskId, active, task) {
 }
 
 async function _renderAdhocCrewForm(formBox, taskId) {
-  const agents = await api("GET", "/api/agent-pool");
-  const active = agents.filter(a => a.status === "active");
   const isSupervisor = ["admin", "manager"].includes(ME.role);
+  // 구성원은 공개 Agent 목록으로(2026-12-06 — 협업 워크스페이스의 "여러 에이전트" 탭. 관리용 목록은 admin·manager 전용)
+  const active = isSupervisor
+    ? (await api("GET", "/api/agent-pool")).filter(a => a.status === "active")
+    : (await api("GET", "/api/agent-directory")).map(a => ({ id: a.id, role_name: a.role_name, name: null, code: null,
+        skill_tags: a.skills || [], status: "active" }));
   const modelsByProvider = isSupervisor ? await fetchModelsByProvider() : {};
   const task = await api("GET", "/api/tasks/" + taskId);
   const { html: rowsHtml, suggested } = await _suggestedCrewRowsHtml(taskId, active, task);

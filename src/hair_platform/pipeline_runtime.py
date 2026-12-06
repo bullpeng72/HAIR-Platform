@@ -635,6 +635,103 @@ def reap_orphaned_pipeline_runs(conn: sqlite3.Connection, keep: frozenset[int] |
     return len(rows)
 
 
+# ---------------------------------------------------------------- 앞 단계로 되돌려 다시 진행(2026-12-06)
+# 사용자 보고: "파이프라인 중간에 반려한 경우, 이전 특정 단계로 가 수정 후 다시 진행하는 기능이 없다(예: 코드 리뷰 실패 후
+# 이후 절차 진행 불가로 처음부터 다시 하거나 더 진행할 수 없음)". 지금까지 사람 반려는 그 단계만 다시 돌렸고, 시도 한도를 다
+# 쓰면 실행이 실패로 끝나 처음부터 새로 실행해야 했다. 두 길을 연다:
+# - 결재에서 반려하며 "되돌아갈 단계"를 고른다(`execution_graph._node_human_approval`).
+# - 실패·중단·완료된 실행을 고른 단계부터 다시 진행한다(`restart_from_stage`).
+# 되돌아간 단계는 사람의 사유와 되돌리기 직전 결과(예: 코드 리뷰 지적), 자기 직전 결과물을 받아 고쳐 쓰고, 그 뒤 단계는
+# 순서대로 다시 돈다. 끝난 단계 기록·결과물은 지우지 않는다(시도 번호가 이어진다).
+RESTARTABLE_STATUSES = ("failed", "cancelled", "completed")
+_RETURN_REVIEW_CHARS = 4000
+_RETURN_DRAFT_CHARS = 12000
+
+
+def returnable_stages(conn: sqlite3.Connection, run) -> list[dict]:
+    """이 실행이 되돌아갈 수 있는 단계 — 지금 단계와 그 앞 단계(완료된 실행은 전부)."""
+    rows = conn.execute(
+        "SELECT id, seq_order, name, mode FROM pipeline_stages WHERE pipeline_template_id = ? ORDER BY seq_order",
+        (run["pipeline_template_id"],),
+    ).fetchall()
+    upto = max((r["seq_order"] for r in rows), default=0) if run["status"] == "completed" else run["current_stage_seq"]
+    return [dict(r) for r in rows if r["seq_order"] <= upto]
+
+
+def return_target(conn: sqlite3.Connection, run, stage_id: int):
+    stage = conn.execute(
+        "SELECT * FROM pipeline_stages WHERE id = ? AND pipeline_template_id = ?",
+        (stage_id, run["pipeline_template_id"]),
+    ).fetchone()
+    if stage is None:
+        raise ValueError("이 파이프라인의 단계가 아닙니다")
+    if stage["id"] not in {s["id"] for s in returnable_stages(conn, run)}:
+        raise ValueError("아직 진행하지 않은 뒤 단계로는 갈 수 없습니다 — 지금 단계나 그 앞 단계를 고르세요")
+    return stage
+
+
+def _latest_output(conn: sqlite3.Connection, run_id: int, stage_id: int) -> str | None:
+    row = conn.execute(
+        "SELECT output FROM pipeline_run_stages WHERE pipeline_run_id = ? AND stage_id = ? AND output IS NOT NULL "
+        "AND output != '' ORDER BY id DESC LIMIT 1", (run_id, stage_id)).fetchone()
+    return row["output"] if row else None
+
+
+def return_note(conn: sqlite3.Connection, run_id: int, from_stage, target, reason: str | None) -> str:
+    """되돌아간 단계가 받을 지시 — 사람의 사유, 되돌리기 직전 단계의 결과(검토 지적 등), 이 단계의 직전 결과물."""
+    parts = []
+    where = f"'{from_stage['name']}' 단계에서" if from_stage is not None and from_stage["id"] != target["id"] else "이 단계에서"
+    parts.append(f"\n\n[사람이 {where} 이 단계('{target['name']}')로 되돌려 다시 하도록 했습니다]"
+                 + (f" 사유: {reason.strip()}" if reason and reason.strip() else " (사유 입력 없음 — 아래 결과를 보고 고칠 점을 찾으세요)"))
+    if from_stage is not None and from_stage["id"] != target["id"]:
+        review = _latest_output(conn, run_id, from_stage["id"])
+        if review:
+            parts.append(f"[되돌리기 직전 '{from_stage['name']}' 단계 결과 — 지적된 문제를 고치세요]\n{review[:_RETURN_REVIEW_CHARS]}")
+    draft = _latest_output(conn, run_id, target["id"])
+    if draft:
+        parts.append(f"[이 단계의 직전 결과물 — 처음부터 새로 쓰지 말고 이것을 고쳐 완성하세요]\n{draft[:_RETURN_DRAFT_CHARS]}")
+    return "\n\n".join(parts)
+
+
+def return_base_input(conn: sqlite3.Connection, run_id: int, task_id: int, target) -> str:
+    """되돌아간 단계의 입력 — 처음 받았던 것(바로 앞 단계의 마지막 통과 결과, 첫 단계면 요청 내용)."""
+    prev = conn.execute(
+        "SELECT prs.output FROM pipeline_run_stages prs JOIN pipeline_stages ps ON ps.id = prs.stage_id "
+        "WHERE prs.pipeline_run_id = ? AND ps.seq_order < ? AND prs.status IN ('passed', 'approved') "
+        "ORDER BY ps.seq_order DESC, prs.id DESC LIMIT 1", (run_id, target["seq_order"])).fetchone()
+    if prev is None:
+        return _stage_initial_input(conn, task_id)
+    return with_brief_reference(conn, task_id, prev["output"])
+
+
+def restart_from_stage(conn: sqlite3.Connection, actor_id: int, run_id: int, stage_id: int, reason: str | None) -> dict:
+    """실패·중단·완료된 실행을 고른 단계부터 다시 진행하게 한다. 호출자가 `pipeline.stage` 작업을 건다."""
+    run = conn.execute("SELECT * FROM pipeline_runs WHERE id = ?", (run_id,)).fetchone()
+    if run is None:
+        raise LookupError("실행을 찾을 수 없습니다")
+    if run["status"] not in RESTARTABLE_STATUSES:
+        raise ValueError("실패·중단·완료된 실행만 단계를 골라 다시 진행할 수 있습니다 — 결재를 기다리는 단계는 반려할 때 "
+                         "되돌아갈 단계를 고르세요")
+    other = conn.execute("SELECT id FROM pipeline_runs WHERE task_id = ? AND id != ? AND status IN ('running', 'paused_for_approval')",
+                         (run["task_id"], run_id)).fetchone()
+    if other is not None:
+        raise ValueError(f"이 할 일에 진행 중인 다른 파이프라인 실행(#{other['id']})이 있습니다")
+    target = return_target(conn, run, stage_id)
+    from_stage = conn.execute("SELECT * FROM pipeline_stages WHERE pipeline_template_id = ? AND seq_order = ?",
+                              (run["pipeline_template_id"], run["current_stage_seq"])).fetchone()
+    note = return_note(conn, run_id, from_stage, target, reason)
+    conn.execute(
+        "UPDATE pipeline_runs SET status = 'running', current_stage_seq = ?, finished_at = NULL, cancel_requested = 0, "
+        "interrupted_at = NULL, return_note = ? WHERE id = ?", (target["seq_order"], note, run_id))
+    audit.record(conn, actor_id, "pipeline_run_returned_to_stage", "pipeline_runs", run_id,
+                 before={"status": run["status"], "stage_seq": run["current_stage_seq"]},
+                 after={"stage_id": target["id"], "stage": target["name"], "stage_seq": target["seq_order"],
+                        "reason": (reason or "")[:500]})
+    conn.commit()
+    return {"run_id": run_id, "status": "running", "stage_id": target["id"], "stage": target["name"],
+            "stage_seq": target["seq_order"]}
+
+
 def resume_interrupted_run(conn: sqlite3.Connection, actor_id: int, run_id: int) -> str:
     """재시작·멈춤 감지로 중단된 실행을 다시 `running`으로 돌린다(2026-11-25, P1-6). 호출자가 `pipeline.stage` 작업
     (`run_pipeline_stage_job` → 그래프 엔진 `continue_pipeline_graph`)을 건다 — 끝난 단계는 다시 하지 않고 진행 중이던

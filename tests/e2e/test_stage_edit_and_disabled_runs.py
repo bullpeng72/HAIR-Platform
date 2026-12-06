@@ -68,7 +68,8 @@ def test_manager_edits_one_section_of_a_stage_result(login, live_server):
     assert not page.errors  # type: ignore[attr-defined]
 
 
-def test_non_participant_member_sees_disabled_run_buttons(login, live_server):
+def test_requester_sees_read_only_progress_button(login, live_server):
+    """업무 요청을 낸 사람(맡지 않음)은 읽기 전용으로 연다(2026-12-06) — 행동 단추("승인할 단계 보기") 대신 "진행 보기(읽기 전용)"."""
     conn = live_server["conn"]
     ids = _paused_stage(conn, "perm")
     agent = conn.execute("SELECT id FROM agent_pool WHERE role_name = '작성자perm'").fetchone()[0]
@@ -79,9 +80,12 @@ def test_non_participant_member_sees_disabled_run_buttons(login, live_server):
     _tab(page, "briefs")
     page.click(f'button[data-viewtasks="{ids["brief"]}"]')
     page.wait_for_selector("#brief-detail table")
-    buttons = page.locator("#brief-detail button", has_text="승인할 단계 보기")
-    assert buttons.count() == 1 and buttons.first.is_disabled()
-    assert "admin·manager" in (buttons.first.get_attribute("title") or "")
+    assert page.locator("#brief-detail button", has_text="승인할 단계 보기").count() == 0
+    buttons = page.locator("#brief-detail button", has_text="진행 보기(읽기 전용)")
+    assert buttons.count() == 1 and not buttons.first.is_disabled()
+    buttons.first.click()
+    page.wait_for_selector(".ws-work")
+    assert "이 업무를 요청하셨습니다" in page.inner_text(".ws-work")
     assert not page.errors  # type: ignore[attr-defined]
 
 

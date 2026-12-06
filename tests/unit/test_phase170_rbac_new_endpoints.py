@@ -192,9 +192,9 @@ def test_member_self_service_absences_and_skills(env):
 
 def test_task_schedule_participant_rule(env):
     c, conn, task = env["client"], env["conn"], env["task"]
-    _login(c, "member1")  # 아직 참가자 아님
+    _login(c, "member1")  # 아직 참가자 아님 — 업무 요청을 낸 사람이라 읽기만(2026-12-06, `task_view_relationship`)
     assert c.patch(f"/api/tasks/{task}/schedule", json={"estimate_hours": 3}).status_code == 403
-    assert c.get(f"/api/tasks/{task}/schedule").status_code == 403
+    assert c.get(f"/api/tasks/{task}/schedule").status_code == 200
     conn.execute("INSERT INTO assignments (task_id, resource_type, resource_id, requested_by, status) VALUES (?, 'human', ?, 1, 'confirmed')",
                  (task, env["me"]))
     conn.commit()

@@ -5,9 +5,9 @@
 /* exported _fmtTokens, _focusIsInOpenDialog, _hasPathedCode, _homeWizardLink, _meIsDeveloper, _meIsDeveloperCache */
 /* exported _renderContextChip, _renderMarkdown, _setSkillSelectDisplay, _skillContextPolicies, api, apiUpload */
 /* exported confirmLeaveUnsaved, confirmModal, decideApproval, downloadDeliverable, esc, escAttr */
-/* exported flushPendingDeletes, fmtTime, isPendingDelete, localOnlyToggleHtml, openMyAccount, openWorkPanel, qs */
-/* exported renderContent, renderTextDiff, restoreFocusAfterDialog, scrollMotion, sectionTabs, setSelected, showMsg */
-/* exported startWorkIndicator, stripOuterFence, withBusy */
+/* exported flushPendingDeletes, fmtTime, isPendingDelete, localOnlyToggleHtml, openMyAccount, openWorkPanel */
+/* exported pickReturnStageModal, qs, renderContent, renderTextDiff, restoreFocusAfterDialog, scrollMotion */
+/* exported sectionTabs, setSelected, showMsg, startWorkIndicator, stripOuterFence, withBusy */
 "use strict";
 
 function esc(s) {
@@ -2278,8 +2278,58 @@ function numericReviewModal(claims) {
   });
 }
 
+// 되돌아갈 단계 고르기(2026-12-06, 사용자 보고 "반려 후 이전 특정 단계로 가 수정 후 다시 진행하는 기능 부재") —
+// 결재 반려와 "단계 골라 다시 진행"이 같은 창을 쓴다. 고른 단계 id와 사유를 돌려준다(취소하면 null).
+function pickReturnStageModal(opts) {
+  const stages = opts.stages || [];
+  return new Promise((resolve) => {
+    const overlay = document.createElement("div");
+    overlay.className = "confirm-modal-overlay";
+    overlay.innerHTML =
+      '<div class="confirm-modal-box" role="dialog" aria-modal="true" aria-labelledby="rs-title">' +
+      '<h3 id="rs-title" style="margin-top:0">' + esc(opts.title || "되돌아갈 단계") + "</h3>" +
+      '<p class="muted">' + esc(opts.intro || "") + "</p>" +
+      '<div class="rs-list">' + stages.map(s =>
+        '<label style="display:block;margin:0.25rem 0"><input type="radio" name="rs-stage" value="' + s.id + '"' +
+        (String(s.id) === String(opts.defaultStageId) ? " checked" : "") + "> " + esc(String(s.seq_order)) + ". " + esc(s.name) +
+        (String(s.id) === String(opts.currentStageId) ? ' <span class="muted">(지금 단계 — 이 단계만 다시)</span>' : "") +
+        "</label>").join("") + "</div>" +
+      (opts.withReason
+        ? '<label>무엇을 고칠지(사유 — 되돌아간 단계의 AI에게 그대로 전달)<textarea data-rs-reason rows="3" style="width:100%">' +
+          esc(opts.reason || "") + "</textarea></label>"
+        : "") +
+      '<p class="muted">고른 단계는 사유와 직전 결과(예: 코드 리뷰 지적)·자기 직전 결과물을 받아 고쳐 쓰고, 그 뒤 단계는 순서대로 다시 진행됩니다. ' +
+      "끝난 단계 기록은 지우지 않습니다.</p>" +
+      '<div class="confirm-modal-actions"><button type="button" class="small" data-rs-cancel>취소</button>' +
+      '<button type="button" class="small primary" data-rs-ok>' + esc(opts.okLabel || "확인") + "</button></div></div>";
+    document.body.appendChild(overlay);
+    const settle = (v) => { overlay.remove(); resolve(v); };
+    overlay.querySelector("[data-rs-cancel]").onclick = () => settle(null);
+    overlay.querySelector("[data-rs-ok]").onclick = () => {
+      const picked = overlay.querySelector('input[name="rs-stage"]:checked');
+      if (!picked) return;
+      const reasonEl = overlay.querySelector("[data-rs-reason]");
+      settle({ stageId: Number(picked.value), reason: reasonEl ? reasonEl.value.trim() : null });
+    };
+  });
+}
+
 // 결재 결정 보내기 — 숫자 확인이 필요하면 확인 창을 거쳐 다시 보낸다(취소하면 null).
+// 파이프라인 단계를 반려하면 되돌아갈 단계를 고른다(2026-12-06) — 앞 단계가 있을 때만 창이 뜬다.
 async function decideApproval(approvalId, body) {
+  if (!body.approve && body.return_to_stage_id === undefined) {
+    let opts = null;
+    try { opts = await api("GET", "/api/approvals/" + approvalId + "/return-options"); } catch (e) { opts = null; }
+    if (opts && opts.stages && opts.stages.length > 1) {
+      const pick = await pickReturnStageModal({
+        title: "반려 — 어느 단계부터 고칠까요?",
+        intro: "지금 단계만 다시 하거나, 앞 단계(예: 코드 리뷰에서 반려 → 구현)로 되돌려 고친 뒤 이어서 진행합니다.",
+        stages: opts.stages, currentStageId: opts.current_stage_id, defaultStageId: opts.current_stage_id, okLabel: "반려하고 진행",
+      });
+      if (!pick) return null;
+      body = { ...body, return_to_stage_id: pick.stageId === opts.current_stage_id ? null : pick.stageId };
+    }
+  }
   try {
     return await api("POST", "/api/approvals/" + approvalId + "/decide", body);
   } catch (e) {

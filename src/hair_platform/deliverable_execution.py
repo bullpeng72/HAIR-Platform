@@ -54,16 +54,23 @@ def execution_eligibility(
     if task is None:
         raise ValueError("task_not_found")
     rel = task_participant_relationship(conn, task_id, actor_id)
+    from hair_platform.deliverables import task_view_relationship
+
+    viewer = None if rel is not None or allow_supervisor_override else task_view_relationship(conn, task_id, actor_id)
     # 실행 종류별 권한(2026-12-03, 사용자 요청 "실행권한이 없는 경우는 디스에이블") — 화면이 버튼을 그리기 전에 서버 판정과
     # 같은 규칙으로 안다. 팀 실행 = 팀 리더·팀원(`start_team_crew_execution`), 파이프라인·즉석 Crew = 참가자 누구나
     # (`execute-pipeline`·`start_adhoc_crew_execution`). admin·manager는 감독으로 모두 허용.
     others = {
-        "relationship": rel,
+        "relationship": rel or viewer,
+        # 화면이 서버와 같은 기준으로 보이게(2026-12-06): 결과물 작성은 참가자 본인만(대리 작성 금지), 요청한 사람은 읽기만.
+        "can_write": rel is not None,
+        "view_only": viewer is not None,
         "team_crew": allow_supervisor_override or rel in ("team_leader", "team_member"),
         "pipeline": allow_supervisor_override or rel is not None,
         "adhoc_crew": allow_supervisor_override or rel is not None,
     }
-    if rel != "requester" and not allow_supervisor_override:
+    # 이 일을 맡은 사람도 단일 Agent를 실행한다(2026-12-06 — 여러 에이전트·파이프라인은 되는데 가장 싼 단일 실행만 막혀 있었다).
+    if rel not in ("requester", "assignee") and not allow_supervisor_override:
         return {"eligible": False, "reason": "not_requester", **others}
     agent_assignment = conn.execute(
         "SELECT id FROM assignments WHERE task_id = ? AND status = 'confirmed' "

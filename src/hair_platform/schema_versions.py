@@ -81,12 +81,21 @@ def _v4_user_sessions(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE INDEX IF NOT EXISTS idx_user_sessions_user ON user_sessions(user_id, revoked_at)")
 
 
+def _v5_pipeline_run_return_note(conn: sqlite3.Connection) -> None:
+    """버전 5 — 앞 단계로 되돌려 다시 진행(2026-12-06, `pipeline_runtime.restart_from_stage`). 되돌아간 단계가 다음에
+    돌 때 받을 사람의 지시(사유·되돌리기 직전 결과)를 둔다 — 그 단계가 시작하면 비운다."""
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(pipeline_runs)")}
+    if "return_note" not in cols:
+        conn.execute("ALTER TABLE pipeline_runs ADD COLUMN return_note TEXT")
+
+
 # (버전, 이름, 적용 함수). 번호는 1부터 빠짐없이 늘어난다 — 지운 단계의 번호를 다시 쓰지 않는다.
 MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (BASELINE_VERSION, "baseline-2026-12-02", _baseline),
     (2, "engine-unification-texts-2026-12-02", _v2_engine_unification_texts),
     (3, "drop-dead-tuning-keys-2026-12-02", _v3_drop_dead_tuning_keys),
     (4, "user-sessions-2026-12-02", _v4_user_sessions),
+    (5, "pipeline-run-return-note-2026-12-06", _v5_pipeline_run_return_note),
 ]
 
 

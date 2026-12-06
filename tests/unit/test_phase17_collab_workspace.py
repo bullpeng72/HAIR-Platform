@@ -316,18 +316,14 @@ def test_gc135_execute_agent_includes_latest_human_deliverable(client_and_conn):
 def test_gc136_execute_agent_without_confirmed_agent_assignment_conflicts(
     client_and_conn,
 ):
-    """member1은 이 task의 human assignee일 뿐 agent 배정의 requester가
-    아니므로(그런 배정 자체가 없다) execute-agent를 시도하면 403이 먼저
-    난다(실측으로 발견 — 참가자 판정이 "assignee"/"requester"를 구분하기
-    때문에 당연한 결과다). 409("확정 Agent 배정 없음")에 실제로 도달하려면
-    참가자 판정을 우회할 수 있는 관리자/매니저(supervisor override)로
-    호출해야 한다."""
+    """확정된 Agent 배정이 없으면 409("확정 Agent 배정 없음"). 이 일을 맡은 사람(assignee)도 단일 Agent를 실행할 수
+    있게 된 뒤(2026-12-06)로는 member1도 권한 검사를 지나 같은 409를 받는다(예전엔 403이 먼저 났다)."""
     client, conn = client_and_conn
     _brief_id, task_id, _human_id = _setup_human_assignee_task(client, conn)
 
     _login(client, "member1", "memberpass")
     resp = client.post(f"/api/tasks/{task_id}/execute-agent", json={})
-    assert resp.status_code == 403
+    assert resp.status_code == 409
 
     _login(client, "admin1", "adminpass")
     resp = client.post(f"/api/tasks/{task_id}/execute-agent", json={})
@@ -1268,14 +1264,13 @@ def _setup_human_assignee_and_agent_requester_task(client, conn):
     return brief_id, task_id, agent_id
 
 
-def test_gc182_human_assignee_not_agent_requester_is_not_execution_eligible(
+def test_gc182_human_assignee_is_execution_eligible(
     client_and_conn,
 ):
-    """실측으로 발견한 갭 — `start_agent_execution()`은 사람 당사자
-    (assignee)가 Agent 요청자(requester)가 아니면 막는데, 웹 UI는 참가자
-    기만 하면 무조건 실행 버튼을 보여주고 있었다. member1(assignee)은
-    새 사전 확인 엔드포인트에서 `eligible=False`·`reason="not_requester"`
-    를 받아야 하고, 실제 실행 시도도 403이어야 한다(둘이 일치해야 함)."""
+    """이 일을 맡은 사람(assignee)도 단일 Agent를 실행한다(2026-12-06 — 바뀐 규칙: 여러 에이전트·파이프라인은 되는데 가장
+    싼 단일 실행만 막혀 있었다). 사전 확인과 실제 실행이 일치해야 한다는 원래 취지는 그대로."""
+    from unittest.mock import patch
+
     client, conn = client_and_conn
     _brief_id, task_id, _agent_id = _setup_human_assignee_and_agent_requester_task(
         client, conn
@@ -1284,10 +1279,12 @@ def test_gc182_human_assignee_not_agent_requester_is_not_execution_eligible(
     _login(client, "member1", "memberpass")
     resp = client.get(f"/api/tasks/{task_id}/execution-permission")
     assert resp.status_code == 200, resp.text
-    assert {k: resp.json()[k] for k in ("eligible", "reason")} == {"eligible": False, "reason": "not_requester"}
+    assert {k: resp.json()[k] for k in ("eligible", "reason", "can_write", "view_only")} == {
+        "eligible": True, "reason": None, "can_write": True, "view_only": False}
 
-    resp = client.post(f"/api/tasks/{task_id}/execute-agent", json={})
-    assert resp.status_code == 403
+    with patch("hair_platform.job_queue.enqueue", return_value=1):
+        resp = client.post(f"/api/tasks/{task_id}/execute-agent", json={})
+    assert resp.status_code == 202, resp.text
 
 
 def test_gc183_requester_and_supervisor_are_execution_eligible(client_and_conn):

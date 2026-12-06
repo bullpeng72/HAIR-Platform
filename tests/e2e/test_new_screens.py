@@ -520,7 +520,7 @@ def test_task_workspace_shows_request_and_hides_operator_parts_for_member(login,
         page.click("#ws-mark-done")  # 승인됐는데 상태가 완료가 아니면 한 번에(2026-11-28)
         page.wait_for_selector("#ws-mark-done", state="detached")  # 저장 후 다시 그려지면 사라진다
         assert page.locator("#ws-status-select").input_value() == "done"
-        assert "총 재시도" in abody and "Crew 즉석 실행에서 구성하기" in abody
+        assert "총 재시도" in abody and "여러 에이전트" in abody  # 처리하기 카드의 탭(2026-12-06 — 예전 Crew 빌더 단추)
         assert not page.errors and not admin.errors  # type: ignore[attr-defined]
     finally:
         d = "DE" "LETE FROM"

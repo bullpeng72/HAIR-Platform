@@ -77,7 +77,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         if item is None:
             raise HTTPException(status_code=404, detail="결과물을 찾을 수 없습니다")
         if user["role"] not in ("admin", "manager") and (
-            deliverables.task_participant_relationship(
+            deliverables.task_view_relationship(
                 conn, item["task_id"], user["id"]
             )
             is None
@@ -183,7 +183,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         if row is None:
             raise HTTPException(status_code=404, detail="결과물을 찾을 수 없습니다")
         if user["role"] not in ("admin", "manager") and (
-            deliverables.task_participant_relationship(conn, row["task_id"], user["id"]) is None
+            deliverables.task_view_relationship(conn, row["task_id"], user["id"]) is None
         ):
             raise HTTPException(status_code=403, detail="이 업무의 결과물을 볼 권한이 없습니다")
         return deliverables.deliverable_history(conn, deliverable_id)
@@ -196,7 +196,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         if row is None:
             raise HTTPException(status_code=404, detail="결과물을 찾을 수 없습니다")
         if user["role"] not in ("admin", "manager") and (
-            deliverables.task_participant_relationship(conn, row["task_id"], user["id"]) is None
+            deliverables.task_view_relationship(conn, row["task_id"], user["id"]) is None
         ):
             raise HTTPException(status_code=403, detail="이 업무의 결과물을 볼 권한이 없습니다")
         return row
@@ -318,7 +318,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         if row is None:
             raise HTTPException(status_code=404, detail="결과물을 찾을 수 없습니다")
         if user["role"] not in ("admin", "manager") and (
-            deliverables.task_participant_relationship(conn, row["task_id"], user["id"]) is None
+            deliverables.task_view_relationship(conn, row["task_id"], user["id"]) is None
         ):
             raise HTTPException(status_code=403, detail="이 업무의 결과물을 볼 권한이 없습니다")
         if not exports.available():
@@ -423,6 +423,8 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             raise HTTPException(status_code=404, detail="결과물을 찾을 수 없습니다")
         if user["role"] not in ("admin", "manager") and not (
             deliverables.can_comment_on_task(conn, d["task_id"], user["id"])
+            # 업무 요청을 낸 사람은 읽기만(2026-12-06 — `task_view_relationship`)
+            or deliverables.task_view_relationship(conn, d["task_id"], user["id"]) is not None
         ):
             raise HTTPException(
                 status_code=403,
@@ -507,7 +509,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         if item is None:
             raise HTTPException(status_code=404, detail="결과물을 찾을 수 없습니다")
         if user["role"] not in ("admin", "manager") and (
-            deliverables.task_participant_relationship(
+            deliverables.task_view_relationship(
                 conn, item["task_id"], user["id"]
             )
             is None

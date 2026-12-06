@@ -207,6 +207,30 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         conn.commit()
         return {"id": cur.lastrowid, "status": "pending"}
 
+    def _run_of_stage_approval(approval):
+        row = conn.execute(
+            "SELECT r.* FROM pipeline_run_stages s JOIN pipeline_runs r ON r.id = s.pipeline_run_id WHERE s.id = ?",
+            (approval["subject_id"],),
+        ).fetchone()
+        return row
+
+    @app.get("/api/approvals/{approval_id}/return-options")
+    def approval_return_options(
+        approval_id: int, user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER)),
+    ):
+        """반려할 때 되돌아갈 수 있는 단계(2026-12-06) — 파이프라인 단계 결재만. 지금 단계와 그 앞 단계."""
+        approval = conn.execute("SELECT * FROM approvals WHERE id = ?", (approval_id,)).fetchone()
+        if approval is None:
+            raise HTTPException(status_code=404, detail="승인 요청을 찾을 수 없습니다")
+        if approval["subject_type"] != "pipeline_run_stage":
+            return {"stages": [], "current_stage_id": None}
+        run = _run_of_stage_approval(approval)
+        if run is None or run["engine"] != "graph":
+            return {"stages": [], "current_stage_id": None}
+        current = conn.execute("SELECT stage_id FROM pipeline_run_stages WHERE id = ?", (approval["subject_id"],)).fetchone()
+        return {"stages": pipeline_runtime.returnable_stages(conn, run),
+                "current_stage_id": current["stage_id"] if current else None}
+
     @app.post("/api/approvals/{approval_id}/decide")
     def decide_approval(
         approval_id: int,
@@ -262,6 +286,18 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                 raise HTTPException(
                     status_code=400, detail="지식 등록을 반려할 때는 사유를 입력하세요"
                 )
+
+        if payload.return_to_stage_id is not None:
+            # 앞 단계로 되돌리기(2026-12-06) — 결정을 쓰기 전에 고른 단계가 맞는지 본다.
+            if payload.approve or approval["subject_type"] != "pipeline_run_stage":
+                raise HTTPException(status_code=400, detail="되돌아갈 단계는 파이프라인 단계를 반려할 때만 고를 수 있습니다")
+            run_for_return = _run_of_stage_approval(approval)
+            if run_for_return is None or run_for_return["engine"] != "graph":
+                raise HTTPException(status_code=409, detail="이 실행은 앞 단계로 되돌릴 수 없습니다(예전 엔진으로 시작한 실행)")
+            try:
+                pipeline_runtime.return_target(conn, run_for_return, payload.return_to_stage_id)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
 
         from hair_platform import approval_assist  # 수치 근거 확인(2026-12-02) — 함수 전체가 같은 이름을 쓴다
 
@@ -498,6 +534,8 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                 {
                     "decision": "approve" if payload.approve else "reject",
                     "reason": payload.reason,
+                    **({"return_to_stage_id": payload.return_to_stage_id}
+                       if payload.return_to_stage_id is not None and not payload.approve else {}),
                 },
                 background_tasks=background_tasks,
             )

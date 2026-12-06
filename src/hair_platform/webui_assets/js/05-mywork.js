@@ -1,9 +1,9 @@
 /* global ATTACH_ACCEPT, GATE_SHORT_NAMES, ME, _fmtCost, _fmtMs, _fmtTokens, _hasPathedCode, _hasTable */
-/* global _homeWizardLink, _loadTaskConversation, _pendingCrewBuilderTaskId:writable, _renderMarkdown */
-/* global _showPartialOutput, api, apiUpload, confirmModal, contentTypeSelectHtml, crewAdvancedOptionsHtml */
-/* global crewAdvancedOptionsPayload, decideApproval, downloadDeliverable, esc, escAttr, fetchModelsByProvider */
-/* global fmtTime, helpBox, knowledgeSubmitButton, label, modelSelectHtml, modelSelectValue, renderContent */
-/* global renderTextDiff, runFeedbackHtml, scrollMotion, selectTab, showMsg, table, wireCrewAdvancedOptions */
+/* global _homeWizardLink, _loadTaskConversation, _renderAdhocCrewForm, _renderMarkdown, _showPartialOutput, api */
+/* global apiUpload, confirmModal, contentTypeSelectHtml, crewAdvancedOptionsHtml, crewAdvancedOptionsPayload */
+/* global decideApproval, downloadDeliverable, esc, escAttr, fetchModelsByProvider, fmtTime, helpBox */
+/* global knowledgeSubmitButton, label, modelSelectHtml, modelSelectValue, pickReturnStageModal, renderContent */
+/* global renderTextDiff, runFeedbackHtml, scrollMotion, showMsg, table, wireCrewAdvancedOptions */
 /* global wireProviderModelSelect, withBusy */
 /* exported _dueCell, _renderSkillLevels, pollExecutionJob, renderBoard, renderCollabWorkspace, renderGallery */
 /* exported renderMyWork, setupMentionAutocomplete */
@@ -470,6 +470,9 @@ async function _pollPipelineLive(taskId, containerId, runId, knownStages) {
   }
 }
 
+// 처리하기 카드에서 고른 탭(할 일별, 다시 그려도 유지 — 2026-12-06)
+const _wsWorkTab = new Map();
+
 async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
   const detail = document.getElementById(containerId);
   detail.dataset.taskId = String(taskId);
@@ -477,6 +480,7 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
   const isSupervisor = ["admin", "manager"].includes(ME.role);
   const modelsByProvider = isSupervisor ? await fetchModelsByProvider() : {};
   let items, jobs, permission, confirmedAgents, confirmedTeams, taskDetail, activity, depGraph, siblingTasks;
+  let assignmentsAll = [];
   let pipelineTemplates, pipelineRuns, budget, codeRepos = [];
   try {
     items = await api("GET", "/api/tasks/" + taskId + "/deliverables");
@@ -521,6 +525,7 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
     // 실행하는 섹션을 보여준다(팀이 여러 개면 드롭다운으로 하나를
     // 고른다 — 사용자 결정, 전부 동시 실행 아님).
     confirmedTeams = assignments.filter(a => a.resource_type === "team" && a.status === "confirmed");
+    assignmentsAll = assignments;  // 추천 처리 방법을 고르는 데 쓴다(2026-12-06)
     // 사용자 요청(2026-10-18, "BMAD-METHOD와 하네스 방법론을 참조해...
     // 최소 HITL/HOTL... 단계별 단독 또는 복수의 에이전트가 순차/병행
     // 처리") — 팀 Crew 실행과 같은 자리에, 단계형 파이프라인 실행
@@ -557,6 +562,9 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
       '</details>'
     : "";
   const latestJob = jobs[0];
+  // 워크스페이스 점검(2026-12-06) — 서버와 같은 기준: 결과물 작성은 참가자 본인만(대리 작성 금지), 업무 요청을 낸 사람은 읽기만.
+  const viewOnly = !!permission.view_only;
+  const canWrite = !!permission.can_write;
   const jobCard = (latestJob && latestJob.status === "running")
     ? '<div class="deliverable-card chat-agent" id="ws-running-job-' + latestJob.id + '"><div class="muted">AI 에이전트 · 생성 중… <span class="job-progress-step">' + esc(latestJob.progress ? "— " + latestJob.progress : "") + '</span></div></div>'
     : (latestJob && latestJob.status === "failed"
@@ -741,12 +749,8 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
       '</div>'
     : '<p class="muted">아직 승인된 최종 결과물이 없습니다 — 아래는 진행 중인 이력입니다.</p>';
 
-  const modelFields = isSupervisor
-    ? '<select id="ws-provider"><option value="">모델 회사 자동</option>' +
-      '<option value="anthropic">Anthropic</option><option value="openai">OpenAI</option>' +
-      '<option value="ollama">Ollama(로컬)</option></select>' +
-      modelSelectHtml("ws-model")
-    : '';  // 구성원에게 "매니저·관리자만 고를 수 있다"는 안내는 소음이었다(2026-11-28) — 기본 모델을 쓴다
+  // "LLM으로 도와줘"의 모델 고르기는 없앴다(2026-12-06) — 이 버튼은 참가자만 쓰는데(서버), 고르기는 admin·manager에게만 보여
+  // 쓸 수 있는 사람은 못 고르고 고를 수 있는 사람은 403이었다. 기본 모델을 쓴다.
 
   // Phase 4 — 이미 생성 중인 job이 있으면 실행 버튼을 막는다(중복
   // 트리거로 같은 task에 2개의 Agent 실행이 동시에 도는 것을 방지 —
@@ -756,7 +760,7 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
   // 버튼을 비활성화하고 이유를 바로 보여준다 — 눌러봐야만 403으로 알게
   // 하지 않는다.
   const EXECUTION_BLOCK_REASONS = {
-    not_requester: "이 업무에 AI 에이전트 실행을 요청한 사람 또는 매니저/관리자만 실행할 수 있습니다.",
+    not_requester: "이 일을 맡은 사람, AI 에이전트 배정을 요청한 사람, 또는 매니저/관리자만 실행할 수 있습니다.",
     no_confirmed_agent: "이 업무에 확정된 AI 에이전트 배정이 없습니다.",
   };
   const hasRunningJob = !!(latestJob && latestJob.status === "running");
@@ -1026,17 +1030,22 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
         ? '<button class="small primary" data-resume-pipeline-run="' + latestPipelineRun.id + '" title="끝난 단계는 다시 하지 않고, 진행 중이던 단계부터 다시 실행합니다(그 단계의 AI 호출은 다시 듭니다).">이어서 실행</button>'
         : "admin·manager가 이어서 실행할 수 있습니다.") + "</div>"
     : "";
+  // 단계 골라 다시 진행(2026-12-06) — 실패(반려 한도 소진 등)·중단·완료된 실행을 처음부터가 아니라 고른 단계부터.
+  const restartHtml = (latestPipelineRun && ["failed", "cancelled", "completed"].includes(latestPipelineRun.status) &&
+    !latestPipelineRun.interrupted_at && permission.pipeline !== false)
+    ? '<p><button class="small" data-restart-pipeline-run="' + latestPipelineRun.id + '" title="처음부터 다시 하지 않고, 고른 단계부터 고쳐 이어서 진행합니다(그 단계와 뒤 단계의 AI 호출은 다시 듭니다).">↩ 단계 골라 다시 진행</button> ' +
+      '<span class="muted">#' + latestPipelineRun.id + " 실행(" + esc(label(latestPipelineRun.status)) + ")을 앞 단계부터 고쳐 이어 갑니다.</span></p>"
+    : "";
   // Agent가 읽을 수 있는 코드 저장소(2026-11-28) — 개발 파이프라인·Agent가 코드베이스를 직접 볼 수 있는지
   const repoLineHtml = '<p class="muted ws-repos">' + (codeRepos.length
     ? "이 업무의 에이전트가 읽을 수 있는 코드 저장소: " + codeRepos.map(r => "<b>" + esc(r.name) + "</b>" + (r.branch ? " (" + esc(r.branch) + ")" : "") +
         (r.description ? " — " + esc(r.description) : "")).join(" · ")
     : "등록된 코드 저장소가 없습니다 — 에이전트는 붙여 준 코드만 봅니다(저장소 등록은 admin, 연동 설정).") + "</p>";
-  const pipelineSectionHtml =
-    '<section class="card"><h4>파이프라인 실행</h4>' +
-    pipelineExecuteHtml + repoLineHtml +
-    interruptedHtml +
-    pipelineTimelineHtml(latestPipelineRun) +
-    '</section>';
+  // 파이프라인 진행(2026-12-06) — 실행 버튼은 "이 업무 처리하기"의 파이프라인 탭으로 옮기고, 진행·되돌리기·이어서 실행은
+  // 어느 탭을 보든 늘 보이게 따로 둔다.
+  const pipelineSectionHtml = latestPipelineRun
+    ? '<section class="card"><h4>파이프라인 진행</h4>' + interruptedHtml + restartHtml + pipelineTimelineHtml(latestPipelineRun) + '</section>'
+    : "";
 
   // 2026-10-08 — 결과물이 아직 없는
   // 단계에서도 참가자들이 맥락/의사결정을 적어두는 자유 텍스트 공간.
@@ -1049,11 +1058,12 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
     (taskDetail.notes
       ? '<div class="muted" id="ws-notes-view">' + renderContent(taskDetail.notes, "markdown") + '</div>'
       : '<p class="muted" id="ws-notes-view">아직 메모가 없습니다.</p>') +
-    '<form id="ws-notes-form">' +
-    '<textarea id="ws-notes-input" rows="3" placeholder="이 업무에 대한 메모(마크다운)" ' +
-    'style="width:100%;box-sizing:border-box">' + esc(taskDetail.notes || "") + '</textarea>' +
-    '<div class="actions"><button class="small" type="submit">메모 저장</button></div>' +
-    '</form>' +
+    (viewOnly ? "" :
+      '<form id="ws-notes-form">' +
+      '<textarea id="ws-notes-input" rows="3" placeholder="이 업무에 대한 메모(마크다운)" ' +
+      'style="width:100%;box-sizing:border-box">' + esc(taskDetail.notes || "") + '</textarea>' +
+      '<div class="actions"><button class="small" type="submit">메모 저장</button></div>' +
+      '</form>') +
     '</section>';
 
   // 배정·결과물·댓글·Agent 실행·결재·Task 변경을 한 타임라인으로
@@ -1086,16 +1096,16 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
   const PRIORITY_OPTIONS = ["low", "medium", "high", "urgent"];
   const statusPriorityBar =
     '<div class="inline" style="margin:0.25rem 0 0.75rem">' +
-    '<label>상태 <select id="ws-status-select">' +
+    '<label>상태 <select id="ws-status-select"' + (viewOnly ? " disabled" : "") + '>' +
     STATUS_OPTIONS.map(s => '<option value="' + s + '"' +
       (s === taskDetail.status ? " selected" : "") + '>' + esc(label(s)) + '</option>').join("") +
     '</select></label>' +
-    '<label>우선순위 <select id="ws-priority-select">' +
+    '<label>우선순위 <select id="ws-priority-select"' + (viewOnly ? " disabled" : "") + '>' +
     PRIORITY_OPTIONS.map(p => '<option value="' + p + '"' +
       (p === taskDetail.priority ? " selected" : "") + '>' + esc(label(p)) + '</option>').join("") +
     '</select></label>' +
     // 최종 결과가 승인됐는데 상태가 완료가 아니면(2026-11-28) — 상태는 자동으로 바뀌지 않아 끝난 일이 기한 지남으로 남았다
-    (finalResult && taskDetail.status !== "done" && ME.role !== "viewer"
+    (finalResult && taskDetail.status !== "done" && ME.role !== "viewer" && !viewOnly
       ? ' <span class="muted">최종 결과가 승인됐습니다 —</span> <button class="small" id="ws-mark-done">완료로 바꾸기</button>' : "") +
     '</div>';
 
@@ -1181,7 +1191,7 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
     '<p class="muted">이 업무와 연결된 선행/후행 작업을 그래프로 보여줍니다 — 테두리 색은 우선순위(빨강=긴급·주황=높음·파랑=보통·회색=낮음), 네모를 클릭하면 그 업무로 이동합니다.</p>' +
     '<div style="overflow-x:auto">' + renderDependencyGraphSvg(depGraph, taskId) + '</div>' +
     (dependencyListRows ? '<ul>' + dependencyListRows + '</ul>' : '') +
-    dependencyForm +
+    (viewOnly ? "" : dependencyForm) +
     '</section>';
 
   // 사용자 요청(2026-09-29, "UI/UX를 개선해줘") — 원래 textarea·provider/
@@ -1200,6 +1210,51 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
         : '<div class="ws-request-body">' + _renderMarkdown(briefText) + "</div>") +
       "</section>"
     : "";
+  // ---------- 이 업무 처리하기(2026-12-06, 워크스페이스 점검) ----------
+  // 예전엔 결과물 작성·AI 에이전트·즉석 Crew·팀 Crew·파이프라인 카드 다섯 개가 배정 종류와 무관하게 한꺼번에 나왔다. 실제로는
+  // "이 일을 어떻게 처리할까"라는 한 가지 선택이라 탭 하나로 묶고, 확정된 배정에 맞는 방법을 "추천"으로 먼저 연다. 실행이 돌고
+  // 있으면 위에 알리고 모든 실행 단추를 끈다(서버도 한 번에 하나만 받는다 — 눌러야 409로 알던 것).
+  const confirmedOf = t => assignmentsAll.some(a => a.resource_type === t && a.status === "confirmed");
+  const busyText = hasRunningJob ? "AI 에이전트·Crew 실행"
+    : (pipelineRunActive ? "파이프라인 #" + latestPipelineRun.id + (latestPipelineRun.status === "paused_for_approval" ? "(승인 대기)" : "") : "");
+  const wsNotice = (text) => '<p class="muted">' + esc(text) + "</p>";
+  const workTabs = [
+    { key: "write", label: "직접 작성", html: canWrite
+      ? '<form id="ws-submit-form">' +
+        '<textarea id="ws-content" rows="3" placeholder="결과물 내용을 입력하세요" style="width:100%;box-sizing:border-box"></textarea>' +
+        '<div class="inline" style="margin-top:0.5rem">' + contentTypeSelectHtml("ws-content-type") +
+        '<button class="small" type="button" id="ws-assist-btn">LLM으로 도와줘(비용 발생)</button>' +
+        '<button class="primary" type="submit">결과물 제출</button></div></form>'
+      : wsNotice("결과물 작성은 이 일을 맡은 사람만 합니다(대리 작성 금지) — 담당자에게 대화로 요청하거나, 다른 탭에서 AI로 처리하세요.") },
+    { key: "agent", label: "AI 에이전트", html: (isSupervisor || permission.eligible || hasRunningJob)
+      ? contentTypeSelectHtml("ws-execute-content-type") + " " + executeBtnHtml
+      : wsNotice(EXECUTION_BLOCK_REASONS[permission.reason] || "실행할 수 없습니다.") },
+    { key: "crew", label: "여러 에이전트", html: permission.adhoc_crew
+      ? wsNotice("팀을 미리 등록하지 않아도 에이전트를 골라 이 업무에 바로 실행합니다 — 결과는 이 업무의 결과물로 쌓입니다.") +
+        '<div id="ws-adhoc-slot"><button type="button" class="small" id="ws-adhoc-open">에이전트 고르기</button></div>'
+      : wsNotice("여러 에이전트 실행은 이 할 일의 참가자와 admin·manager가 합니다.") },
+    confirmedTeams.length
+      ? { key: "team", label: "팀(Crew)", html: contentTypeSelectHtml("ws-team-crew-content-type") + " " + teamCrewBtnHtml } : null,
+    ME.role !== "viewer"
+      ? { key: "pipeline", label: "파이프라인", html: pipelineExecuteHtml + repoLineHtml } : null,
+  ].filter(Boolean);
+  const recommendedTab = confirmedOf("pipeline") ? "pipeline" : confirmedTeams.length ? "team"
+    : confirmedAgents.length ? "agent" : "write";
+  const remembered = _wsWorkTab.get(taskId);
+  const activeTab = workTabs.some(t => t.key === remembered) ? remembered
+    : (workTabs.some(t => t.key === recommendedTab) ? recommendedTab : workTabs[0].id);
+  const workCardHtml = viewOnly
+    ? '<section class="card ws-work"><h4>이 업무 처리하기</h4>' +
+      wsNotice("이 업무를 요청하셨습니다 — 진행 상황·결과물·이력을 볼 수 있고, 아래 대화로 담당자와 이야기할 수 있습니다. " +
+        "결과물 작성·AI 실행·메모 수정은 이 일을 맡은 사람과 admin·manager가 합니다.") + "</section>"
+    : '<section class="card ws-work"><h4>이 업무 처리하기</h4>' +
+      (busyText ? '<p class="ws-busy" role="status">⏳ 실행 중: <b>' + esc(busyText) + "</b> — 끝날 때까지 다른 실행은 시작할 수 없습니다.</p>" : "") +
+      '<div class="ws-tabs" role="tablist" aria-label="처리 방법">' + workTabs.map(t =>
+        '<button type="button" role="tab" class="small" data-ws-tab="' + t.key + '" aria-selected="' + (t.key === activeTab) + '">' +
+        esc(t.label) + (t.key === recommendedTab ? ' <span class="ws-recommend">추천</span>' : "") + "</button>").join("") + "</div>" +
+      workTabs.map(t => '<div role="tabpanel" class="ws-tab-panel" data-ws-panel="' + t.key + '"' + (t.key === activeTab ? "" : " hidden") + ">" +
+        t.html + "</div>").join("") +
+      "</section>";
   detail.innerHTML =
     '<h3>협업 워크스페이스 — 할 일 #' + esc(taskId) + ' · ' + esc(taskDetail.role_name || "") + '</h3>' +
     requestCard +
@@ -1228,45 +1283,8 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
     // 순서로 바꾼다 — 진행 이력·활동 타임라인은 둘 다 "기록 열람"
     // 범주라 맨 끝으로, 액션 3종(결과물 작성/AI 에이전트 실행/파이프라인
     // 실행)은 의존관계 바로 다음으로 옮긴다.
-    '<section class="card">' +
-    '<h4>결과물 작성</h4>' +
-    '<form id="ws-submit-form">' +
-    '<textarea id="ws-content" rows="3" placeholder="결과물 내용을 입력하세요" style="width:100%;box-sizing:border-box"></textarea>' +
-    '<div class="inline" style="margin-top:0.5rem">' +
-    contentTypeSelectHtml("ws-content-type") +
-    modelFields +
-    '<button class="small" type="button" id="ws-assist-btn">LLM으로 도와줘(비용 발생)</button>' +
-    '<button class="primary" type="submit">결과물 제출</button>' +
-    '</div>' +
-    '</form>' +
-    '</section>' +
-    // 실행할 수 없는 구성원에게는 숨긴다(2026-11-28) — 비활성 버튼과 권한 안내만 보였다
-    (isSupervisor || permission.eligible || hasRunningJob
-      ? '<section class="card">' +
-        '<h4>AI 에이전트 실행</h4>' +
-        contentTypeSelectHtml("ws-execute-content-type") + ' ' +
-        executeBtnHtml +
-        '</section>'
-      : '') +
-    // 사용자 요청(2026-10-20, "crewai의 잠재력을 모두 끌어내고...
-    // 에이전트 그룹(crew 구성)을 직관적으로") — 지금까지 여러 Agent를
-    // 묶어 이 업무에 투입하려면 팀을 미리 등록·배정·승인까지 마쳐야만
-    // 가능했다("팀 Agent 실행" 섹션이 confirmedTeams가 있을 때만
-    // 보이는 이유). 팀 전제조건 없이 즉석으로 묶어 바로 실행하려면
-    // "Crew 빌더"로 — 팀 등록 여부와 무관하게 항상 노출한다.
-    // Crew 빌더는 admin·manager 화면이라 구성원에게는 열리지 않는 단추였다(2026-11-28)
-    (isSupervisor
-      ? '<section class="card"><h4>여러 에이전트를 즉석으로 묶어 실행</h4>' +
-        '<p class="muted">팀을 미리 등록하지 않아도 에이전트를 그 자리에서 골라 바로 실행할 수 있습니다 — 결과는 이 업무의 결과물로 그대로 쌓입니다.</p>' +
-        '<button class="small" id="ws-open-crew-builder-btn">Crew 즉석 실행에서 구성하기</button>' +
-        '</section>'
-      : '') +
-    (confirmedTeams.length
-      ? '<section class="card"><h4>팀 에이전트 실행(Crew)</h4>' +
-        contentTypeSelectHtml("ws-team-crew-content-type") + ' ' + teamCrewBtnHtml + '</section>'
-      : '') +
-    // 참가자는 파이프라인을 실행할 수 있다(서버 `execute-pipeline`) — 열람자에게만, 그리고 실행할 것도 진행 중인 것도 없을 때 숨긴다
-    (ME.role !== "viewer" && (isSupervisor || latestPipelineRun || pipelineTemplates.length) ? pipelineSectionHtml : '') +
+    workCardHtml +
+    pipelineSectionHtml +
     '<details class="workspace-timeline-section"' + (_wsTimelineOpen.has(taskId) ? " open" : "") + '>' +
     '<summary class="muted" style="cursor:pointer">진행 이력(중간 과정 포함)</summary>' +
     '<div id="workspace-timeline">' + timeline + '</div>' +
@@ -1278,7 +1296,6 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
   if (timelineSection) timelineSection.addEventListener("toggle", () => {
     if (timelineSection.open) _wsTimelineOpen.add(taskId); else _wsTimelineOpen.delete(taskId);
   });
-  if (isSupervisor) wireProviderModelSelect("ws-provider", "ws-model", modelsByProvider);
   if (confirmedTeams.length) {
     if (isSupervisor) {
       wireProviderModelSelect("ws-team-crew-provider", "ws-team-crew-model", modelsByProvider);
@@ -1313,6 +1330,27 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
         showMsg("global-msg", "중단된 단계부터 이어서 실행합니다.", "ok");
         renderCollabWorkspace(taskId, containerId);
       } catch (e) { resumePipelineRunBtn.disabled = false; showMsg("global-msg", e.message, "error"); }
+    };
+  }
+  const restartPipelineRunBtn = detail.querySelector("[data-restart-pipeline-run]");
+  if (restartPipelineRunBtn) {
+    restartPipelineRunBtn.onclick = async () => {
+      const runId = restartPipelineRunBtn.dataset.restartPipelineRun;
+      try {
+        const opts = await api("GET", "/api/pipeline-runs/" + runId + "/return-options");
+        if (!opts.allowed || !opts.stages.length) { showMsg("global-msg", "이 실행은 단계를 골라 다시 진행할 수 없습니다.", "error"); return; }
+        const last = opts.stages[opts.stages.length - 1];
+        const pick = await pickReturnStageModal({
+          title: "어느 단계부터 다시 진행할까요?",
+          intro: "고른 단계부터 고쳐 쓰고 이어서 진행합니다 — 앞 단계 결과는 그대로 씁니다.",
+          stages: opts.stages, defaultStageId: last.id, withReason: true, okLabel: "이 단계부터 다시 진행",
+        });
+        if (!pick) return;
+        restartPipelineRunBtn.disabled = true;
+        const r = await api("POST", "/api/pipeline-runs/" + runId + "/restart-from-stage", { stage_id: pick.stageId, reason: pick.reason });
+        showMsg("global-msg", "'" + r.stage + "' 단계부터 다시 진행합니다.", "ok");
+        renderCollabWorkspace(taskId, containerId);
+      } catch (e) { restartPipelineRunBtn.disabled = false; showMsg("global-msg", e.message, "error"); }
     };
   }
   const cancelPipelineRunBtn = detail.querySelector("[data-cancel-pipeline-run]");
@@ -1579,7 +1617,8 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
     };
   });
 
-  document.getElementById("ws-notes-form").addEventListener("submit", async (ev) => {
+  const notesForm = document.getElementById("ws-notes-form");  // 업무 요청을 낸 사람(읽기 전용)에게는 없다(2026-12-06)
+  if (notesForm) notesForm.addEventListener("submit", async (ev) => {
     ev.preventDefault();
     const notesVal = document.getElementById("ws-notes-input").value;
     try {
@@ -1607,7 +1646,7 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
     } catch (e) { showMsg("global-msg", e.message, "error"); }
   });
 
-  _renderTaskSchedule(document.getElementById("ws-schedule-slot"), taskId);
+  _renderTaskSchedule(document.getElementById("ws-schedule-slot"), taskId, viewOnly);
 
   document.getElementById("ws-priority-select").addEventListener("change", async (ev) => {
     try {
@@ -1674,7 +1713,8 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
     });
   });
 
-  document.getElementById("ws-submit-form").addEventListener("submit", async (ev) => {
+  const submitForm = document.getElementById("ws-submit-form");
+  if (submitForm) submitForm.addEventListener("submit", async (ev) => {
     ev.preventDefault();
     const contentVal = document.getElementById("ws-content").value.trim();
     if (!contentVal) { showMsg("global-msg", "내용을 입력해야 합니다.", "error"); return; }
@@ -1689,15 +1729,9 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
   });
 
   const assistBtn = document.getElementById("ws-assist-btn");
-  assistBtn.onclick = async () => {
+  if (assistBtn) assistBtn.onclick = async () => {
     const draftContext = document.getElementById("ws-content").value.trim() || null;
     const payload = { draft_context: draftContext, content_type: document.getElementById("ws-content-type").value };
-    if (isSupervisor) {
-      const provider = document.getElementById("ws-provider").value;
-      const model = modelSelectValue("ws-model");
-      if (provider) payload.provider = provider;
-      if (model) payload.model = model;
-    }
     try {
       const result = await withBusy(assistBtn, "생성 중…(실제 API 호출)", () => api("POST", "/api/tasks/" + taskId + "/assist", payload));
       document.getElementById("ws-content").value = result.draft;
@@ -1759,12 +1793,27 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
     } catch (e) { showMsg("global-msg", e.message, "error"); }
   };
 
-  const openCrewBuilderBtn = document.getElementById("ws-open-crew-builder-btn");
-  if (openCrewBuilderBtn) {
-    openCrewBuilderBtn.onclick = () => {
-      _pendingCrewBuilderTaskId = taskId;
-      selectTab("crew");
+  // 처리하기 탭(2026-12-06) — 고른 탭은 다시 그려도 유지한다.
+  detail.querySelectorAll("[data-ws-tab]").forEach(tab => {
+    tab.onclick = () => {
+      _wsWorkTab.set(taskId, tab.dataset.wsTab);
+      detail.querySelectorAll("[data-ws-tab]").forEach(t => t.setAttribute("aria-selected", String(t === tab)));
+      detail.querySelectorAll("[data-ws-panel]").forEach(pnl => { pnl.hidden = pnl.dataset.wsPanel !== tab.dataset.wsTab; });
     };
+  });
+  // 여러 에이전트 — 참가자도 여기서 바로(예전엔 admin·manager 전용 Crew 화면으로만 갔다)
+  const adhocOpen = document.getElementById("ws-adhoc-open");
+  if (adhocOpen) adhocOpen.onclick = async () => {
+    adhocOpen.disabled = true;
+    try { await _renderAdhocCrewForm(document.getElementById("ws-adhoc-slot"), taskId); }
+    catch (e) { adhocOpen.disabled = false; showMsg("global-msg", e.message, "error"); }
+  };
+  // 실행 중이면 모든 실행 단추를 끈다(서버도 한 번에 하나만 받는다)
+  if (busyText) {
+    ["ws-execute-agent-btn", "ws-execute-pipeline-btn", "ws-execute-team-crew-btn", "ws-adhoc-open"].forEach(id => {
+      const b = document.getElementById(id);
+      if (b) { b.disabled = true; b.title = "실행 중: " + busyText + " — 끝난 뒤 시작할 수 있습니다"; }
+    });
   }
 
   const executeTeamCrewBtn = document.getElementById("ws-execute-team-crew-btn");
@@ -2243,11 +2292,11 @@ function _dueCell(due, est) {
   return esc(due) + badge + (est ? '<div class="muted pm-note">예상 ' + est + "시간</div>" : "");
 }
 
-async function _renderTaskSchedule(slot, taskId) {
+async function _renderTaskSchedule(slot, taskId, readOnly = false) {
   if (!slot) return;
   let s;
   try { s = await api("GET", "/api/tasks/" + taskId + "/schedule"); } catch (_) { return; }
-  const canEdit = ME.role !== "viewer";
+  const canEdit = ME.role !== "viewer" && !readOnly;  // 업무 요청을 낸 사람은 읽기만(2026-12-06)
   slot.innerHTML = '<div class="inline ws-schedule" style="flex-wrap:wrap;margin:0 0 0.75rem">' +
     '<label>기한 <input type="date" id="ws-due" value="' + escAttr(s.due_date || "") + '"' + (canEdit ? "" : " disabled") + "></label>" +
     '<label>예상 시간 <input type="number" id="ws-est" min="0.5" step="0.5" style="width:5rem" value="' + (s.estimate_hours || "") + '"' + (canEdit ? "" : " disabled") + "></label>" +

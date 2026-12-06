@@ -292,7 +292,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         if detail is None:
             raise HTTPException(status_code=404, detail="할 일을 찾을 수 없습니다")
         if user["role"] not in ("admin", "manager") and (
-            deliverables.task_participant_relationship(conn, task_id, user["id"])
+            deliverables.task_view_relationship(conn, task_id, user["id"])
             is None
         ):
             raise HTTPException(
@@ -322,7 +322,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         if task is None:
             raise HTTPException(status_code=404, detail="할 일을 찾을 수 없습니다")
         if user["role"] not in ("admin", "manager") and (
-            deliverables.task_participant_relationship(conn, task_id, user["id"])
+            deliverables.task_view_relationship(conn, task_id, user["id"])
             is None
         ):
             raise HTTPException(
@@ -406,7 +406,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         from hair_platform import resource_planning
 
         if (user["role"] not in (Role.ADMIN.value, Role.MANAGER.value)
-                and deliverables.task_participant_relationship(conn, task_id, user["id"]) is None):
+                and deliverables.task_view_relationship(conn, task_id, user["id"]) is None):
             raise HTTPException(status_code=403, detail="이 업무의 협업 워크스페이스에 접근할 권한이 없습니다")
         try:
             return resource_planning.task_schedule_info(conn, task_id)
@@ -450,7 +450,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         from hair_platform import time_entries
 
         if user["role"] not in (Role.ADMIN.value, Role.MANAGER.value) and \
-                deliverables.task_participant_relationship(conn, task_id, user["id"]) is None:
+                deliverables.task_view_relationship(conn, task_id, user["id"]) is None:
             raise HTTPException(status_code=403, detail="이 업무의 협업 워크스페이스에 접근할 권한이 없습니다")
         if conn.execute("SELECT 1 FROM tasks WHERE id = ?", (task_id,)).fetchone() is None:
             raise HTTPException(status_code=404, detail="task_not_found")
@@ -596,7 +596,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         엔드포인트는 그 그래프가 그릴 노드/엣지(연결된 컴포넌트 전체)를
         반환한다(`deliverables.task_dependency_graph()`)."""
         if user["role"] not in ("admin", "manager") and (
-            deliverables.task_participant_relationship(conn, task_id, user["id"])
+            deliverables.task_view_relationship(conn, task_id, user["id"])
             is None
         ):
             raise HTTPException(
@@ -617,7 +617,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         """배정·결과물·댓글·Agent 실행·결재·Task 변경을 합친 통합
         타임라인."""
         if user["role"] not in ("admin", "manager") and (
-            deliverables.task_participant_relationship(conn, task_id, user["id"])
+            deliverables.task_view_relationship(conn, task_id, user["id"])
             is None
         ):
             raise HTTPException(
@@ -697,7 +697,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         if task is None:
             raise HTTPException(status_code=404, detail="할 일을 찾을 수 없습니다")
         if user["role"] not in ("admin", "manager") and (
-            deliverables.task_participant_relationship(conn, task_id, user["id"])
+            deliverables.task_view_relationship(conn, task_id, user["id"])
             is None
         ):
             raise HTTPException(

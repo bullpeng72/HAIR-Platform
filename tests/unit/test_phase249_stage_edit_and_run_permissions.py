@@ -122,10 +122,12 @@ def test_unchanged_text_records_nothing(paused):
 def test_task_list_tells_who_can_open_the_workspace(paused):
     client, conn, ids = paused
     brief = conn.execute("SELECT brief_id FROM tasks WHERE id = ?", (ids["task"],)).fetchone()[0]
-    _login(client, "member1", "memberpass")  # 요청은 했지만 이 할 일의 참가자가 아니다
+    _login(client, "member1", "memberpass")  # 요청은 했지만 이 할 일의 참가자가 아니다 — 읽기 전용으로 연다(2026-12-06)
     rows = client.get(f"/api/briefs/{brief}/tasks").json()
-    assert rows[0]["can_open_workspace"] is False
-    assert client.get(f"/api/tasks/{ids['task']}/deliverables").status_code == 403  # 서버 판정과 같다
+    assert rows[0]["can_open_workspace"] is True
+    assert client.get(f"/api/tasks/{ids['task']}/deliverables").status_code == 200  # 서버 판정과 같다
+    perm = client.get(f"/api/tasks/{ids['task']}/execution-permission").json()
+    assert perm["view_only"] is True and perm["can_write"] is False and perm["pipeline"] is False
     _login(client, "manager1", "managerpass")
     assert client.get(f"/api/briefs/{brief}/tasks").json()[0]["can_open_workspace"] is True
 

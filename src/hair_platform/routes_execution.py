@@ -373,7 +373,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         if task is None:
             raise HTTPException(status_code=404, detail="할 일을 찾을 수 없습니다")
         if user["role"] not in ("admin", "manager") and (
-            deliverables.task_participant_relationship(conn, task_id, user["id"])
+            deliverables.task_view_relationship(conn, task_id, user["id"])
             is None
         ):
             raise HTTPException(
@@ -433,7 +433,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         if task is None:
             raise HTTPException(status_code=404, detail="할 일을 찾을 수 없습니다")
         if user["role"] not in ("admin", "manager") and (
-            deliverables.task_participant_relationship(conn, task_id, user["id"])
+            deliverables.task_view_relationship(conn, task_id, user["id"])
             is None
         ):
             raise HTTPException(
@@ -592,7 +592,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         if run is None:
             raise HTTPException(status_code=404, detail="파이프라인 실행을 찾을 수 없습니다")
         if user["role"] not in ("admin", "manager") and (
-            deliverables.task_participant_relationship(conn, run["task_id"], user["id"]) is None
+            deliverables.task_view_relationship(conn, run["task_id"], user["id"]) is None
         ):
             raise HTTPException(status_code=403, detail="이 업무의 협업 워크스페이스에 접근할 권한이 없습니다")
         return tool_audit.for_run(conn, run_id)
@@ -607,7 +607,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         if run is None:
             raise HTTPException(status_code=404, detail="파이프라인 실행을 찾을 수 없습니다")
         if user["role"] not in ("admin", "manager") and (
-            deliverables.task_participant_relationship(conn, run["task_id"], user["id"]) is None
+            deliverables.task_view_relationship(conn, run["task_id"], user["id"]) is None
         ):
             raise HTTPException(status_code=403, detail="이 업무의 협업 워크스페이스에 접근할 권한이 없습니다")
         return llm_usage.run_trace(conn, run_id)
@@ -628,6 +628,49 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         # 진행 중이던 단계부터 DB 기록으로 잇는다(2026-12-01 — 체크포인트가 지워진 실행도 이어지게).
         job_queue.enqueue(conn, "pipeline.stage", run_id, user["id"], background_tasks=background_tasks)
         return {"run_id": run_id, "status": "running", "engine": engine}
+
+    def _run_for_restart(run_id: int, user):
+        run = conn.execute("SELECT * FROM pipeline_runs WHERE id = ?", (run_id,)).fetchone()
+        if run is None:
+            raise HTTPException(status_code=404, detail="파이프라인 실행을 찾을 수 없습니다")
+        # 권한은 파이프라인 실행과 같다(AI를 다시 부른다) — 이 할 일의 참가자 또는 admin·manager.
+        if user["role"] not in ("admin", "manager") and (
+            deliverables.task_participant_relationship(conn, run["task_id"], user["id"]) is None
+        ):
+            raise HTTPException(status_code=403, detail="이 업무의 협업 워크스페이스에 접근할 권한이 없습니다")
+        return run
+
+    @app.get("/api/pipeline-runs/{run_id}/return-options")
+    def pipeline_run_return_options(run_id: int, user: sqlite3.Row = Depends(get_current_user)):
+        """단계를 골라 다시 진행할 수 있는 단계(2026-12-06) — 실패·중단·완료된 실행만."""
+        run = _run_for_restart(run_id, user)
+        allowed = run["status"] in pipeline_runtime.RESTARTABLE_STATUSES
+        return {"allowed": allowed, "status": run["status"], "current_stage_seq": run["current_stage_seq"],
+                "stages": pipeline_runtime.returnable_stages(conn, run) if allowed else []}
+
+    @app.post("/api/pipeline-runs/{run_id}/restart-from-stage", status_code=202)
+    def restart_pipeline_run_from_stage(
+        run_id: int,
+        payload: dict,
+        background_tasks: BackgroundTasks,
+        user: sqlite3.Row = Depends(get_current_user),
+    ):
+        """고른 단계부터 다시 진행(2026-12-06, 사용자 보고 "반려 후 이전 특정 단계로 가 수정 후 다시 진행하는 기능 부재") —
+        실패(반려 한도 소진 등)·중단·완료된 실행. 고른 단계는 사유와 직전 결과를 받아 고쳐 쓰고, 그 뒤 단계는 다시 돈다."""
+        _run_for_restart(run_id, user)
+        try:
+            stage_id = int(payload.get("stage_id") or "")
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=400, detail="다시 시작할 단계를 고르세요") from None
+        reason = str(payload.get("reason") or "")[:2000]
+        try:
+            result = pipeline_runtime.restart_from_stage(conn, user["id"], run_id, stage_id, reason)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        job_queue.enqueue(conn, "pipeline.stage", run_id, user["id"], background_tasks=background_tasks)
+        return result
 
     @app.post("/api/pipeline-runs/{run_id}/cancel")
     def cancel_pipeline_run_endpoint(
@@ -674,7 +717,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         if task is None:
             raise HTTPException(status_code=404, detail="할 일을 찾을 수 없습니다")
         if user["role"] not in ("admin", "manager") and (
-            deliverables.task_participant_relationship(conn, task_id, user["id"])
+            deliverables.task_view_relationship(conn, task_id, user["id"])
             is None
         ):
             raise HTTPException(

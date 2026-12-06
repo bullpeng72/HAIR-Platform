@@ -237,6 +237,8 @@ class ApprovalDecision(BaseModel):
     numeric_confirmations: list[str] | None = None
     # 결재 후 실행 동작(2026-11-27, 4단계 — `stage_actions`): 참일 때만 승인과 함께 메일·웹훅을 실제로 보낸다.
     run_action: bool = False
+    # 앞 단계로 되돌리기(2026-12-06) — 파이프라인 단계를 반려할 때만. 그 단계(지금 단계나 앞 단계)부터 고쳐 다시 진행한다.
+    return_to_stage_id: int | None = None
 
 
 class TaskItem(BaseModel):
