@@ -124,7 +124,7 @@ def _run_generation(
 def evaluate_generation(
     role_name: str, required_skills: list[str]
 ) -> tuple[str, EvalMetadata]:
-    """Agent 생성 파이프라인 Gate A/B/D/E/G 측정용. 호출하면 실제로 실행된다."""
+    """Agent 생성 파이프라인 Gate A-G 측정용(정해진 응답이라 E·F는 측정 안 됨). 호출하면 실제로 실행된다."""
     return _run_generation(role_name, required_skills)
 
 

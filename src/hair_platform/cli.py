@@ -77,7 +77,7 @@ _EPILOG_TOP = """\
   hair backup                             지금 데이터 백업(DB+지식 벡터, .tar.gz 한 파일 — 서버가 켜져 있어도 됨)
   hair backup --list                      백업 목록
   hair restore backups/hair-backup-….tar.gz   백업으로 되돌리기(서버를 끄고 실행 — 지금 데이터는 옆에 남겨 둠)
-  hair eval                               Gate A/B/D/E/G 측정 1회 + HTML 리포트(results/)
+  hair eval                               Gate A-G 측정 1회 + HTML 리포트(results/)
   hair reindex-vectors                    지식 베이스 벡터 색인을 DB에 맞춰 다시 만들기(비용 없음)
 
 환경변수 목록·지금 값: hair check · 설정: hair init
@@ -101,7 +101,7 @@ HAIR-Platform 통합 CLI — 사람과 AI 에이전트를 하나의 조직도에
   reset-data        운영 데이터 초기화(에이전트·도구·스킬·파이프라인은 유지, 팀은 '초기화 시 보호' 팀만 유지)
   backup            데이터 백업(.tar.gz 한 파일) · --list로 목록
   restore           백업으로 되돌리기(서버를 끄고 실행)
-  eval              Gate A/B/D/E/G 측정 1회 + HTML 리포트 생성(results/)
+  eval              Gate A-G 측정 1회 + HTML 리포트 생성(results/)
   reindex-vectors   지식 베이스 벡터 색인 다시 맞추기(ChromaDB)
 
 환경변수 목록·지금 값: hair check (--db-path로 연동 비밀값·작업 프로세스까지) · 설정: hair init
@@ -354,7 +354,7 @@ def _build_parser() -> argparse.ArgumentParser:
             "  - 프로세스 학습(배운 점·좋은 예시·변경 기록)·결재 도우미 추천·업무 안내서 확인·자동화 후보 숨김·지식 후보\n"
             "  - 부재·결재 위임·스킬 수준·작업 시간 기록·배정 못 한 기록, 에이전트 시험 실행 기록\n"
             "  - 인박스 숨김·개인 메일 알림 설정, 목표(목표별 성과), 내 도우미\n"
-            "  - Gate 평가 기록·평가 HTML 리포트·LLM 사용량 기록\n"
+            "  - Gate 평가 기록·평가 HTML 리포트·LLM 사용량 기록·화면 사용 기록(사용 경험 지표)\n"
             "  - 모델 목록(단가·생성 옵션)·모델 성능 테스트 기록·임베딩 설정\n"
             "  - 코드 저장소·사내 DB·메일 수신함·캘린더 연동, 도구-에이전트 연결, 정기 실행·이벤트 트리거·\n"
             "    외부 입력 트리거·결재 후 실행 동작, 알림 기록, 연결 상태 기록\n"
@@ -364,8 +364,8 @@ def _build_parser() -> argparse.ArgumentParser:
             "  - 에이전트(기본 39종)·도구·스킬·파이프라인 템플릿(서버를 다시 켤 때 기본값이 채워지는 기준 데이터).\n"
             "    단 에이전트의 비용·성과점수·모델 지정·마지막 결과물은 비우고, 기본 에이전트는 '활성'으로\n"
             "    되돌린다(관리자가 만든 에이전트는 상태 유지). 에이전트 시험 문항과 에이전트·스킬 변경 기록도 남긴다.\n"
-            "  - 조직 정책(사번 형식·결과물 언어·알림 설정)·플랫폼 기본/보조/백업 모델·검색 설정\n"
-            "  - 평가 기준 설정(Gate별 통과 기준·SLA)·AI 사용 한도·사람 1시간 비용·결재 에스컬레이션 설정\n"
+            "  - 조직 정책(사번 형식·결과물 언어·알림 설정·AI 배정 결재)·플랫폼 기본/보조/백업 모델·검색 설정\n"
+            "  - 평가 기준 설정(Gate별 통과 기준·SLA·평가 프로필·LLM 채점)·AI 사용 한도·사람 1시간 비용·결재 에스컬레이션 설정\n"
             "  - 세션 서명 키·보호 팀"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -429,10 +429,11 @@ def _build_parser() -> argparse.ArgumentParser:
 
     p_eval = sub.add_parser(
         "eval",
-        help="Gate A/B/D/E/G 측정 1회 + HTML 리포트 생성(results/에 저장, 비용 없음)",
+        help="Gate A-G 측정 1회 + HTML 리포트 생성(results/에 저장, 비용 없음)",
         description=(
             "평가 도구(Agent-Evaluator SDK)가 제대로 연결됐는지 확인하는 측정이다. 'AI 에이전트 만들기'를\n"
-            "모델 없이 정해진 응답으로 한 번 돌려 Gate A/B/D/E/G를 채점한다(AI 모델을 부르지 않아 비용 없음).\n"
+            "모델 없이 정해진 응답으로 한 번 돌려 Gate A-G를 채점한다(AI 모델을 부르지 않아 비용 없음 — 이 측정에서는\n"
+            "A·B·C·D·G가 점수를 내고, 보안 E·협업 F는 신호가 없어 '측정 안 됨'이 정상이다).\n"
             "결과는 지금 폴더의 results/에 저장한다:\n"
             "  results/agent_generation_eval.json   측정 결과(agent-eval gate 입력)\n"
             "  results/agent_generation_eval.html   Gate A-G 종합 리포트(지표·원인 진단·개선 제안)\n"

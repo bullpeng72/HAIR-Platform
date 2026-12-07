@@ -107,7 +107,7 @@ async function renderEvaluationConfig(content) {
   content.innerHTML =
     '<section class="card"><h2>평가 기준</h2>' +
     '<p class="muted">에이전트 결과물을 채점할 때(Gate A-G, 평가 도구 Agent-Evaluator) 쓰는 기준입니다. 저장하면 <b>다음 평가부터</b> 적용되고, 이미 기록된 평가는 다시 채점하지 않습니다. ' +
-    'Gate 기준을 바꾸면 결과물의 Gate 배지(통과/미통과), 인박스의 "낮은 Gate 경고", 그 Gate를 판정에 쓰는 파이프라인 단계의 통과 여부가 함께 바뀝니다(기본 템플릿은 검토 단계가 Gate A를 씀).</p>' +
+    'Gate 기준을 바꾸면 결과물의 Gate 배지(통과/미통과), 인박스의 "품질 점검 미달 경고", 그 Gate를 판정에 쓰는 파이프라인 단계의 통과 여부가 함께 바뀝니다(기본 템플릿은 검토 단계가 Gate A를 씀).</p>' +
     '<form id="ec-form">' +
     '<h3>Gate별 통과 기준(0~1)</h3>' +
     '<p class="muted">비운 Gate는 기본 기준을 씁니다. 점수가 기준 이상이면 통과입니다.</p>' +
@@ -135,11 +135,12 @@ async function renderEvaluationConfig(content) {
     '<p class="muted">결과물 종류에 따라 해당하지 않는 Gate를 "측정 안 됨"으로 둡니다(예: 코드·표 결과물은 문장 속 근거로 재는 Gate G를 빼고, 여러 에이전트 협업에만 Gate F를 잽니다). "자동"이면 결과물을 보고 고릅니다. 파이프라인마다 다르게 쓰려면 위 덮어쓰기에서 고르세요.</p>' +
     '<select id="ec-profile" aria-label="평가 프로필">' + profiles.map(p => '<option value="' + escAttr(p[0]) + '"' + ((cfg.profile || "auto") === p[0] ? " selected" : "") + ">" + esc(p[1]) + "</option>").join("") + "</select>" +
     '<h3>LLM 채점</h3>' +
-    '<p class="muted">결과물 일부를 AI 모델이 직접 읽고 사실 일치·관련성·근거 설명을 채점합니다(규칙 기반 점수와 함께 Gate A·C·G에 반영). 이 플랫폼의 모델 큐·백업 모델·개인정보 규칙을 그대로 거치고, 작업 목록에 "평가 채점"으로 보입니다. 실행마다 모델 호출이 하나 늘어 기본은 꺼져 있습니다. 모델을 비우면 보조 작업 모델 → 플랫폼 기본 모델 순으로 씁니다.</p>' +
+    '<p class="muted">결과물 일부를 AI 모델이 직접 읽고 근거 설명을 채점해 규칙 기반 점수와 함께 Gate G(근거 설명)에 반영합니다(A·C는 규칙 점수만으로 사람 판정과 이미 맞아 그대로 둡니다 — 채점 이유는 평가 리포트에 남습니다). 이 플랫폼의 모델 큐·백업 모델·개인정보 규칙을 그대로 거치고, 작업 목록에 "평가 채점"으로 보입니다. 기본은 켬·비율 0.2(결과물 다섯 건에 한 번 모델 호출 하나)이고, 대화 답은 채점하지 않습니다. 모델을 비우면 <b>플랫폼 공통 기본 모델</b>로 채점합니다(없으면 채점 안 함). <b>G 반영 비중</b>은 근거 설명(Gate G)에서 LLM 채점이 차지하는 몫이고 나머지는 추론 표지 규칙 점수입니다.</p>' +
     '<label><input type="checkbox" id="ec-judge-enabled"' + (judge.enabled ? " checked" : "") + "> LLM 채점 사용</label> " +
     '<label>채점 비율 <input class="u-w-5" type="number" step="0.05" min="0" max="1" id="ec-judge-rate" value="' + (judge.sample_rate !== undefined ? judge.sample_rate : 0.2) + '"></label> ' +
-    '<label>모델 종류 <select id="ec-judge-provider"><option value="">자동</option>' + ["ollama", "openai", "anthropic"].map(p => '<option value="' + p + '"' + (judge.provider === p ? " selected" : "") + ">" + p + "</option>").join("") + "</select></label> " +
-    '<label>모델 이름 <input class="u-w-14" type="text" id="ec-judge-model" value="' + escAttr(judge.model || "") + '" placeholder="자동"></label>' +
+    '<label>모델 종류 <select id="ec-judge-provider"><option value="">플랫폼 기본</option>' + ["ollama", "openai", "anthropic"].map(p => '<option value="' + p + '"' + (judge.provider === p ? " selected" : "") + ">" + p + "</option>").join("") + "</select></label> " +
+    '<label>모델 이름 <input class="u-w-14" type="text" id="ec-judge-model" value="' + escAttr(judge.model || "") + '" placeholder="플랫폼 기본 모델"></label> ' +
+    '<label>G 반영 비중 <input class="u-w-5" type="number" step="0.05" min="0" max="1" id="ec-judge-blend" value="' + (judge.blend_weight !== undefined ? judge.blend_weight : 0.7) + '"></label>' +
     '<p><button class="primary" type="submit">저장</button> <button type="button" class="small" id="ec-reset">기본값으로 되돌리기</button></p>' +
     "</form>" +
     '<h3>평가 도구 CLI와 맞추기(.aoo/targets.json)</h3>' +
@@ -173,6 +174,7 @@ async function renderEvaluationConfig(content) {
           sample_rate: Number(document.getElementById("ec-judge-rate").value),
           provider: document.getElementById("ec-judge-provider").value || null,
           model: document.getElementById("ec-judge-model").value.trim() || null,
+          blend_weight: Number(document.getElementById("ec-judge-blend").value),
         },
       });
       showMsg("global-msg", "평가 기준을 저장했습니다 — 다음 평가부터 적용됩니다.", "ok");

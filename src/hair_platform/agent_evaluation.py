@@ -313,7 +313,8 @@ def _judge_model(cfg: dict) -> tuple[str, str] | None:
     judge = cfg.get("judge") or {}
     if judge.get("provider") and judge.get("model"):
         return str(judge["provider"]), str(judge["model"])
-    return model_options.auxiliary_model() or model_options.platform_default()
+    # 모델을 비우면 플랫폼 공통 기본 모델(2026-12-07 사용자 요청). 보조 작업 모델(작은 교정용 모델)은 채점에 쓰지 않는다.
+    return model_options.platform_default()
 
 
 def _judge_kwargs(cfg: dict, role_name: str) -> dict:
@@ -396,6 +397,7 @@ def _current_settings() -> dict:
         "explainability": ExplainabilityConfig(
             require_reasoning=True,
             reasoning_markers=list(dict.fromkeys([*ExplainabilityConfig().reasoning_markers, *cfg["reasoning_markers"]])),
+            llm_blend_weight=float((cfg.get("judge") or {}).get("blend_weight", 0.5)),
         ),
         "scope": ScopeConfig(allowed_tools=[], fail_on_violation=False,
                              violation_penalty=float(cfg["scope_violation_penalty"])),
@@ -492,8 +494,12 @@ def run_and_score(
     long_running: bool = False,
     request: str | None = None,
     interactions_fn: Callable[[], list[dict]] | None = None,
+    llm_judge: bool = True,
 ) -> dict:
     """실제 Agent 실행(`call_fn`)을 감싸 그 자리에서 Gate A-G를 측정한다.
+
+    `llm_judge`(2026-12-07) — False면 평가 기준의 LLM 채점이 켜져 있어도 이 실행은 채점하지 않는다(대화 답처럼 채점 호출을
+    기다리게 하면 안 되는 실행).
 
     `interactions_fn`(2026-12-02, #14 후속 — 팀·크루·계획 분담) — 여러 Agent가 함께 한 실행이면 `call_fn`이 끝난 뒤
     참여자별 주고받음(`{"from_agent","to_agent","type","success","context","result"}` — SDK `agent_interactions` 형식)을
@@ -517,7 +523,7 @@ def run_and_score(
     cfg = evaluation_config.get()
     pipeline_template = evaluation_config.template_for_run(llm_usage.current_pipeline_run_id())
     profile = _profile_for(cfg, pipeline_template, task_type, interactions_fn is not None)
-    judge_kwargs = _judge_kwargs(cfg, role_name)
+    judge_kwargs = _judge_kwargs(cfg, role_name) if llm_judge else {}
     # "자동"은 SDK의 자동 판단(`profile="auto"`) 대신 결과물을 본 뒤 여기서 고른다 — SDK는 짧은 답을 "짧은 메시지"로 보고
     # Gate G를 빼는데, 이 플랫폼에서는 세 문장짜리 분석 답도 근거를 밝혀야 하는 결과물이다(`_apply_auto_profile`).
     monitor = PerformanceMonitor(

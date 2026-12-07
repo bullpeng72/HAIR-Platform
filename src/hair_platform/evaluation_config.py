@@ -22,7 +22,10 @@ import threading
 GATE_IDS = ("A", "B", "C", "D", "E", "F", "G")
 DEFAULTS: dict = {
     "gate_default": 0.7,
-    "gates": {},
+    # Gate G(근거 설명)만 0.5(2026-12-07 골든셋 실측 — 사람 판정 15건과 가장 잘 맞는 기준). 규칙 점수만으로는 0.7에서 좋은
+    # 표·짧은 분석 4건 중 4건을 미달로 봤고(9/13 일치), 0.5에서 10/13, LLM 채점을 섞으면 0.5~0.7 어디서나 12/13이었다.
+    # A(0.55~0.85)·C(0.65~0.95)는 0.7이 일치 구간 한가운데라 기본 그대로.
+    "gates": {"G": 0.5},
     "sla_p95_ms": 30000.0,
     "sla_p99_ms": 60000.0,
     # 평가 실측(2026-12-06) — 영업 분석·코드 검토·QA 결과가 근거를 "원인은 …", "… 기준으로", "에 따라", "즉 …", "로 인해"로
@@ -37,9 +40,11 @@ DEFAULTS: dict = {
     # "auto"면 결과물에서 고른다(코드 실행은 code, 여러 Agent 협업은 multi_agent). 파이프라인 덮어쓰기로 바꿀 수 있다.
     "profile": "auto",
     # LLM 채점(judge, 2026-12-07) — 결과물 일부를 모델이 직접 읽고 사실 일치·관련성·설명을 채점한다. 이 플랫폼의 모델 큐
-    # (`llm_gate`)·백업 모델·개인정보 규칙을 그대로 거친다. 실행마다 모델 호출이 하나 늘어 기본은 끔. 모델을 비우면 보조 작업
-    # 모델 → 플랫폼 기본 모델 순으로 쓴다.
-    "judge": {"enabled": False, "sample_rate": 0.2, "provider": None, "model": None},
+    # (`llm_gate`)·백업 모델·개인정보 규칙을 그대로 거친다. 모델을 비우면 **플랫폼 공통 기본 모델**로 채점한다(2026-12-07 사용자
+    # 요청). 기본 켬·비율 0.2(2026-12-07 골든셋 실측 — Gate G가 사람 판정과 9/13 → 12/13 일치; 결과물 다섯 건에 한 번 모델
+    # 호출 하나가 는다). 대화 답은 채점하지 않는다(`run_and_score(llm_judge=False)`). 플랫폼 기본 모델이 없으면 채점 안 함.
+    # blend_weight = Gate G에서 LLM 채점이 차지하는 몫(나머지는 추론 표지 규칙 점수) — 0.7이 일치 구간이 가장 넓었다.
+    "judge": {"enabled": True, "sample_rate": 0.2, "provider": None, "model": None, "blend_weight": 0.7},
 }
 # 평가 프로필 이름(SDK `agent_evaluator.profiles`의 내장 프로필) — 화면 선택지와 검증에 쓴다.
 PROFILES = ("auto", "qa", "document", "code", "structured", "message", "review", "rag", "tool_use", "multi_agent",
@@ -78,7 +83,9 @@ def _merged(stored: dict | None) -> dict:
     cfg = json.loads(json.dumps(DEFAULTS))
     for key, value in (stored or {}).items():
         if key in cfg:
-            cfg[key] = {**cfg[key], **value} if isinstance(cfg[key], dict) and isinstance(value, dict) else value
+            # Gate별 기준은 통째로 바꾼다 — 섞으면 admin이 기본 G 기준(0.5)을 지운 저장값에 다시 G가 살아난다(2026-12-07).
+            mergeable = key != "gates" and isinstance(cfg[key], dict) and isinstance(value, dict)
+            cfg[key] = {**cfg[key], **value} if mergeable else value
     return cfg
 
 
@@ -205,6 +212,7 @@ def validate(payload: dict) -> dict:
     judge = dict(cfg["judge"])
     judge["enabled"] = bool(judge_in.get("enabled", judge["enabled"]))
     judge["sample_rate"] = _ratio(judge_in.get("sample_rate", judge["sample_rate"]), "LLM 채점 비율")
+    judge["blend_weight"] = _ratio(judge_in.get("blend_weight", judge["blend_weight"]), "LLM 채점 반영 비중")
     provider, model = judge_in.get("provider") or None, (judge_in.get("model") or "").strip() or None
     if provider is not None and provider not in PROVIDERS:
         raise ValueError("LLM 채점 모델 종류는 ollama·openai·anthropic 중 하나여야 합니다")

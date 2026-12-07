@@ -1,7 +1,7 @@
 # 자동 생성 — scripts/update_constraints.py (직접 고치지 말 것)
 # 검증 환경: Python 3.11.16 · hair-platform[dev,all] · 패키지 146개
 # 사용: pip install -e ".[dev,all]" -c constraints.txt
-agent-evaluator==1.2.0
+agent-evaluator==1.2.1
 aiohappyeyeballs==2.7.1
 aiohttp==3.14.3
 aiosignal==1.4.0

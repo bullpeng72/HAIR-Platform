@@ -7,8 +7,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hair-platform"
-version = "0.5.2"
-description = "HAIR(Human-AI Resource Management) 협업 플랫폼 — 사람과 AI Agent를 하나의 조직도에서 배치·배분·승인·성과리뷰하는 도구. AgentForge의 자매 프로젝트."
+version = "0.5.3"
+description = "HAIR(Human-AI Resource Management) 협업 플랫폼 — 사람과 AI Agent를 하나의 조직도에서 배치·배분·승인·성과리뷰하는 도구."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
@@ -38,7 +38,7 @@ dependencies = [
     "itsdangerous>=2.1.0",
     # `[sdk]` extra를 쓰지 않는다(2026-11-25, P0-2) — HAIR가 쓰는 SDK 기능(Gate 채점·HTML 리포트)은 기본 설치만으로
     # 동작하고, `[sdk]`가 끌어오는 arize-phoenix는 무겁다(평가·리포트 테스트 240건 통과 확인).
-    "agent-evaluator>=1.2.0",
+    "agent-evaluator>=1.2.1",  # 1.2.1: LLM 채점의 근거 설명 점수가 Gate G에 반영된다
     "python-dotenv>=1.0.0",
     # `llm.py`/`vectorstore.py`/`model_registry.py`/`websearch.py` 4곳이
     # 전부 지연 import로 httpx를 쓴다(2026-10-27 패키징 점검 발견) —

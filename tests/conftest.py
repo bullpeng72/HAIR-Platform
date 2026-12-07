@@ -115,6 +115,19 @@ def _reset_login_guard():
     yield
 
 
+# 평가 기준·플랫폼 기본 모델은 모듈에 캐시된다(`evaluation_config.configure`·`model_options.refresh`). 앞 테스트가 저장한
+# 기준이나 지정한 기본 모델이 뒤 테스트로 새면, 기본 켬인 LLM 채점(2026-12-07)이 뒤 테스트의 가짜 모델 호출을 부르거나 골든셋이
+# 남의 기준(예: A 1.0)으로 채점된다. 테스트마다 끝나면 비운다(필요한 테스트는 `create_app()`이 다시 읽는다).
+@pytest.fixture(autouse=True)
+def _reset_evaluation_globals():
+    yield
+    from hair_platform import evaluation_config, model_options
+
+    evaluation_config.configure(None)  # type: ignore[arg-type]
+    model_options._PLATFORM_DEFAULT.clear()
+    model_options._AUXILIARY.clear()
+
+
 # 파일별 실행 시간 기록(2026-11-27, 개선 제안 6-1 — CI 병렬 묶음 나누기 `scripts/ci_shard.py`). PYTEST_DURATIONS_OUT에
 # 경로를 주면 테스트 파일마다 걸린 시간(준비·실행·정리 합)을 모아 끝날 때 JSON으로 쓴다.
 _DURATIONS: dict[str, float] = {}

@@ -35,7 +35,7 @@ async function renderHome(content) {
   const today = _homeTodayBlock(myWork, briefs, myTurn.length ? 0 : count("approval_pending"), myTurn);
   const ways = [
     { title: "빠르게 묻거나 초안 받기", when: "결재 없이 바로 답이 필요할 때 — 질문·요약·초안·코드 리뷰", how: "대화에서 그냥 묻거나 @에이전트이름으로 부르기 — 어떤 AI 에이전트가 있는지는 아래 \"누구에게 맡길까?\"", tab: "conversations", go: "대화 열기", show: true, dir: true },
-    { title: "정식 업무로 맡기기", when: "결과를 결재받고 이력·품질 점검 점수를 남겨야 할 때", how: "위 입력창에 적고 [추천 받기] — 정식 업무가 맞으면 업무 요청으로 등록돼 할 일·배정·결재로 이어집니다(대화에서 「업무 요청으로 전환」도 가능)", tab: "briefs", go: "진행 중인 업무 요청 보기", show: role !== "viewer" },
+    { title: "정식 업무로 맡기기", when: "결과를 결재받고 이력·품질 점검 점수를 남겨야 할 때", how: "위 입력창에 적고 원하는 결과를 \"검토받을 결과\"로 골라 [추천 받기] — 업무 요청으로 등록돼 할 일·배정·결재로 이어집니다(대화에서 「업무 요청으로 전환」도 가능)", tab: "briefs", go: "진행 중인 업무 요청 보기", show: role !== "viewer" },
     { title: "여러 단계를 자동으로", when: "보고서·제안서·사업 기획·소프트웨어 개발처럼 조사→작성→검증이 필요한 일", how: "업무 요청 뒤 할 일의 협업 워크스페이스에서 기본 제공 파이프라인 실행 — 계획 단계에서 한 번만 승인", tab: "mywork", go: "내 업무 열기", show: role !== "viewer" },
     { title: "반복 업무 자동화", when: "매주 실적 보고처럼 정해진 때마다 도는 일, 외부 시스템에서 호출", how: "연동 설정 — 정기 실행(admin/manager)·API 키·외부 알림(admin)", tab: "integrations", go: "연동 설정 열기", show: canManage },  // 정기 실행·외부 알림은 admin·manager 기능(2026-11-28)
   ].filter(w => w.show).map(w =>

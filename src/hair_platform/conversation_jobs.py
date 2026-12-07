@@ -353,6 +353,7 @@ def _run_agent_mention_job(
                 retrieval_query=search_query or None,
             ),
             request=question,  # Gate A 관련성은 사용자가 물은 말과 견준다(2026-12-01)
+            llm_judge=False,  # 대화 답은 LLM 채점하지 않는다 — 답이 채점 호출만큼 늦어진다(2026-12-07)
         )
         output = eval_result["output"]
         # 사용자 요청(2026-11-18, "스킬이 아니라 에이전트를 호출하는
@@ -1226,6 +1227,7 @@ def _run_default_ai_job(
                 else llm.call_llm(provider, model, system, transcript, **stream_kwargs)
             ),
             request=last_human["content"] if last_human else None,  # Gate A 관련성(2026-12-01)
+            llm_judge=False,  # 대화 답은 LLM 채점하지 않는다(2026-12-07)
         )
         output = eval_result["output"]
         if skills_for_augmentation:

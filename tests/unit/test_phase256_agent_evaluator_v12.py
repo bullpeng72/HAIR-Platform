@@ -16,7 +16,7 @@ import json
 import pytest
 
 from hair_platform import agent_evaluation as ae
-from hair_platform import evaluation_calibration, evaluation_config, llm, tool_calling
+from hair_platform import evaluation_calibration, evaluation_config, llm, model_options, tool_calling
 
 REQUEST = "3분기 출장비 총액과 건수를 알려줘"
 ANSWER = "3분기 출장비 총액은 1,200만 원이고 건수는 12건입니다. 출장비 정산 기준에 따라 집계했기 때문에 확정값입니다."
@@ -97,7 +97,12 @@ JUDGE_JSON = json.dumps({"completeness": 4, "relevance": 5, "factual_consistency
                          "explainability": 4, "reasoning": "근거가 분명하다"})
 
 
-def test_judge_is_off_by_default(client_and_conn, monkeypatch):
+def test_judge_is_skipped_without_a_platform_default_model(client_and_conn, monkeypatch):
+    # LLM 채점은 기본 켬(2026-12-07)이지만 플랫폼 기본 모델이 없으면 채점할 모델이 없어 건너뛴다.
+    monkeypatch.setattr(evaluation_config, "DEFAULTS", {**evaluation_config.DEFAULTS,
+                                                        "judge": {**evaluation_config.DEFAULTS["judge"], "sample_rate": 1.0}})
+    evaluation_config.configure(client_and_conn[1])
+    monkeypatch.setattr(model_options, "platform_default", lambda: None)
     monkeypatch.setattr(llm, "call_llm", lambda *a, **k: pytest.fail("judge must not run"))
     assert ae.run_and_score("분석가", lambda: ANSWER, request=REQUEST)["meta"]["judged"] is False
 
@@ -130,7 +135,7 @@ def test_judge_settings_validation():
     with pytest.raises(ValueError):
         evaluation_config.validate({"judge": {"provider": "bard", "model": "x"}})
     cfg = evaluation_config.validate({"judge": {"enabled": True}})
-    assert cfg["judge"] == {"enabled": True, "sample_rate": 0.2, "provider": None, "model": None}
+    assert cfg["judge"] == {"enabled": True, "sample_rate": 0.2, "provider": None, "model": None, "blend_weight": 0.7}
 
 
 # ---------- 5. 평가 프로필 ----------
@@ -231,4 +236,4 @@ def test_calibration_api_is_admin_only(client_and_conn):
     r = client.get("/api/admin/evaluation-calibration")
     assert r.status_code == 200 and r.json()["samples"] == 0
     cfg = client.get("/api/admin/evaluation-config").json()
-    assert ["auto", "자동(결과물에서 판단)"] in cfg["profiles"] and cfg["config"]["judge"]["enabled"] is False
+    assert ["auto", "자동(결과물에서 판단)"] in cfg["profiles"] and cfg["config"]["judge"]["enabled"] is True
