@@ -1131,6 +1131,8 @@ class WizardRequest(BaseModel):
     """AI에게 일 맡기기 마법사(2026-11-24, P2-8)."""
 
     text: str = Field(min_length=1, max_length=4000)
+    # 원하는 결과(2026-12-07, UX 개선 P0-2b) — quick(빠른 답·초안) · reviewed(검토받을 결과) · process(정해진 절차대로). 비우면 글로만 판단.
+    intent: str | None = Field(default=None, pattern="^(quick|reviewed|process)$")
 
 
 class EditProposalCreate(BaseModel):

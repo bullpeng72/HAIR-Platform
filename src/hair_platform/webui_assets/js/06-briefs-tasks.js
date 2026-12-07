@@ -109,12 +109,20 @@ async function renderDecomposeForm(briefId, stubRoles) {
   const suggestions = (stubRoles || []).length
     ? '<p class="muted">제안된 역할(클릭하면 아래 입력창에 채워집니다 — 업무 내용과 역할·스킬이 맞는 기존 에이전트 역할이며, 맞는 역할이 없으면 요청을 줄 단위로 나눈 것입니다): ' +
       stubRoles.map(r => '<button type="button" class="small" data-fill-role="' + esc(r) + '">' + esc(r) + '</button>').join(" ") +
-      "</p>"
+      "</p>" +
+      // 한 번에 나누기(2026-12-07, UX 개선 P0-3b) — 제안된 역할을 고르며 하나씩 추가하던 것을 한 번에(규칙 기반, 비용 없음)
+      '<p><button type="button" class="small" id="decompose-all-stub">제안된 역할 ' + stubRoles.length + "개를 한 번에 할 일로</button></p>"
     : "";
   const skillDatalist = await skillDatalistHtml();
   detail.innerHTML =
     '<h3>업무 요청 #' + esc(briefId) + ' — 할 일 나누기</h3>' +
     suggestions +
+    // 여러 역할·선행 관계가 필요한 일은 AI 제안이 먼저(2026-12-07, UX 개선 P0-3b) — 아래 직접 추가는 한두 개일 때
+    '<div id="decompose-batch">' +
+    '<button type="button" class="small" id="decompose-suggest-btn">AI로 나눠 제안 받기(역할·선행 관계까지 — 비용 발생)</button>' +
+    '<div id="decompose-batch-rows"></div>' +
+    "</div>" +
+    "<h4>직접 하나씩 추가</h4>" +
     '<form class="inline" id="decompose-form">' +
     '<input id="d-role" placeholder="필요한 역할(예: 백엔드 개발자)" required>' +
     skillPickerHtml("d-skills-picker", "d-skills") +
@@ -127,20 +135,20 @@ async function renderDecomposeForm(briefId, stubRoles) {
       '<li>목록에 없는 이름도 자유롭게 추가할 수 있습니다.</li>' +
       '</ul>'
     ) +
-    skillDatalist +
-    // 사용자 요청(2026-11-04, "업무 분해 단위 가이드" 설계) — 복잡한
-    // 업무를 통째로 할 일 하나에 몰아넣지 않도록, LLM이 독립 검증
-    // 가능한 단위 + 선행관계를 제안하면 admin이 검토·수정 후 한
-    // 배치로 제출한다. 위 단건 폼은 그대로 둔다(간단한 경우엔 그게
-    // 더 빠름) — 이건 복잡한 업무에 한해 쓰는 보조 흐름이다.
-    '<div id="decompose-batch">' +
-    '<button type="button" class="small" id="decompose-suggest-btn">AI로 분해 제안 받기(복잡한 업무용)</button>' +
-    '<div id="decompose-batch-rows"></div>' +
-    '</div>';
+    skillDatalist;
   const skillPicker = initSkillPicker("d-skills-picker", "d-skills", []);
   detail.querySelectorAll("[data-fill-role]").forEach(btn => {
     btn.onclick = () => { document.getElementById("d-role").value = btn.dataset.fillRole; };
   });
+  const allStub = document.getElementById("decompose-all-stub");
+  if (allStub) allStub.onclick = async () => {
+    allStub.disabled = true;
+    try {
+      const r = await api("POST", "/api/briefs/" + briefId + "/tasks", { tasks: stubRoles.map(role => ({ role_name: role, required_skills: [] })) });
+      showMsg("global-msg", "할 일 " + (r.tasks || []).length + "개를 만들었습니다 — 진행 보기에서 배정하세요.", "ok");
+      renderTaskList(Number(briefId));
+    } catch (e) { allStub.disabled = false; showMsg("global-msg", e.message, "error"); }
+  };
   document.getElementById("decompose-form").addEventListener("submit", async (ev) => {
     ev.preventDefault();
     skillPicker.flush();

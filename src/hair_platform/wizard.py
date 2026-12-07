@@ -71,7 +71,17 @@ def _template_scores(conn: sqlite3.Connection, text: str) -> list[tuple[int, dic
     return out
 
 
-def recommend(conn: sqlite3.Connection, text: str, role: str) -> dict:
+# 원하는 결과에 따른 가중치(2026-12-07, UX 개선 P0-2b) — 사람은 "어떤 방법으로"가 아니라 "무엇을 얼마나 확실하게 받고 싶은가"로
+# 생각한다. 그 답으로 방법(대화·에이전트·업무 요청·파이프라인)의 순서를 바꾼다.
+INTENT_WEIGHTS = {
+    "quick": {"chat": 4.0, "agent": 2.0, "pipeline": -3.0, "brief": -4.0},
+    "reviewed": {"brief": 6.0, "pipeline": 1.0, "chat": -3.0, "agent": -1.0},
+    "process": {"pipeline": 4.0, "brief": 1.0, "chat": -3.0, "agent": -1.0},
+}
+INTENT_LABELS = {"quick": "빠른 답·초안", "reviewed": "검토받을 결과", "process": "정해진 절차대로"}
+
+
+def recommend(conn: sqlite3.Connection, text: str, role: str, intent: str | None = None) -> dict:
     from hair_platform import pool_catalog
 
     text = (text or "").strip()
@@ -168,6 +178,15 @@ def recommend(conn: sqlite3.Connection, text: str, role: str) -> dict:
             "agent_id": agent["id"], "role_name": role_name, "allowed": True, "matched": hits, "does": does,
         })
 
+    # 검토받을 결과(결재·품질 점검 기록)를 원하면 정식 업무 요청을 함께 보인다(2026-12-07, P0-2b).
+    if intent in ("reviewed", "process"):
+        recs.append({
+            "kind": "brief", "score": 4,
+            "title": "정식 업무로 맡기기(결재·기록)",
+            "why": "결과를 결재받고 이력·품질 점검 기록을 남깁니다 — 업무 요청 → 할 일 → 배정 → 결과물 결재로 이어집니다.",
+            "allowed": role != "viewer",
+        })
+
     question = len(text) <= 80 and _QUESTION_RE.search(text)
     # 짧은 질문은 빠른 대화가 먼저다 — 영역 낱말이 하나 걸린 정도("KPI 차이가 뭐야?")로 파이프라인을 앞세우지
     # 않는다(파이프라인 점수 5+2=7 < 8). 영역 낱말이 여럿 걸린 본격 업무면 파이프라인이 앞선다.
@@ -178,8 +197,11 @@ def recommend(conn: sqlite3.Connection, text: str, role: str) -> dict:
                 "다른 방법이 맞지 않으면 대화 기본 AI로 먼저 시작해 보세요 — 나중에 업무 요청으로 전환할 수 있습니다."),
         "allowed": True,
     })
+    weights = INTENT_WEIGHTS.get(intent or "", {})
+    for r in recs:
+        r["score"] += weights.get(r["kind"], 0.0)
     recs.sort(key=lambda r: -r["score"])
     for i, r in enumerate(recs):
         r["recommended"] = i == 0
         r.pop("score", None)
-    return {"text": text, "recommendations": recs, "tip": tip}
+    return {"text": text, "recommendations": recs, "tip": tip, "intent": intent}

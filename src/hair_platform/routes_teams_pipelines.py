@@ -561,7 +561,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         run = crew_history.get_run(conn, run_id)
         if run is None:
             raise HTTPException(
-                status_code=404, detail="Crew 실행 이력을 찾을 수 없습니다"
+                status_code=404, detail="팀 실행 이력을 찾을 수 없습니다"
             )
         if user["role"] not in ("admin", "manager") and (
             deliverables.task_participant_relationship(conn, run["task_id"], user["id"])
@@ -586,7 +586,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         run = crew_history.get_run(conn, run_id)
         if run is None:
             raise HTTPException(
-                status_code=404, detail="Crew 실행 이력을 찾을 수 없습니다"
+                status_code=404, detail="팀 실행 이력을 찾을 수 없습니다"
             )
         if user["role"] not in ("admin", "manager") and (
             deliverables.task_participant_relationship(conn, run["task_id"], user["id"])

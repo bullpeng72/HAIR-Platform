@@ -87,7 +87,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         from hair_platform import wizard
 
         try:
-            return wizard.recommend(conn, payload.text, user["role"])
+            return wizard.recommend(conn, payload.text, user["role"], intent=payload.intent)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail="맡길 일을 한 문장 이상 적어 주세요") from exc
 

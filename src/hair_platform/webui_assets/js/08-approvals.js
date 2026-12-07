@@ -19,6 +19,9 @@ async function renderApprovals(content) {
     // 결재 판단 카드(2026-12-07, UX P0-4) — 오래 기다린 것부터. 한 카드에서 보고 바로 결정한다.
     const ordered = [...inbox].sort((x, y) => String(x.pending_since || "9").localeCompare(String(y.pending_since || "9")) || x.id - y.id);
     html += '<section class="card"><h2>내 승인 대기함 <span class="muted">' + inbox.length + "건</span></h2>" +
+      // 저위험 한꺼번에 승인(2026-12-07, UX 개선 P0-4b) — 결재 도우미가 위험 낮음으로 본 것만 센다
+      (ordered.length > 1 ? '<div class="bulk-approve-bar" id="bulk-approve-bar" hidden><button type="button" class="small" id="bulk-approve-btn"></button> ' +
+        '<span class="muted">결재 도우미가 위험 낮음으로 본 결과물·단계만(숫자 확인·승인 뒤 실행 동작이 있으면 빠짐)</span></div>' : "") +
       (ordered.length
         ? '<div class="decision-list" id="decision-list">' + ordered.map(a => approvalDecisionCardHtml(a)).join("") + "</div>"
         : '<p class="muted">결재할 건이 없습니다 — 누군가 나에게 결재를 요청하면 여기와 인박스(지금 내가 할 일)에 뜹니다.</p>') +
@@ -46,7 +49,29 @@ async function renderApprovals(content) {
   content.innerHTML = html;
   if (isDecider) _renderDelegations(content.querySelector("#delegation-slot"));
   const decisionList = content.querySelector("#decision-list");
-  if (decisionList) bindDecisionCards(decisionList, inbox, () => refresh());
+  const bulkBar = content.querySelector("#bulk-approve-bar");
+  const bulkBtn = content.querySelector("#bulk-approve-btn");
+  const bulkIds = () => Array.from(content.querySelectorAll('.decision-card[data-bulk-ok="1"]')).map(c => c.dataset.decisionCard);
+  const syncBulk = () => {
+    if (!bulkBar) return;
+    const n = bulkIds().length;
+    bulkBar.hidden = n < 2;
+    bulkBtn.textContent = "위험 낮음 " + n + "건 한꺼번에 승인";
+  };
+  if (decisionList) bindDecisionCards(decisionList, inbox, () => refresh(), { onBriefLoaded: syncBulk });
+  if (bulkBtn) bulkBtn.onclick = async () => {
+    const ids = bulkIds();
+    if (!ids.length || !(await confirmModal("위험 낮음으로 본 " + ids.length + "건을 모두 승인합니다. 각 결과물을 열어 보지 않고 승인해도 될 때만 쓰세요. 계속할까요?",
+      { okText: ids.length + "건 승인" }))) return;
+    bulkBtn.disabled = true;
+    let ok = 0, failed = 0;
+    for (const id of ids) {
+      try { if ((await decideApproval(id, { approve: true, reason: "위험 낮음 — 한꺼번에 승인" })) !== null) ok += 1; }
+      catch (_) { failed += 1; }
+    }
+    showMsg("global-msg", ok + "건을 승인했습니다" + (failed ? " · " + failed + "건은 실패 — 카드에서 하나씩 처리하세요" : "") + ".", failed ? "error" : "ok");
+    refresh();
+  };
   // "내용 보기" — 결재 대기함과 "내가 요청한 건" 둘 다 같은 id
   // 네임스페이스(approvals.id)를 쓰므로 합친 조회맵 하나로 충분하다.
   const contentById = {};
@@ -514,6 +539,13 @@ function bindDecisionCards(root, rows, onDone, opts) {
     try {
       const b = await api("GET", "/api/approvals/" + id + "/brief");
       slot.innerHTML = b.supported ? approvalBriefHtml(b) : "";
+      // 한꺼번에 승인할 수 있는가(2026-12-07, UX 개선 P0-4b) — 위험 낮음 + 숫자 확인 없음 + 승인 뒤 실행 동작 없음
+      const card = root.querySelector('[data-decision-card="' + id + '"]');
+      if (card && b.supported) {
+        card.dataset.bulkOk = (b.risk && b.risk.level === "low" && !(b.numeric_review || []).length && !b.action &&
+          !(b.tool_requests || []).length) ? "1" : "0";
+        if (o.onBriefLoaded) o.onBriefLoaded();
+      }
       // 카드의 주 단추는 "승인" — "승인하고 실행"은 그 옆의 두 번째 선택
       slot.querySelectorAll("[data-approve-run]").forEach(x => x.classList.remove("primary"));
     } catch (_) { slot.innerHTML = ""; }  // 도우미 없이도 결정할 수 있다

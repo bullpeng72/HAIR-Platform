@@ -65,6 +65,11 @@ async function renderHome(content) {
         '<p class="muted">어떤 일인지 한두 문장으로 적으면, 빠른 질문·특정 AI 에이전트·여러 단계 파이프라인·정기 실행 중 맞는 방법을 이유와 함께 추천하고 바로 시작합니다.</p>' +
         // 2026-11-25(사용자 보고 — 입력창이 한쪽에 치우치고 버튼이 입력창에 붙어 어긋남): `.inline`이 flex가 아니라
         // `flex:1`이 안 먹었다. 입력창은 카드 너비 전체, 버튼은 그 아래 오른쪽에 따로 둔다(Ctrl/⌘+Enter로도 추천).
+        // 원하는 결과(2026-12-07, UX 개선 P0-2b) — 방법이 아니라 받고 싶은 결과로 고른다(안 고르면 글로만 판단)
+        '<div class="wizard-intent" role="radiogroup" aria-label="원하는 결과">' +
+        [["", "알아서"], ["quick", "빠른 답·초안"], ["reviewed", "검토받을 결과"], ["process", "정해진 절차대로"]].map(([v, l]) =>
+          '<label class="wizard-intent-opt"><input type="radio" name="wizard-intent" value="' + v + '"' + (v ? "" : " checked") + "> " + l + "</label>").join("") +
+        "</div>" +
         '<div class="wizard-box"><textarea id="wizard-text" rows="3" placeholder="예: 3분기 부서 예산 집행 실적을 분석해 경영진 보고서를 써 줘 / 매주 월요일 지난주 실적 보고서 / 유지보수 계약서 손해배상 조항 검토"></textarea>' +
         '<div class="wizard-actions"><span class="muted">Ctrl(⌘)+Enter로도 추천받을 수 있습니다</span><button class="primary" id="wizard-go">추천 받기</button></div></div>' +
         '<div id="wizard-result"></div></section>'
@@ -117,10 +122,12 @@ async function _runWizard(content) {
   const box = document.getElementById("wizard-result");
   if (!text) { showMsg("global-msg", "맡길 일을 먼저 적어 주세요", "error"); return; }
   let rec;
-  try { rec = await api("POST", "/api/wizard/recommend", { text }); }
+  const picked = content.querySelector('input[name="wizard-intent"]:checked');
+  const intent = picked && picked.value ? picked.value : null;
+  try { rec = await api("POST", "/api/wizard/recommend", intent ? { text, intent } : { text }); }
   catch (e) { showMsg("global-msg", e.message, "error"); return; }
-  const icon = { chat: "💬", agent: "🤖", pipeline: "🔁", schedule: "⏰" };
-  const actionLabel = r => r.kind === "chat" ? "대화 열기" : r.kind === "agent" ? "이 에이전트와 대화 열기"
+  const icon = { chat: "💬", agent: "🤖", pipeline: "🔁", schedule: "⏰", brief: "📋" };
+  const actionLabel = r => r.kind === "chat" ? "대화 열기" : r.kind === "agent" ? "이 에이전트와 대화 열기" : r.kind === "brief" ? "업무 요청으로 올리기"
     : r.kind === "schedule" ? "정기 실행 설정으로" : (["admin", "manager"].includes(ME.role) ? "업무로 만들고 바로 실행" : "업무 요청으로 올리기");
   box.innerHTML = (rec.tip ? '<p class="wizard-tip">💡 ' + esc(rec.tip) + "</p>" : "") +
     '<div class="u-mt-06 home-ways">' + rec.recommendations.map((r, i) =>
@@ -160,6 +167,14 @@ async function _startWizardPick(r, text) {
     showMsg("global-msg", "정기 실행 칸에 업무 내용을 채웠습니다 — 파이프라인·주기·시각을 고르고 추가하세요.", "ok");
     return;
   }
+  if (r.kind === "brief") {  // 정식 업무(2026-12-07, P0-2b) — 업무 요청을 올리고 진행 보기로
+    const brief = await api("POST", "/api/briefs", { raw_text: text });
+    showMsg("global-msg", "업무 요청 #" + brief.id + "를 올렸습니다 — " + (["admin", "manager"].includes(ME.role)
+      ? "아래에서 할 일로 나눠 배정하세요." : "manager가 할 일로 나눠 배정합니다."), "ok");
+    await selectTab("briefs");
+    renderTaskList(brief.id);
+    return;
+  }
   // pipeline
   if (["admin", "manager"].includes(ME.role)) {
     const brief = await api("POST", "/api/briefs", { raw_text: text });
@@ -192,6 +207,9 @@ function _homeMyTurnPart(act) {
     let action;
     if (i.type === "approval_pending") {
       action = '<button class="small" data-myturn-decide="' + i.approval_id + '">결정하기</button>';
+    } else if (String(i.type).startsWith("human_step") && i.human_step_id) {
+      // 사람 작업 단계(2026-12-07, UX 개선 P0-1b) — 인박스의 그 단계 입력 칸으로 바로(커서까지)
+      action = '<button class="small" data-myturn-step="' + i.human_step_id + '">결과 적기</button>';
     } else if (i.task_id && !String(i.type).startsWith("human_step")) {
       action = '<button class="small" data-open-task="' + i.task_id + '">업무 열기</button>';
     } else {
@@ -206,6 +224,21 @@ function _homeMyTurnPart(act) {
 }
 
 function _bindHomeMyTurn(content) {
+  content.querySelectorAll("[data-myturn-step]").forEach(btn => btn.addEventListener("click", async () => {
+    const id = btn.dataset.myturnStep;
+    if ((await selectTab("inbox")) === false) return;
+    const box = document.querySelector('#content [data-human-step-output="' + id + '"]');
+    if (!box) { showMsg("global-msg", "이 단계는 이미 처리됐습니다.", "ok"); return; }
+    const item = box.closest(".inbox-item");
+    if (item) {
+      item.hidden = false;
+      const sec = item.closest(".inbox-section");
+      if (sec) sec.hidden = false;
+      item.classList.add("deep-hit");
+    }
+    box.scrollIntoView({ block: "center", behavior: scrollMotion() });
+    box.focus({ preventScroll: true });
+  }));
   let rows = null;
   content.querySelectorAll("[data-myturn-decide]").forEach(btn => btn.addEventListener("click", async () => {
     const id = Number(btn.dataset.myturnDecide);

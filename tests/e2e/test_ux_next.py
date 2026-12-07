@@ -1,0 +1,59 @@
+"""UX 개선 P0 남은 부분(2026-12-07) — 원하는 결과로 맡기기, 위험 낮음 한꺼번에 승인, 제안된 역할 한 번에 할 일로."""
+
+from hair_platform import approvals
+
+
+def _uid(conn, name):
+    return conn.execute("SELECT id FROM users WHERE username = ?", (name,)).fetchone()[0]
+
+
+def _tab(page, tab):
+    page.evaluate("id => selectTab(id)", tab)
+    page.wait_for_load_state("networkidle")
+
+
+def test_bulk_approve_low_risk_results(login, live_server):
+    conn = live_server["conn"]
+    member = _uid(conn, "e2e_member")
+    bid = conn.execute("INSERT INTO briefs (submitted_by, raw_text) VALUES (?, '일괄 승인 확인')", (member,)).lastrowid
+    t = conn.execute("INSERT INTO tasks (brief_id, role_name) VALUES (?, '일괄 승인 할 일')", (bid,)).lastrowid
+    ids = []
+    for text in ("회의록 정리본입니다.", "주간 요약입니다."):
+        d = conn.execute("INSERT INTO deliverables (task_id, author_type, author_id, content, status) VALUES (?, 'agent', 1, ?, 'pending_review')",
+                         (t, text)).lastrowid
+        ids += approvals.create_approval_chain(conn, member, "deliverable", d)
+    conn.commit()
+    page = login("admin")
+    _tab(page, "approvals")
+    bar = page.locator("#bulk-approve-bar")
+    bar.wait_for(state="visible")
+    assert "위험 낮음" in page.inner_text("#bulk-approve-btn")
+    page.click("#bulk-approve-btn")
+    page.click("[data-confirm-ok]")
+    page.wait_for_function("document.getElementById('global-msg').innerText.includes('승인했습니다')")
+    statuses = {r[0] for r in conn.execute(f"SELECT status FROM approvals WHERE id IN ({','.join('?' * len(ids))})", ids)}
+    assert statuses == {"approved"}
+    assert not page.errors  # type: ignore[attr-defined]
+
+
+def test_intent_choice_and_one_click_split(login, live_server):
+    page = login("manager")
+    _tab(page, "home")
+    page.check('input[name="wizard-intent"][value="reviewed"]')
+    page.fill("#wizard-text", "3분기 영업 실적을 분석해서 경영진 보고서를 써 줘")
+    page.click("#wizard-go")
+    page.wait_for_selector("[data-wizard-pick]")
+    first = page.locator(".home-way").first.inner_text()
+    assert "정식 업무로 맡기기" in first
+    page.locator("[data-wizard-pick]").first.click()
+    page.wait_for_function("currentTab === 'briefs'")
+    conn = live_server["conn"]
+    brief_id = conn.execute("SELECT MAX(id) FROM briefs").fetchone()[0]
+    conn.execute("UPDATE briefs SET stub_roles = ? WHERE id = ?", ('["데이터 분석가", "보고서 작성자"]', brief_id))
+    conn.commit()
+    _tab(page, "briefs")
+    page.click(f'[data-decompose="{brief_id}"]')
+    page.click("#decompose-all-stub")
+    page.wait_for_function("document.getElementById('global-msg').innerText.includes('할 일 2개')")
+    assert conn.execute("SELECT COUNT(*) FROM tasks WHERE brief_id = ?", (brief_id,)).fetchone()[0] == 2
+    assert not page.errors  # type: ignore[attr-defined]
