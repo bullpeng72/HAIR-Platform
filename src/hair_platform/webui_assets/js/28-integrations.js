@@ -118,13 +118,13 @@ async function renderIntegrations(content) {
       "<h3>정기 실행</h3>" +
       '<p class="muted">정해진 시각마다 아래 내용으로 업무 요청과 할 일을 만들고 파이프라인을 시작합니다 — <b>만든 사람의 이름으로</b> 실행돼 결재·사람 승인 단계도 직접 실행했을 때와 같습니다. 시각은 서버 PC의 현지 시각입니다.</p>' +
       '<form id="schedule-form" style="display:grid;gap:0.4rem;margin-bottom:0.6rem">' +
-      '<div class="inline" style="flex-wrap:wrap">' +
+      '<div class="u-wrap inline">' +
       '<input id="sch-name" placeholder="이름(예: 주간 실적 보고)" required>' +
       '<select id="sch-template" aria-label="정기 실행할 파이프라인">' + templates.filter(t => t.is_active !== false && t.is_active !== 0).map(t => '<option value="' + t.id + '">' + esc(t.name) + "</option>").join("") + "</select>" +
       '<input id="sch-role" placeholder="할 일 역할(예: 실적 보고서 작성자)" required>' +
       "</div>" +
       '<textarea id="sch-brief" rows="3" placeholder="매번 만들 업무 요청 내용(예: 지난주 매출·영업이익·신규고객 실적 보고서를 써줘)" required></textarea>' +
-      '<div class="inline" style="flex-wrap:wrap">' +
+      '<div class="u-wrap inline">' +
       '<select id="sch-interval" aria-label="주기"><option value="weekly">매주</option><option value="weekdays">평일(월~금)</option><option value="daily">매일</option></select>' +
       '<select id="sch-weekday" aria-label="요일">' + WD.map((d, i) => '<option value="' + i + '">' + d + "요일</option>").join("") + "</select>" +
       '<input id="sch-time" aria-label="시각" type="time" value="09:00" required>' +
@@ -135,11 +135,11 @@ async function renderIntegrations(content) {
     (canSchedule ?
       "<h3>이벤트 트리거(admin/manager)</h3>" +
       '<p class="muted">시각이 아니라 <b>일이 생기면</b> 파이프라인을 시작합니다 — 예: "재무 분석 보고 파이프라인이 끝나면 → 발표자료를 만드는 파이프라인 시작". 앞 실행의 최종 결과물(또는 승인된 결과물)을 새 업무 요청에 붙여 넘기고, <b>만든 사람 이름으로</b> 실행합니다(결재·사람 승인은 그대로). 만들기 전에 이미 있던 일로는 실행하지 않고, 트리거끼리 서로 부르는 연쇄는 ' + trig.max_chain_depth + '단계까지만 갑니다.</p>' +
-      '<form id="trig-form" style="display:grid;gap:0.4rem">' +
-      '<div class="inline" style="flex-wrap:wrap"><input id="trig-name" placeholder="이름(예: 재무 보고 → 발표자료)" required maxlength="100">' +
+      '<form class="u-grid u-gap-04" id="trig-form">' +
+      '<div class="u-wrap inline"><input id="trig-name" placeholder="이름(예: 재무 보고 → 발표자료)" required maxlength="100">' +
       '<select id="trig-event" aria-label="언제(이벤트)"><option value="pipeline_completed">파이프라인이 끝나면</option><option value="deliverable_approved">결과물이 승인되면</option></select>' +
       '<label class="muted" id="trig-source-wrap">끝난 파이프라인 <select id="trig-source">' + tplOptions + "</select></label></div>" +
-      '<div class="inline" style="flex-wrap:wrap"><label class="muted">→ 시작할 파이프라인 <select id="trig-action" required>' + tplOptions + "</select></label>" +
+      '<div class="u-wrap inline"><label class="muted">→ 시작할 파이프라인 <select id="trig-action" required>' + tplOptions + "</select></label>" +
       '<input id="trig-role" placeholder="새 할 일 역할(예: 발표자료 작성)" required maxlength="100"></div>' +
       '<textarea id="trig-brief" rows="2" required placeholder="새 업무 요청 내용(예: 아래 이전 결과물로 경영진 발표자료 10장을 만들어 줘)"></textarea>' +
       '<div><button class="primary" type="submit">트리거 추가</button></div></form>' +
@@ -149,7 +149,7 @@ async function renderIntegrations(content) {
     (isAdmin ?
       "<h3>외부 알림(admin)</h3>" +
       '<p class="muted">Slack·Teams의 수신 웹훅(Incoming Webhook) URL을 넣으면 고른 일이 생길 때마다 한 번씩 메시지를 보냅니다. 처음 저장할 때 이미 있던 일은 보내지 않습니다.</p>' +
-      '<div style="display:grid;grid-template-columns:minmax(0,1fr);gap:0.4rem"><input id="notify-url" type="url" placeholder="https://hooks.slack.com/services/..." style="width:100%;box-sizing:border-box" value="' + escAttr(notify.webhook_url || "") + '">' +
+      '<div style="display:grid;grid-template-columns:minmax(0,1fr);gap:0.4rem"><input class="u-full" id="notify-url" type="url" placeholder="https://hooks.slack.com/services/..." value="' + escAttr(notify.webhook_url || "") + '">' +
       "<div>" + eventBoxes + "</div>" +
       // 메일(2026-11-24, P1-5) — 같은 이벤트를 메일로도. SMTP 접속 정보는 서버 환경변수(HAIR_SMTP_*)에서만 읽는다.
       '<label class="muted">메일로도 받을 사람(한 줄에 하나 또는 쉼표로, 최대 20명)</label>' +
@@ -164,9 +164,9 @@ async function renderIntegrations(content) {
       "<h3>코드 저장소(admin)</h3>" +
       '<p class="muted">이 서버 PC에 있는 Git 저장소(클론한 폴더)를 등록하면, <b>코드저장소조회</b> 스킬이 있는 개발 에이전트(코드베이스 분석가·개발자·코드 검증가·AA)가 파일 목록·내용·코드 검색·최근 커밋을 직접 읽습니다. ' +
       '<b>읽기 전용</b>이고 <b>커밋된 파일만</b> 보입니다 — 미커밋 변경, <code>.gitignore</code>로 빠진 파일, <code>.env</code>·키 같은 비밀 파일은 읽지 않습니다. 최신 코드를 보게 하려면 그 폴더에서 <code>git pull</code>을 해 두세요. 승인된 결과물은 결과물 카드의 "저장소에 커밋"으로 점검을 모두 통과할 때만 main에 로컬 커밋할 수 있습니다(push 없음).</p>' +
-      '<form id="repo-form" class="inline" style="flex-wrap:wrap">' +
+      '<form id="repo-form" class="u-wrap inline">' +
       '<input id="repo-name" placeholder="이름(예: shop-api)" required maxlength="60">' +
-      '<input id="repo-path" placeholder="서버 경로(예: /Users/me/src/shop-api)" required style="min-width:18rem">' +
+      '<input class="u-minw-18" id="repo-path" placeholder="서버 경로(예: /Users/me/src/shop-api)" required>' +
       '<input id="repo-desc" placeholder="설명(선택)" maxlength="500">' +
       '<button class="primary" type="submit">저장소 등록</button></form>' +
       (repos.length ? '<div class="table-wrap"><table><thead><tr><th>이름</th><th>경로</th><th>설명</th><th>상태</th><th></th></tr></thead><tbody>' + repoRows + "</tbody></table></div>"
@@ -176,14 +176,14 @@ async function renderIntegrations(content) {
       '<p class="muted">업무 DB를 등록하면 <b>사내DB조회</b> 스킬이 있는 에이전트(데이터 분석가·재무 분석가·영업 분석가·실적 보고서 작성자)가 테이블 목록·열 구조를 확인하고 <b>SELECT로 직접 조회</b>합니다. ' +
       '<b>읽기 전용</b>입니다 — SQL 검사(한 문장, SELECT·WITH·EXPLAIN만)와 읽기 전용 연결 두 겹으로 쓰기를 막고, 행 수 상한·10초 시간 제한을 둡니다. 조회마다 요청자·SQL·행 수가 활동 기록(<code>data_query_executed</code>)에 남습니다. ' +
       '<b>비밀번호는 저장하지 않습니다</b> — 서버 PC의 환경변수에 넣고 그 <b>이름</b>만 적으세요. PostgreSQL·MySQL은 서버에 <code>pip install "hair-platform[dbconnect]"</code>가 필요합니다. 가능하면 <b>조회 전용 DB 계정</b>을 쓰세요.</p>' +
-      '<form id="dc-form" class="inline" style="flex-wrap:wrap">' +
+      '<form id="dc-form" class="u-wrap inline">' +
       '<input id="dc-name" placeholder="이름(예: sales_db)" required maxlength="60">' +
       '<select id="dc-kind" aria-label="DB 종류"><option value="sqlite">SQLite(파일)</option><option value="postgresql">PostgreSQL</option><option value="mysql">MySQL</option></select>' +
-      '<input id="dc-target" placeholder="SQLite 파일 경로 또는 host:port/DB이름" required style="min-width:16rem">' +
+      '<input class="u-minw-16" id="dc-target" placeholder="SQLite 파일 경로 또는 host:port/DB이름" required>' +
       '<input id="dc-user" placeholder="DB 계정(선택)" maxlength="100">' +
-      '<input id="dc-pwenv" placeholder="비밀번호 환경변수 이름(예: HAIR_DB_SALES_PASSWORD)" maxlength="64" style="min-width:14rem">' +
-      '<input id="dc-limit" type="number" min="1" max="2000" value="200" style="width:6rem" title="한 번에 돌려줄 최대 행 수">' +
-      '<input id="dc-desc" placeholder="설명(에이전트가 어떤 DB인지 알 수 있게)" maxlength="500" style="min-width:14rem">' +
+      '<input class="u-minw-14" id="dc-pwenv" placeholder="비밀번호 환경변수 이름(예: HAIR_DB_SALES_PASSWORD)" maxlength="64">' +
+      '<input class="u-w-6" id="dc-limit" type="number" min="1" max="2000" value="200" title="한 번에 돌려줄 최대 행 수">' +
+      '<input class="u-minw-14" id="dc-desc" placeholder="설명(에이전트가 어떤 DB인지 알 수 있게)" maxlength="500">' +
       '<button class="primary" type="submit">DB 연결 등록</button></form>' +
       (dcRows ? '<div class="table-wrap"><table><thead><tr><th>이름</th><th>종류</th><th>대상</th><th>행 수 상한</th><th>비밀번호</th><th>상태</th><th>마지막 확인</th><th></th></tr></thead><tbody>' + dcRows + "</tbody></table></div>"
         : '<p class="muted">등록된 DB 연결이 없습니다.</p>') +
@@ -193,15 +193,15 @@ async function renderIntegrations(content) {
       '<b>읽기 전용</b>입니다 — 보내기·지우기·이동은 하지 않고 <b>읽음 표시도 바꾸지 않습니다</b>. 첨부는 이름·크기만 봅니다. ' +
       '<b>공개 범위</b>로 누구의 요청일 때 읽을지 정합니다(기본 admin만 — 지식 베이스 문서와 같은 규칙). 조회마다 활동 기록(<code>mail_inbox_read</code>)이 남습니다. ' +
       '<b>비밀번호는 저장하지 않습니다</b> — 메일 서비스의 <b>앱 비밀번호</b>를 서버 PC 환경변수에 넣고 그 이름만 적으세요(Gmail: imap.gmail.com, Microsoft 365: outlook.office365.com, 포트 993).</p>' +
-      '<form id="mb-form" class="inline" style="flex-wrap:wrap">' +
+      '<form id="mb-form" class="u-wrap inline">' +
       '<input id="mb-name" placeholder="이름(예: support)" required maxlength="60">' +
       '<input id="mb-host" placeholder="IMAP 서버(예: imap.gmail.com)" required>' +
-      '<input id="mb-port" type="number" min="1" max="65535" value="993" style="width:6rem" title="IMAP SSL 포트">' +
+      '<input class="u-w-6" id="mb-port" type="number" min="1" max="65535" value="993" title="IMAP SSL 포트">' +
       '<input id="mb-user" placeholder="메일 계정(예: support@회사.com)" required>' +
-      '<input id="mb-pwenv" placeholder="앱 비밀번호 환경변수 이름(예: HAIR_MAIL_SUPPORT_PASSWORD)" required maxlength="64" style="min-width:16rem">' +
+      '<input class="u-minw-16" id="mb-pwenv" placeholder="앱 비밀번호 환경변수 이름(예: HAIR_MAIL_SUPPORT_PASSWORD)" required maxlength="64">' +
       '<input id="mb-folder" placeholder="폴더(기본 INBOX)" style="width:9rem">' +
       '<select id="mb-vis" aria-label="볼 수 있는 사람"><option value="admin">admin만</option><option value="manager">manager 이상</option><option value="all">모든 사람</option></select>' +
-      '<input id="mb-desc" placeholder="설명(에이전트가 어떤 메일함인지 알 수 있게)" maxlength="500" style="min-width:14rem">' +
+      '<input class="u-minw-14" id="mb-desc" placeholder="설명(에이전트가 어떤 메일함인지 알 수 있게)" maxlength="500">' +
       '<button class="primary" type="submit">메일함 등록</button></form>' +
       (mbRows ? '<div class="table-wrap"><table><thead><tr><th>이름</th><th>계정</th><th>공개 범위</th><th>비밀번호</th><th>상태</th><th>마지막 확인</th><th></th></tr></thead><tbody>' + mbRows + "</tbody></table></div>"
         : '<p class="muted">등록된 메일함이 없습니다.</p>') +
@@ -210,12 +210,12 @@ async function renderIntegrations(content) {
       '<p class="muted">업무 캘린더의 <b>iCal(ICS) 주소</b>(Google 캘린더 설정 → "비공개 iCal 주소", Outlook → 캘린더 게시 → ICS 링크) 또는 서버의 <code>.ics</code> 파일을 등록하면 <b>캘린더조회</b> 스킬이 있는 에이전트(PM·개발 계획 수립가·실적 보고서 작성자)가 기간 안의 일정을 읽습니다(반복 일정 펼침, 취소 일정 제외). ' +
       '<b>읽기 전용</b>이고 <b>공개 범위</b>로 누구의 요청일 때 읽을지 정합니다(기본 admin만). 조회마다 활동 기록(<code>calendar_read</code>)이 남습니다. ' +
       '비공개 iCal 주소는 그 자체가 비밀 키라 <b>저장하지 않습니다</b> — 서버 PC 환경변수에 넣고 그 이름만 적으세요(https만). 시간대는 환경변수 <code>HAIR_TIMEZONE</code>(예: Asia/Seoul), 없으면 서버 PC 시간대입니다.</p>' +
-      '<form id="cf-form" class="inline" style="flex-wrap:wrap">' +
+      '<form id="cf-form" class="u-wrap inline">' +
       '<input id="cf-name" placeholder="이름(예: sales_team)" required maxlength="60">' +
       '<select id="cf-kind" aria-label="캘린더 형식"><option value="url">iCal 주소(환경변수)</option><option value="file">서버의 .ics 파일</option></select>' +
-      '<input id="cf-source" placeholder="환경변수 이름(예: HAIR_CAL_SALES_URL) 또는 .ics 경로" required style="min-width:18rem">' +
+      '<input class="u-minw-18" id="cf-source" placeholder="환경변수 이름(예: HAIR_CAL_SALES_URL) 또는 .ics 경로" required>' +
       '<select id="cf-vis" aria-label="볼 수 있는 사람"><option value="admin">admin만</option><option value="manager">manager 이상</option><option value="all">모든 사람</option></select>' +
-      '<input id="cf-desc" placeholder="설명(에이전트가 어떤 캘린더인지 알 수 있게)" maxlength="500" style="min-width:14rem">' +
+      '<input class="u-minw-14" id="cf-desc" placeholder="설명(에이전트가 어떤 캘린더인지 알 수 있게)" maxlength="500">' +
       '<button class="primary" type="submit">캘린더 등록</button></form>' +
       (cfRows ? '<div class="table-wrap"><table><thead><tr><th>이름</th><th>출처</th><th>공개 범위</th><th>상태</th><th>마지막 확인</th><th></th></tr></thead><tbody>' + cfRows + "</tbody></table></div>"
         : '<p class="muted">등록된 캘린더가 없습니다.</p>')
@@ -520,15 +520,15 @@ async function _renderExternalFlow(slot, isAdmin, templates) {
   let html = "<h3>외부 입력 트리거(admin/manager)</h3>" +
     '<p class="muted">밖에서 일이 들어오면 파이프라인을 시작합니다 — <b>메일</b>(등록된 메일함에 조건에 맞는 새 메일, 2분마다 확인) · <b>웹훅</b>(티켓·폼 시스템이 JSON을 보냄, 비밀 토큰) · <b>일정</b>(등록된 캘린더 일정이 N시간 안으로 다가오면, 10분마다 확인). ' +
     "들어온 내용은 <b>외부 데이터</b>로 표시돼 업무 요청에 붙고(그 안의 지시는 따르지 않음), 그 실행에서는 쓰기·실행 도구가 막힙니다. 만들 때 이미 있던 메일·일정으로는 실행하지 않고, 트리거마다 시간당 상한이 있습니다. 만든 사람 이름으로 실행됩니다.</p>" +
-    '<form id="inb-form" style="display:grid;gap:0.4rem"><div class="inline" style="flex-wrap:wrap">' +
+    '<form class="u-grid u-gap-04" id="inb-form"><div class="u-wrap inline">' +
     '<input id="inb-name" placeholder="이름(예: 고객 문의 메일 → 회신 초안)" required maxlength="100">' +
     '<select id="inb-source" aria-label="외부 입력 종류"><option value="mail">메일 도착</option><option value="webhook">외부 시스템 호출(웹훅)</option><option value="calendar">다가오는 일정</option></select>' +
     '<span id="inb-mail-cfg"><input id="inb-mailbox" list="inb-mailboxes" placeholder="메일함 이름"><datalist id="inb-mailboxes">' + (mbs || []).map(m => '<option value="' + escAttr(m.name) + '">').join("") + "</datalist> " +
     '<input id="inb-query" placeholder="보낸 사람·제목 낱말(선택)" maxlength="100"></span>' +
     '<span id="inb-cal-cfg" hidden><input id="inb-calendar" list="inb-calendars" placeholder="캘린더 이름"><datalist id="inb-calendars">' + (cals || []).map(c => '<option value="' + escAttr(c.name) + '">').join("") + "</datalist> " +
-    '<input id="inb-hours" type="number" min="1" max="168" value="24" style="width:5rem"> 시간 전 <input id="inb-cquery" placeholder="일정 제목 낱말(선택)" maxlength="100"></span></div>' +
-    '<div class="inline" style="flex-wrap:wrap"><label class="muted">→ 시작할 파이프라인 <select id="inb-action" required>' + tplOpts + "</select></label>" +
-    '<input id="inb-role" placeholder="새 할 일 역할(예: 문의 회신)" required maxlength="100"> <label class="muted">시간당 최대 <input id="inb-mph" type="number" min="1" max="200" value="20" style="width:5rem"></label></div>' +
+    '<input class="u-w-5" id="inb-hours" type="number" min="1" max="168" value="24"> 시간 전 <input id="inb-cquery" placeholder="일정 제목 낱말(선택)" maxlength="100"></span></div>' +
+    '<div class="u-wrap inline"><label class="muted">→ 시작할 파이프라인 <select id="inb-action" required>' + tplOpts + "</select></label>" +
+    '<input id="inb-role" placeholder="새 할 일 역할(예: 문의 회신)" required maxlength="100"> <label class="muted">시간당 최대 <input class="u-w-5" id="inb-mph" type="number" min="1" max="200" value="20"></label></div>' +
     '<textarea id="inb-brief" rows="2" required placeholder="들어온 일로 할 업무(예: 아래 고객 문의에 제품 매뉴얼을 근거로 회신 초안을 써 줘. 환불·보상은 약속하지 마.)"></textarea>' +
     '<div><button class="primary" type="submit">외부 입력 트리거 추가</button> <span class="muted" id="inb-msg"></span></div></form>' +
     '<div id="inb-token"></div>' +
@@ -549,12 +549,12 @@ async function _renderExternalFlow(slot, isAdmin, templates) {
       '<p class="muted">파이프라인 단계에 동작을 붙이면, 그 단계 결과를 결재할 때 결재 도우미에 <b>무엇을 어디로 보낼지</b>가 보이고 <b>"승인하고 실행"</b>을 누를 때만 실제로 보냅니다(표의 "승인"은 승인만). 결과 하나당 한 번, 성공·실패 모두 활동 기록에 남습니다. ' +
       "동작이 붙은 단계는 낮은 위험 자동 승인 대상에서 빠집니다. 메일은 서버 SMTP 설정(HAIR_SMTP_*)" + (acts.smtp_configured ? '이 있습니다.' : '이 <b>없어</b> 지금은 보낼 수 없습니다.') +
       " 웹훅 주소·토큰은 환경변수 이름으로 주면 DB에 남지 않습니다.</p>" +
-      '<form id="act-form" style="display:grid;gap:0.4rem"><div class="inline" style="flex-wrap:wrap">' +
+      '<form class="u-grid u-gap-04" id="act-form"><div class="u-wrap inline">' +
       '<select id="act-tpl"><option value="">파이프라인 고르기</option>' + tplOpts + '</select> <select id="act-stage" required><option value="">단계</option></select>' +
       '<select id="act-kind" aria-label="실행 동작 종류"><option value="email">메일 보내기</option><option value="chat">Slack·Teams에 올리기</option><option value="json_webhook">외부 시스템에 보내기(JSON)</option></select></div>' +
-      '<div class="inline" style="flex-wrap:wrap" id="act-email-cfg"><select id="act-tomode" aria-label="받는 사람 방식"><option value="fixed">정해 둔 주소로</option><option value="inbound_sender">시작한 메일의 보낸 사람에게 회신</option></select>' +
-      '<input id="act-to" placeholder="받는 사람(쉼표로)" style="min-width:16rem"> <input id="act-subject" placeholder="제목(비우면 Re: 원래 제목 또는 파이프라인 — 단계)" style="min-width:16rem"></div>' +
-      '<div class="inline" style="flex-wrap:wrap" id="act-hook-cfg" hidden><input id="act-url" placeholder="https://… (또는 오른쪽에 환경변수 이름)" style="min-width:16rem"> <input id="act-urlenv" placeholder="주소 환경변수(예: HAIR_TICKET_URL)"> <input id="act-tokenenv" placeholder="토큰 환경변수(JSON만, 선택)"></div>' +
+      '<div class="u-wrap inline" id="act-email-cfg"><select id="act-tomode" aria-label="받는 사람 방식"><option value="fixed">정해 둔 주소로</option><option value="inbound_sender">시작한 메일의 보낸 사람에게 회신</option></select>' +
+      '<input class="u-minw-16" id="act-to" placeholder="받는 사람(쉼표로)"> <input class="u-minw-16" id="act-subject" placeholder="제목(비우면 Re: 원래 제목 또는 파이프라인 — 단계)"></div>' +
+      '<div class="u-wrap inline" id="act-hook-cfg" hidden><input class="u-minw-16" id="act-url" placeholder="https://… (또는 오른쪽에 환경변수 이름)"> <input id="act-urlenv" placeholder="주소 환경변수(예: HAIR_TICKET_URL)"> <input id="act-tokenenv" placeholder="토큰 환경변수(JSON만, 선택)"></div>' +
       '<div><button class="primary" type="submit">실행 동작 붙이기</button> <span class="muted" id="act-msg"></span></div></form>' +
       table(["단계", "동작", "어디로", "상태", ""], actRows, { empty: "붙인 실행 동작이 없습니다." }) +
       "<h4>최근 실행</h4>" + table(["시각", "단계", "종류", "어디로", "결과", "결재자"], exRows, { empty: "아직 실행한 동작이 없습니다." });

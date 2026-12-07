@@ -23,7 +23,7 @@ async function renderSearch(content) {
     '<button class="primary" type="submit">검색</button></form>' +
     skillDatalist +
     '<div id="search-result"></div>' +
-    '<div class="inline" style="margin-top:0.5rem">' +
+    '<div class="u-mt-05 inline">' +
     '<button class="small" id="search-prev">이전</button>' +
     '<span id="search-page-info" class="muted"></span>' +
     '<button class="small" id="search-next">다음</button>' +

@@ -198,8 +198,8 @@ async function renderKnowledgeBase(content) {
         '<p class="muted">파일을 만들기 번거로운 짧은 메모·정책 요약 등을 그대로 붙여넣어 색인합니다. 파일 업로드와 같은 전역 VectorDB에 들어갑니다.</p>' +
         '<form id="kb-text-form">' +
         '<input id="kb-text-label" placeholder="라벨(예: 2026 휴가 정책 요약 — 비우면 &quot;직접 입력&quot;)" style="width:100%;box-sizing:border-box;margin-bottom:0.4rem">' +
-        '<textarea id="kb-text-body" placeholder="색인할 텍스트를 붙여넣으세요" rows="4" style="width:100%;box-sizing:border-box" required></textarea>' +
-        '<button type="submit" class="small primary" style="margin-top:0.4rem">저장·색인</button>' +
+        '<textarea class="u-full" id="kb-text-body" placeholder="색인할 텍스트를 붙여넣으세요" rows="4" required></textarea>' +
+        '<button type="submit" class="u-mt-04 small primary">저장·색인</button>' +
         '</form>' +
         "</section>"
       : "") +

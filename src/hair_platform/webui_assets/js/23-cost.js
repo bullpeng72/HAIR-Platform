@@ -23,7 +23,7 @@ function _aiBudgetCardHtml(b) {
     '<form id="aib-form" class="inline" style="flex-wrap:wrap;gap:0.6rem">' +
     "<label>사용자별 한 달 한도(USD) " + inp("aib-user", c.user_monthly_usd, "제한 없음") + "</label>" +
     "<label>조직 전체 한 달 한도(USD) " + inp("aib-org", c.org_monthly_usd, "제한 없음") + "</label>" +
-    '<label>경고 비율 <input type="number" min="0.1" max="1" step="0.05" id="aib-warn" value="' + c.warn_ratio + '" style="width:5rem"' + (editable ? "" : " disabled") + "></label>" +
+    '<label>경고 비율 <input class="u-w-5" type="number" min="0.1" max="1" step="0.05" id="aib-warn" value="' + c.warn_ratio + '"' + (editable ? "" : " disabled") + "></label>" +
     '<label><input type="checkbox" id="aib-viewer"' + (c.viewer_ai_allowed ? " checked" : "") + (editable ? "" : " disabled") + "> viewer도 대화에서 AI 호출 허용</label>" +
     (editable ? '<button class="small primary" type="submit">저장</button>' : '<span class="muted">변경은 admin만 할 수 있습니다.</span>') +
     "</form>" +

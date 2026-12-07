@@ -210,7 +210,7 @@ function approvalActionHtml(b) {
     (a.inputs && Object.keys(a.inputs).length ? "<p>함께 보낼 입력 값(<code>inputs</code>):</p><ul>" + Object.entries(a.inputs).map(([stage, vals]) =>
       "<li><b>" + esc(stage) + "</b>: " + Object.entries(vals).map(([k, v]) => esc(k) + " = " + esc(v === true ? "예" : v === false ? "아니오" : String(v))).join(" · ") + "</li>").join("") + "</ul>" : "");
   if (!a.ready) return html + '<p class="msg warn">지금은 보낼 수 없습니다 — ' + esc(a.problem) + '. 승인만 할 수 있습니다.</p></div>';
-  return html + '<p><input placeholder="사유(선택)" id="ab-run-reason" style="width:14rem"> <button class="small primary" data-approve-run="' + b.approval_id + '">승인하고 실행</button> ' +
+  return html + '<p><input class="u-w-14" placeholder="사유(선택)" id="ab-run-reason"> <button class="small primary" data-approve-run="' + b.approval_id + '">승인하고 실행</button> ' +
     '<span class="muted">표의 "승인"은 승인만 하고 보내지 않습니다.</span></p></div>';
 }
 
@@ -226,7 +226,7 @@ function approvalToolRequestsHtml(b) {
       (r.result ? '<span class="muted">결과: ' + esc(r.result) + "</span>" : "") + "</li>").join("") + "</ul>";
   const actionButtonShown = b.action && b.action.ready && !b.action.executed;
   if (pending.length && !actionButtonShown) {
-    html += '<p><input placeholder="사유(선택)" id="ab-run-reason" style="width:14rem"> <button class="small primary" data-approve-run="' + b.approval_id + '">승인하고 실행</button> ' +
+    html += '<p><input class="u-w-14" placeholder="사유(선택)" id="ab-run-reason"> <button class="small primary" data-approve-run="' + b.approval_id + '">승인하고 실행</button> ' +
       '<span class="muted">표의 "승인"은 승인만 하고 실행하지 않습니다.</span></p>';
   } else if (pending.length) {
     html += '<p class="muted">위 "승인하고 실행"을 누르면 이 도구 호출도 함께 실행됩니다.</p>';
@@ -381,11 +381,11 @@ async function _renderDelegations(slot) {
     '<input type="date" id="dg-to" value="' + today + '" aria-label="끝"> <input id="dg-why" placeholder="사유(선택)" maxlength="200">' +
     '<button class="small" id="dg-add">위임 추가</button> <span class="muted" id="dg-msg"></span></div>' +
     (isAdmin ? '<h3>오래 머문 결재 넘기기</h3><p class="muted">지정 승인자에게 정한 날수보다 오래 머문 결재를 그 승인자의 상사(없으면 admin·manager 누구나)에게 자동으로 넘깁니다(활동 기록 <code>approval_escalated</code>). 비우면 끔.</p>' +
-      '<div class="inline"><input type="number" id="dg-esc" min="1" max="60" style="width:5rem" value="' + (d.escalation_days || "") + '" placeholder="끔"> 일 ' +
+      '<div class="inline"><input class="u-w-5" type="number" id="dg-esc" min="1" max="60" value="' + (d.escalation_days || "") + '" placeholder="끔"> 일 ' +
       '<button class="small" id="dg-esc-save">저장</button> <span class="muted">지금: ' + (d.escalation_days ? d.escalation_days + "일" : "끔") + "</span></div>" +
       // 사람 작업 넘김(2026-11-29) — 기본 24시간(결재 넘기기와 달리 맡은 사람을 바꾸지 않고 넘겨받은 사람에게도 보인다)
       '<h3>기한 지난 사람 작업 넘기기</h3><p class="muted">사람 작업 단계의 기한이 지나고 정한 시간이 더 지나면 맡은 사람의 상사(결재할 수 있는 사람), 없으면 그 프로세스 책임자, 없으면 admin·manager 누구나의 인박스에 띄웁니다 — 대신 완료하거나 다른 사람에게 맡길 수 있습니다. 비우면 끔(기본 24시간).</p>' +
-      '<div class="inline"><input type="number" id="dg-hs" min="1" max="336" style="width:5rem" value="' + (d.human_step_escalation_hours || "") + '" placeholder="끔"> 시간 ' +
+      '<div class="inline"><input class="u-w-5" type="number" id="dg-hs" min="1" max="336" value="' + (d.human_step_escalation_hours || "") + '" placeholder="끔"> 시간 ' +
       '<button class="small" id="dg-hs-save">저장</button> <span class="muted">지금: ' + (d.human_step_escalation_hours ? d.human_step_escalation_hours + "시간" : "끔") + "</span></div>" : "") +
     "</section>";
   const msg = t => { slot.querySelector("#dg-msg").textContent = t; };

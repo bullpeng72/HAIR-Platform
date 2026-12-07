@@ -105,6 +105,16 @@ def _v7_ai_assignment_approval(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE org_policy ADD COLUMN ai_assignment_approval TEXT")
 
 
+def _v8_ui_screen_views(conn: sqlite3.Connection) -> None:
+    """버전 8 — 화면 사용 합계(2026-12-07, UX 개선 P2-13 `ux_metrics`). 날·화면·역할별 횟수만(사람별 기록 없음)."""
+    # 기반 모듈은 플랫폼 모듈을 부르지 않는다(계층 규칙) — `ux_metrics.ensure_schema`와 같은 정의를 여기 적는다.
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS ui_screen_views ("
+        " day TEXT NOT NULL, screen TEXT NOT NULL, role TEXT NOT NULL, views INTEGER NOT NULL DEFAULT 0,"
+        " PRIMARY KEY (day, screen, role))"
+    )
+
+
 # (버전, 이름, 적용 함수). 번호는 1부터 빠짐없이 늘어난다 — 지운 단계의 번호를 다시 쓰지 않는다.
 MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (BASELINE_VERSION, "baseline-2026-12-02", _baseline),
@@ -114,6 +124,7 @@ MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (5, "pipeline-run-return-note-2026-12-06", _v5_pipeline_run_return_note),
     (6, "evaluation-scoring-version-2026-12-07", _v6_evaluation_scoring_version),
     (7, "ai-assignment-approval-2026-12-07", _v7_ai_assignment_approval),
+    (8, "ui-screen-views-2026-12-07", _v8_ui_screen_views),
 ]
 
 

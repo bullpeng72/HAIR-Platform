@@ -101,12 +101,12 @@ async function renderInbox(content) {
         (escalated ? ' <span class="muted">— ' + esc(item.assignee_name || "맡은 사람") + "님이 맡은 작업이 기한을 넘겨 멈춰 있습니다</span>" : "") +
         (item.due_at ? ' <span class="gate-badge ' + (item.overdue ? "gate-warn" : "gate-info") + '">' + (item.overdue ? "기한 지남 " : "기한 ") + esc(fmtTime(item.due_at)) + "</span>" : "") + "</div>" +
         (item.instructions ? '<p class="human-step-inst">' + esc(item.instructions) + "</p>" : "") +
-        (item.input_preview ? '<details><summary class="muted">앞 단계 결과 보기</summary><div class="artifact-preview" style="white-space:pre-wrap">' + esc(item.input_preview) + "</div></details>" : "") +
+        (item.input_preview ? '<details><summary class="muted">앞 단계 결과 보기</summary><div class="u-prewrap artifact-preview">' + esc(item.input_preview) + "</div></details>" : "") +
         // 첨부 파일(2026-11-29) — 서명한 문서·현장 사진·견적서. 문서의 글은 다음 AI 단계에 함께 넘어간다
         (item.form && item.form.length ? _hsFormHtml(item.human_step_id, item.form) : "") +  // 입력 칸(2026-11-30)
         '<div class="hs-files" data-hs-files="' + item.human_step_id + '">' + _hsFilesHtml(item.human_step_id, item.files || []) + "</div>" +
-        '<textarea class="human-step-output" data-human-step-output="' + item.human_step_id + '" rows="4" placeholder="' +
-          (escalated ? "대신 처리했다면 결과를 적으세요 — 다음 단계가 이 글을 받아 이어 갑니다" : "한 일과 결과를 적으세요 — 다음 단계가 이 글을 받아 이어 갑니다") + '" style="width:100%;box-sizing:border-box"></textarea>' +
+        '<textarea class="u-full human-step-output" data-human-step-output="' + item.human_step_id + '" rows="4" placeholder="' +
+          (escalated ? "대신 처리했다면 결과를 적으세요 — 다음 단계가 이 글을 받아 이어 갑니다" : "한 일과 결과를 적으세요 — 다음 단계가 이 글을 받아 이어 갑니다") + '"></textarea>' +
         '<div class="actions"><button class="small primary" data-human-step-complete="' + item.human_step_id + '">' + (escalated ? "대신 완료하고 다음 단계로" : "완료하고 다음 단계로") + "</button>" +
         '<span class="pair" data-hs-reassign-box="' + item.human_step_id + '"><button class="small" data-hs-reassign="' + item.human_step_id + '">다른 사람에게 맡기기</button></span>' +
         '<button class="small" data-goto-task="' + item.task_id + '">업무 열기</button>' +
@@ -380,14 +380,14 @@ async function openMyNotifyDialog() {
   overlay.className = "confirm-modal-overlay";
   overlay.innerHTML =
     '<form class="confirm-modal-box" id="my-notify-form" style="max-width:520px" aria-label="메일로도 받기">' +
-    '<h3 style="margin-top:0">메일로도 받기</h3>' +
-    '<p class="muted" style="margin-top:0">HAIR를 열지 않아도 내 인박스에 생긴 일을 메일로 받습니다. 메일에는 제목(프로세스·단계·할 일 이름)만 들어가고 결과물 내용은 들어가지 않습니다.</p>' +
+    '<h3 class="u-mt-0">메일로도 받기</h3>' +
+    '<p class="u-mt-0 muted">HAIR를 열지 않아도 내 인박스에 생긴 일을 메일로 받습니다. 메일에는 제목(프로세스·단계·할 일 이름)만 들어가고 결과물 내용은 들어가지 않습니다.</p>' +
     (p.smtp_configured ? "" : '<p class="msg error">이 서버는 메일 발송(SMTP)이 설정되지 않아 지금은 보내지 않습니다 — 관리자에게 알려 주세요(저장은 됩니다).</p>') +
-    '<label style="display:block">내 메일 주소<br><input type="email" id="mn-email" value="' + escAttr(p.email) + '" style="width:100%" autocomplete="email"></label>' +
-    '<fieldset style="margin-top:0.6rem"><legend>받는 방식</legend>' + p.modes.map(m =>
-      '<label style="display:block"><input type="radio" name="mn-mode" value="' + m + '"' + (m === p.mode ? " checked" : "") + "> " + esc(modeLabel[m] || m) + "</label>").join("") + "</fieldset>" +
-    '<fieldset style="margin-top:0.6rem"><legend>받을 일</legend>' + Object.entries(p.available).map(([k, label]) =>
-      '<label style="display:block"><input type="checkbox" class="mn-cat" value="' + k + '"' + (p.categories.includes(k) ? " checked" : "") + "> " + esc(label) + "</label>").join("") + "</fieldset>" +
+    '<label class="u-block">내 메일 주소<br><input class="u-full" type="email" id="mn-email" value="' + escAttr(p.email) + '" autocomplete="email"></label>' +
+    '<fieldset class="u-mt-06"><legend>받는 방식</legend>' + p.modes.map(m =>
+      '<label class="u-block"><input type="radio" name="mn-mode" value="' + m + '"' + (m === p.mode ? " checked" : "") + "> " + esc(modeLabel[m] || m) + "</label>").join("") + "</fieldset>" +
+    '<fieldset class="u-mt-06"><legend>받을 일</legend>' + Object.entries(p.available).map(([k, label]) =>
+      '<label class="u-block"><input type="checkbox" class="mn-cat" value="' + k + '"' + (p.categories.includes(k) ? " checked" : "") + "> " + esc(label) + "</label>").join("") + "</fieldset>" +
     (p.last_error ? '<p class="msg error">마지막 발송 실패: ' + esc(p.last_error) + "</p>" : p.last_sent_at ? '<p class="muted">마지막으로 보낸 때: ' + esc(fmtTime(p.last_sent_at)) + "</p>" : "") +
     '<p class="msg" id="mn-msg" hidden></p>' +
     '<div class="confirm-modal-actions"><button type="button" class="small" data-mn-test' + (p.email && p.smtp_configured ? "" : " disabled") + '>시험 메일</button>' +

@@ -1,6 +1,6 @@
 /* global ME, _HISTORY_MODE_LABEL, _fmtMs, _looksLikeFullHtmlDocument, api, confirmModal, currentTab, esc, escAttr */
 /* global fetchModelsByProvider, fmtTime, helpBox, label, modelSelectHtml, modelSelectValue, refresh, renderContent */
-/* global selectTab, showMsg, table, wireProviderModelSelect, withBusy */
+/* global selectTab, showMsg, table, textInputModal, wireProviderModelSelect, withBusy */
 /* exported _OPTIMIZE_TIER_LABELS, _optimizeCandidateOption, _renderOptimizeRecommendation, renderAgentPool */
 /* ---------- AI 에이전트 ---------- */
 
@@ -49,7 +49,7 @@ function _renderOptimizeRecommendation(agentId, rec, source) {
   const tuningText = Object.keys(target.tuning_config || {}).length
     ? Object.entries(target.tuning_config).map(([k, v]) => k + "=" + v).join(", ")
     : "(변경 없음)";
-  let html = '<div class="msg ' + (rec.changed ? "warn" : "ok") + '" style="margin-top:0.5rem">' +
+  let html = '<div class="u-mt-05 msg ' + (rec.changed ? "warn" : "ok") + '">' +
     '<div><span class="gate-badge">' + esc(_OPTIMIZE_TIER_LABELS[rec.tier] || rec.tier) + "</span> " +
     '<small class="muted">' + esc(rec.classification_source) + "</small></div>" +
     "<p>" + esc(rec.rationale) + "</p>" +
@@ -70,7 +70,7 @@ function _renderOptimizeRecommendation(agentId, rec, source) {
   const candidates = (rec.recommended && rec.recommended.candidates) || [];
   const pickSelId = "optimize-model-pick-" + agentId;
   if (candidates.length) {
-    html += '<div style="margin-top:0.3rem"><label>등록된 모델 중 선택: ' +
+    html += '<div class="u-mt-03"><label>등록된 모델 중 선택: ' +
       '<select id="' + pickSelId + '" data-candidates="' + escAttr(JSON.stringify(candidates)) + '">' +
       candidates.map((c, i) => _optimizeCandidateOption(c, i, c.provider === target.provider && c.model === target.model)).join("") +
       '</select> <span class="muted">(★ = 관리자가 이 tier에 매핑 · ✗ = 이 에이전트에 쓸 수 없음 · ⚠ = 성능 테스트에서 문제)</span></label></div>' +
@@ -201,7 +201,7 @@ function _agentTestsHtml(agentId, data) {
             (r.error ? "—" : (r.missing_words.length ? '<span class="gate-warn">빠짐: ' + esc(r.missing_words.join(", ")) + "</span>" : '<span class="gate-ok">모두 포함</span>')) +
             "</td><td>" + esc(_fmtMs(r.duration_ms)) + "</td><td>" +
             (r.error ? '<span class="gate-warn">실패: ' + esc(r.error) + "</span>"
-              : '<details><summary>보기</summary><div class="artifact-preview" style="white-space:pre-wrap">' + esc(r.output || "") + "</div></details>") + "</td></tr>";
+              : '<details><summary>보기</summary><div class="u-prewrap artifact-preview">' + esc(r.output || "") + "</div></details>") + "</td></tr>";
         }).join("") + "</tbody></table></div>" : (running ? '<p class="muted">첫 요청을 실행하는 중입니다…</p>' : ""));
   }
   return "<h5>테스트 요청</h5>" + cases + form + runBtn + results;
@@ -735,7 +735,10 @@ async function renderAgentPool(content) {
   });
   content.querySelectorAll("[data-execute]").forEach(btn => {
     btn.onclick = async () => {
-      const taskPrompt = window.prompt("이 에이전트에게 시킬 업무를 입력하세요(실제 LLM API 호출 — 비용 발생):");
+      const taskPrompt = await textInputModal({  // 브라우저 prompt() 대신(2026-12-07, 접근성 P2-11)
+        title: "에이전트에게 바로 시키기", label: "시킬 일(실제 AI 호출 — 비용 발생)", okText: "실행",
+        placeholder: "예: 3분기 실적을 세 줄로 요약해 줘",
+      });
       if (!taskPrompt) return;
       try {
         const r = await withBusy(btn, "실행 중…", () => api("POST", "/api/agent-pool/" + btn.dataset.execute + "/execute", { prompt: taskPrompt }));

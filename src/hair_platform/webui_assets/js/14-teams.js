@@ -90,7 +90,7 @@ async function renderTeams(content) {
     // 밖)에 둬서 Drawflow의 pan/zoom 변환에 영향받지 않게 한다.
     const canvasHtml = activeAgentMembers.length
       ? '<div class="team-canvas-wrap" style="margin-bottom:0.6rem">' +
-        '<div class="team-canvas-toolbar" style="margin-bottom:0.3rem">' +
+        '<div class="u-mb-03 team-canvas-toolbar">' +
         '<button type="button" class="small" data-canvas-zoom-out="' + t.id + '">축소 −</button> ' +
         '<button type="button" class="small" data-canvas-zoom-in="' + t.id + '">확대 +</button> ' +
         '<button type="button" class="small" data-canvas-zoom-fit="' + t.id + '">전체 보기</button>' +
@@ -140,7 +140,7 @@ async function renderTeams(content) {
       '<input data-role-label placeholder="역할 라벨(선택)" style="width:140px">' +
       '<button class="small" type="submit">멤버 추가</button></form>' +
       teamDefaultsFormHtml(t) +
-      '<div class="actions" style="margin-top:0.5rem">' +
+      '<div class="u-mt-05 actions">' +
       lifecycleButtonsHtml +
       // 버그 수정(2026-11-12, 이용 가이드 검증 중 발견) — 이 범용 토글이
       // `is_active`만 바꾸고 `status`는 그대로 둔다(teams.set_team_active()

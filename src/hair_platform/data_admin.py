@@ -604,6 +604,7 @@ _FACTORY_RESET_WIPE_TABLES: tuple[str, ...] = (
     "task_time_entries",    # 작업 시간 기록(2026-11-28)
     # 실제 LLM 토큰 사용량 기록(2026-11-22 `llm_usage.py`) — 실행 이력과 같은 운영 데이터.
     "llm_usage",
+    "ui_screen_views",  # 화면 사용 합계(2026-12-07, UX 개선 P2-13 `ux_metrics`) — 운영 기록이라 함께 지운다
     "knowledge_chunks",
     "evaluation_reports",  # 평가 HTML 리포트(2026-11-25) — 평가와 함께 지운다
     "agent_evaluations",

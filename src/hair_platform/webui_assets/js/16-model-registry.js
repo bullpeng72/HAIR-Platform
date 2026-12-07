@@ -225,12 +225,12 @@ async function renderModelRegistry(content) {
         '<select id="mr-provider" aria-label="provider">' + providerOptionsHtml + "</select>" +
         '<button type="button" class="small" id="mr-fetch-btn" title="그 provider가 실제로 가진 모델 목록 조회(과금 없음)">목록 불러오기</button>' +
         '<span class="muted">또는</span>' +
-        '<input id="mr-manual-name" placeholder="모델 이름 직접 입력" style="flex:1;min-width:200px">' +
+        '<input class="u-grow u-minw-200" id="mr-manual-name" placeholder="모델 이름 직접 입력">' +
         '<button type="submit" class="small">직접 등록</button>' +
       "</form>" +
       '<div id="mr-fetch-result"></div>' +
       // 등록하면서 추천 기본값 저장(2026-11-26) — 비워 두면 보수적 기본값(Ollama 8K 등)이라 긴 문서가 잘리기 쉽다.
-      '<label class="muted" style="display:block;margin-top:0.4rem" title="Ollama는 모델 정보와 이 PC 메모리로, 클라우드는 계열별 공개 한도로 컨텍스트 한도·최대 출력·제작자 권장 top_k/top_p를 정해 저장합니다. 나중에 설정에서 바꿀 수 있습니다.">' +
+      '<label class="u-block u-mt-04 muted" title="Ollama는 모델 정보와 이 PC 메모리로, 클라우드는 계열별 공개 한도로 컨텍스트 한도·최대 출력·제작자 권장 top_k/top_p를 정해 저장합니다. 나중에 설정에서 바꿀 수 있습니다.">' +
       '<input type="checkbox" id="mr-apply-rec" checked> 등록하면서 추천 기본값(컨텍스트 한도·생성 옵션)도 함께 저장</label>' +
     "</fieldset>" +
     providerTableHtml("ollama") +
@@ -268,7 +268,7 @@ async function renderModelRegistry(content) {
     resultBox.innerHTML = resp.models.length
       ? '<div class="mr-candidates">' +
         resp.models.map(name =>
-          '<label style="display:block"><input type="checkbox" class="mr-candidate" value="' + esc(name) + '"' +
+          '<label class="u-block"><input type="checkbox" class="mr-candidate" value="' + esc(name) + '"' +
           (registeredNames.has(name) ? " disabled checked" : "") + "> " + esc(name) +
           (registeredNames.has(name) ? ' <span class="muted">(이미 등록됨)</span>' : "") + "</label>"
         ).join("") +

@@ -97,23 +97,23 @@ async function renderPoolRegistry(content) {
     // 그냥 block 폼 + 각 필드에 `width:100%`를 직접 주는 방식 — 으로
     // 맞춘다.
     '<form id="tool-form">' +
-    '<label style="display:block">이름<br><input id="tp-name" required style="width:100%;box-sizing:border-box;margin-top:0.2rem"></label>' +
-    '<label style="display:block;margin-top:0.5rem">종류<br><select id="tp-kind" style="width:100%;box-sizing:border-box;margin-top:0.2rem">' +
+    '<label class="u-block">이름<br><input class="u-full u-mt-02" id="tp-name" required></label>' +
+    '<label class="u-block u-mt-05">종류<br><select class="u-full u-mt-02" id="tp-kind">' +
     '<option value="native">native</option><option value="mcp_remote">mcp_remote</option>' +
     '<option value="mcp_stdio">mcp_stdio</option><option value="custom_python">custom_python</option>' +
     '</select></label>' +
-    '<label style="display:block;margin-top:0.5rem">설명<br><textarea id="tp-description" rows="2" style="width:100%;box-sizing:border-box;resize:vertical;margin-top:0.2rem"></textarea></label>' +
-    '<label style="display:block;margin-top:0.5rem">분류<br>' +
-    '<select id="tp-category" style="width:100%;box-sizing:border-box;margin-top:0.2rem"><option value="general">일반업무</option><option value="sw_dev">개발업무</option></select>' +
+    '<label class="u-block u-mt-05">설명<br><textarea class="u-full u-resize-v u-mt-02" id="tp-description" rows="2"></textarea></label>' +
+    '<label class="u-block u-mt-05">분류<br>' +
+    '<select class="u-full u-mt-02" id="tp-category"><option value="general">일반업무</option><option value="sw_dev">개발업무</option></select>' +
     '</label>' +
     // 외부로 쓰거나 실행하는 도구(2026-11-26, 개선 계획 1-3)
-    '<label style="display:block;margin-top:0.5rem" title="외부로 메시지를 보내거나, 파일·데이터를 바꾸거나, 명령을 실행하는 도구입니다. 메일·캘린더·사내 DB·웹 검색 같은 외부 데이터를 이미 읽은 실행에서는 이 도구를 자동으로 쓰지 못하게 막고 사람 승인으로 넘깁니다(외부 내용 속 지시로 AI가 조종되는 것을 막기 위해). MCP는 기본으로 켜져 있습니다."><input type="checkbox" id="tp-side-effects"> 외부로 쓰거나 실행하는 도구(메일 발송·파일/데이터 변경·명령 실행 등) <span class="muted">— 외부 데이터를 읽은 실행에서는 막고 사람 승인</span></label>' +
-    '<label id="tp-config-wrap" style="display:block;margin-top:0.5rem">config JSON<br><input id="tp-config" placeholder="예: {&#39;native_id&#39;:&#39;vectordb_search&#39;}" style="width:100%;box-sizing:border-box;margin-top:0.2rem"></label>' +
+    '<label class="u-block u-mt-05" title="외부로 메시지를 보내거나, 파일·데이터를 바꾸거나, 명령을 실행하는 도구입니다. 메일·캘린더·사내 DB·웹 검색 같은 외부 데이터를 이미 읽은 실행에서는 이 도구를 자동으로 쓰지 못하게 막고 사람 승인으로 넘깁니다(외부 내용 속 지시로 AI가 조종되는 것을 막기 위해). MCP는 기본으로 켜져 있습니다."><input type="checkbox" id="tp-side-effects"> 외부로 쓰거나 실행하는 도구(메일 발송·파일/데이터 변경·명령 실행 등) <span class="muted">— 외부 데이터를 읽은 실행에서는 막고 사람 승인</span></label>' +
+    '<label class="u-block u-mt-05" id="tp-config-wrap">config JSON<br><input class="u-full u-mt-02" id="tp-config" placeholder="예: {&#39;native_id&#39;:&#39;vectordb_search&#39;}"></label>' +
     '<div id="tp-custom-python-fields" style="display:none">' +
-    '<label style="display:block;margin-top:0.5rem">Python 함수<br><textarea id="tp-custom-source" placeholder="def tool_fn(query: str) -> str:&#10;    return &#34;...&#34;" rows="18" style="width:100%;box-sizing:border-box;font-family:monospace;resize:vertical;min-height:320px;margin-top:0.2rem"></textarea></label>' +
-    '<label style="display:block;margin-top:0.5rem">타임아웃(초) <input type="number" id="tp-custom-timeout" value="10" min="1" max="60" style="width:4rem"></label>' +
+    '<label class="u-block u-mt-05">Python 함수<br><textarea id="tp-custom-source" placeholder="def tool_fn(query: str) -> str:&#10;    return &#34;...&#34;" rows="18" style="width:100%;box-sizing:border-box;font-family:monospace;resize:vertical;min-height:320px;margin-top:0.2rem"></textarea></label>' +
+    '<label class="u-block u-mt-05">타임아웃(초) <input class="u-w-4" type="number" id="tp-custom-timeout" value="10" min="1" max="60"></label>' +
     '</div>' +
-    '<button class="primary" type="submit" style="margin-top:0.6rem">도구 등록</button></form>' +
+    '<button class="u-mt-06 primary" type="submit">도구 등록</button></form>' +
     "</details></section>" +
     '</div><div data-pool-sec="skills"' + (_poolView === "skills" ? "" : " hidden") + '>' +
     '<section class="card"><h2>스킬 — 에이전트·사람이 가진 스킬 이름과 지침</h2>' +
@@ -158,29 +158,29 @@ async function renderPoolRegistry(content) {
     "</section>" +
     '<section class="card"><details class="pool-create"><summary><h2>＋ 신규 스킬 생성</h2></summary>' +
     '<form id="skill-form">' +
-    '<label style="display:block">스킬명(skill_tags와 일치)<br><input id="sp-name" required style="width:100%;box-sizing:border-box;margin-top:0.2rem"></label>' +
-    '<label style="display:block;margin-top:0.5rem">지침(설명)<br><textarea id="sp-description" rows="3" style="width:100%;box-sizing:border-box;resize:vertical;margin-top:0.2rem"></textarea></label>' +
+    '<label class="u-block">스킬명(skill_tags와 일치)<br><input class="u-full u-mt-02" id="sp-name" required></label>' +
+    '<label class="u-block u-mt-05">지침(설명)<br><textarea class="u-full u-resize-v u-mt-02" id="sp-description" rows="3"></textarea></label>' +
     // 사용자 요청(2026-11-17, "skill을 정해진 섹션 규격을 참조해
     // 구조화") — description("지침")과 별개로 출력 형식/예시/제약사항을
     // 선택 필드로 받는다. 전부 비워도 기존과 동일(백엔드가 None으로
     // 저장).
-    '<label style="display:block;margin-top:0.5rem">출력 형식(선택)<br><textarea id="sp-output-format" rows="2" style="width:100%;box-sizing:border-box;resize:vertical;margin-top:0.2rem"></textarea></label>' +
-    '<label style="display:block;margin-top:0.5rem">예시(선택)<br><textarea id="sp-examples" rows="2" style="width:100%;box-sizing:border-box;resize:vertical;margin-top:0.2rem"></textarea></label>' +
-    '<label style="display:block;margin-top:0.5rem">제약사항(선택)<br><textarea id="sp-constraints" rows="2" style="width:100%;box-sizing:border-box;resize:vertical;margin-top:0.2rem"></textarea></label>' +
-    '<label style="display:block;margin-top:0.5rem">모드<br>' +
-    '<select id="sp-mode" style="margin-top:0.2rem"><option value="tool">필요할 때 도구 사용 — 에이전트가 판단해 부름(tool)</option><option value="always">항상 도구 결과 넣기 — 일 시작 전에 미리 찾아 붙임(always)</option><option value="none">도구 없이 지침만(none)</option></select>' +
+    '<label class="u-block u-mt-05">출력 형식(선택)<br><textarea class="u-full u-resize-v u-mt-02" id="sp-output-format" rows="2"></textarea></label>' +
+    '<label class="u-block u-mt-05">예시(선택)<br><textarea class="u-full u-resize-v u-mt-02" id="sp-examples" rows="2"></textarea></label>' +
+    '<label class="u-block u-mt-05">제약사항(선택)<br><textarea class="u-full u-resize-v u-mt-02" id="sp-constraints" rows="2"></textarea></label>' +
+    '<label class="u-block u-mt-05">모드<br>' +
+    '<select class="u-mt-02" id="sp-mode"><option value="tool">필요할 때 도구 사용 — 에이전트가 판단해 부름(tool)</option><option value="always">항상 도구 결과 넣기 — 일 시작 전에 미리 찾아 붙임(always)</option><option value="none">도구 없이 지침만(none)</option></select>' +
     '</label>' +
-    '<label style="display:block;margin-top:0.5rem">분류<br>' +
-    '<select id="sp-category" style="margin-top:0.2rem"><option value="general">일반업무(대화창에 기본 표시)</option><option value="sw_dev">개발업무(대화창에 기본 숨김)</option></select>' +
+    '<label class="u-block u-mt-05">분류<br>' +
+    '<select class="u-mt-02" id="sp-category"><option value="general">일반업무(대화창에 기본 표시)</option><option value="sw_dev">개발업무(대화창에 기본 숨김)</option></select>' +
     '</label>' +
-    '<div id="sp-tool-picker" style="margin-top:0.5rem">' +
+    '<div class="u-mt-05" id="sp-tool-picker">' +
     '<div class="muted" style="margin-bottom:0.2rem">기본 도구(코드로 선택, 복수 가능 — 모드가 tool/always일 때만)</div>' +
     allTools.map(t =>
       '<label style="margin-right:0.8rem;display:inline-block"><input type="checkbox" class="sp-tool-chk" value="' + t.id + '"> ' + esc(t.code || ("#" + t.id)) + '</label>'
     ).join("") +
     '</div>' +
-    '<label style="display:block;margin-top:0.5rem"><input type="checkbox" id="sp-show-in-conv" checked> 대화창에 표시</label>' +
-    '<button class="primary" type="submit" style="margin-top:0.6rem">스킬 등록</button></form>' +
+    '<label class="u-block u-mt-05"><input type="checkbox" id="sp-show-in-conv" checked> 대화창에 표시</label>' +
+    '<button class="u-mt-06 primary" type="submit">스킬 등록</button></form>' +
     "</details></section>" +
     '<section class="card"><details class="pool-create"><summary><h2>＋ 마크다운으로 스킬 가져오기</h2></summary>' +
     helpBox(
@@ -196,11 +196,11 @@ async function renderPoolRegistry(content) {
     // (`skill_markdown.parse_skill_markdown()`)가 한다(여기선 "이상해
     // 보이면 미리 알려주는" 보조 검사일 뿐, 통과했다고 서버 등록이
     // 보장되진 않는다 — 예: tool: 참조가 실제 존재하는지는 서버만 안다).
-    '<label style="display:block">마크다운 파일<br>' +
-    '<input type="file" id="sp-import-file" accept=".md,.markdown,text/markdown" style="margin-top:0.3rem"></label>' +
+    '<label class="u-block">마크다운 파일<br>' +
+    '<input class="u-mt-03" type="file" id="sp-import-file" accept=".md,.markdown,text/markdown"></label>' +
     '<p id="sp-import-file-check" class="muted" style="margin:0.3rem 0 0"></p>' +
     '<textarea id="sp-import-markdown" rows="10" placeholder="---&#10;name: 예시스킬&#10;category: general&#10;augmentation_mode: none&#10;---&#10;&#10;## 지침&#10;&#10;..." style="width:100%;box-sizing:border-box;font-family:monospace;resize:vertical;margin-top:0.6rem"></textarea>' +
-    '<button class="primary" type="submit" style="margin-top:0.6rem">등록하기</button></form>' +
+    '<button class="u-mt-06 primary" type="submit">등록하기</button></form>' +
     "</details></section></div>";
 
   document.getElementById("pool-category-filter").addEventListener("change", (ev) => {
@@ -307,31 +307,31 @@ async function renderPoolRegistry(content) {
       if (openToolEditRow) { openToolEditRow.remove(); openToolEditRow = null; }
       const isCustom = t.kind === "custom_python";
       const formHtml =
-        '<h4 style="margin-top:0">도구 #' + t.id + ' 수정</h4>' +
+        '<h4 class="u-mt-0">도구 #' + t.id + ' 수정</h4>' +
         '<p><b>' + esc(t.name) + '</b> <span class="muted">(종류: ' + esc(TOOL_KIND_LABEL[t.kind] || t.kind) + ')</span> ' +
         '<span class="muted">— 이름·종류는 변경 불가(이름은 Skill 매칭·에이전트 연결이 참조해 바꾸면 그 연결이 끊어집니다. 종류를 바꾸려면 삭제 후 새로 등록하세요).</span></p>' +
-        '<label style="display:block;margin-top:0.4rem">설명<br>' +
-        '<input id="tpe-description" value="' + escAttr(t.description) + '" style="width:100%;box-sizing:border-box;margin-top:0.2rem"></label>' +
-        '<label style="display:block;margin-top:0.4rem">분류<br>' +
-        '<select id="tpe-category" style="margin-top:0.2rem">' +
+        '<label class="u-block u-mt-04">설명<br>' +
+        '<input class="u-full u-mt-02" id="tpe-description" value="' + escAttr(t.description) + '"></label>' +
+        '<label class="u-block u-mt-04">분류<br>' +
+        '<select class="u-mt-02" id="tpe-category">' +
         '<option value="general"' + (t.category === "general" ? " selected" : "") + '>일반업무</option>' +
         '<option value="sw_dev"' + (t.category === "sw_dev" ? " selected" : "") + '>개발업무</option>' +
         '</select></label>' +
-        '<label style="display:block;margin-top:0.4rem" title="외부로 메시지를 보내거나, 파일·데이터를 바꾸거나, 명령을 실행하는 도구입니다. 메일·캘린더·사내 DB·웹 검색 같은 외부 데이터를 이미 읽은 실행에서는 이 도구를 자동으로 쓰지 못하게 막고 사람 승인으로 넘깁니다(외부 내용 속 지시로 AI가 조종되는 것을 막기 위해). MCP는 기본으로 켜져 있습니다."><input type="checkbox" id="tpe-side-effects"' + (t.side_effects ? " checked" : "") + '> 외부로 쓰거나 실행하는 도구 <span class="muted">— 외부 데이터를 읽은 실행에서는 막고 사람 승인</span></label>' +
+        '<label class="u-block u-mt-04" title="외부로 메시지를 보내거나, 파일·데이터를 바꾸거나, 명령을 실행하는 도구입니다. 메일·캘린더·사내 DB·웹 검색 같은 외부 데이터를 이미 읽은 실행에서는 이 도구를 자동으로 쓰지 못하게 막고 사람 승인으로 넘깁니다(외부 내용 속 지시로 AI가 조종되는 것을 막기 위해). MCP는 기본으로 켜져 있습니다."><input type="checkbox" id="tpe-side-effects"' + (t.side_effects ? " checked" : "") + '> 외부로 쓰거나 실행하는 도구 <span class="muted">— 외부 데이터를 읽은 실행에서는 막고 사람 승인</span></label>' +
         // 사람 확인(2026-11-29) — admin만 바꿀 수 있다(위험한 설정).
         (isAdmin
-          ? '<label style="display:block;margin-top:0.4rem">실행 방식<br><select id="tpe-approval" style="margin-top:0.2rem">' +
+          ? '<label class="u-block u-mt-04">실행 방식<br><select class="u-mt-02" id="tpe-approval">' +
             '<option value="auto"' + (t.approval !== "ask" ? " selected" : "") + '>바로 실행(기본)</option>' +
             '<option value="ask"' + (t.approval === "ask" ? " selected" : "") + '>사람 확인 — 실행 요청으로 보관하고 사람이 실행</option></select> ' +
             '<span class="muted">파이프라인 단계에서는 그 단계를 결재로 넘겨 "승인하고 실행"에서 실행하고, 대화·업무 실행에서는 "결재" 화면의 "도구 실행 요청"에서 실행합니다.</span></label>'
           : "") +
         (isCustom
-          ? '<label style="display:block;margin-top:0.6rem">Python 함수<br>' +
+          ? '<label class="u-block u-mt-06">Python 함수<br>' +
             '<textarea id="tpe-custom-source" rows="24" style="width:100%;box-sizing:border-box;font-family:monospace;resize:vertical;min-height:420px;margin-top:0.2rem">' + esc(t.config.function_source || "") + '</textarea></label>' +
-            '<label>타임아웃(초) <input type="number" id="tpe-custom-timeout" value="' + (t.config.timeout_seconds || 10) + '" min="1" max="60" style="width:4rem"></label>'
-          : '<label style="display:block;margin-top:0.6rem">config JSON<br>' +
-            '<input id="tpe-config" value="' + escAttr(JSON.stringify(t.config)) + '" style="width:100%;box-sizing:border-box;margin-top:0.2rem"></label>') +
-        '<div class="actions" style="margin-top:0.6rem"><button class="primary" type="submit">저장</button>' +
+            '<label>타임아웃(초) <input class="u-w-4" type="number" id="tpe-custom-timeout" value="' + (t.config.timeout_seconds || 10) + '" min="1" max="60"></label>'
+          : '<label class="u-block u-mt-06">config JSON<br>' +
+            '<input class="u-full u-mt-02" id="tpe-config" value="' + escAttr(JSON.stringify(t.config)) + '"></label>') +
+        '<div class="u-mt-06 actions"><button class="primary" type="submit">저장</button>' +
         '<button class="small" type="button" id="tool-edit-cancel">취소</button></div>';
       btn.closest("tr").insertAdjacentHTML(
         "afterend",
@@ -387,19 +387,19 @@ async function renderPoolRegistry(content) {
       const modeAllowsTools = s.augmentation_mode === "tool" || s.augmentation_mode === "always";
       const checkedToolIds = new Set(s.default_tool_pool_ids);
       const formHtml =
-        '<h4 style="margin-top:0">스킬 #' + s.id + ' 수정</h4>' +
+        '<h4 class="u-mt-0">스킬 #' + s.id + ' 수정</h4>' +
         '<p><b>' + esc(s.name) + '</b> <span class="muted">— 이름은 변경 불가(에이전트의 skill_tags와 정확히 일치해야 매칭되므로, 바꾸면 그 연결이 끊어집니다).</span></p>' +
         '<p class="muted">모드: <b>' + esc(SKILL_MODE_LABEL[s.augmentation_mode] || s.augmentation_mode) + '</b>(수정 불가 — 코드(' + esc(s.code || "-") + ')에 모드가 세그먼트로 박혀 있어, 모드를 바꾸려면 삭제 후 새로 등록해야 합니다).</p>' +
-        '<label style="display:block;margin-top:0.4rem">지침(설명)<br>' +
-        '<textarea id="spe-description" rows="3" style="width:100%;box-sizing:border-box;resize:vertical;margin-top:0.2rem">' + esc(s.description) + '</textarea></label>' +
-        '<label style="display:block;margin-top:0.4rem">출력 형식(선택)<br>' +
-        '<textarea id="spe-output-format" rows="2" style="width:100%;box-sizing:border-box;resize:vertical;margin-top:0.2rem">' + esc(s.output_format || "") + '</textarea></label>' +
-        '<label style="display:block;margin-top:0.4rem">예시(선택)<br>' +
-        '<textarea id="spe-examples" rows="2" style="width:100%;box-sizing:border-box;resize:vertical;margin-top:0.2rem">' + esc(s.examples || "") + '</textarea></label>' +
-        '<label style="display:block;margin-top:0.4rem">제약사항(선택)<br>' +
-        '<textarea id="spe-constraints" rows="2" style="width:100%;box-sizing:border-box;resize:vertical;margin-top:0.2rem">' + esc(s.constraints || "") + '</textarea></label>' +
-        '<label style="display:block;margin-top:0.4rem">분류<br>' +
-        '<select id="spe-category" style="margin-top:0.2rem">' +
+        '<label class="u-block u-mt-04">지침(설명)<br>' +
+        '<textarea class="u-full u-resize-v u-mt-02" id="spe-description" rows="3">' + esc(s.description) + '</textarea></label>' +
+        '<label class="u-block u-mt-04">출력 형식(선택)<br>' +
+        '<textarea class="u-full u-resize-v u-mt-02" id="spe-output-format" rows="2">' + esc(s.output_format || "") + '</textarea></label>' +
+        '<label class="u-block u-mt-04">예시(선택)<br>' +
+        '<textarea class="u-full u-resize-v u-mt-02" id="spe-examples" rows="2">' + esc(s.examples || "") + '</textarea></label>' +
+        '<label class="u-block u-mt-04">제약사항(선택)<br>' +
+        '<textarea class="u-full u-resize-v u-mt-02" id="spe-constraints" rows="2">' + esc(s.constraints || "") + '</textarea></label>' +
+        '<label class="u-block u-mt-04">분류<br>' +
+        '<select class="u-mt-02" id="spe-category">' +
         '<option value="general"' + (s.category === "general" ? " selected" : "") + '>일반업무(대화창에 기본 표시)</option>' +
         '<option value="sw_dev"' + (s.category === "sw_dev" ? " selected" : "") + '>개발업무(대화창에 기본 숨김)</option>' +
         '</select></label>' +
@@ -409,12 +409,12 @@ async function renderPoolRegistry(content) {
           (checkedToolIds.has(t.id) ? " checked" : "") + (modeAllowsTools ? "" : " disabled") + '> ' + esc(t.code || ("#" + t.id)) + '</label>'
         ).join("") +
         '</div>' +
-        '<label style="display:block;margin-top:0.6rem"><input type="checkbox" id="spe-show-in-conv"' + (s.show_in_conversation ? " checked" : "") + '> 대화창에 표시</label>' +
+        '<label class="u-block u-mt-06"><input type="checkbox" id="spe-show-in-conv"' + (s.show_in_conversation ? " checked" : "") + '> 대화창에 표시</label>' +
         (s.category === "sw_dev"
-          ? '<p class="muted" style="margin-top:0.2rem">⚠ 분류가 "개발업무"라 이 체크박스를 켜도 대화창 드롭다운에는 default로 안 뜹니다 — 대화창의 "개발업무 스킬도 보기" 체크박스를 켠 사용자에게만 보입니다.</p>'
+          ? '<p class="u-mt-02 muted">⚠ 분류가 "개발업무"라 이 체크박스를 켜도 대화창 드롭다운에는 default로 안 뜹니다 — 대화창의 "개발업무 스킬도 보기" 체크박스를 켠 사용자에게만 보입니다.</p>'
           : "") +
         // 대화 컨텍스트 정책(2026-11-20) — 이 스킬로 대화할 때의 기본값.
-        '<div style="margin-top:0.6rem"><b>대화 컨텍스트 기본값</b> ' +
+        '<div class="u-mt-06"><b>대화 컨텍스트 기본값</b> ' +
         '<span class="muted">(대화에서 이 스킬로 물을 때 — 사용자가 메시지마다 "이전 대화" 칩으로 바꿀 수 있음)</span><br>' +
         '<label class="muted">이전 대화 <select id="spe-history-mode">' +
         [["full", "전체(최근 10건+요약)"], ["recent", "최근 1~2턴"], ["none", "사용 안 함(현재 질문만)"]]
@@ -423,10 +423,10 @@ async function renderPoolRegistry(content) {
         '<label class="muted"><input type="checkbox" id="spe-use-attachments"' + (s.use_attachments ? " checked" : "") + '> 대화 첨부 자료 사용</label></div>' +
         // 스킬 포함 관계(2026-11-20) — 이 스킬을 쓸 때 함께 적용할 스킬.
         // 예: 제안서작성 → 프레젠테이션작성(슬라이드 형식·디자인 규칙을 가져온다).
-        '<label style="display:block;margin-top:0.6rem"><b>함께 적용할 스킬</b> ' +
+        '<label class="u-block u-mt-06"><b>함께 적용할 스킬</b> ' +
         '<span class="muted">(쉼표로 구분 — 이 스킬을 고르면 그 스킬의 지침·출력 형식·제약사항도 함께 프롬프트에 들어갑니다)</span>' +
-        '<input id="spe-includes" value="' + escAttr((s.includes || []).join(", ")) + '" placeholder="예: 프레젠테이션작성" style="width:100%;box-sizing:border-box"></label>' +
-        '<div class="actions" style="margin-top:0.6rem"><button class="primary" type="submit">저장</button>' +
+        '<input class="u-full" id="spe-includes" value="' + escAttr((s.includes || []).join(", ")) + '" placeholder="예: 프레젠테이션작성"></label>' +
+        '<div class="u-mt-06 actions"><button class="primary" type="submit">저장</button>' +
         '<button class="small" type="button" id="skill-edit-cancel">취소</button></div>';
       btn.closest("tr").insertAdjacentHTML(
         "afterend",

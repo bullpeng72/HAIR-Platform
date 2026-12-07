@@ -8,7 +8,7 @@
 /* exported decideApproval, downloadDeliverable, esc, escAttr, flushPendingDeletes, fmtTime, isPendingDelete */
 /* exported localOnlyToggleHtml, openMyAccount, openWorkPanel, pickReturnStageModal, qs, qualitySummaryHtml */
 /* exported qualityVerdict, renderContent, renderTextDiff, restoreFocusAfterDialog, scrollMotion, sectionTabs */
-/* exported setSelected, showMsg, startWorkIndicator, stripOuterFence, withBusy */
+/* exported setSelected, showMsg, startWorkIndicator, stripOuterFence, textInputModal, withBusy */
 "use strict";
 
 function esc(s) {
@@ -758,7 +758,7 @@ function renderContent(raw, contentType, editTarget, rawForStorage) {
       '<div class="artifact-toolbar">' +
       '<button type="button" class="small primary" data-save-artifact="' + artifactId + '">저장</button>' +
       '<button type="button" class="small" data-cancel-edit-artifact="' + artifactId + '">취소</button>' +
-      '<span class="muted" id="' + artifactId + '-edit-status" style="font-size:0.85rem"></span>' +
+      '<span class="u-fs-sm muted" id="' + artifactId + '-edit-status"></span>' +
       '</div></div>'
     : "";
 
@@ -2098,7 +2098,7 @@ async function openMyAccount() {
   overlay.id = "my-account-overlay";
   overlay.innerHTML =
     '<div class="confirm-modal-box acct-box" role="dialog" aria-modal="true" aria-labelledby="acct-title">' +
-    '<h3 id="acct-title" style="margin-top:0">내 계정</h3>' +
+    '<h3 class="u-mt-0" id="acct-title">내 계정</h3>' +
     '<dl class="acct-info"><dt>계정</dt><dd>' + esc(ME.username) + "</dd><dt>역할</dt><dd>" + esc(ROLE_NAMES[ME.role] || ME.role) + "</dd>" +
       "<dt>메일</dt><dd>" + (p && p.email ? esc(p.email) : '<span class="muted">없음</span>') + "</dd>" +
       "<dt>메일 알림</dt><dd>" + (p ? esc(modeText[p.mode] || p.mode) : "—") + "</dd></dl>" +
@@ -2190,7 +2190,7 @@ async function openWorkPanel() {
   };
   overlay.innerHTML =
     '<div class="confirm-modal-box" role="dialog" aria-modal="true" aria-labelledby="work-title" style="max-width:640px">' +
-    '<h3 id="work-title" style="margin-top:0">진행 중인 작업</h3>' +
+    '<h3 class="u-mt-0" id="work-title">진행 중인 작업</h3>' +
     '<p class="muted">작업 큐의 실행과 AI 모델 호출(생성 중·기다리는 차례)입니다. 로컬 모델(Ollama)은 한 번에 하나씩 처리해 나머지는 차례를 기다립니다. ' +
     '<b>중단</b>하면 기다리던 호출은 바로 빠지고, 이미 생성 중인 응답은 끝난 뒤 그 작업이 멈춥니다. 같은 요청을 다시 보내지 말고 여기서 확인하세요.</p>' +
     '<div class="work-body" aria-live="polite"><p class="muted">불러오는 중…</p></div>' +
@@ -2219,7 +2219,7 @@ async function openMySessionsDialog() {
     const when = t => esc(fmtTime(new Date(t * 1000).toISOString()));
     overlay.innerHTML =
       '<div class="confirm-modal-box acct-box" role="dialog" aria-modal="true" aria-labelledby="ses-title">' +
-      '<h3 id="ses-title" style="margin-top:0">내 로그인 기기</h3>' +
+      '<h3 class="u-mt-0" id="ses-title">내 로그인 기기</h3>' +
       '<p class="muted">로그아웃하지 않은 로그인입니다. 모르는 기기가 있으면 끊고 비밀번호를 바꾸세요. 12시간 동안 쓰지 않으면 저절로 끊깁니다.</p>' +
       (rows.length ? '<ul class="hlp-list">' + rows.map(r =>
         "<li><b>" + esc((r.user_agent || "알 수 없는 브라우저").slice(0, 60)) + "</b>" + (r.current ? ' <span class="gate-badge gate-ok">지금 이 기기</span>' : "") +
@@ -2255,11 +2255,11 @@ function openMyPasswordDialog() {
   overlay.id = "my-password-overlay";
   overlay.innerHTML =
     '<form class="confirm-modal-box" id="my-password-form" autocomplete="off">' +
-    '<h3 style="margin-top:0">비밀번호 바꾸기</h3>' +
+    '<h3 class="u-mt-0">비밀번호 바꾸기</h3>' +
     '<p class="muted">바꾸면 다른 브라우저·탭에서 로그인한 곳은 모두 로그아웃됩니다.</p>' +
-    '<label style="display:block">지금 비밀번호<br><input type="password" id="mp-current" required style="width:100%" autocomplete="current-password"></label>' +
-    '<label style="display:block;margin-top:0.5rem">새 비밀번호(8자 이상)<br><input type="password" id="mp-new" required minlength="8" style="width:100%" autocomplete="new-password"></label>' +
-    '<label style="display:block;margin-top:0.5rem">새 비밀번호 확인<br><input type="password" id="mp-new2" required minlength="8" style="width:100%" autocomplete="new-password"></label>' +
+    '<label class="u-block">지금 비밀번호<br><input class="u-full" type="password" id="mp-current" required autocomplete="current-password"></label>' +
+    '<label class="u-block u-mt-05">새 비밀번호(8자 이상)<br><input class="u-full" type="password" id="mp-new" required minlength="8" autocomplete="new-password"></label>' +
+    '<label class="u-block u-mt-05">새 비밀번호 확인<br><input class="u-full" type="password" id="mp-new2" required minlength="8" autocomplete="new-password"></label>' +
     '<p class="msg error" id="mp-msg" hidden></p>' +
     '<div class="confirm-modal-actions"><button type="button" class="small" data-mp-cancel>취소</button>' +
     '<button type="submit" class="small primary">바꾸기</button></div></form>';
@@ -2285,17 +2285,22 @@ function openMyPasswordDialog() {
 
 function confirmModal(message, { danger = false, okText = "확인", cancelText = "취소" } = {}) {
   return new Promise((resolve) => {
+    const opener = document.activeElement;  // 닫으면 누른 단추로 초점을 돌려준다(2026-12-07, 접근성 P2-11)
     const overlay = document.createElement("div");
     overlay.className = "confirm-modal-overlay";
     overlay.innerHTML =
-      '<div class="confirm-modal-box">' +
-      '<p class="confirm-modal-text">' + esc(message) + '</p>' +
+      '<div class="confirm-modal-box" role="alertdialog" aria-modal="true" aria-labelledby="confirm-modal-text">' +
+      '<p class="confirm-modal-text" id="confirm-modal-text">' + esc(message) + '</p>' +
       '<div class="confirm-modal-actions">' +
       '<button type="button" class="small" data-confirm-cancel>' + esc(cancelText) + '</button>' +
       '<button type="button" class="small' + (danger ? " danger" : " primary") + '" data-confirm-ok>' + esc(okText) + '</button>' +
       '</div></div>';
     document.body.appendChild(overlay);
-    const settle = (result) => { overlay.remove(); resolve(result); };
+    const settle = (result) => {
+      overlay.remove();
+      if (opener && opener.isConnected && typeof opener.focus === "function") opener.focus();
+      resolve(result);
+    };
     overlay.querySelector("[data-confirm-ok]").onclick = () => settle(true);
     overlay.querySelector("[data-confirm-cancel]").onclick = () => settle(false);
     overlay.onclick = (ev) => { if (ev.target === overlay) settle(false); };
@@ -2308,6 +2313,41 @@ function confirmModal(message, { danger = false, okText = "확인", cancelText =
 }
 
 
+// 글 입력 창(2026-12-07, 접근성 P2-11) — 브라우저 기본 `prompt()`는 꾸밀 수 없고, 화면 읽기 프로그램·일부 앱 보기에서 바로
+// 닫히거나(null) 여러 줄을 받지 못했다. 이름 붙은 대화 상자 안의 여러 줄 입력. 취소하면 null.
+function textInputModal({ title, label: fieldLabel, placeholder = "", okText = "확인", cancelText = "취소", rows = 4 } = {}) {
+  return new Promise((resolve) => {
+    const opener = document.activeElement;
+    const overlay = document.createElement("div");
+    overlay.className = "confirm-modal-overlay";
+    overlay.innerHTML =
+      '<div class="confirm-modal-box" role="dialog" aria-modal="true" aria-labelledby="text-modal-title">' +
+      '<h3 id="text-modal-title" class="u-mt-0">' + esc(title || "") + "</h3>" +
+      '<label class="u-block">' + esc(fieldLabel || "") +
+      '<textarea class="u-full u-resize-v u-mt-02" rows="' + rows + '" placeholder="' + escAttr(placeholder) + '" data-text-modal-input></textarea></label>' +
+      '<div class="confirm-modal-actions">' +
+      '<button type="button" class="small" data-text-cancel>' + esc(cancelText) + "</button>" +
+      '<button type="button" class="small primary" data-text-ok>' + esc(okText) + "</button>" +
+      "</div></div>";
+    document.body.appendChild(overlay);
+    const input = overlay.querySelector("[data-text-modal-input]");
+    const onKey = (ev) => { if (ev.key === "Escape") settle(null); };
+    const settle = (value) => {
+      document.removeEventListener("keydown", onKey);
+      overlay.remove();
+      if (opener && opener.isConnected && typeof opener.focus === "function") opener.focus();
+      resolve(value);
+    };
+    overlay.querySelector("[data-text-ok]").onclick = () => settle(input.value.trim() || null);
+    overlay.querySelector("[data-text-cancel]").onclick = () => settle(null);
+    overlay.onclick = (ev) => { if (ev.target === overlay) settle(null); };
+    input.addEventListener("keydown", (ev) => { if (ev.key === "Enter" && (ev.ctrlKey || ev.metaKey)) settle(input.value.trim() || null); });
+    document.addEventListener("keydown", onKey);
+    input.focus();
+  });
+}
+
+
 // 수치 근거 확인(2026-12-02, 사용자 결정 "require review") — 근거 자료로 재현되지 않는 숫자가 있는 결과는 숫자마다
 // "맞음/고침"을 표시해야 승인된다. 서버가 numeric_review_required로 걸린 숫자를 돌려주면 확인 창을 띄우고 다시 보낸다.
 function numericReviewModal(claims) {
@@ -2316,7 +2356,7 @@ function numericReviewModal(claims) {
     overlay.className = "confirm-modal-overlay";
     overlay.innerHTML =
       '<div class="confirm-modal-box" role="dialog" aria-modal="true" aria-labelledby="nr-title">' +
-      '<h3 id="nr-title" style="margin-top:0">숫자 확인 후 승인</h3>' +
+      '<h3 class="u-mt-0" id="nr-title">숫자 확인 후 승인</h3>' +
       '<p class="muted">아래 숫자는 근거 자료(요청·도구 결과·앞 단계 결과)로 계산이 재현되지 않았습니다. 틀렸다는 뜻은 아닙니다 — ' +
       '하나씩 확인해 주세요. 표시는 결재 기록에 남고, 검사 규칙을 다듬는 데 씁니다.</p>' +
       '<ol class="nr-list">' + claims.map((c, i) =>
@@ -2346,7 +2386,7 @@ function pickReturnStageModal(opts) {
     overlay.className = "confirm-modal-overlay";
     overlay.innerHTML =
       '<div class="confirm-modal-box" role="dialog" aria-modal="true" aria-labelledby="rs-title">' +
-      '<h3 id="rs-title" style="margin-top:0">' + esc(opts.title || "되돌아갈 단계") + "</h3>" +
+      '<h3 class="u-mt-0" id="rs-title">' + esc(opts.title || "되돌아갈 단계") + "</h3>" +
       '<p class="muted">' + esc(opts.intro || "") + "</p>" +
       '<div class="rs-list">' + stages.map(s =>
         '<label style="display:block;margin:0.25rem 0"><input type="radio" name="rs-stage" value="' + s.id + '"' +
@@ -2354,7 +2394,7 @@ function pickReturnStageModal(opts) {
         (String(s.id) === String(opts.currentStageId) ? ' <span class="muted">(지금 단계 — 이 단계만 다시)</span>' : "") +
         "</label>").join("") + "</div>" +
       (opts.withReason
-        ? '<label>무엇을 고칠지(사유 — 되돌아간 단계의 AI에게 그대로 전달)<textarea data-rs-reason rows="3" style="width:100%">' +
+        ? '<label>무엇을 고칠지(사유 — 되돌아간 단계의 AI에게 그대로 전달)<textarea class="u-full" data-rs-reason rows="3">' +
           esc(opts.reason || "") + "</textarea></label>"
         : "") +
       '<p class="muted">고른 단계는 사유와 직전 결과(예: 코드 리뷰 지적)·자기 직전 결과물을 받아 고쳐 쓰고, 그 뒤 단계는 순서대로 다시 진행됩니다. ' +
@@ -2412,7 +2452,7 @@ async function openMyHelpersDialog() {
   overlay.id = "my-helpers-overlay";
   overlay.innerHTML =
     '<div class="confirm-modal-box acct-box" role="dialog" aria-modal="true" aria-labelledby="hlp-title">' +
-    '<h3 id="hlp-title" style="margin-top:0">내 도우미</h3>' +
+    '<h3 class="u-mt-0" id="hlp-title">내 도우미</h3>' +
     '<p class="muted">내 일에 맞춘 AI — 대화창에서 <b>내 도우미</b>를 고르면 그 방식으로 답합니다. 다른 사람에게는 보이지 않습니다.</p>' +
     (list.length
       ? '<ul class="hlp-list">' + list.map(h => "<li><b>" + esc(h.name) + "</b>" + (h.skill ? ' <span class="muted">· ' + esc(h.skill) + "</span>" : "") +
@@ -2422,10 +2462,10 @@ async function openMyHelpersDialog() {
           (h.share_status === "private" ? '<button type="button" class="small" data-hlp-share="' + h.id + '">함께 쓰자고 요청</button>' : "") + "</li>").join("") + "</ul>"
       : '<p class="muted">아직 도우미가 없습니다 — 아래에서 만들어 보세요(예: "회의록을 결정·할 일·담당자로 정리").</p>') +
     '<form id="hlp-form"><input type="hidden" id="hlp-id" value="">' +
-    '<label style="display:block">이름<br><input id="hlp-name" maxlength="60" required style="width:100%" placeholder="예: 회의록 정리 도우미"></label>' +
-    '<label style="display:block;margin-top:0.4rem">스킬(선택)<br><select id="hlp-skill" style="width:100%"><option value="">스킬 없이</option>' +
+    '<label class="u-block">이름<br><input class="u-full" id="hlp-name" maxlength="60" required placeholder="예: 회의록 정리 도우미"></label>' +
+    '<label class="u-block u-mt-04">스킬(선택)<br><select class="u-full" id="hlp-skill"><option value="">스킬 없이</option>' +
       skills.map(n => '<option value="' + escAttr(n) + '">' + esc(n) + "</option>").join("") + "</select></label>" +
-    '<label style="display:block;margin-top:0.4rem">일하는 방식(지시)<br><textarea id="hlp-instr" rows="5" maxlength="4000" required style="width:100%" ' +
+    '<label class="u-block u-mt-04">일하는 방식(지시)<br><textarea class="u-full" id="hlp-instr" rows="5" maxlength="4000" required ' +
       'placeholder="예: 회의록을 받으면 ① 결정 사항 ② 할 일(담당자·기한) ③ 남은 질문으로 나눠 표로 정리한다. 추측은 하지 않는다."></textarea></label>' +
     '<p class="msg error" id="hlp-msg" hidden></p>' +
     '<div class="confirm-modal-actions"><button type="button" class="small" id="hlp-close">닫기</button>' +

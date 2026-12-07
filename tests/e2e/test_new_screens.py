@@ -446,7 +446,10 @@ def test_first_day_checklist_for_new_member(login, live_server):
         assert page.locator(".home-firstday").count() == 0  # 그만 보기는 기억된다
         admin = login("admin")
         _tab(admin, "home")
-        assert admin.locator(".home-firstday").count() == 0
+        # 관리자는 구성원 세 가지 대신 자기 할 일(2026-12-07, UX 개선 P2-12 — 다 했으면 숨는다)
+        first = admin.locator(".home-firstday")
+        assert first.count() == 0 or "관리자가 먼저 할 일" in first.inner_text()
+        assert "AI에게 물어보기" not in admin.inner_text("#content")
         assert not page.errors  # type: ignore[attr-defined]
     finally:
         conversations.delete_conversation(conn, conv["id"], member)

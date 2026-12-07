@@ -247,7 +247,7 @@ async function _renderBoardScope(content, scope, canSeeAll) {
       '<div class="actions"><button class="small" data-board-open="' + t.task_id + '">열기</button></div>' +
       '</div>'
     ).join("");
-    return '<div class="card" style="flex:1;min-width:200px">' +
+    return '<div class="u-grow u-minw-200 card">' +
       '<h3 class="board-col-title">' + esc(col.label) + ' (' + colTasks.length + ')</h3>' +  // h2 다음 h3(2026-11-30, 제목 단계 건너뜀 고침)
       (cards || '<p class="muted">없음</p>') +
       '</div>';
@@ -391,7 +391,7 @@ function renderDependencyGraphSvg(graph, currentTaskId) {
       '</g>';
   }).join("");
 
-  return '<svg width="' + width + '" height="' + height + '" style="max-width:100%">' +
+  return '<svg class="u-maxw-full" width="' + width + '" height="' + height + '">' +
     '<defs><marker id="dep-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" ' +
     'markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#aaa"/></marker></defs>' +
     edgesSvg + nodesSvg + '</svg>';
@@ -597,8 +597,8 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
   const promptSnapshotDetails = (job) => (isSupervisor && job.prompt_snapshot)
     ? '<details class="muted"><summary>실행에 쓰인 프롬프트 보기(재현용)</summary>' +
       '<p>provider/model: ' + esc(job.prompt_snapshot.llm_provider || "-") + " / " + esc(job.prompt_snapshot.llm_model || "-") + '</p>' +
-      '<p>system prompt:</p><pre style="white-space:pre-wrap">' + esc(job.prompt_snapshot.system_prompt || "") + '</pre>' +
-      '<p>프롬프트(증강 후):</p><pre style="white-space:pre-wrap">' + esc(job.prompt_snapshot.augmented_prompt || "") + '</pre>' +
+      '<p>system prompt:</p><pre class="u-prewrap">' + esc(job.prompt_snapshot.system_prompt || "") + '</pre>' +
+      '<p>프롬프트(증강 후):</p><pre class="u-prewrap">' + esc(job.prompt_snapshot.augmented_prompt || "") + '</pre>' +
       '</details>'
     : "";
   const latestJob = jobs[0];
@@ -811,7 +811,7 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
   // confirmed agent가 2개 이상이면 어느 Agent를 실행할지 명시적으로
   // 고르게 한다 — 1개뿐이면(기존 동작) 선택 없이 바로 실행된다.
   const agentPickerHtml = confirmedAgents.length > 1
-    ? '<select id="ws-agent-picker" style="margin-right:0.5rem">' +
+    ? '<select class="u-mr-05" id="ws-agent-picker">' +
       confirmedAgents.map(a => '<option value="' + a.resource_id + '">' +
         esc(a.resource_name || ("에이전트 #" + a.resource_id)) + '</option>').join("") +
       '</select>'
@@ -845,7 +845,7 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
   // 실행하면 비용이 팀 수만큼 자동으로 커지고, 의도치 않은 팀이 섞여
   // 실행될 위험도 있다(위 Agent 다중 확정과 같은 이유).
   const teamCrewPickerHtml = confirmedTeams.length > 1
-    ? '<select id="ws-team-picker" style="margin-right:0.5rem">' +
+    ? '<select class="u-mr-05" id="ws-team-picker">' +
       confirmedTeams.map(t => '<option value="' + t.resource_id + '">' +
         esc(t.resource_name || ("팀 #" + t.resource_id)) + '</option>').join("") +
       '</select>'
@@ -858,7 +858,7 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
     : '';  // 구성원에게 "매니저·관리자만 고를 수 있다"는 안내는 소음이었다(2026-11-28) — 기본 모델을 쓴다
   const teamCrewBtnHtml = confirmedTeams.length
     ? teamCrewPickerHtml +
-      '<select id="ws-team-crew-process" style="margin-right:0.5rem">' +
+      '<select class="u-mr-05" id="ws-team-crew-process">' +
       // 사용자 요청(2026-10-20, "고급 에이전트 관리") — "팀 관리"에서
       // 저장한 기본값을 쓰고 싶으면 아무것도 고르지 않아도 되게
       // 기본 선택지로 둔다(서버가 team.default_process로 폴백,
@@ -1049,7 +1049,7 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
       "</details>";
   };
   const pipelineExecuteHtml = (pipelineTemplates.length && !pipelineRunActive)
-    ? '<select id="ws-pipeline-template-picker" style="margin-right:0.5rem">' +
+    ? '<select class="u-mr-05" id="ws-pipeline-template-picker">' +
       pipelineTemplates.map(t => '<option value="' + t.id + '">' + esc(t.name) + " (" + t.stage_count + "단계)</option>").join("") +
       '</select>' +
       '<button class="small" id="ws-execute-pipeline-btn"' + (permission.pipeline === false
@@ -1170,9 +1170,9 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
       '<div class="stat-row"><span>실제 토큰 사용량</span><span>' +
       budget.cost.token_usage.total_tokens + '</span></div>' +
       (isSupervisor
-        ? '<div class="inline" style="margin-top:0.4rem">' +
-          '<label>재시도 예산(빈 값=무제한) <input type="number" min="0" id="ws-retry-budget-input" ' +
-          'value="' + (taskDetail.max_retry_budget == null ? "" : taskDetail.max_retry_budget) + '" style="width:5rem"></label>' +
+        ? '<div class="u-mt-04 inline">' +
+          '<label>재시도 예산(빈 값=무제한) <input class="u-w-5" type="number" min="0" id="ws-retry-budget-input" ' +
+          'value="' + (taskDetail.max_retry_budget == null ? "" : taskDetail.max_retry_budget) + '"></label>' +
           '<button class="small" type="button" id="ws-retry-budget-save">저장</button>' +
           '</div>'
         : '') +
@@ -1234,7 +1234,7 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
     '<section class="card">' +
     '<h4>의존관계</h4>' +
     '<p class="muted">이 업무와 연결된 선행/후행 작업을 그래프로 보여줍니다 — 테두리 색은 우선순위(빨강=긴급·주황=높음·파랑=보통·회색=낮음), 네모를 클릭하면 그 업무로 이동합니다.</p>' +
-    '<div style="overflow-x:auto">' + renderDependencyGraphSvg(depGraph, taskId) + '</div>' +
+    '<div class="u-scroll-x">' + renderDependencyGraphSvg(depGraph, taskId) + '</div>' +
     (dependencyListRows ? '<ul>' + dependencyListRows + '</ul>' : '') +
     (viewOnly ? "" : dependencyForm) +
     '</section>';
@@ -1266,8 +1266,8 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
   const workTabs = [
     { key: "write", label: "직접 작성", html: canWrite
       ? '<form id="ws-submit-form">' +
-        '<textarea id="ws-content" rows="3" placeholder="결과물 내용을 입력하세요" style="width:100%;box-sizing:border-box"></textarea>' +
-        '<div class="inline" style="margin-top:0.5rem">' + contentTypeSelectHtml("ws-content-type") +
+        '<textarea class="u-full" id="ws-content" rows="3" placeholder="결과물 내용을 입력하세요"></textarea>' +
+        '<div class="u-mt-05 inline">' + contentTypeSelectHtml("ws-content-type") +
         '<button class="small" type="button" id="ws-assist-btn">LLM으로 도와줘(비용 발생)</button>' +
         '<button class="primary" type="submit">결과물 제출</button></div></form>'
       : wsNotice("결과물 작성은 이 일을 맡은 사람만 합니다(대리 작성 금지) — 담당자에게 대화로 요청하거나, 다른 탭에서 AI로 처리하세요.") },
@@ -1476,12 +1476,12 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
             '<button class="small" data-proposal-reject="' + p.id + '">거절</button></div>'
           : "") + "</div>";
       box.innerHTML =
-        '<div class="inline" style="flex-wrap:wrap">' +
+        '<div class="u-wrap inline">' +
         '<label class="muted">바꿀 섹션 <select class="ep-section">' +
         secs.map(s => '<option value="' + s.index + '">' + esc(s.title) + " (" + s.chars.toLocaleString() + "자)</option>").join("") +
         "</select></label></div>" +
         '<details><summary class="muted">또는 바꿀 부분을 직접 붙여 넣기(결과물의 글을 그대로 복사)</summary>' +
-        '<textarea class="ep-selected" rows="3" style="width:100%;box-sizing:border-box" placeholder="여기에 붙여 넣으면 섹션 대신 이 부분만 고칩니다"></textarea></details>' +
+        '<textarea class="u-full ep-selected" rows="3" placeholder="여기에 붙여 넣으면 섹션 대신 이 부분만 고칩니다"></textarea></details>' +
         '<div class="inline"><input class="ep-instruction" maxlength="2000" style="flex:1;min-width:16rem" placeholder="예: 3문장으로 줄이고 결론을 앞에 / 표로 바꿔 줘 / 수치 근거를 덧붙여 줘">' +
         '<button class="small primary ep-create">수정안 만들기</button></div>' +
         '<p class="muted">AI는 고른 부분만 다시 씁니다 — 나머지는 그대로 유지됩니다. 수정안은 수락해야 반영됩니다.</p>' +
@@ -1547,7 +1547,7 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
         } else {
           box.innerHTML = head + '<label class="muted">비교할 이전 내용 <select data-history-select>' +
             options.map((o, i) => '<option value="' + i + '">' + esc(o.label) + "</option>").join("") +
-            '</select></label><div data-history-diff style="margin-top:0.4rem"></div>';
+            '</select></label><div class="u-mt-04" data-history-diff></div>';
           const sel = box.querySelector("[data-history-select]");
           const diffBox = box.querySelector("[data-history-diff]");
           const show = () => { diffBox.innerHTML = renderTextDiff(options[Number(sel.value)].content, h.current_content); };
@@ -1578,7 +1578,7 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
         return;
       }
       box.innerHTML =
-        '<div class="inline" style="flex-wrap:wrap">' +
+        '<div class="u-wrap inline">' +
         '<select class="rc-repo">' + repos.map(r => '<option value="' + escAttr(r.name) + '">' + esc(r.name) + "</option>").join("") + "</select>" +
         '<button class="small rc-preview">미리보기</button></div>' +
         '<p class="muted">결과물의 코드 블록 중 <b>경로가 적힌 것만</b>(블록 첫 줄 <code># src/app.py</code> 또는 블록 바로 위 줄 <code>`src/app.py`</code>) 저장소에 올립니다. ' +
@@ -1602,7 +1602,7 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
             (files ? '<div class="table-wrap"><table><thead><tr><th>경로</th><th>구분</th><th>크기</th><th>문제</th></tr></thead><tbody>' + files + "</tbody></table></div>" : "") +
             (p.skipped_blocks.length ? '<p class="muted">경로가 없어 커밋하지 않는 블록: ' + p.skipped_blocks.map(s => "<code>" + esc(s) + "</code>").join(", ") + "</p>" : "") +
             (p.ok
-              ? '<div class="inline"><input class="rc-message" maxlength="200" placeholder="커밋 메시지(비우면 결과물·업무 번호로)" style="min-width:18rem">' +
+              ? '<div class="inline"><input class="u-minw-18 rc-message" maxlength="200" placeholder="커밋 메시지(비우면 결과물·업무 번호로)">' +
                 '<button class="small primary rc-commit" data-mode="pr" title="main에서 새 브랜치(hair/deliverable-번호)를 만들어 커밋하고 origin에 push합니다. GitHub이고 서버에 HAIR_GITHUB_TOKEN이 있으면 PR을 열고, 없으면 PR 만들기 링크를 드립니다. main은 그대로입니다.">브랜치에 올려 PR 만들기</button>' +
                 (ME.role === "admin" ? '<button class="small rc-commit" data-mode="main" title="main 브랜치에 바로 로컬 커밋합니다(push 없음).">' + esc(p.branch) + "에 바로 커밋</button>" : "") + "</div>"
               : '<p class="msg error">통과하지 못한 점검이 있어 커밋할 수 없습니다.</p>');
@@ -2352,7 +2352,7 @@ async function _renderTaskSchedule(slot, taskId, readOnly = false) {
   const canEdit = ME.role !== "viewer" && !readOnly;  // 업무 요청을 낸 사람은 읽기만(2026-12-06)
   slot.innerHTML = '<div class="inline ws-schedule" style="flex-wrap:wrap;margin:0 0 0.75rem">' +
     '<label>기한 <input type="date" id="ws-due" value="' + escAttr(s.due_date || "") + '"' + (canEdit ? "" : " disabled") + "></label>" +
-    '<label>예상 시간 <input type="number" id="ws-est" min="0.5" step="0.5" style="width:5rem" value="' + (s.estimate_hours || "") + '"' + (canEdit ? "" : " disabled") + "></label>" +
+    '<label>예상 시간 <input class="u-w-5" type="number" id="ws-est" min="0.5" step="0.5" value="' + (s.estimate_hours || "") + '"' + (canEdit ? "" : " disabled") + "></label>" +
     (canEdit ? '<button class="small" id="ws-sched-save">저장</button>' : "") +
     (s.overdue ? ' <span class="gate-badge gate-warn">기한 ' + (-s.days_left) + "일 지남</span>" : "") +
     ' <span class="muted">인원 ' + s.assigned + "/" + s.headcount + (s.short ? ' — <b>' + s.short + "명 부족</b>" : "") + "</span>" +
@@ -2377,10 +2377,10 @@ async function _renderTaskTime(box, taskId) {
   const today = new Date().toISOString().slice(0, 10);
   const summary = "기록 " + d.logged_hours + "시간" + (d.estimate_hours ? " / 예상 " + d.estimate_hours + "시간" : "") +
     (d.totals.length > 1 ? " (" + d.totals.map(t => esc(t.name) + " " + t.hours + "h").join(", ") + ")" : "");
-  const form = d.loggable.length ? '<div class="inline" style="flex-wrap:wrap">' +
+  const form = d.loggable.length ? '<div class="u-wrap inline">' +
     (d.loggable.length > 1 ? '<select id="wt-human" aria-label="누구의 시간">' + d.loggable.map(h => '<option value="' + h.id + '">' + esc(h.name) + "</option>").join("") + "</select>" : "") +
     '<input type="date" id="wt-date" value="' + today + '" max="' + today + '" aria-label="날짜">' +
-    '<input type="number" id="wt-hours" min="0.25" max="24" step="0.25" style="width:5rem" placeholder="시간" aria-label="시간">' +
+    '<input class="u-w-5" type="number" id="wt-hours" min="0.25" max="24" step="0.25" placeholder="시간" aria-label="시간">' +
     '<input id="wt-note" maxlength="200" placeholder="메모(선택)" aria-label="메모">' +
     '<button class="small" id="wt-add">시간 기록</button> <span class="muted" id="wt-msg"></span></div>' : "";
   const rows = d.entries.map(e => [esc(e.work_date), esc(e.human_name), e.hours + "h", e.note ? esc(e.note) : '<span class="muted">-</span>',

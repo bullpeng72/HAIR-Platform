@@ -19,11 +19,11 @@ const PIPELINE_MODE_LABEL = {
 let _plUserNames = null;  // 사람 작업 단계의 맡을 사람 고르기(한 번만 불러옴)
 
 function pipelineStageAgentRowHtml(activeAgents) {
-  return '<div class="inline pipeline-agent-row" style="margin-bottom:0.3rem">' +
+  return '<div class="u-mb-03 inline pipeline-agent-row">' +
     '<select class="pipeline-agent-role" style="min-width:200px"><option value="">— 역할 선택 —</option>' +
     activeAgents.map(a => '<option value="' + esc(a.role_name) + '">' + agentDisplayLabel(a) + '</option>').join("") +
     '</select>' +
-    '<input class="pipeline-agent-instructions" placeholder="이 역할만의 구체 지시(선택)" style="flex:1;min-width:200px">' +
+    '<input class="u-grow u-minw-200 pipeline-agent-instructions" placeholder="이 역할만의 구체 지시(선택)">' +
     '<button type="button" class="small danger pipeline-agent-row-remove">×</button>' +
     '</div>';
 }
@@ -102,7 +102,7 @@ function _stageRequiredToolsHtml(stage) {
 function _stageReturnSelectHtml(stage, stages) {
   const earlier = (stages || []).filter(s => s.seq_order < stage.seq_order);
   if (!earlier.length || !(stage.min_gate_pass_ratio > 0)) return "";
-  return '<label class="inline" style="gap:0.3rem" title="이 단계가 Gate 기준에 못 미치면, 같은 검토를 다시 돌리는 대신 고른 단계로 돌아가 검토 의견을 반영해 다시 쓰게 합니다">' +
+  return '<label class="u-gap-03 inline" title="이 단계가 Gate 기준에 못 미치면, 같은 검토를 다시 돌리는 대신 고른 단계로 돌아가 검토 의견을 반영해 다시 쓰게 합니다">' +
     '검토 실패 시 <select data-stage-return="' + stage.id + '">' +
     '<option value="0">이 단계만 재시도</option>' +
     earlier.map(s => '<option value="' + s.id + '"' + (s.id === stage.on_fail_return_stage_id ? " selected" : "") + ">" +
@@ -137,16 +137,16 @@ function pipelineStageCardHtml(templateId, stage, index, total, stages) {
         '<div class="inline" style="flex-wrap:wrap;gap:0.4rem;margin-top:0.3rem">' +
         '<label>맡을 사람 <select data-hs-user data-current="' + (stage.human_assignee_user_id || "") + '"><option value="">(지정 안 함)</option></select></label>' +
         '<label>또는 역할 <input data-hs-role value="' + escAttr(stage.human_assignee_role || "") + '" style="width:10rem"></label>' +
-        '<label>기한 <input type="number" data-hs-due min="1" max="720" value="' + (stage.human_due_hours || "") + '" style="width:5rem"> 시간</label>' +
+        '<label>기한 <input class="u-w-5" type="number" data-hs-due min="1" max="720" value="' + (stage.human_due_hours || "") + '"> 시간</label>' +
         '<button class="small" data-hs-save="' + stage.id + '">저장</button></div>' +
         // 입력 칸(2026-11-30) — 한 줄에 하나: 라벨 | 종류(글·숫자·날짜·예/아니오·선택) | 필수 | 선택지(쉼표)
         // 줄마다 칸을 고르는 편집기(2026-11-30, 사용성 Phase D) — 예전엔 `라벨 | 종류 | 필수 | 선택지`를 글로 적어야 했다.
         // 편집기가 같은 글을 아래 숨은 칸에 써 넣어 서버·저장 동작은 그대로다. "글로 편집"으로 예전 방식도 쓸 수 있다.
-        '<fieldset class="hs-form-editor" style="margin-top:0.3rem"><legend>입력 칸(선택 — 사람이 끝낼 때 적을 값)</legend>' +
+        '<fieldset class="u-mt-03 hs-form-editor"><legend>입력 칸(선택 — 사람이 끝낼 때 적을 값)</legend>' +
         '<div data-hs-form-rows>' + (stage.human_form || []).map(_hsFieldRowHtml).join("") + "</div>" +
         '<button type="button" class="small" data-hs-form-add>+ 칸 추가</button> ' +
         '<button type="button" class="small" data-hs-form-text-toggle>글로 편집</button> <span class="muted" data-hs-form-err role="alert"></span>' +
-        '<textarea data-hs-form-spec rows="3" hidden aria-label="입력 칸 — 한 줄에 하나: 라벨 | 종류 | 필수 | 선택지" style="width:100%;box-sizing:border-box" ' +
+        '<textarea class="u-full" data-hs-form-spec rows="3" hidden aria-label="입력 칸 — 한 줄에 하나: 라벨 | 종류 | 필수 | 선택지" ' +
         'placeholder="계약 금액 | 숫자 | 필수&#10;서명일 | 날짜 | 필수&#10;결과 | 선택 | 필수 | 승인, 보류, 거절">' +
         esc(stage.human_form_text || "") + "</textarea></fieldset>" +
         '<p class="muted" style="margin:0.2rem 0 0">이미 열린 작업은 인박스의 \u201c다른 사람에게 맡기기\u201d로 바꿉니다.</p></details>'
@@ -172,7 +172,7 @@ function pipelineStageCardHtml(templateId, stage, index, total, stages) {
 }
 
 function pipelineAddStageFormHtml(templateId, activeAgents) {
-  return '<form class="card" data-add-stage-form="' + templateId + '" style="margin-top:0.5rem">' +
+  return '<form class="u-mt-05 card" data-add-stage-form="' + templateId + '">' +
     "<h4>+ 단계 추가</h4>" +
     '<div class="inline">' +
     '<input class="stage-name" placeholder="단계 이름" required style="min-width:140px">' +
@@ -184,12 +184,12 @@ function pipelineAddStageFormHtml(templateId, activeAgents) {
     '<div class="stage-human-fields inline" hidden style="margin-top:0.3rem;flex-wrap:wrap;gap:0.4rem">' +
     '<label>맡을 사람 <select class="stage-human-user"><option value="">(지정 안 함)</option></select></label>' +
     '<label>또는 역할 <input class="stage-human-role" placeholder="사람 인력의 역할 — 예: 영업 담당" style="width:12rem"></label>' +
-    '<label>기한 <input type="number" class="stage-human-due" min="1" max="720" placeholder="시간" style="width:5rem"> 시간</label>' +
+    '<label>기한 <input type="number" class="u-w-5 stage-human-due" min="1" max="720" placeholder="시간"> 시간</label>' +
     // 입력 칸 — 만들 때부터(2026-11-30, 예전엔 만든 뒤 "맡을 사람·기한 바꾸기"에서만)
     '<fieldset class="hs-form-editor" style="flex-basis:100%"><legend>입력 칸(선택 — 사람이 끝낼 때 적을 값)</legend>' +
     '<div data-hs-form-rows></div><button type="button" class="small" data-hs-form-add>+ 칸 추가</button> ' +
     '<button type="button" class="small" data-hs-form-text-toggle>글로 편집</button> <span class="muted" data-hs-form-err role="alert"></span>' +
-    '<textarea data-hs-form-spec rows="3" hidden aria-label="입력 칸 — 한 줄에 하나: 라벨 | 종류 | 필수 | 선택지" style="width:100%;box-sizing:border-box"></textarea></fieldset>' +
+    '<textarea class="u-full" data-hs-form-spec rows="3" hidden aria-label="입력 칸 — 한 줄에 하나: 라벨 | 종류 | 필수 | 선택지"></textarea></fieldset>' +
     '<p class="muted" style="margin:0;flex-basis:100%">사람이 할 일은 아래 지시문에 적으세요. 실행이 이 단계에 오면 맡은 사람의 인박스에 앞 단계 결과와 함께 뜨고, ' +
     "결과를 적어 완료하면 다음 단계가 그 결과를 받아 이어 갑니다. 역할로 정하면 그 역할의 로그인 계정이 있는 사람 중 맡은 일이 적은 사람에게 갑니다.</p></div>" +
     '<textarea class="stage-instructions" placeholder="이 단계 공통 지시문(선택 — 예: &quot;설계 산출물을 검증하세요&quot;)" style="width:100%;margin-top:0.3rem;min-height:2.2rem"></textarea>' +
@@ -201,24 +201,24 @@ function pipelineAddStageFormHtml(templateId, activeAgents) {
     '<p class="muted" style="margin:0.3rem 0 0">역할을 추가한 순서가 "순차 릴레이"의 처리 순서입니다. "계획 분담"에서는 <b>첫 번째로 추가한 역할이 리드(나누고 합치는 쪽)</b>가 됩니다.</p>' +
     '<div class="stage-agent-rows">' + pipelineStageAgentRowHtml(activeAgents) + "</div>" +
     '<button type="button" class="small stage-add-agent-row">+ 역할 추가</button>' +
-    '<div class="inline" style="margin-top:0.4rem">' +
-    '<label class="inline" style="gap:0.3rem"><input type="checkbox" class="stage-requires-approval"> 사람 승인 필요(계획 확정 체크포인트)</label>' +
+    '<div class="u-mt-04 inline">' +
+    '<label class="u-gap-03 inline"><input type="checkbox" class="stage-requires-approval"> 사람 승인 필요(계획 확정 체크포인트)</label>' +
     // 사용자 보고(2026-10-19, "최종 결과물에 코드가 아니라 품질
     // 리포트만 있다") — Task 워크스페이스의 "최종 결과물"은 이 단계
     // 산출물을 우선 집는다(체크 안 하면 기존처럼 "가장 최근 승인된
     // deliverable"로 폴백). 보통 "구현/작성" 성격의 단계 하나에만
     // 체크한다 — 검증/보고 단계는 보통 아니다.
-    '<label class="inline" style="gap:0.3rem"><input type="checkbox" class="stage-is-primary"> 이 단계 산출물이 최종 결과물</label>' +
+    '<label class="u-gap-03 inline"><input type="checkbox" class="stage-is-primary"> 이 단계 산출물이 최종 결과물</label>' +
     // 요구사항 추적성(2026-11-22, 하드코딩·스텁 점검 4순위) — 어느 단계가 요구사항을 정의하고, 어느
     // 단계가 그 요구사항 대비 검증되는지 화면에서 지정한다(예전엔 1단계 고정, 검사 여부는 화면에 없었다).
-    '<label class="inline" style="gap:0.3rem" title="요구사항 추적성의 기준 문서를 내는 단계 — 지정이 없으면 1단계"><input type="checkbox" class="stage-is-req-source"> 요구사항 정의 단계</label>' +
-    '<label class="inline" style="gap:0.3rem" title="이 단계 산출물이 요구사항을 빠짐없이 반영했는지 LLM이 판정"><input type="checkbox" class="stage-checks-trace"> 요구사항 추적성 검사</label>' +
+    '<label class="u-gap-03 inline" title="요구사항 추적성의 기준 문서를 내는 단계 — 지정이 없으면 1단계"><input type="checkbox" class="stage-is-req-source"> 요구사항 정의 단계</label>' +
+    '<label class="u-gap-03 inline" title="이 단계 산출물이 요구사항을 빠짐없이 반영했는지 LLM이 판정"><input type="checkbox" class="stage-checks-trace"> 요구사항 추적성 검사</label>' +
     '</div>' +
-    '<div class="inline" style="margin-top:0.3rem">' +
+    '<div class="u-mt-03 inline">' +
     '<label>최대 재시도 <input type="number" class="stage-max-retry" value="2" min="1" max="10" style="width:60px"></label>' +
     '<label>Gate 통과 기준 <input type="number" class="stage-min-gate-ratio" value="0" min="0" max="100" style="width:60px">%</label>' +
     "</div>" +
-    '<button class="primary small" type="submit" style="margin-top:0.4rem">이 단계 추가</button>' +
+    '<button class="u-mt-04 primary small" type="submit">이 단계 추가</button>' +
     "</form>";
 }
 
@@ -250,7 +250,7 @@ function pipelineTemplateCardHtml(t, detail, activeAgents) {
       ? stages.map((s, i) => pipelineStageCardHtml(t.id, s, i, stages.length, stages)).join("")
       : '<p class="muted">아직 단계가 없습니다 — 아래에서 추가하세요.</p>') +
     pipelineAddStageFormHtml(t.id, activeAgents) +
-    '<div class="actions" style="margin-top:0.5rem">' +
+    '<div class="u-mt-05 actions">' +
     '<button class="small" data-toggle-pipeline-active="' + t.id + '" data-next-active="' + (t.is_active ? "0" : "1") + '">' +
     (t.is_active ? "비활성화" : "활성화") + "</button>" +
     (ME.role === "admin" ? '<button class="small danger" data-delete-pipeline-template="' + t.id + '">템플릿 삭제</button>' : "") +

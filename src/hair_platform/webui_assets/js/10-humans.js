@@ -229,16 +229,16 @@ async function _renderResourceLoad(slot) {
   const hRows = humans.map(r => [
     esc(r.name || r.role), esc(r.role), bar(r) + (r.over_capacity ? ' <span class="gate-badge gate-warn">' + ((r.active_tasks || 0) > r.capacity ? "용량 초과" : "꽉 참") + "</span>" : ""),
     r.absent_until ? '<span class="gate-badge gate-warn">부재 ~' + esc(r.absent_until) + "</span>" : (r.absent_from ? esc(r.absent_from) + "부터 부재" : '<span class="muted">-</span>'),
-    '<span class="pair"><input type="number" min="1" max="50" id="rm-cap-' + r.id + '" placeholder="' + load.default_capacity + '" value="' + (r.capacity !== load.default_capacity ? r.capacity : "") + '" style="width:4.5rem" aria-label="동시 용량">' +
+    '<span class="pair"><input class="u-w-45" type="number" min="1" max="50" id="rm-cap-' + r.id + '" placeholder="' + load.default_capacity + '" value="' + (r.capacity !== load.default_capacity ? r.capacity : "") + '" aria-label="동시 용량">' +
       '<button class="small" data-rm-cap="' + r.id + '">용량 저장</button></span> ' +
-      '<span class="pair"><input type="number" min="1" max="80" id="rm-wh-' + r.id + '" placeholder="40" style="width:4.5rem" aria-label="주당 시간">' +
+      '<span class="pair"><input class="u-w-45" type="number" min="1" max="80" id="rm-wh-' + r.id + '" placeholder="40" aria-label="주당 시간">' +
       '<button class="small" data-rm-wh="' + r.id + '">주당 시간</button></span> ' +
-      (ME.role === "admin" ? '<span class="pair"><input type="number" min="0" step="1" id="rm-rate-' + r.id + '" placeholder="$/h" style="width:4.5rem" aria-label="시간당 단가(USD)">' +
+      (ME.role === "admin" ? '<span class="pair"><input class="u-w-45" type="number" min="0" step="1" id="rm-rate-' + r.id + '" placeholder="$/h" aria-label="시간당 단가(USD)">' +
         '<button class="small" data-rm-rate="' + r.id + '">단가</button></span> ' : "") +
       '<button class="small" data-rm-handover="' + r.id + '">인계 점검</button> ' +
       '<button class="small" data-rm-skills="' + r.id + '" data-name="' + escAttr(r.name || r.role) + '">스킬 수준</button> ' +
       '<span class="pair"><input type="date" id="rm-from-' + r.id + '" value="' + today + '" aria-label="부재 시작"><input type="date" id="rm-to-' + r.id + '" value="' + today + '" aria-label="부재 끝">' +
-      '<input id="rm-why-' + r.id + '" placeholder="사유" maxlength="200" style="width:6rem"><button class="small" data-rm-abs="' + r.id + '">부재 추가</button></span>',
+      '<input class="u-w-6" id="rm-why-' + r.id + '" placeholder="사유" maxlength="200"><button class="small" data-rm-abs="' + r.id + '">부재 추가</button></span>',
   ]);
   const aRows = agents.map(r => [
     esc(r.name && r.name !== r.role ? r.name + " (" + r.role + ")" : r.role), String(r.active_tasks || 0),
@@ -498,11 +498,11 @@ function _renderWhatIf(slot, roles) {
   const uniq = [...new Set(roles.filter(Boolean))];
   slot.innerHTML = "<h3>만약에</h3>" +
     '<p class="muted">사람을 더 두거나 모델 동시 처리를 늘리면 어떻게 되는지 지금 기록으로 계산합니다 — 그 역할의 앞으로 4주 활용도(배분 시간 합 ÷ 용량 합)와 용량을 넘는 주 수, 파이프라인 시작까지 대기. 새 사람이 넘친 일을 나눠 맡는다고 가정한 추정치입니다.</p>' +
-    '<div class="inline" style="flex-wrap:wrap"><label>역할 <input id="wi-role" list="wi-roles" placeholder="예: 백엔드 개발자"></label><datalist id="wi-roles">' +
+    '<div class="u-wrap inline"><label>역할 <input id="wi-role" list="wi-roles" placeholder="예: 백엔드 개발자"></label><datalist id="wi-roles">' +
     uniq.map(r => '<option value="' + escAttr(r) + '">').join("") + "</datalist>" +
-    '<label>사람 <input type="number" id="wi-count" min="1" max="100" value="1" style="width:4rem">명</label>' +
-    '<label>주당 <input type="number" id="wi-hours" min="1" max="80" value="40" style="width:4rem">시간</label>' +
-    '<label>모델 동시 처리 +<input type="number" id="wi-slots" min="0" max="16" value="0" style="width:4rem"></label>' +
+    '<label>사람 <input class="u-w-4" type="number" id="wi-count" min="1" max="100" value="1">명</label>' +
+    '<label>주당 <input class="u-w-4" type="number" id="wi-hours" min="1" max="80" value="40">시간</label>' +
+    '<label>모델 동시 처리 +<input class="u-w-4" type="number" id="wi-slots" min="0" max="16" value="0"></label>' +
     '<button class="small" id="wi-run">계산</button> <span class="muted" id="wi-msg"></span></div><div id="wi-result"></div>';
   const pct = v => v === null || v === undefined ? "—" : Math.round(v * 100) + "%";
   slot.querySelector("#wi-run").onclick = async () => {
@@ -543,8 +543,8 @@ function _renderHrImport(slot) {
     '<p class="muted">인사 시스템에서 내보낸 <b>CSV</b>로 사람·부재를 한꺼번에 넣습니다. 먼저 <b>미리 보기</b>로 줄마다 만들기·고치기·건너뜀·오류를 확인하고, <b>적용</b>을 눌러야 저장됩니다. 사람은 사번으로 찾아 있으면 고치고 없으면 만듭니다(오프보딩된 사람은 건너뜀).</p>' +
     '<p class="muted">사람 열: <code>employee_id,name,role,skills,weekly_hours,hourly_rate,max_concurrent_tasks,availability,department,email</code>(스킬은 ;로 구분, department=부서·email=연결된 계정의 개인 알림 메일은 선택, 빈 칸은 그대로 둠) · 부재 열: <code>employee_id,starts_on,ends_on,reason</code>(날짜 YYYY-MM-DD)</p>' +
     '<p class="muted"><b>캘린더</b>: "연동 설정"에 등록한 캘린더에서 앞으로 N일 안의 휴가·연차·병가·부재 일정을 부재로 넣습니다. 제목에 들어 있는 이름(또는 주최자)으로 사람을 찾고, 여러 사람과 맞거나 못 찾으면 넣지 않습니다. 반차는 부재가 하루 단위라 건너뛰고, 이미 겹치는 부재가 있으면 건너뜁니다.</p>' +
-    '<div class="inline" style="flex-wrap:wrap"><select id="hr-kind" aria-label="가져올 것"><option value="people">사람</option><option value="absences">부재</option><option value="calendar">캘린더</option></select>' +
-    '<span id="hr-cal" hidden><select id="hr-feed" aria-label="캘린더"></select> 앞으로 <input type="number" id="hr-days" min="1" max="92" value="60" style="width:4rem" aria-label="일 수">일</span>' +
+    '<div class="u-wrap inline"><select id="hr-kind" aria-label="가져올 것"><option value="people">사람</option><option value="absences">부재</option><option value="calendar">캘린더</option></select>' +
+    '<span id="hr-cal" hidden><select id="hr-feed" aria-label="캘린더"></select> 앞으로 <input class="u-w-4" type="number" id="hr-days" min="1" max="92" value="60" aria-label="일 수">일</span>' +
     '<input type="file" id="hr-file" aria-label="인사 자료 CSV 파일" accept=".csv,text/csv"> <button class="small" id="hr-preview">미리 보기</button> <button class="small primary" id="hr-apply" disabled>적용</button>' +
     ' <span class="muted" id="hr-msg"></span></div><textarea id="hr-text" rows="4" style="width:100%;box-sizing:border-box;margin-top:0.4rem" placeholder="또는 CSV 내용을 붙여 넣으세요"></textarea>' +
     '<div id="hr-result"></div></section>';

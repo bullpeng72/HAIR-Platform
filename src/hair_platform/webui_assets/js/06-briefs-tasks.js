@@ -183,8 +183,8 @@ async function renderDecomposeForm(briefId, stubRoles) {
     }
     container.innerHTML =
       table(["역할", "필요 스킬(쉼표로 구분)", "선행 업무", "동작"], batchItems.map((item, i) => [
-        '<input id="db-role-' + i + '" value="' + escAttr(item.role_name) + '" style="width:100%">',
-        '<input id="db-skills-' + i + '" value="' + escAttr(item.required_skills.join(", ")) + '" style="width:100%">',
+        '<input class="u-full" id="db-role-' + i + '" value="' + escAttr(item.role_name) + '">',
+        '<input class="u-full" id="db-skills-' + i + '" value="' + escAttr(item.required_skills.join(", ")) + '">',
         '<select id="db-dep-' + i + '">' +
           '<option value="">(없음)</option>' +
           batchItems.map((other, j) => j === i ? "" :

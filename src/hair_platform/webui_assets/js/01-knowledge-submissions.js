@@ -115,7 +115,7 @@ async function openKnowledgeSubmitModal(sourceType, sourceId, btn) {
   overlay.className = "confirm-modal-overlay";
   overlay.innerHTML =
     '<div class="confirm-modal-box" style="max-width:720px">' +
-    '<h3 style="margin-top:0">지식베이스로 보내기' + (pv.is_update ? ' <span class="gate-badge gate-warn">기존 지식 갱신 요청</span>' : '') + '</h3>' +
+    '<h3 class="u-mt-0">지식베이스로 보내기' + (pv.is_update ? ' <span class="gate-badge gate-warn">기존 지식 갱신 요청</span>' : '') + '</h3>' +
     '<p class="muted" style="margin:0 0 0.6rem">출처: ' + esc(pv.source_label) + '</p>' +
     '<label class="muted">제목<input id="ks-title" value="' + escAttr(pv.title) + '" maxlength="80" style="width:100%;box-sizing:border-box;margin:0.2rem 0 0.6rem"></label>' +
     '<label class="muted">설명(선택 — 결재자에게 등록 이유를 알려주세요)<textarea id="ks-note" rows="2" maxlength="2000" style="width:100%;box-sizing:border-box;margin:0.2rem 0 0.6rem"></textarea></label>' +
@@ -123,7 +123,7 @@ async function openKnowledgeSubmitModal(sourceType, sourceId, btn) {
     (pv.content_type === "html" ? " — HTML에서 본문 텍스트만 추출" : "") + ')</div>' +
     '<div style="max-height:280px;overflow:auto;border:1px solid var(--color-border, #cbd5e1);border-radius:6px;padding:0.5rem;margin:0.2rem 0 0.6rem">' +
     renderContent(pv.content_snapshot, pv.content_type === "code" ? "code" : "markdown") + '</div>' +
-    '<p class="muted" style="font-size:0.85rem">' + notice + '</p>' +
+    '<p class="u-fs-sm muted">' + notice + '</p>' +
     '<div class="confirm-modal-actions">' +
     '<button type="button" class="small" data-ks-cancel>취소</button>' +
     '<button type="button" class="small primary" data-ks-ok>' + (pv.requires_approval ? "결재 요청" : "바로 등록") + '</button>' +
@@ -1152,6 +1152,8 @@ async function selectTab(id, opts) {
   try {
     await tab.render(content);
     if (content.isConnected) clampLongNotes(content);
+    // 화면 사용 합계(2026-12-07, UX 개선 P2-13) — 화면을 옮겨 왔을 때만, 실패해도 화면과 무관
+    if (isTabSwitch) api("POST", "/api/ux/screen-view", { screen: id }).catch(() => {});
     const sub = _subTabsHtml(id);
     if (sub && content.isConnected) {
       content.insertAdjacentHTML("afterbegin", sub);

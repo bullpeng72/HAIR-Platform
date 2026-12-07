@@ -43,7 +43,7 @@ function renderOrgChartTreeSvg(bucket) {
       '" text-anchor="middle" font-size="10" fill="#666">' + esc(roleLabel20) + '</text></g>';
   }).join("");
 
-  return '<svg width="' + width + '" height="' + height + '" style="max-width:100%">' +
+  return '<svg class="u-maxw-full" width="' + width + '" height="' + height + '">' +
     '<defs><marker id="org-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" ' +
     'markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#bbb"/></marker></defs>' +
     rootSvg + childrenSvg + '</svg>';
@@ -69,7 +69,7 @@ async function renderOrgChart(content) {
       ' — 카드에 마우스를 올리면 배정 ID·할 일 ID가 보입니다.</p>';
   }
   for (const bucket of chart) {
-    html += '<div class="card" style="overflow-x:auto">' +
+    html += '<div class="u-scroll-x card">' +
       renderOrgChartTreeSvg(bucket) +
       '<details class="muted"><summary>표로 보기</summary>' +
       table(["배정 ID", "할 일 ID", "역할", "타입", "리소스"], bucket.reports.map(r => [

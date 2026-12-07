@@ -542,6 +542,20 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    @app.post("/api/ux/screen-view", status_code=204)
+    def post_screen_view(payload: dict = Body(...), user: sqlite3.Row = Depends(get_current_user)):
+        """화면을 열었다(2026-12-07, UX 개선 P2-13) — 날·화면·역할 합계만 늘린다(누가 열었는지는 남기지 않는다)."""
+        from hair_platform import ux_metrics
+
+        ux_metrics.record_screen_view(conn, str(payload.get("screen") or ""), user["role"])
+
+    @app.get("/api/admin/ux-metrics")
+    def get_ux_metrics(days: int = 30, user: sqlite3.Row = Depends(require_role(Role.ADMIN))):
+        """사용 경험 지표(2026-12-07, UX 개선 P2-13) — 첫 결과까지·결재 대기·재작업률·화면 사용."""
+        from hair_platform import ux_metrics
+
+        return ux_metrics.report(conn, days)
+
     @app.get("/api/admin/evaluation-calibration")
     def get_evaluation_calibration(days: int = 180, user: sqlite3.Row = Depends(require_role(Role.ADMIN))):
         """자동 평가(Gate) 판정과 사람의 결재(승인·반려)가 얼마나 맞는지(2026-12-07, Agent-Evaluator 1.2)."""

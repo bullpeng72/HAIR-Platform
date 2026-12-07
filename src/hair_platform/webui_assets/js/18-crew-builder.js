@@ -236,7 +236,7 @@ async function _renderAdhocCrewForm(formBox, taskId) {
       '<form id="crewbuilder-adhoc-form">' +
       '<div id="crewbuilder-adhoc-rows">' + rowsHtml + '</div>' +
       '<button type="button" class="small" id="crewbuilder-adhoc-add-row">+ 에이전트 추가</button>' +
-      '<div class="inline" style="margin-top:0.5rem">' +
+      '<div class="u-mt-05 inline">' +
       '<select id="crewbuilder-adhoc-process"><option value="sequential">sequential(순서대로 전달)</option>' +
       '<option value="hierarchical">hierarchical(매니저가 조율)</option></select>' +
       '<select id="crewbuilder-adhoc-manager"><option value="">매니저 자동 배정(hierarchical 전용)</option>' +
@@ -338,7 +338,7 @@ async function _renderCrewPromotionPanel(container, { agentIds, taskDescriptions
   active.forEach(a => { roleNameById[a.id] = a.role_name; });
   const templates = await api("GET", "/api/pipeline-templates").catch(() => []);
   container.innerHTML =
-    '<section class="card" style="margin-top:0.5rem"><h4>이 조합을 저장해 다음에 재사용</h4>' +
+    '<section class="u-mt-05 card"><h4>이 조합을 저장해 다음에 재사용</h4>' +
     '<form class="inline" id="crewbuilder-save-team-form">' +
     '<input id="crewbuilder-save-team-name" placeholder="팀 이름" required style="min-width:160px">' +
     '<button class="small" type="submit">이 조합을 팀으로 저장</button>' +
@@ -442,7 +442,7 @@ function agentDisplayLabel(a) {
 // 렌더링·payload 모두 한 글자도 안 바뀐다.
 function crewAdvancedOptionsHtml(prefix, isSupervisor, enableSelfReview) {
   const supervisorFields = isSupervisor
-    ? '<div class="inline" style="margin-top:0.3rem">' +
+    ? '<div class="u-mt-03 inline">' +
       '<span class="muted">리드 전용 모델(hierarchical — 리드의 분담 계획·결과 병합에 적용) — </span>' +
       '<select id="' + prefix + '-manager-provider"><option value="">워커와 동일</option>' +
       '<option value="anthropic">Anthropic</option><option value="openai">OpenAI</option>' +
@@ -454,11 +454,11 @@ function crewAdvancedOptionsHtml(prefix, isSupervisor, enableSelfReview) {
   // supervisorFields(관리자 전용)가 아니라 항상 보이는 블록에 둔다 —
   // member도 설정할 수 있어야 한다(백엔드 RBAC과 일치).
   const selfReviewField = enableSelfReview
-    ? '<div class="inline" style="margin-top:0.3rem">' +
+    ? '<div class="u-mt-03 inline">' +
       '<label><input type="checkbox" id="' + prefix + '-self-review"> 자기 검토(완료 후 같은 에이전트가 자신의 초안을 요구사항과 대조해 한 번 더 수정 — sequential·비병렬 전용)</label>' +
       '</div>'
     : "";
-  return '<details class="muted" style="margin-top:0.4rem">' +
+  return '<details class="u-mt-04 muted">' +
     "<summary>고급 설정" + (isSupervisor ? "(자기 검토·리드 전용 모델)" : "(자기 검토)") + "</summary>" +
     selfReviewField +
     supervisorFields +
@@ -510,10 +510,10 @@ function crewRowHtml(active, presetAgentId, presetTaskDesc) {
     '<option value="' + a.id + '"' + (presetAgentId === a.id ? " selected" : "") + '>' + esc(a.code || ("#" + a.id)) + " " +
     agentDisplayLabel(a) + (a.skill_tags.length ? " (" + esc(a.skill_tags.join(", ")) + ")" : "") + "</option>"
   ).join("");
-  return '<div class="inline crew-row" style="margin-bottom:0.3rem">' +
+  return '<div class="u-mb-03 inline crew-row">' +
     '<select class="crew-row-agent" style="min-width:220px"><option value="">— 에이전트 선택 —</option>' +
     agentOptions + "</select>" +
-    '<input class="crew-row-task" placeholder="이 에이전트가 할 일" style="flex:1;min-width:200px"' +
+    '<input class="u-grow u-minw-200 crew-row-task" placeholder="이 에이전트가 할 일"' +
     (presetTaskDesc ? ' value="' + escAttr(presetTaskDesc) + '"' : "") + ">" +
     '<label class="muted" style="white-space:nowrap"><input type="checkbox" class="crew-row-parallel"> 병렬(독립 작업)</label>' +
     '<button type="button" class="small danger crew-row-remove">×</button>' +
@@ -595,7 +595,7 @@ async function renderCrew(content) {
     '<form id="crew-form">' +
     '<div id="crew-rows">' + (active.length ? crewRowHtml(active) : "") + "</div>" +
     (active.length ? '<button type="button" class="small" id="crew-add-row">+ 에이전트 추가</button>' : "") +
-    '<div class="inline" style="margin-top:0.5rem">' +
+    '<div class="u-mt-05 inline">' +
     '<select id="crew-process"><option value="sequential">sequential(순서대로 전달)</option>' +
     '<option value="hierarchical">hierarchical(매니저가 조율)</option></select>' +
     '<select id="crew-manager"><option value="">매니저 자동 배정(hierarchical 전용)</option>' +

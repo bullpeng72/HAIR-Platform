@@ -581,7 +581,14 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         delegated = conn.execute("SELECT 1 FROM briefs WHERE submitted_by = ? LIMIT 1", (user["id"],)).fetchone() is not None or \
             conn.execute("SELECT 1 FROM conversation_participants WHERE participant_type IN ('agent', 'team') AND invited_by = ? LIMIT 1",
                          (user["id"],)).fetchone() is not None
-        return {"asked": asked, "delegated": delegated}
+        result: dict = {"asked": asked, "delegated": delegated}
+        # 역할별 첫날 점검표(2026-12-07, UX 개선 P2-12) — 구성원 셋(위)에 더해 manager·admin이 처음 할 일. 기록으로 체크한다.
+        from hair_platform import onboarding
+
+        steps = onboarding.role_steps(conn, user["id"], user["role"])
+        if steps:
+            result["steps"] = steps
+        return result
 
     @app.post("/api/briefs/{brief_id}/generate", status_code=201)
     def generate_agents(

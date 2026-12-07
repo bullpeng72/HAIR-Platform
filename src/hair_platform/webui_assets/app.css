@@ -53,6 +53,16 @@
        측정 안 된 Gate를 아예 숨겨버렸었다. 세 번째 중립 토큰을 추가한다. */
     --status-muted-bg: #e5e7eb;
     --status-muted-fg: #4b5563;
+    /* 디자인 토큰 — 간격·모서리·글자 크기(2026-12-07, UX 개선 P2-10). 새 화면은 인라인 style 대신 이 토큰과 아래 u-* 클래스를 쓴다. */
+    --space-1: 0.2rem; --space-2: 0.3rem; --space-3: 0.4rem; --space-4: 0.5rem; --space-5: 0.6rem; --space-6: 0.75rem; --space-7: 1rem;
+    --radius-sm: 4px; --radius-md: 6px; --radius-lg: 8px;
+    --font-sm: 0.85rem; --font-xs: 0.75rem;
+    /* 상태 다섯 묶음(P1-6)의 색도 토큰으로 */
+    --state-wait-bg: #f3f4f6; --state-wait-fg: #374151; --state-wait-bd: #e5e7eb;
+    --state-active-bg: #dbeafe; --state-active-fg: #1e3a8a; --state-active-bd: #bfdbfe;
+    --state-review-bg: #fef3c7; --state-review-fg: #78350f; --state-review-bd: #fde68a;
+    --state-done-bg: #dcfce7; --state-done-fg: #14532d; --state-done-bd: #bbf7d0;
+    --state-blocked-bg: #fee2e2; --state-blocked-fg: #7f1d1d; --state-blocked-bd: #fecaca;
   }
   body { font-family: -apple-system, "Segoe UI", sans-serif; margin: 0; background: var(--color-bg); color: var(--color-text); }
   header { background: var(--color-primary); color: #fff; padding: 0.75rem 1rem; display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
@@ -971,11 +981,11 @@ li > a:only-child, a.small { display: inline-flex; align-items: center; min-heig
 
 /* 상태 다섯 묶음·지금 한 줄(2026-12-07, UX P1-6) */
 .state-badge { display: inline-block; padding: 0 0.4em; border-radius: 4px; font-size: 0.85em; line-height: 1.6; border: 1px solid transparent; white-space: nowrap; }
-.state-wait { background: #f3f4f6; color: #374151; border-color: #e5e7eb; }
-.state-active { background: #dbeafe; color: #1e3a8a; border-color: #bfdbfe; }
-.state-review { background: #fef3c7; color: #78350f; border-color: #fde68a; }
-.state-done { background: #dcfce7; color: #14532d; border-color: #bbf7d0; }
-.state-blocked { background: #fee2e2; color: #7f1d1d; border-color: #fecaca; }
+.state-wait { background: var(--state-wait-bg); color: var(--state-wait-fg); border-color: var(--state-wait-bd); }
+.state-active { background: var(--state-active-bg); color: var(--state-active-fg); border-color: var(--state-active-bd); }
+.state-review { background: var(--state-review-bg); color: var(--state-review-fg); border-color: var(--state-review-bd); }
+.state-done { background: var(--state-done-bg); color: var(--state-done-fg); border-color: var(--state-done-bd); }
+.state-blocked { background: var(--state-blocked-bg); color: var(--state-blocked-fg); border-color: var(--state-blocked-bd); }
 .work-now { margin: 0.4rem 0 0.6rem; padding: 0.45rem 0.7rem; border-radius: 6px; border: 1px solid; }
 
 /* 결과 품질 한눈에(2026-12-07, UX P1-8) */
@@ -1003,3 +1013,49 @@ li > a:only-child, a.small { display: inline-flex; align-items: center; min-heig
 .my-turn-list > li[hidden] { display: none; }
 .my-turn-list > li.my-turn-slot { display: block; border-bottom: none; }
 .inbox-item .decision-card { margin-bottom: 0.6rem; }
+
+/* 좁은 화면의 메뉴(2026-12-07, 접근성·모바일 P2-11) — admin·manager 메뉴가 휴대폰에서 다섯 줄이었다. 묶음 이름표(일하기·
+   검토·결재·설정)는 숨기고(단추 이름으로 충분) 단추·간격을 줄인다. */
+@media (max-width: 640px) {
+  nav .nav-label { display: none; }
+  nav .nav-group { gap: 0.25rem; padding-top: 0.3rem; padding-bottom: 0.3rem; }
+  nav button { padding: 0.3rem 0.5rem; font-size: 0.8rem; }
+  nav .nav-divider { display: none; }
+}
+
+/* ── 유틸리티(2026-12-07, UX 개선 P2-10) ─────────────────────────────────────────────────────────────────────
+   화면 JS에 흩어져 있던 인라인 style(415곳)을 이 클래스로 옮겼다. 인라인 style과 같은 우선순위를 지키려고 !important를 쓴다.
+   새 화면은 인라인 style을 늘리지 않는다(`tests/unit/test_phase259_ux_p2.py`가 개수를 잰다 — 줄기만 한다). */
+.u-block { display: block; }  /* 표시 여부는 !important 없이 — 화면 JS가 style.display로 숨기고 보인다 */
+.u-grid { display: grid; }
+.u-wrap { flex-wrap: wrap !important; }
+.u-grow { flex: 1 !important; }
+.u-full { width: 100% !important; box-sizing: border-box !important; }
+.u-maxw-full { max-width: 100% !important; }
+.u-resize-v { resize: vertical !important; }
+.u-prewrap { white-space: pre-wrap !important; }
+.u-scroll-x { overflow-x: auto !important; }
+.u-fs-sm { font-size: var(--font-sm) !important; }
+.u-mt-0 { margin-top: 0 !important; }
+.u-mt-02 { margin-top: var(--space-1) !important; }
+.u-mt-03 { margin-top: var(--space-2) !important; }
+.u-mt-04 { margin-top: var(--space-3) !important; }
+.u-mt-05 { margin-top: var(--space-4) !important; }
+.u-mt-06 { margin-top: var(--space-5) !important; }
+.u-mb-03 { margin-bottom: var(--space-2) !important; }
+.u-mr-05 { margin-right: var(--space-4) !important; }
+.u-gap-03 { gap: var(--space-2) !important; }
+.u-gap-04 { gap: var(--space-3) !important; }
+.u-w-4 { width: 4rem !important; }
+.u-w-45 { width: 4.5rem !important; }
+.u-w-5 { width: 5rem !important; }
+.u-w-6 { width: 6rem !important; }
+.u-w-7 { width: 7rem !important; }
+.u-w-14 { width: 14rem !important; }
+.u-minw-14 { min-width: 14rem !important; }
+.u-minw-16 { min-width: 16rem !important; }
+.u-minw-18 { min-width: 18rem !important; }
+.u-minw-200 { min-width: 200px !important; }
+/* hidden은 언제나 이긴다(2026-12-07) — 위 u-* 표시 클래스(!important)가 화면 탭이 숨긴 구역(hidden)을 다시 보이게 했다(연동 설정
+   화면에서 다른 탭의 양식이 보임 — 화면 확인에서 발견). 유틸리티보다 뒤에 두어 같은 무게에서 이기게 한다. */
+[hidden], .section-off { display: none !important; }  /* 화면 탭이 숨긴 구역(.section-off)도 — 위 u-grid 등보다 뒤에서 이긴다 */

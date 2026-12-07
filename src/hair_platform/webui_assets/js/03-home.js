@@ -16,7 +16,7 @@ async function renderHome(content) {
     role === "admin" ? api("GET", "/api/admin/code-run-status").catch(() => null) : Promise.resolve(null),  // 코드 테스트 실행(2026-11-28)
     api("GET", "/api/my-work").catch(() => []),  // 오늘 내 일(2026-11-28)
     api("GET", "/api/briefs?mine=true&limit=4").catch(() => []),  // 내가 낸 요청 네 건만(2026-11-28 — 예전엔 전체 목록)
-    role === "member" ? api("GET", "/api/me/getting-started").catch(() => null) : Promise.resolve(null),  // 첫날 점검표는 구성원에게
+    role !== "viewer" ? api("GET", "/api/me/getting-started").catch(() => null) : Promise.resolve(null),  // 첫날 점검표(역할별 — 2026-12-07)
     role !== "viewer" ? api("GET", "/api/me/ai-value?days=30").catch(() => null) : Promise.resolve(null),  // 내가 AI로 얻은 것(2026-12-01)
   ]);
   const count = type => inbox.filter(i => i.type === type).length;
@@ -123,7 +123,7 @@ async function _runWizard(content) {
   const actionLabel = r => r.kind === "chat" ? "대화 열기" : r.kind === "agent" ? "이 에이전트와 대화 열기"
     : r.kind === "schedule" ? "정기 실행 설정으로" : (["admin", "manager"].includes(ME.role) ? "업무로 만들고 바로 실행" : "업무 요청으로 올리기");
   box.innerHTML = (rec.tip ? '<p class="wizard-tip">💡 ' + esc(rec.tip) + "</p>" : "") +
-    '<div class="home-ways" style="margin-top:0.6rem">' + rec.recommendations.map((r, i) =>
+    '<div class="u-mt-06 home-ways">' + rec.recommendations.map((r, i) =>
     '<div class="home-way"' + (r.recommended ? ' style="border-color:#2563eb"' : "") + ">" +
     "<h3>" + icon[r.kind] + " " + esc(r.title) + (r.recommended ? ' <span class="badge-adminonly" style="background:#2563eb">추천</span>' : "") + "</h3>" +
     "<p>" + esc(r.why) + "</p>" + (r.note ? '<p class="muted">' + esc(r.note) + "</p>" : "") +
@@ -292,6 +292,17 @@ function _lsSet(k, v) { try { localStorage.setItem(k, v); } catch (_) { /* 저�
 
 function _homeFirstDayBlock(started) {
   if (!started || _lsGet("hair.firstday.hidden")) return "";
+  // 매니저·관리자(2026-12-07, UX 개선 P2-12) — 역할별 처음 할 일. 기록으로 체크되고, 다 하면 숨는다.
+  if (started.steps && started.steps.length) {
+    if (started.steps.every(s => s.done)) return "";
+    const doneN = started.steps.filter(s => s.done).length;
+    return '<section class="card home-firstday"><div class="ab-head"><h3>처음이라면 — ' + (ME.role === "admin" ? "관리자" : "매니저") +
+      "가 먼저 할 일 " + doneN + "/" + started.steps.length + "</h3>" +
+      ' <button class="small" data-firstday-close>그만 보기</button></div><ol>' +
+      started.steps.map(s => "<li" + (s.done ? ' class="done"' : "") + ">" + (s.done ? "✅ " : "⬜ ") + "<b>" + esc(s.title) + "</b> — " + esc(s.how) +
+        (s.done ? "" : ' <button class="small" data-go="' + escAttr(s.go) + '">열기</button>') + "</li>").join("") +
+      "</ol></section>";
+  }
   const saved = !!_lsGet("hair.firstday.saved");
   if (started.asked && started.delegated && saved) return "";
   const examples = ["이번 주 회의록을 정리해서 팀에 보낼 메일 초안을 써 줘", "엑셀에서 두 표를 사번으로 합치는 방법 알려 줘",

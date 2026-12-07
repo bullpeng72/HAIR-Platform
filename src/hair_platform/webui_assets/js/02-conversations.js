@@ -924,7 +924,7 @@ async function renderConversationDetail(conversationId, containerId) {
     // 넘길 때 내용을 직접 복사하지 않게 한다. 초안은 저장하지 않고, 다듬어 제출해야 만들어진다.
     '<details class="conv-to-brief" id="conv-to-brief"><summary>📋 업무 요청으로 전환</summary>' +
     '<p class="muted">이 대화 내용으로 업무 요청 초안을 만듭니다. 다듬어 제출하면 "업무 요청" 탭에서 할 일로 나누고 배정·결재를 거칩니다.</p>' +
-    '<div class="inline" style="flex-wrap:wrap">' +
+    '<div class="u-wrap inline">' +
     '<label class="muted"><input type="checkbox" id="conv-brief-use-llm"> AI로 목표·요구사항·완료 기준 정리(비용 발생)</label>' +
     '<button type="button" class="small" id="conv-brief-draft-btn">초안 만들기</button>' +
     '</div>' +
@@ -989,7 +989,7 @@ async function renderConversationDetail(conversationId, containerId) {
     'title="이 메시지에 대한 응답에서 이전 대화를 얼마나 참고할지 — 클릭해 바꾸기"></button>' +
     '<div class="mention-wrap" style="position:relative;flex:1;min-width:200px">' +
     '<div id="conv-message-highlight" aria-hidden="true"></div>' +
-    '<textarea id="conv-message-input" rows="2" placeholder="메시지 — Enter 보내기 · Shift+Enter 줄바꿈 · @로 사람·에이전트 부르기" style="width:100%;box-sizing:border-box" autocomplete="off"></textarea>' +
+    '<textarea class="u-full" id="conv-message-input" rows="2" placeholder="메시지 — Enter 보내기 · Shift+Enter 줄바꿈 · @로 사람·에이전트 부르기" autocomplete="off"></textarea>' +
     '<ul class="mention-dropdown" id="conv-mention-dropdown" style="display:none"></ul>' +
     '</div>' +
     // 사용자 보고(2026-11-12, "자료 선택 시 대화입력·전송버튼 클릭
@@ -1005,7 +1005,7 @@ async function renderConversationDetail(conversationId, containerId) {
     '<input type="file" id="conv-folder-input" webkitdirectory multiple style="display:none">' +
     '<button type="button" class="small" id="conv-file-btn" title="자료 첨부 — 문서·소스 코드·압축(.zip). 전송 시 함께 올라갑니다">📎 자료</button>' +
     '<button type="button" class="small" id="conv-folder-btn" title="폴더 첨부 — 안의 코드·글·문서만 묶어 올립니다(.env·키 같은 비밀 파일, node_modules·.git 등은 건너뜀)">📁 폴더</button>' +
-    '<span class="muted" id="conv-pending-file-name" style="font-size:0.85rem"></span>' +
+    '<span class="u-fs-sm muted" id="conv-pending-file-name"></span>' +
     '<button type="button" class="small danger" id="conv-pending-file-remove" style="display:none">자료 제거</button>' +
     '<button class="primary" type="submit" id="conv-send-btn">전송</button>' +
     '</form>' +

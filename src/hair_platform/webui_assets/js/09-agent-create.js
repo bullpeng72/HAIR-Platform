@@ -68,12 +68,12 @@ async function renderJobs(content) {
       '</ul>'
     ) +
     '<form id="direct-agent-form">' +
-    '<label>역할명(필수)<br><input id="direct-agent-role-name" required style="width:100%;box-sizing:border-box;margin-top:0.2rem"></label>' +
-    '<label style="display:block;margin-top:0.5rem">스킬<br>' + skillPickerHtml("direct-agent-skills-picker", "direct-agent-skills") + skillDatalist + '</label>' +
-    '<label style="display:block;margin-top:0.5rem">목표 — 무엇을 이루려는지<br><textarea id="direct-agent-goal" rows="2" style="width:100%;box-sizing:border-box;margin-top:0.2rem" placeholder="비워두면 역할명·스킬 기반으로 자동 생성"></textarea></label>' +
-    '<label style="display:block;margin-top:0.5rem">배경·성격 — 어떤 전문가처럼 일할지<br><textarea id="direct-agent-backstory" rows="2" style="width:100%;box-sizing:border-box;margin-top:0.2rem" placeholder="비워두면 역할명·스킬 기반으로 자동 생성"></textarea></label>' +
-    '<label style="display:block;margin-top:0.5rem">기대 결과물 — 무엇을 내놓아야 하는지<br><textarea id="direct-agent-expected" rows="2" style="width:100%;box-sizing:border-box;margin-top:0.2rem" placeholder="비워두면 플랫폼 공통 기본 문구 사용"></textarea></label>' +
-    '<button class="primary" type="submit" style="margin-top:0.6rem">에이전트 만들기</button>' +
+    '<label>역할명(필수)<br><input class="u-full u-mt-02" id="direct-agent-role-name" required></label>' +
+    '<label class="u-block u-mt-05">스킬<br>' + skillPickerHtml("direct-agent-skills-picker", "direct-agent-skills") + skillDatalist + '</label>' +
+    '<label class="u-block u-mt-05">목표 — 무엇을 이루려는지<br><textarea class="u-full u-mt-02" id="direct-agent-goal" rows="2" placeholder="비워두면 역할명·스킬 기반으로 자동 생성"></textarea></label>' +
+    '<label class="u-block u-mt-05">배경·성격 — 어떤 전문가처럼 일할지<br><textarea class="u-full u-mt-02" id="direct-agent-backstory" rows="2" placeholder="비워두면 역할명·스킬 기반으로 자동 생성"></textarea></label>' +
+    '<label class="u-block u-mt-05">기대 결과물 — 무엇을 내놓아야 하는지<br><textarea class="u-full u-mt-02" id="direct-agent-expected" rows="2" placeholder="비워두면 플랫폼 공통 기본 문구 사용"></textarea></label>' +
+    '<button class="u-mt-06 primary" type="submit">에이전트 만들기</button>' +
     '</form>' +
     '<div id="direct-agent-result"></div></section>';
 

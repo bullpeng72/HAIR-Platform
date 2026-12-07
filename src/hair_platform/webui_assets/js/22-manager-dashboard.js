@@ -15,7 +15,7 @@
 // 메커니즘, webui.py의 `_activateRichBlocks` 참고 — 은 함수 콜백을
 // 못 담아서 여기선 못 쓴다, 그래서 직접 `new Chart()`를 호출한다).
 function renderGateRadarChart() {
-  return '<canvas id="gate-radar-canvas" width="220" height="230" style="max-width:100%"></canvas>';
+  return '<canvas class="u-maxw-full" id="gate-radar-canvas" width="220" height="230"></canvas>';
 }
 
 function _initGateRadarChart(gateAverages) {
@@ -70,7 +70,7 @@ function renderCostTrendChart(trend) {
   if (!trend.length) return '<p class="muted">비용 변경 이력이 없습니다.</p>';
   const padding = 34;
   const width = Math.max(260, padding * 2 + (trend.length - 1) * 40);
-  return '<div style="overflow-x:auto"><canvas id="cost-trend-canvas" width="' + width + '" height="180"></canvas></div>';
+  return '<div class="u-scroll-x"><canvas id="cost-trend-canvas" width="' + width + '" height="180"></canvas></div>';
 }
 
 function _initCostTrendChart(trend) {
@@ -877,7 +877,7 @@ async function _pmLoadExperiments(slot, templateId) {
       '<div class="inline" style="flex-wrap:wrap;gap:0.4rem">' +
       '<label>단계 <select id="pm-exp-stage">' + x.stages.map(st => '<option value="' + st.id + '">' + st.seq_order + ". " + esc(st.name) + "</option>").join("") + "</select></label>" +
       '<label>바꿀 것 <select id="pm-exp-field">' + Object.entries(x.fields).map(([k, l]) => '<option value="' + k + '">' + esc(l) + "</option>").join("") + "</select></label>" +
-      '<label>변경안 비율 <input id="pm-exp-share" type="number" min="' + x.share_range[0] + '" max="' + x.share_range[1] + '" value="20" style="width:4.5rem"> %</label></div>' +
+      '<label>변경안 비율 <input class="u-w-45" id="pm-exp-share" type="number" min="' + x.share_range[0] + '" max="' + x.share_range[1] + '" value="20"> %</label></div>' +
       '<textarea id="pm-exp-value" rows="4" style="width:100%;box-sizing:border-box;margin-top:0.3rem" aria-label="변경안"></textarea>' +
       '<select id="pm-exp-model" hidden aria-label="변경안 모델"><option value="">모델 고르기</option>' + modelOpts + "</select>" +
       '<input id="pm-exp-note" placeholder="무엇을 기대하는지(선택 — 예: 검토 반려가 줄어드는지)" style="width:100%;box-sizing:border-box;margin-top:0.3rem">' +
@@ -946,8 +946,8 @@ async function _pmLoadOutcomes(slot, templateId) {
       "</li>").join("") + "</ul>" : "") +
     "<h3>잰 시간</h3>" +
     // 목표 시간(2026-11-30, `run_deadline`) — 넘길 것 같은 진행 중 실행을 맡긴 사람·책임자에게 알린다
-    '<p class="pm-target"><label for="pm-target-input"><b>목표 시간</b> — 한 건을 이 안에 끝내야 함</label> <input id="pm-target-input" type="number" min="1" step="1" value="' +
-      (o.target.target_minutes || "") + '" placeholder="분" style="width:6rem"> 분 <button class="small" id="pm-target-save">저장</button> ' +
+    '<p class="pm-target"><label for="pm-target-input"><b>목표 시간</b> — 한 건을 이 안에 끝내야 함</label> <input class="u-w-6" id="pm-target-input" type="number" min="1" step="1" value="' +
+      (o.target.target_minutes || "") + '" placeholder="분"> 분 <button class="small" id="pm-target-save">저장</button> ' +
       (o.target.target_minutes && o.target.completed ? '<span class="muted">목표 안에 끝남 ' + _pmPct(o.target.rate) + "(" + o.target.within + "/" + o.target.completed + "건)</span>" : "") +
       (o.typical_seconds ? ' <span class="muted">· 보통 완료까지 ' + _pmDur(o.typical_seconds) + "</span>" : "") + ' <span class="muted" id="pm-target-msg"></span></p>' +
     "<p>기준 시간: " + (o.baseline_minutes ? "<b>" + _pmDur(o.baseline_minutes * 60) + "</b> " + (o.baseline_source === "measured"
@@ -991,8 +991,8 @@ async function renderGoals(content) {
       "<li><b>아낀 시간·순가치</b>는 이은 파이프라인의 프로세스 성과(기준 시간 × 끝난 실행, 최근 " + rep.period_days + "일), <b>비용</b>은 이은 업무 요청 할 일들의 AI 실측·인건비입니다.</li>" +
       "<li>다 끝난 목표는 <b>보관</b>하면 고르는 목록에서 빠지고 이 표에는 흐리게 남습니다.</li></ul>") +
     '<form class="inline" id="goal-form">' +
-    '<input id="goal-name" placeholder="목표 이름(예: 고객 응대 시간 단축)" required maxlength="80" style="min-width:16rem">' +
-    '<input id="goal-target" placeholder="목표치(선택 — 예: 2027년 상반기까지 30% 단축)" maxlength="200" style="min-width:16rem">' +
+    '<input class="u-minw-16" id="goal-name" placeholder="목표 이름(예: 고객 응대 시간 단축)" required maxlength="80">' +
+    '<input class="u-minw-16" id="goal-target" placeholder="목표치(선택 — 예: 2027년 상반기까지 30% 단축)" maxlength="200">' +
     '<button class="primary" type="submit">목표 만들기</button></form>' +
     table(["목표", "목표치", "업무 요청", "할 일(끝남/진행)", "파이프라인(실행)", "아낀 시간", "순가치", "비용(AI / 인건비)", "동작"],
       goals.map(g => [

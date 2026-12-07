@@ -38,7 +38,7 @@ function renderFairnessBarSvg(r) {
     (r.rejection_rate_gap > 0.1 ? "#c0392b" : "#6b6b6b") + '">격차: ' +
     (r.rejection_rate_gap * 100).toFixed(1) + '%p</text>';
 
-  return '<svg width="' + width + '" height="' + height + '" style="max-width:100%">' + bars + gapNote + '</svg>';
+  return '<svg class="u-maxw-full" width="' + width + '" height="' + height + '">' + bars + gapNote + '</svg>';
 }
 
 async function renderFairness(content) {

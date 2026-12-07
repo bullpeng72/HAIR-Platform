@@ -1,5 +1,5 @@
-/* global ME, ORG_POLICY:writable, api, confirmModal, currentTab, empIdInputAttrs, esc, escAttr, helpBox, refresh */
-/* global showMsg, table */
+/* global ME, ORG_POLICY:writable, TABS, api, confirmModal, currentTab, empIdInputAttrs, esc, escAttr, helpBox */
+/* global refresh, showMsg, table */
 /* exported renderAdmin, renderEvaluationConfig, renderSystemStatus */
 /* ---------- 관리자 ---------- */
 
@@ -80,7 +80,7 @@ function _ecOverrideRowHtml(ov, gateIds, templates, profiles) {
   return '<tr class="ec-ov-row"><td><select class="ec-ov-target">' +
     opts.map(o => '<option value="' + escAttr(o[0]) + '"' + (o[0] === target ? " selected" : "") + ">" + esc(o[1]) + "</option>").join("") +
     "</select></td>" +
-    '<td><input type="number" step="0.05" min="0" max="1" class="ec-ov-default" value="' + (ov.gate_default !== undefined ? ov.gate_default : "") + '" placeholder="그대로" style="width:5rem"></td>' +
+    '<td><input type="number" step="0.05" min="0" max="1" class="u-w-5 ec-ov-default" value="' + (ov.gate_default !== undefined ? ov.gate_default : "") + '" placeholder="그대로"></td>' +
     gateIds.map(g => '<td><input type="number" step="0.05" min="0" max="1" class="ec-ov-gate" data-gate="' + g + '" value="' +
       ((ov.gates || {})[g] !== undefined ? ov.gates[g] : "") + '" placeholder="-" style="width:4.2rem"></td>').join("") +
     // 평가 프로필 덮어쓰기(2026-12-07) — 파이프라인 대상에만 쓴다.
@@ -101,8 +101,8 @@ async function renderEvaluationConfig(content) {
   const judge = cfg.judge || {};
   const gateRows = data.gate_ids.map(g =>
     "<tr><td><b>" + g + "</b> " + esc(_GATE_NAMES[g] || "") + "</td>" +
-    '<td><input type="number" step="0.05" min="0" max="1" class="ec-gate" data-gate="' + g + '" value="' +
-    (cfg.gates[g] !== undefined ? cfg.gates[g] : "") + '" placeholder="기본(' + cfg.gate_default + ')" style="width:7rem"></td></tr>'
+    '<td><input type="number" step="0.05" min="0" max="1" class="u-w-7 ec-gate" data-gate="' + g + '" value="' +
+    (cfg.gates[g] !== undefined ? cfg.gates[g] : "") + '" placeholder="기본(' + cfg.gate_default + ')"></td></tr>'
   ).join("");
   content.innerHTML =
     '<section class="card"><h2>평가 기준</h2>' +
@@ -111,7 +111,7 @@ async function renderEvaluationConfig(content) {
     '<form id="ec-form">' +
     '<h3>Gate별 통과 기준(0~1)</h3>' +
     '<p class="muted">비운 Gate는 기본 기준을 씁니다. 점수가 기준 이상이면 통과입니다.</p>' +
-    '<label>기본 기준 <input type="number" step="0.05" min="0" max="1" id="ec-default" value="' + cfg.gate_default + '" style="width:7rem"></label>' +
+    '<label>기본 기준 <input class="u-w-7" type="number" step="0.05" min="0" max="1" id="ec-default" value="' + cfg.gate_default + '"></label>' +
     '<div class="table-wrap"><table><thead><tr><th>Gate</th><th>통과 기준</th></tr></thead><tbody>' + gateRows + "</tbody></table></div>" +
     '<h3>모델·파이프라인별 덮어쓰기</h3>' +
     '<p class="muted">특정 모델 종류나 파이프라인에서만 다른 통과 기준을 씁니다. 비운 칸은 위 기준 그대로입니다. 우선순위: 위 기준 &lt; 모델 &lt; 파이프라인. ' +
@@ -123,23 +123,23 @@ async function renderEvaluationConfig(content) {
     '<p><button type="button" class="small" id="ec-ov-add">덮어쓰기 추가</button></p>' +
     '<h3>응답 시간 SLA(Gate C·D)</h3>' +
     '<p class="muted">한 번의 AI 호출 기준입니다. 여러 호출로 이루어진 실행(파이프라인 단계·팀 실행)은 10분·30분, 호출이 모두 로컬 모델(Ollama)인 실행은 60초·120초 기준으로 잽니다(위 "모델: 로컬(Ollama)" 덮어쓰기로 C·D 기준을 정해 두면 여기 값을 그대로 씁니다).</p>' +
-    '<label>p95 <input type="number" min="1" step="1" id="ec-p95" value="' + (cfg.sla_p95_ms / 1000) + '" style="width:7rem"> 초</label> ' +
-    '<label>p99 <input type="number" min="1" step="1" id="ec-p99" value="' + (cfg.sla_p99_ms / 1000) + '" style="width:7rem"> 초</label>' +
+    '<label>p95 <input class="u-w-7" type="number" min="1" step="1" id="ec-p95" value="' + (cfg.sla_p95_ms / 1000) + '"> 초</label> ' +
+    '<label>p99 <input class="u-w-7" type="number" min="1" step="1" id="ec-p99" value="' + (cfg.sla_p99_ms / 1000) + '"> 초</label>' +
     '<h3>추론 표지(Gate G)</h3>' +
     '<p class="muted">결과물에 이런 낱말이 있으면 근거를 밝히며 썼다고 봅니다. 평가 도구의 기본 표지(영어 중심, "따라서"·"왜냐하면")에 더해집니다. 한 줄에 하나(최대 30개).</p>' +
     '<textarea id="ec-markers" aria-label="근거 표지 낱말(한 줄에 하나)" rows="4" style="width:100%;max-width:28rem">' + esc(cfg.reasoning_markers.join(String.fromCharCode(10))) + "</textarea>" +
     '<h3>도구 범위 위반 감점</h3>' +
     '<p class="muted">허용 범위 밖 도구를 쓰면 해당 점수에서 이만큼 뺍니다(0~1).</p>' +
-    '<input type="number" step="0.05" min="0" max="1" id="ec-penalty" aria-label="감점 비율" value="' + cfg.scope_violation_penalty + '" style="width:7rem">' +
+    '<input class="u-w-7" type="number" step="0.05" min="0" max="1" id="ec-penalty" aria-label="감점 비율" value="' + cfg.scope_violation_penalty + '">' +
     '<h3>평가 프로필</h3>' +
     '<p class="muted">결과물 종류에 따라 해당하지 않는 Gate를 "측정 안 됨"으로 둡니다(예: 코드·표 결과물은 문장 속 근거로 재는 Gate G를 빼고, 여러 에이전트 협업에만 Gate F를 잽니다). "자동"이면 결과물을 보고 고릅니다. 파이프라인마다 다르게 쓰려면 위 덮어쓰기에서 고르세요.</p>' +
     '<select id="ec-profile" aria-label="평가 프로필">' + profiles.map(p => '<option value="' + escAttr(p[0]) + '"' + ((cfg.profile || "auto") === p[0] ? " selected" : "") + ">" + esc(p[1]) + "</option>").join("") + "</select>" +
     '<h3>LLM 채점</h3>' +
     '<p class="muted">결과물 일부를 AI 모델이 직접 읽고 사실 일치·관련성·근거 설명을 채점합니다(규칙 기반 점수와 함께 Gate A·C·G에 반영). 이 플랫폼의 모델 큐·백업 모델·개인정보 규칙을 그대로 거치고, 작업 목록에 "평가 채점"으로 보입니다. 실행마다 모델 호출이 하나 늘어 기본은 꺼져 있습니다. 모델을 비우면 보조 작업 모델 → 플랫폼 기본 모델 순으로 씁니다.</p>' +
     '<label><input type="checkbox" id="ec-judge-enabled"' + (judge.enabled ? " checked" : "") + "> LLM 채점 사용</label> " +
-    '<label>채점 비율 <input type="number" step="0.05" min="0" max="1" id="ec-judge-rate" value="' + (judge.sample_rate !== undefined ? judge.sample_rate : 0.2) + '" style="width:5rem"></label> ' +
+    '<label>채점 비율 <input class="u-w-5" type="number" step="0.05" min="0" max="1" id="ec-judge-rate" value="' + (judge.sample_rate !== undefined ? judge.sample_rate : 0.2) + '"></label> ' +
     '<label>모델 종류 <select id="ec-judge-provider"><option value="">자동</option>' + ["ollama", "openai", "anthropic"].map(p => '<option value="' + p + '"' + (judge.provider === p ? " selected" : "") + ">" + p + "</option>").join("") + "</select></label> " +
-    '<label>모델 이름 <input type="text" id="ec-judge-model" value="' + escAttr(judge.model || "") + '" placeholder="자동" style="width:14rem"></label>' +
+    '<label>모델 이름 <input class="u-w-14" type="text" id="ec-judge-model" value="' + escAttr(judge.model || "") + '" placeholder="자동"></label>' +
     '<p><button class="primary" type="submit">저장</button> <button type="button" class="small" id="ec-reset">기본값으로 되돌리기</button></p>' +
     "</form>" +
     '<h3>평가 도구 CLI와 맞추기(.aoo/targets.json)</h3>' +
@@ -458,4 +458,34 @@ async function renderSystemStatus(content) {
     "</section>";
   document.getElementById("sys-refresh").onclick = () => refresh();
   _sysStatusTimer = setTimeout(() => { if (currentTab === "systemstatus") refresh(); }, 30000);
+  _renderUxMetrics(content);
+}
+
+// 사용 경험 지표(2026-12-07, UX 개선 P2-13) — 개선이 실제로 일을 빠르게 했는지, 쓰이지 않는 화면이 무엇인지.
+async function _renderUxMetrics(content) {
+  let m;
+  try { m = await api("GET", "/api/admin/ux-metrics?days=30"); } catch (_) { return; }
+  if (!content.isConnected) return;
+  const h = v => v === null || v === undefined ? "-" : v < 1 ? Math.round(v * 60) + "분" : v < 48 ? v.toFixed(1) + "시간" : (v / 24).toFixed(1) + "일";
+  const pct = v => v === null || v === undefined ? "-" : Math.round(v * 100) + "%";
+  const used = new Set(m.screens.map(s => s.screen));
+  const unused = TABS.filter(t => !used.has(t.id)).map(t => t.label);
+  const sec = document.createElement("section");
+  sec.className = "card";
+  sec.innerHTML = "<h2>사용 경험 지표 <span class=\"muted\">최근 " + m.days + "일</span></h2>" +
+    '<div class="home-stats">' +
+    '<div class="home-stat"><b>' + h(m.first_result.median_hours) + "</b><span>요청 → 첫 결과(중앙값, " + m.first_result.n + "건 · 결과까지 간 요청 " + pct(m.first_result.reached_ratio) + ")</span></div>" +
+    '<div class="home-stat"><b>' + h(m.approval.median_hours) + "</b><span>결재 대기(중앙값 · 75% " + h(m.approval.p75_hours) + ", " + m.approval.n + "건)</span></div>" +
+    '<div class="home-stat"><b>' + m.approval.waiting_over_2_days + "</b><span>지금 이틀 넘게 기다리는 결재</span></div>" +
+    '<div class="home-stat"><b>' + pct(m.rework.rate) + "</b><span>재작업률(반려 " + m.rework.rejected + " / 결정 " + m.rework.decided + ")</span></div></div>" +
+    "<h3>화면 사용(연 횟수)</h3>" +
+    (m.screens.length
+      ? table(["화면", "전체", "관리자", "매니저", "구성원", "열람자"], m.screens.slice(0, 15).map(s => {
+          const t = TABS.find(x => x.id === s.screen);
+          return [esc(t ? t.label : s.screen), s.views, s.admin, s.manager, s.member, s.viewer];
+        }))
+      : '<p class="muted">아직 기록이 없습니다 — 사람들이 화면을 열면 쌓입니다.</p>') +
+    (m.screens.length && unused.length ? '<p class="muted">이 기간에 아무도 열지 않은 화면: ' + unused.map(esc).join(" · ") + " — 메뉴를 정리할 때 참고하세요.</p>" : "") +
+    '<p class="muted">누가 열었는지는 남기지 않고 날·화면·역할별 횟수만 셉니다.</p>';
+  content.appendChild(sec);
 }
