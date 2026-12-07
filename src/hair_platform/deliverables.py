@@ -262,6 +262,28 @@ def list_participants(conn: sqlite3.Connection, task_id: int) -> list[dict]:
     return result
 
 
+# 최종 결과물(2026-12-07, 사용자 보고 "파이프라인 진행 중 갤러리에 자동으로 결과물이 보내지고 있다") — 파이프라인은 단계가
+# 통과할 때마다 결과물을 만들고(다음 단계 입력·결재용), 자동 단계는 품질 기준 통과가 곧 승인이라 'approved'로 남는다. 그래서
+# 갤러리(모든 결과물을 그대로 나열)에 요구사항·자료 조사·계획 같은 중간 산출물과 초안이 실행 도중부터 떴고, "최종 결과가 나왔는지"
+# 판정도 중간 단계 승인만으로 참이 돼 업무 요청 목록에 "✓ 완료"가 일찍 보였다(실측: 승인 대기 중인 실행 #20의 결과물 6건이 전부 갤러리에).
+# 파이프라인 결과물은 **끝난 실행(completed)의 최종본 하나**만 최종 결과로 본다 — 템플릿이 표시한 핵심 단계(`is_primary_deliverable`)의
+# 마지막 시도, 표시가 없으면 그 실행의 마지막 결과물(워크스페이스 "최종 결과물" 카드와 같은 기준). 파이프라인이 아닌 결과물은 그대로.
+FINAL_DELIVERABLE_SQL = """(
+    NOT EXISTS (SELECT 1 FROM pipeline_run_stages prs0 WHERE prs0.deliverable_id = d.id)
+    OR d.id IN (
+        SELECT COALESCE(
+            (SELECT prs.deliverable_id FROM pipeline_run_stages prs
+               JOIN pipeline_stages ps ON ps.id = prs.stage_id
+              WHERE prs.pipeline_run_id = pr.id AND ps.is_primary_deliverable = 1 AND prs.deliverable_id IS NOT NULL
+              ORDER BY prs.attempt DESC, prs.id DESC LIMIT 1),
+            (SELECT prs.deliverable_id FROM pipeline_run_stages prs
+              WHERE prs.pipeline_run_id = pr.id AND prs.deliverable_id IS NOT NULL
+              ORDER BY prs.id DESC LIMIT 1))
+        FROM pipeline_runs pr WHERE pr.status = 'completed'
+    )
+)"""
+
+
 def task_completion_summary(conn: sqlite3.Connection, task_id: int) -> dict:
     """업무 하나의 결과물 진행 상태를 한 줄로 요약한다 — 사용자 요청
     (2026-09-29, "각 업무의 결과물을 어떻게 확인하는지... 분석하고
@@ -290,8 +312,8 @@ def task_completion_summary(conn: sqlite3.Connection, task_id: int) -> dict:
         "ORDER BY created_at DESC, id DESC LIMIT 1",
         (task_id,),
     ).fetchone()
-    approved_row = conn.execute(
-        "SELECT 1 FROM deliverables WHERE task_id = ? AND status = 'approved' LIMIT 1",
+    approved_row = conn.execute(  # 파이프라인 중간 단계 승인은 최종 결과가 아니다(2026-12-07 — `FINAL_DELIVERABLE_SQL`)
+        f"SELECT 1 FROM deliverables d WHERE d.task_id = ? AND d.status = 'approved' AND {FINAL_DELIVERABLE_SQL} LIMIT 1",
         (task_id,),
     ).fetchone()
     active_job_row = conn.execute(
@@ -378,6 +400,7 @@ def list_my_work(
                CASE
                    WHEN a.resource_type = 'human' THEN 'assignee'
                    WHEN a.resource_type = 'agent' THEN 'requester'
+                   WHEN a.resource_type = 'pipeline' THEN 'pipeline_requester'
                    WHEN a.resource_type = 'team' AND a.team_leader_id = ? THEN 'team_leader'
                    ELSE 'team_member'
                END AS rel
@@ -388,6 +411,9 @@ def list_my_work(
           AND (
             (a.resource_type = 'human' AND hp.user_id = ?)
             OR (a.resource_type = 'agent' AND a.requested_by = ?)
+            -- 파이프라인 배정을 요청한 사람(2026-12-07, 사용자 요청 "파이프라인 배정도 내 업무에 나오게") — 워크스페이스
+            -- 권한(`task_participant_relationship` "pipeline_requester")은 있었는데 이 목록만 몰랐다.
+            OR (a.resource_type = 'pipeline' AND a.requested_by = ?)
             OR (a.resource_type = 'team' AND (
                 a.team_leader_id = ?
                 OR EXISTS (
@@ -401,7 +427,7 @@ def list_my_work(
         ORDER BY a.id DESC
         LIMIT ? OFFSET ?
         """,
-        (user_id, user_id, user_id, user_id, user_id, limit, offset),
+        (user_id, user_id, user_id, user_id, user_id, user_id, limit, offset),
     ).fetchall()
 
     result = []
@@ -718,7 +744,8 @@ def list_deliverables_gallery(
         raise ValueError(f"invalid_sort:{sort!r}")
     if status is not None and status not in _GALLERY_STATUSES:
         raise ValueError(f"invalid_status:{status!r}")
-    conditions = []
+    # 파이프라인은 끝난 실행의 최종본만(2026-12-07 — `FINAL_DELIVERABLE_SQL`). 중간 단계 결과는 협업 워크스페이스의 진행 이력에서 본다.
+    conditions = [FINAL_DELIVERABLE_SQL]
     params: list = []
     if role not in ("admin", "manager"):
         # 사용자 요청(2026-11-10, "대화... 등에서 생성한 최종결과물이
@@ -739,6 +766,7 @@ def list_deliverables_gallery(
                 WHERE a.status = 'confirmed' AND (
                     (a.resource_type = 'human' AND hp.user_id = ?)
                     OR (a.resource_type = 'agent' AND a.requested_by = ?)
+                    OR (a.resource_type = 'pipeline' AND a.requested_by = ?)  -- 파이프라인을 맡긴 사람(2026-12-07)
                     OR (a.resource_type = 'team' AND (
                         a.team_leader_id = ?
                         OR EXISTS (
@@ -756,7 +784,7 @@ def list_deliverables_gallery(
                 WHERE c.linked_task_id IS NOT NULL AND cp.participant_id = ?
             ))"""
         )
-        params.extend([user_id, user_id, user_id, user_id, user_id])
+        params.extend([user_id, user_id, user_id, user_id, user_id, user_id])
     if content_type is not None:
         conditions.append("d.content_type = ?")
         params.append(content_type)
