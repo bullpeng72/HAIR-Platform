@@ -9,11 +9,11 @@
 /* global renderResourceInsights, renderResourcePlanning, renderSearch, renderSystemStatus, renderTaskList */
 /* global renderTeams, scrollMotion, showMsg, startMentionNotificationPolling, startWorkIndicator */
 /* global stopMentionNotificationPolling, withBusy */
-/* exported LABELS, ME, ORG_POLICY, TABS, _focusScreenTitle, _queueKnowledgeButtons, _sortTableByColumn, boot */
-/* exported contentTypeSelectHtml, currentTab, empIdHint, empIdInputAttrs, fetchModelsByProvider, helpBox */
-/* exported initSkillPicker, knowledgeSubmitButton, label, modelSelectHtml, modelSelectValue, openDeepLink */
-/* exported openKnowledgeSubmitModal, refresh, selectTab, skillDatalistHtml, skillPickerHtml, table */
-/* exported wireProviderModelSelect */
+/* exported LABELS, ME, ORG_POLICY, STATUS_GROUPS, TABS, _focusScreenTitle, _queueKnowledgeButtons */
+/* exported _sortTableByColumn, boot, contentTypeSelectHtml, currentTab, empIdHint, empIdInputAttrs */
+/* exported fetchModelsByProvider, helpBox, initSkillPicker, knowledgeSubmitButton, label, modelSelectHtml */
+/* exported modelSelectValue, openDeepLink, openKnowledgeSubmitModal, refresh, selectTab, skillDatalistHtml */
+/* exported skillPickerHtml, statusBadge, table, wireProviderModelSelect */
 /* ---------- 지식베이스 등록(제출 → admin 결재 → 등록) ---------- */
 // 사용자 요청(2026-11-20, "지식 베이스는 admin 담당자가 문서로 등록하는
 // 경우와 대화 및 업무배정을 통해 생성된 산출물 중 '지식베이스로 보내기'
@@ -159,16 +159,16 @@ const LABELS = {
   brief: "업무 요청", assignment: "배정", deliverable: "결과물", human_pool: "사람 인력", agent_pool: "AI 에이전트",
   agent_execution_jobs: "AI 실행 작업",
   job: "생성 작업", job_item: "생성 항목", approval: "결재", user: "사용자",
-  pending: "대기중", waiting: "대기(이전 단계)", approved: "승인됨", rejected: "반려됨", skipped: "건너뜀",
+  pending: "대기", waiting: "대기(이전 단계)", approved: "승인됨", rejected: "반려됨", skipped: "건너뜀",
   requested: "요청됨", confirmed: "확정됨", superseded: "대체됨", cancelled: "취소됨",
-  running: "진행중", succeeded: "성공", failed: "실패", partial: "일부 실패", completed: "완료",
+  running: "진행 중", succeeded: "완료", failed: "실패", partial: "일부 실패", completed: "완료",
   submitted: "제출됨", reviewed: "검토됨",
   available: "가능", unavailable: "불가", offboarded: "오프보딩됨",
   active: "활성", pending_onboarding: "온보딩 대기", deprecated: "비활성화됨",
-  draft: "초안", pending_review: "리뷰 대기", revised: "수정됨",
-  paused_for_approval: "승인 대기 중",
+  draft: "초안", pending_review: "검토 대기", revised: "수정됨",
+  paused_for_approval: "결재 대기",
   // (2026-10-08, Phase 4) — 할 일 보드 상태/우선순위.
-  backlog: "백로그", queued: "대기", in_progress: "진행중", done: "완료",
+  backlog: "백로그", queued: "대기", in_progress: "진행 중", done: "완료",
   low: "낮음", medium: "보통", high: "높음", urgent: "긴급",
   task_dependencies: "의존관계", tasks: "업무",
   // (2026-10-21, "Agent 직접 생성") — agent_pool.framework 표시용.
@@ -180,6 +180,28 @@ const LABELS = {
   registering: "등록 중", registered: "등록됨", withdrawn: "회수됨", removed: "삭제됨",
 };
 function label(v) { return LABELS[v] || v; }
+
+// 상태 다섯 묶음(2026-12-07, UX 개선 P1-6) — 업무 요청·할 일·배정·실행·결과물·결재가 저마다 다른 상태 이름을 써서, 같은 "기다리는
+// 중"이 "대기중"·"요청됨"·"리뷰 대기"·"승인 대기 중"으로 흩어졌다. 화면은 정확한 이름(label)을 그대로 보이되, 색·기호는 다섯 묶음
+// (대기·진행 중·검토 대기·완료·막힘)으로 같게 칠한다 — 어느 화면에서든 "지금 어디쯤인가"를 같은 모양으로 읽는다.
+const STATUS_GROUPS = {
+  wait: { text: "대기", icon: "○", raw: ["pending", "waiting", "queued", "backlog", "requested", "submitted", "draft", "pending_onboarding", "registering"] },
+  active: { text: "진행 중", icon: "▶", raw: ["running", "in_progress", "failed_retrying", "reviewed"] },
+  review: { text: "검토 대기", icon: "◐", raw: ["pending_review", "paused_for_approval"] },
+  done: { text: "완료", icon: "✓", raw: ["approved", "confirmed", "succeeded", "success", "completed", "done", "passed", "registered"] },
+  blocked: { text: "막힘", icon: "!", raw: ["failed", "rejected", "partial", "escalated", "cancelled"] },
+};
+const _STATUS_GROUP_OF = {};
+Object.entries(STATUS_GROUPS).forEach(([g, d]) => d.raw.forEach(r => { _STATUS_GROUP_OF[r] = g; }));
+
+function statusGroup(raw) { return _STATUS_GROUP_OF[raw] || null; }
+
+function statusBadge(raw) {
+  const g = statusGroup(raw);
+  if (!g) return esc(label(raw));
+  return '<span class="state-badge state-' + g + '" title="' + escAttr(STATUS_GROUPS[g].text) + '"><span aria-hidden="true">' +
+    STATUS_GROUPS[g].icon + "</span> " + esc(label(raw)) + "</span>";
+}
 
 function headerColClass(h) {
   // 사용자 보고(2026-10-18, 스크린샷 — "사용자 관리" 화면의 "상사 지정"/
@@ -787,8 +809,19 @@ async function boot() {
 const SUB_TABS = [
   { tabs: [["agentpool", "AI 에이전트 관리"], ["jobs", "새 AI 에이전트 만들기"]] },
   { tabs: [["teams", "팀 관리"], ["crew", "임시 팀 실행"]] },  // 탭 이름 = 화면 이름(2026-11-30 — 도움말·가이드가 한 이름을 쓰게)
+  // 현황을 질문 셋으로(2026-12-07, UX 개선 P1-5) — 열두 개 화면이 한 메뉴에 나란히 있어 무엇을 보러 어디로 갈지 몰랐다.
+  // 메뉴에는 질문 셋만 두고, 같은 질문에 답하는 화면은 그 화면 위 탭으로 묶는다(`NAV_STATUS_GROUPS`).
+  { tabs: [["dashboard", "대시보드"], ["processmetrics", "프로세스 성과"], ["goals", "목표별 성과"]] },
+  { tabs: [["aiadoption", "AI 활용 현황"], ["cost", "비용"]] },
+  { tabs: [["resourceplanning", "자원 운용"], ["resourceinsights", "자원 분석"], ["performance", "성과 리뷰"], ["fairness", "공정성 지표"]] },
 ];
 function _subTabGroup(id) { return SUB_TABS.find(g => g.tabs.some(([t]) => t === id)) || null; }
+// 묶음에서 이 역할이 열 수 있는 첫 화면 — 메뉴는 그 화면을 가리킨다(구성원은 "사람·자원" 중 성과 리뷰만 본다)
+function _subTabEntry(id) {
+  const g = _subTabGroup(id);
+  if (!g) return id;
+  return (g.tabs.map(([t]) => t).find(t => TABS.some(x => x.id === t && x.roles.includes(ME.role)))) || id;
+}
 function _subTabsHtml(id) {
   const g = _subTabGroup(id);
   if (!g) return "";
@@ -843,6 +876,13 @@ const NAV_HINTS = {
 const NAV_WORK = ["home", "conversations", "briefs", "mywork", "board"];
 const NAV_REVIEW = ["inbox", "approvals", "gallery"];
 const NAV_STATUS = ["dashboard", "processmetrics", "aiadoption", "goals", "resourceplanning", "resourceinsights", "performance", "cost", "fairness", "audit", "orgchart", "search"];
+// 현황 메뉴 — 질문 셋 + 찾기·기록(2026-12-07, UX 개선 P1-5). 묶음의 나머지 화면은 그 화면 위 탭(SUB_TABS).
+const NAV_STATUS_GROUPS = [
+  { label: "일 흐름", hint: "일이 잘 흐르나 — 대시보드·프로세스 성과·목표별 성과", tabs: ["dashboard", "processmetrics", "goals"] },
+  { label: "AI 가치", hint: "AI가 값을 하나 — AI 활용 현황·비용", tabs: ["aiadoption", "cost"] },
+  { label: "사람·자원", hint: "사람과 자원은 괜찮나 — 자원 운용·자원 분석·성과 리뷰·공정성 지표", tabs: ["resourceplanning", "resourceinsights", "performance", "fairness"] },
+];
+const NAV_STATUS_FIND = ["orgchart", "search", "audit"];
 
 function buildNav() {
   const nav = document.getElementById("tabs");
@@ -872,7 +912,7 @@ function buildNav() {
       btn.appendChild(badge);
     }
     btn.dataset.tab = t.id;
-    if (!btn.title && NAV_HINTS[t.id]) btn.title = NAV_HINTS[t.id];
+    if (!btn.title && (t.navHint || NAV_HINTS[t.id])) btn.title = t.navHint || NAV_HINTS[t.id];
     btn.onclick = () => selectTab(t.id);
     return btn;
   };
@@ -909,7 +949,8 @@ function buildNav() {
         const go = btn.onclick;
         btn.onclick = () => { _closeNavDropdowns(); go(); };
         // 한 줄 설명(2026-11-30, 사용성 Phase C) — 팀 관리·Crew 빌더처럼 이름만으로 갈리지 않는 화면을 메뉴에서 바로 구분한다
-        const desc = (typeof MENU_HINTS !== "undefined" && MENU_HINTS[item.id || item] && MENU_HINTS[item.id || item].desc) || "";
+        // 질문 묶음(현황 — 2026-12-07)은 그 질문을, 나머지는 메뉴 찾기의 화면 설명을
+        const desc = item.navHint || (typeof MENU_HINTS !== "undefined" && MENU_HINTS[item.id || item] && MENU_HINTS[item.id || item].desc) || "";
         if (desc) {
           const d = document.createElement("span");
           d.className = "nav-item-desc";
@@ -940,7 +981,15 @@ function buildNav() {
 
   const mainRow = document.createElement("div");
   mainRow.className = "nav-group nav-main";
-  const work = visible(NAV_WORK), review = visible(NAV_REVIEW), status = visible(NAV_STATUS);
+  const work = visible(NAV_WORK), review = visible(NAV_REVIEW);
+  // 현황 — 질문마다 한 항목(그 역할이 열 수 있는 첫 화면), 그 아래 찾기·기록(2026-12-07, UX 개선 P1-5)
+  const statusGroups = NAV_STATUS_GROUPS.map(g => {
+    const allowed = visible(g.tabs);
+    if (!allowed.length) return null;
+    return allowed.length > 1 ? { ...allowed[0], label: g.label, navHint: g.hint } : allowed[0];
+  }).filter(Boolean);
+  const statusFind = visible(NAV_STATUS.filter(id => NAV_STATUS_FIND.includes(id)));  // NAV_STATUS = 현황 화면 전체 목록(메뉴 도달 검사 기준)
+  const status = [...statusGroups, ...(statusGroups.length && statusFind.length ? ["__divider__"] : []), ...statusFind];
   // 구성원·열람자 메뉴(2026-11-28, 신입·일반 사용자 관점 Phase B-6) — 탭 10개+현황이 휴대폰에서 메뉴만 네 줄이었다.
   // 매일 쓰는 다섯(홈·대화·내 업무·결재·인박스)만 앞에 두고 나머지는 "더 보기"로. admin·manager 메뉴는 그대로.
   if (!["admin", "manager"].includes(ME.role)) {
@@ -1028,6 +1077,30 @@ document.addEventListener("keydown", (ev) => {
 
 let currentTab = null;
 
+// 긴 설명은 두 줄만(2026-12-07, UX 개선 P1-7) — 화면마다 회색 설명 문단이 길게 깔려(264곳) 할 일이 설명에 묻혔다. 160자가 넘는
+// 설명 문단은 두 줄만 보이고 "더 보기"로 펼친다(글은 그대로 있어 화면 읽기 프로그램은 전부 읽는다). 단추·입력이 들어 있는
+// 문단은 접지 않는다(조작할 것을 숨기지 않게).
+const NOTE_CLAMP_CHARS = 160;
+function clampLongNotes(root) {
+  root.querySelectorAll(".card > p.muted, section > p.muted").forEach(p => {
+    if (p.dataset.clampDone || p.classList.contains("msg")) return;
+    p.dataset.clampDone = "1";
+    if ((p.textContent || "").length <= NOTE_CLAMP_CHARS || p.querySelector("button, input, select, textarea")) return;
+    p.classList.add("note-clamp");
+    const more = document.createElement("button");
+    more.type = "button";
+    more.className = "small link-like note-more";
+    more.textContent = "더 보기";
+    more.setAttribute("aria-expanded", "false");
+    more.onclick = () => {
+      const open = p.classList.toggle("open");
+      more.textContent = open ? "접기" : "더 보기";
+      more.setAttribute("aria-expanded", String(open));
+    };
+    p.after(more);
+  });
+}
+
 async function selectTab(id, opts) {
   // 저장하지 않은 입력이 있으면 다른 화면으로 가기 전에 묻는다(2026-11-30, Phase G) — 같은 화면 새로고침(저장 뒤)은 묻지 않는다
   if (currentTab && currentTab !== id && !(opts && opts.force) && !(await confirmLeaveUnsaved())) {
@@ -1055,7 +1128,7 @@ async function selectTab(id, opts) {
   const focusKey = isTabSwitch ? null : _focusKeyOf(document.activeElement);
   const scrollY = opts && opts.preserveScroll ? window.scrollY : 0;
   currentTab = id;
-  const navId = (_subTabGroup(id) || { tabs: [[id]] }).tabs[0][0];  // 화면 안 탭이면 메뉴에서는 그 묶음의 첫 화면을 표시
+  const navId = _subTabEntry(id);  // 화면 안 탭이면 메뉴에서는 그 묶음의 (이 역할이 열 수 있는) 첫 화면을 표시
   for (const btn of document.querySelectorAll("#tabs button")) {
     btn.classList.toggle("active", btn.dataset.tab === id || btn.dataset.tab === navId);
   }
@@ -1078,6 +1151,7 @@ async function selectTab(id, opts) {
   }
   try {
     await tab.render(content);
+    if (content.isConnected) clampLongNotes(content);
     const sub = _subTabsHtml(id);
     if (sub && content.isConnected) {
       content.insertAdjacentHTML("afterbegin", sub);

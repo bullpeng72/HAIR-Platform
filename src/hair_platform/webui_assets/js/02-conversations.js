@@ -2,8 +2,8 @@
 /* global _meIsDeveloperCache:writable, _renderAgentDirectory, _renderContextChip, _setSkillSelectDisplay */
 /* global _skillContextPolicies:writable, api, apiUpload, confirmModal, esc, escAttr, fetchModelsByProvider */
 /* global fmtTime, helpBox, isPendingDelete, knowledgeSubmitButton, label, modelSelectHtml, modelSelectValue, qs */
-/* global refresh, renderContent, selectTab, setupMentionAutocomplete, showMsg, stripOuterFence, table */
-/* global wireProviderModelSelect */
+/* global qualityVerdict, refresh, renderContent, selectTab, setupMentionAutocomplete, showMsg, stripOuterFence */
+/* global table, wireProviderModelSelect */
 /* exported ATTACH_ACCEPT, _hasTable, _loadTaskConversation, _looksLikeFullHtmlDocument */
 /* exported _openConversationFromNotification, _renderConversationMessage, _showPartialOutput */
 /* exported _stopConversationPolling, renderConversationDetail, renderConversations */
@@ -415,7 +415,7 @@ async function renderConversations(content) {
     helpBox(
       '<ul class="muted help-list">' +
       '<li>로그인하면 바로 쓸 수 있는 대화 공간입니다 — 사람·AI 에이전트·에이전트 팀을 불러 대화하듯 업무를 처리하세요.</li>' +
-      '<li>결재·Gate 채점이 필요한 정식 업무로 넘기려면 대화 상단의 "📋 업무 요청으로 전환"을 쓰세요 — 대화 내용으로 업무 요청 초안을 만들고(AI 정리는 선택), 다듬어 제출하면 "업무 요청" 탭에 올라갑니다.</li>' +
+      '<li>결재·품질 점검 기록이 필요한 정식 업무로 넘기려면 대화 상단의 "📋 업무 요청으로 전환"을 쓰세요 — 대화 내용으로 업무 요청 초안을 만들고(AI 정리는 선택), 다듬어 제출하면 "업무 요청" 탭에 올라갑니다.</li>' +
       '</ul>'
     ) +
     '<form class="inline" id="new-conversation-form" data-no-dirty>' +
@@ -590,12 +590,10 @@ function _conversationGateBadge(m) {
   if (!m.gate_scores) return "";
   const measured = Object.values(m.gate_scores).filter(g => !g.not_measured && !g.advisory);
   if (!measured.length) return "";
-  const passed = measured.filter(g => g.passed).length;
-  const allPass = passed === measured.length;
-  return ' <span class="gate-badge ' + (allPass ? "gate-ok" : "gate-warn") + '" ' +
-    'title="자동 품질 점검(Gate A-G) 중 통과한 수 — 참고용, 업무 워크스페이스의 정식 기록과는 별개">' +
-    (allPass ? "품질 점검 " : "⚠ 품질 점검 ") + passed + "/" + measured.length + " 통과" +
-    "</span>";
+  // 결과 품질 한눈에(2026-12-07, UX 개선 P1-8) — 통과 수 대신 판정 하나, 확인할 점은 마우스를 올리면
+  const v = qualityVerdict(m.gate_scores);
+  return ' <span class="gate-badge ' + v.cls + '" title="' + escAttr("자동 품질 점검 — 참고용, 업무 워크스페이스의 정식 기록과는 별개" +
+    (v.findings.length ? " · 확인할 점: " + v.findings.join(" / ") : "")) + '">' + esc(v.text) + "</span>";
 }
 
 // 실측으로 확인한 문제(2026-10-18) — "자율 개발 크루"가 매니저를 통해

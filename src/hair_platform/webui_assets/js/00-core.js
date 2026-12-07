@@ -1,13 +1,14 @@
 /* global ME, TABS, _focusScreenTitle, _queueKnowledgeButtons, _renderConversationMessage */
 /* global _renderOptimizeRecommendation, _sortTableByColumn, currentTab, openKnowledgeSubmitModal */
 /* global openMyNotifyDialog, refresh, selectTab */
-/* exported GATE_SHORT_NAMES, ROLE_NAMES, _HISTORY_MODE_LABEL, _conversationContextBadge, _fmtCost, _fmtMs */
-/* exported _fmtTokens, _focusIsInOpenDialog, _hasPathedCode, _homeWizardLink, _meIsDeveloper, _meIsDeveloperCache */
-/* exported _renderContextChip, _renderMarkdown, _setSkillSelectDisplay, _skillContextPolicies, api, apiUpload */
-/* exported confirmLeaveUnsaved, confirmModal, decideApproval, downloadDeliverable, esc, escAttr */
-/* exported flushPendingDeletes, fmtTime, isPendingDelete, localOnlyToggleHtml, openMyAccount, openWorkPanel */
-/* exported pickReturnStageModal, qs, renderContent, renderTextDiff, restoreFocusAfterDialog, scrollMotion */
-/* exported sectionTabs, setSelected, showMsg, startWorkIndicator, stripOuterFence, withBusy */
+/* exported GATE_SHORT_NAMES, QUALITY_CHECK_LABELS, QUALITY_DETAIL_ROLES, ROLE_NAMES, _HISTORY_MODE_LABEL */
+/* exported _conversationContextBadge, _fmtCost, _fmtMs, _fmtTokens, _focusIsInOpenDialog, _hasPathedCode */
+/* exported _homeWizardLink, _meIsDeveloper, _meIsDeveloperCache, _renderContextChip, _renderMarkdown */
+/* exported _setSkillSelectDisplay, _skillContextPolicies, api, apiUpload, confirmLeaveUnsaved, confirmModal */
+/* exported decideApproval, downloadDeliverable, esc, escAttr, flushPendingDeletes, fmtTime, isPendingDelete */
+/* exported localOnlyToggleHtml, openMyAccount, openWorkPanel, pickReturnStageModal, qs, qualitySummaryHtml */
+/* exported qualityVerdict, renderContent, renderTextDiff, restoreFocusAfterDialog, scrollMotion, sectionTabs */
+/* exported setSelected, showMsg, startWorkIndicator, stripOuterFence, withBusy */
 "use strict";
 
 function esc(s) {
@@ -207,6 +208,64 @@ function _fixBoldMarkdown(raw) {
 // 공식 이름(성능 계약·관측성 등)은 관리자가 기준을 정하는 "평가 기준" 화면(`_GATE_NAMES`)에 그대로 둔다.
 const GATE_SHORT_NAMES = { A: "목표 달성", B: "행동 무결성", C: "신뢰성", D: "응답 시간", E: "보안", F: "협업", G: "근거 제시" };
 const ROLE_NAMES = { admin: "관리자", manager: "매니저", member: "구성원", viewer: "열람자" };
+
+// 결과 품질 한눈에(2026-12-07, UX 개선 P1-8) — 구성원·열람자에게 Gate A-G 배지 일곱 개는 읽을 수 없는 신호였다. 판정 하나
+// ("품질 점검 통과" / "확인할 점 N" / "점검 기록 없음")와 사람이 확인할 것의 짧은 목록으로 바꾼다. Gate별 상세는 admin·manager
+// 에게 그대로, 구성원에게는 "자세히"를 펼치면 보인다.
+const QUALITY_CHECK_LABELS = { code_syntax: "구문", requirements_traceability: "추적성", delegation_check: "위임확인", numeric_grounding: "수치근거",
+  deliverable_runnable: "실행가능", test_execution: "테스트실행", browser_execution: "화면실행", quote_grounding: "인용근거", term_consistency: "용어확인",
+  checker_crosscheck: "점검대조", review_verdict: "판정", lexicon_check: "낱말확인", plan_coverage: "배정확인", required_tools: "필수도구",
+  external_data: "외부데이터", tool_requests: "실행대기" };
+// 사람이 읽을 "확인할 점" 문장 — 점검 이름이 아니라 무엇을 보면 되는지
+const QUALITY_FINDING_TEXT = {
+  A: "요청한 내용에 제대로 답했는지", B: "실행 기록 없이 인용한 도구 결과가 있는지", C: "답이 일관되고 믿을 만한지",
+  D: "응답이 기준보다 오래 걸렸습니다", E: "보안·개인정보 문제가 없는지", F: "팀원이 실제로 나눠 맡았는지", G: "판단 근거가 적혀 있는지",
+  numeric_grounding: "근거 자료로 확인되지 않는 숫자", quote_grounding: "출처와 다른 인용", term_consistency: "근거와 다른 용어",
+  code_syntax: "코드 문법 오류", test_execution: "실패한 테스트", browser_execution: "화면 실행 오류", deliverable_runnable: "실행할 수 없는 결과물",
+  requirements_traceability: "빠진 요구사항", required_tools: "부르지 않은 필수 도구", checker_crosscheck: "점검기가 찾은 문제",
+  lexicon_check: "사전에 없는 낱말(지어낸 낱말일 수 있음)", review_verdict: "검토자가 짚은 고칠 곳", plan_coverage: "일을 받지 못한 팀원",
+  tool_requests: "사람 확인을 기다리는 도구 실행",
+};
+const QUALITY_DETAIL_ROLES = ["admin", "manager"];
+
+function qualityFindings(gateScores) {
+  const out = [];
+  Object.entries(gateScores || {}).forEach(([gid, g]) => {
+    if (gid.startsWith("_") || !g || typeof g !== "object" || g.not_measured) return;
+    const flagged = g.advisory ? g.status === "warn" : (g.conditional || g.passed === false);
+    if (!flagged) return;
+    const base = QUALITY_FINDING_TEXT[gid] || (QUALITY_CHECK_LABELS[gid] || GATE_SHORT_NAMES[gid] || gid);
+    const examples = [
+      ...(g.unsupported || []).map(u => u.text), ...(g.suspects || []).map(u => u.found), ...(g.missing || []),
+      ...(g.words || []).map(w => w.word), ...(g.failures || []).map(f => f.test), ...(g.unassigned || []),
+    ].filter(Boolean).slice(0, 3);
+    const note = g.conditional ? (g.note || "") : "";
+    out.push(base + (examples.length ? ": " + examples.join(", ") : "") + (note ? " — " + note : ""));
+  });
+  return out;
+}
+
+function qualityVerdict(gateScores) {
+  const gates = Object.entries(gateScores || {}).filter(([gid, g]) => !gid.startsWith("_") && g && typeof g === "object");
+  const measured = gates.filter(([, g]) => !g.not_measured);
+  const findings = qualityFindings(gateScores);
+  if (!measured.length) return { cls: "gate-na", text: "점검 기록 없음", findings };
+  if (!findings.length) return { cls: "gate-ok", text: "✓ 품질 점검 통과", findings };
+  return { cls: "gate-warn", text: "⚠ 확인할 점 " + findings.length, findings };
+}
+
+// 판정 배지 + (있으면) 확인할 점 목록. `detailHtml`(Gate별 배지)은 admin·manager에게 펼친 채로, 나머지에게는 "자세히" 안에.
+function qualitySummaryHtml(gateScores, detailHtml, opts) {
+  const o = opts || {};
+  const v = qualityVerdict(gateScores);
+  const showDetail = QUALITY_DETAIL_ROLES.includes(ME && ME.role);
+  const list = v.findings.length && !o.compact
+    ? '<ul class="quality-findings">' + v.findings.slice(0, 5).map(f => "<li>" + esc(f) + "</li>").join("") + "</ul>" : "";
+  const detail = detailHtml
+    ? (showDetail ? " " + detailHtml : '<details class="quality-detail"><summary>점검 항목 자세히</summary>' + detailHtml + "</details>") : "";
+  return '<span class="gate-badge ' + v.cls + '" title="' + escAttr(v.findings.join(" / ") || v.text) + '">' + esc(v.text) + "</span>" +
+    detail + list;
+}
 
 // 화면 이동 링크(2026-11-27, 사용성 평가 3번) — 빈 상태 안내 등에서 `<button data-go-tab="home">`으로 다른 화면을 연다.
 document.addEventListener("click", (ev) => {

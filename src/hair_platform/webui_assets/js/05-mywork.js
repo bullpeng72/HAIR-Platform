@@ -1,9 +1,10 @@
-/* global ATTACH_ACCEPT, GATE_SHORT_NAMES, ME, _fmtCost, _fmtMs, _fmtTokens, _hasPathedCode, _hasTable */
-/* global _homeWizardLink, _loadTaskConversation, _renderAdhocCrewForm, _renderMarkdown, _showPartialOutput, api */
-/* global apiUpload, confirmModal, contentTypeSelectHtml, crewAdvancedOptionsHtml, crewAdvancedOptionsPayload */
-/* global decideApproval, downloadDeliverable, esc, escAttr, fetchModelsByProvider, fmtTime, helpBox */
-/* global knowledgeSubmitButton, label, modelSelectHtml, modelSelectValue, pickReturnStageModal, renderContent */
-/* global renderTextDiff, runFeedbackHtml, scrollMotion, showMsg, table, wireCrewAdvancedOptions */
+/* global ATTACH_ACCEPT, GATE_SHORT_NAMES, ME, QUALITY_CHECK_LABELS, QUALITY_DETAIL_ROLES, STATUS_GROUPS, _fmtCost */
+/* global _fmtMs, _fmtTokens, _hasPathedCode, _hasTable, _homeWizardLink, _loadTaskConversation */
+/* global _renderAdhocCrewForm, _renderMarkdown, _showPartialOutput, api, apiUpload, confirmModal */
+/* global contentTypeSelectHtml, crewAdvancedOptionsHtml, crewAdvancedOptionsPayload, decideApproval */
+/* global downloadDeliverable, esc, escAttr, fetchModelsByProvider, fmtTime, helpBox, knowledgeSubmitButton, label */
+/* global modelSelectHtml, modelSelectValue, pickReturnStageModal, qualitySummaryHtml, renderContent */
+/* global renderTextDiff, runFeedbackHtml, scrollMotion, showMsg, statusBadge, table, wireCrewAdvancedOptions */
 /* global wireProviderModelSelect, withBusy */
 /* exported _dueCell, _renderSkillLevels, pollExecutionJob, renderBoard, renderCollabWorkspace, renderGallery */
 /* exported renderMyWork, setupMentionAutocomplete */
@@ -45,7 +46,7 @@ async function renderMyWork(content) {
       // 보여준다 — 지금 뭔가 돌고 있다는 신호가 최우선.
       r.active_job === "running" ? '<span class="gate-badge gate-warn">⏳ 실행 중</span>'
         : r.active_job === "paused_for_approval" ? '<span class="gate-badge gate-warn">🕐 승인 대기 중</span>'
-        : r.latest_status ? esc(label(r.latest_status)) : '<span class="muted">아직 없음</span>',
+        : r.latest_status ? statusBadge(r.latest_status) : '<span class="muted">아직 없음</span>',
       r.has_final_result ? '<span class="gate-badge gate-ok">✓ 승인됨</span>' : '<span class="muted">-</span>',
       r.deliverable_count,
       r.latest_deliverable_at ? esc(fmtTime(r.latest_deliverable_at)) : "-",
@@ -474,6 +475,44 @@ async function _pollPipelineLive(taskId, containerId, runId, knownStages) {
 // 처리하기 카드에서 고른 탭(할 일별, 다시 그려도 유지 — 2026-12-06)
 const _wsWorkTab = new Map();
 
+// 지금 한 줄(2026-12-07, UX 개선 P1-6) — 할 일·배정·실행·결과물·결재의 상태를 사람이 묻는 말로: "지금 누구 차례이고, 무엇을
+// 기다리며, 막혔다면 왜". 위에서부터 먼저 맞는 하나만.
+function _workNowHtml(c) {
+  const t = c.taskDetail || {};
+  const run = c.run, job = c.job;
+  const items = c.items || [];
+  const today = new Date().toISOString().slice(0, 10);
+  const late = t.due_date && t.due_date < today && t.status !== "done" ? " · 기한 지남(" + t.due_date + ")" : (t.due_date ? " · 기한 " + t.due_date : "");
+  let g, text;
+  if (t.status === "done" || (c.finalResult && c.finalResult.status === "approved" && (!run || run.status === "completed"))) {
+    g = "done"; text = "완료 — 최종 결과물이 승인됐습니다";
+  } else if (run && run.status === "paused_for_approval" && run.human_step) {
+    g = "review"; text = (run.human_step.assignee || "맡은 사람") + "님 차례 — '" + (run.human_step.stage_name || "") + "' 결과를 인박스에서 적으면 이어집니다" +
+      (run.human_step.due_at ? "(기한 " + fmtTime(run.human_step.due_at) + ")" : "");
+  } else if (run && run.status === "paused_for_approval") {
+    g = "review"; text = "결재 대기 — 파이프라인 " + (run.current_stage_seq || "") + "단계 결과가 결재를 기다립니다(결재 화면·인박스)";
+  } else if (run && run.status === "running") {
+    g = "active"; text = "진행 중 — AI가 파이프라인 " + (run.current_stage_seq || "") + "단계를 하고 있습니다";
+  } else if (job && job.status === "running") {
+    g = "active"; text = "진행 중 — AI 에이전트가 결과물을 만들고 있습니다";
+  } else if (run && run.status === "failed") {
+    g = "blocked"; text = "막힘 — 파이프라인이 멈췄습니다. 아래 '파이프라인 진행'에서 이어서 실행하거나 되돌리세요";
+  } else if (job && job.status === "failed" && !items.some(d => d.created_at > (job.finished_at || ""))) {
+    g = "blocked"; text = "막힘 — AI 실행이 실패했습니다" + (job.error ? ": " + String(job.error).slice(0, 80) : "") + ". 다시 실행하거나 다른 방법을 고르세요";
+  } else if (items.some(d => d.status === "pending_review")) {
+    g = "review"; text = "검토 대기 — 결과물이 결재를 기다립니다";
+  } else if (items.some(d => d.status === "rejected") && !items.some(d => d.status === "approved")) {
+    g = "blocked"; text = "막힘 — 결과물이 반려됐습니다. 사유를 보고 다시 작성·실행하세요";
+  } else if ((c.assignments || []).some(a => a.status === "requested") && !(c.assignments || []).some(a => a.status === "confirmed")) {
+    g = "wait"; text = "대기 — 배정 결재를 기다립니다";
+  } else if (!(c.assignments || []).some(a => a.status === "confirmed")) {
+    g = "wait"; text = "대기 — 아직 맡은 사람·AI가 없습니다(업무 요청의 '배정하기')";
+  } else {
+    g = "wait"; text = "대기 — 아래 '이 업무 처리하기'에서 방법을 골라 시작하세요";
+  }
+  return '<p class="work-now state-' + g + '" role="status"><b>' + STATUS_GROUPS[g].icon + " 지금</b> " + esc(text + late) + "</p>";
+}
+
 async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
   const detail = document.getElementById(containerId);
   detail.dataset.taskId = String(taskId);
@@ -614,7 +653,7 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
           const gates = Object.values(d.evaluation.gate_scores);
           const measured = gates.filter(g => !g.not_measured && !g.advisory);
           if (measured.length === 0) {
-            return '<span class="gate-badge gate-warn" title="이 결과물에는 자동 품질 점검(Gate A-G) 결과가 없습니다">품질 점검 없음</span>';
+            return '<span class="gate-badge gate-warn" title="이 결과물에는 자동 품질 점검 결과가 없습니다">품질 점검 없음</span>';
           }
           const passed = measured.filter(g => g.passed).length;
           const cls = passed === measured.length ? "gate-ok" : "gate-warn";
@@ -623,8 +662,10 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
           const lexBadge = lex && lex.words && lex.words.length
             ? ' <span class="gate-badge gate-warn" title="' + escAttr("사전에 없는 낱말(참고용 — 지어낸 낱말일 수 있으니 확인): " + lex.words.map(w => w.word + " (…" + w.context + "…)").join(" / ")) + '">⚠ 낱말 확인 ' + lex.words.length + "</span>"
             : "";
-          return '<span class="gate-badge ' + cls + '" title="자동 품질 점검(Gate A-G 등) 통과 수 · 완료율(TCR — 요청한 항목을 끝낸 비율)">품질 점검 ' + passed + "/" + measured.length +
+          const counts = '<span class="gate-badge ' + cls + '" title="자동 품질 점검(Gate A-G 등) 통과 수 · 완료율(TCR — 요청한 항목을 끝낸 비율)">품질 점검 ' + passed + "/" + measured.length +
             " 통과" + (d.evaluation.tcr === null ? "" : " · 완료율 " + d.evaluation.tcr.toFixed(0) + "%") + '</span>' + lexBadge;
+          // 결과 품질 한눈에(2026-12-07, UX 개선 P1-8) — 판정 하나 + 확인할 점, 통과 수·완료율은 admin·manager에게(구성원은 "자세히")
+          return qualitySummaryHtml(d.evaluation.gate_scores, counts);
         })()
       : "";
     const side = d.author_type === "agent" ? "chat-agent" : "chat-human";
@@ -651,7 +692,7 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
       (d.author_type === "human" && d.status === "draft" && d.author_id === ME.id);
     const deliverableEditTarget = canEditDeliverable ? { kind: "deliverable", id: d.id } : undefined;
     return '<div class="deliverable-card ' + side + '">' +
-    '<div class="muted">' + esc(label(d.author_type)) + " · " + esc(label(d.status)) + " · " + esc(fmtTime(d.created_at)) + " " + gateBadge + '</div>' + testNote +
+    '<div class="muted">' + esc(label(d.author_type)) + " · " + statusBadge(d.status) + " · " + esc(fmtTime(d.created_at)) + " " + gateBadge + '</div>' + testNote +
     '<div>' + renderContent(d.content, d.content_type, deliverableEditTarget) + '</div>' +
     '<div class="actions"><button class="small" data-download-deliverable="' + d.id + '">다운로드</button>' +
     // 버전 이력(2026-11-23, P1-6) — 같은 작성자가 다시 낸 버전·직접 고친 기록을 현재본과 비교.
@@ -895,7 +936,7 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
   // 있다. 아래 렌더링은 원래 제네릭하게 모든 키를 순회하므로 자동으로
   // 배지가 뜨지만, 긴 영문 키를 그대로 배지 글자로 쓰면 어색해 짧은
   // 한글 라벨로 바꿔 보여준다(A-G는 그대로 글자 자체가 식별자).
-  const GATE_EXTRA_LABELS = { code_syntax: "구문", requirements_traceability: "추적성", delegation_check: "위임확인", numeric_grounding: "수치근거", deliverable_runnable: "실행가능", test_execution: "테스트실행", browser_execution: "화면실행", quote_grounding: "인용근거", term_consistency: "용어확인", checker_crosscheck: "점검대조", review_verdict: "판정", lexicon_check: "낱말확인", plan_coverage: "배정확인", required_tools: "필수도구", external_data: "외부데이터", tool_requests: "실행대기" };
+  const GATE_EXTRA_LABELS = QUALITY_CHECK_LABELS;  // 이름표는 공용(2026-12-07, `00-core.js`)
   const _stageToolsHtml = (tools) => {
     if (!tools) return "";
     if (!tools.length) return ' <span class="muted" title="이 시도에서 에이전트가 부른 도구가 없습니다">· 도구 사용 없음</span>';
@@ -915,7 +956,7 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
   const pipelineTimelineHtml = (run) => {
     if (!run) return "";
     const rows = run.stage_results.map(sr => {
-      const gateSummary = sr.gate_scores
+      const gateBadges = sr.gate_scores
         ? Object.entries(sr.gate_scores)
             .filter(([gid]) => !gid.startsWith("_"))  // 내부 항목(평가 리포트 토큰 등, 2026-11-25)은 배지로 안 보임
             .map(([gid, g]) => {
@@ -958,6 +999,8 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
             })
             .join(" ")
         : "";
+      // 결과 품질 한눈에(2026-12-07, UX 개선 P1-8) — 판정 하나와 확인할 점, Gate별 배지는 admin·manager에게 / 구성원은 "자세히"
+      const gateSummary = sr.gate_scores ? qualitySummaryHtml(sr.gate_scores, gateBadges) : "";
       return '<li>' +
         '<span class="job-status-badge ' + (PIPELINE_STAGE_BADGE_CLASS[sr.status] || "") + '">' +
         esc(PIPELINE_STAGE_LABEL[sr.status] || sr.status) + "</span> " +
@@ -978,7 +1021,7 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
       pipelineBreadcrumbHtml(run) +
       // 실행 중 단계 진행률(2026-11-24, P0-2) — 아래 폴링이 이 블록만 갱신한다.
       '<div id="pipeline-live-' + run.id + '">' + _pipelineLiveHtml(run) + '</div>' +
-      GATE_LEGEND_HTML +
+      (QUALITY_DETAIL_ROLES.includes(ME.role) ? GATE_LEGEND_HTML : "") +
       '<ul class="job-progress-list">' + rows + "</ul>" +
       '<details class="run-trace" data-run-trace="' + run.id + '"><summary>실행 추적 — 모델·도구 호출 순서와 걸린 시간</summary>' +
       '<div class="run-trace-body muted">펼치면 불러옵니다.</div></details>' +
@@ -1012,7 +1055,7 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
       '<button class="small" id="ws-execute-pipeline-btn"' + (permission.pipeline === false
         ? ' disabled title="파이프라인 실행은 이 할 일의 참가자와 admin·manager만 할 수 있습니다"' : "") + '>파이프라인 실행(비용 발생)</button>' +
       // 실행 엔진 고르기는 없앴다(2026-12-01) — LangGraph 하나(서버가 다시 시작돼도 중단 지점부터 이어 감).
-      '<p class="muted">선택한 파이프라인의 1단계부터 순서대로 진행됩니다 — "사람 승인 필요"로 표시된 단계가 아니면 Gate 기준 통과 시 자동으로 다음 단계로 넘어갑니다.</p>'
+      '<p class="muted">선택한 파이프라인의 1단계부터 순서대로 진행됩니다 — "사람 승인 필요"로 표시된 단계가 아니면 품질 점검을 통과하면 자동으로 다음 단계로 넘어갑니다.</p>'
     // 사용자 요청(2026-11-17, "Human Agency Scale... 코파일럿... 실행
     // 중단 요청" → "구현 시작") — 진행 중인 실행에 "중단 요청" 버튼을
     // 둔다. 이미 요청해둔 상태(`cancel_requested`)면 버튼 대신 안내
@@ -1095,6 +1138,7 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
   // 피한다는 본질은 같다).
   const STATUS_OPTIONS = ["backlog", "queued", "in_progress", "done"];
   const PRIORITY_OPTIONS = ["low", "medium", "high", "urgent"];
+  const workNowLine = _workNowHtml({ taskDetail, run: latestPipelineRun, job: latestJob, items, finalResult, assignments: assignmentsAll });
   const statusPriorityBar =
     '<div class="inline" style="margin:0.25rem 0 0.75rem">' +
     '<label>상태 <select id="ws-status-select"' + (viewOnly ? " disabled" : "") + '>' +
@@ -1145,7 +1189,7 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
       '<label><input type="checkbox" id="ws-human-judgment-toggle"' +
       (taskDetail.requires_human_judgment ? " checked" : "") + '> ' +
       '사람 판단 필수 — 켜면 이 할 일이 타는 모든 파이프라인 단계는 ' +
-      'Gate 점수와 무관하게 항상 사람 결재를 거칩니다(협상·민감한 ' +
+      '품질 점검 결과와 무관하게 항상 사람 결재를 거칩니다(협상·민감한 ' +
       '커뮤니케이션 등 AI가 대신 판단해선 안 되는 업무용)</label>' +
       '</div>'
     : "";
@@ -1266,6 +1310,7 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
   detail.innerHTML =
     '<h3>협업 워크스페이스 — 할 일 #' + esc(taskId) + ' · ' + esc(taskDetail.role_name || "") + '</h3>' +
     requestCard +
+    workNowLine +
     statusPriorityBar +
     '<div id="ws-schedule-slot"></div>' +
     budgetCardHtml +

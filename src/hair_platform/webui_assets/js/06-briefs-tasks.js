@@ -1,6 +1,6 @@
 /* global ME, _homeWizardLink, api, confirmModal, esc, escAttr, helpBox, initSkillPicker, label, refresh */
 /* global renderCollabWorkspace, renderMatchResult, scrollMotion, selectTab, showMsg, skillDatalistHtml */
-/* global skillPickerHtml, table */
+/* global skillPickerHtml, statusBadge, table */
 /* exported renderBriefs, renderTaskList */
 /* ---------- 업무 요청/할 일 ---------- */
 
@@ -54,7 +54,7 @@ async function renderBriefs(content) {
     const nextHint = !b.task_count
       ? '<div class="muted pm-note">' + (["admin", "manager"].includes(ME.role) ? "아직 할 일로 나누지 않음" : "매니저가 할 일로 나누는 중") + "</div>"
       : '<div class="muted pm-note">할 일 ' + b.task_count + '개 — 진행 보기</div>';
-    return [b.id, esc(b.submitted_by_username || ("#" + b.submitted_by)), esc(b.raw_text), esc(label(b.status)) + nextHint, esc(b.stub_roles.join(", "))]
+    return [b.id, esc(b.submitted_by_username || ("#" + b.submitted_by)), esc(b.raw_text), statusBadge(b.status) + nextHint, esc(b.stub_roles.join(", "))]
       .concat(goals.length ? [goalCell(b)] : [], [canWrite ? '<div class="actions">' + actions + "</div>" : ""]);
   }), { empty: "아직 업무 요청이 없습니다. 홈의 \"AI에게 일 맡기기\"에 할 일을 적으면 맞는 방식을 추천받아 바로 요청할 수 있습니다(필요한 역할을 이미 알면 위 \"직접 등록(고급)\"). " + _homeWizardLink() + "" });
   html += '<div id="brief-detail"></div></section>';
@@ -303,7 +303,7 @@ async function renderTaskList(briefId) {
       // 않아도 된다(renderMyWork()의 같은 로직, 백엔드 집계도 공유).
       t.active_job === "running" ? '<span class="gate-badge gate-warn">⏳ 실행 중</span>'
         : t.active_job === "paused_for_approval" ? '<span class="gate-badge gate-warn">🕐 승인 대기 중</span>'
-        : t.latest_status ? esc(label(t.latest_status)) : '<span class="muted">아직 없음</span>',
+        : t.latest_status ? statusBadge(t.latest_status) : '<span class="muted">아직 없음</span>',
       t.has_final_result ? '<span class="gate-badge gate-ok">✓ 승인됨</span>' : '<span class="muted">-</span>',
       _taskNextAction(t),
       '<div class="actions"><button class="small" data-task-detail="' + t.id + '">상세</button>' +
@@ -403,7 +403,7 @@ async function renderTaskDetailPanel(task, forceWorkspace = false) {
     : '<p class="muted">아직 배정 요청이 없습니다.</p>';
   const historyHtml = historyList.length
     ? '<details class="muted"><summary>이전 배정 이력(' + historyList.length + '건)</summary>' +
-      table(["타입", "대상", "상태"], historyList.map(a => [esc(label(a.resource_type)), esc(a.resource_name || ("#" + a.resource_id)), esc(label(a.status))])) +
+      table(["타입", "대상", "상태"], historyList.map(a => [esc(label(a.resource_type)), esc(a.resource_name || ("#" + a.resource_id)), statusBadge(a.status)])) +
       "</details>"
     : "";
 

@@ -1,5 +1,6 @@
 /* global ME, _renderSkillLevels, api, confirmModal, empIdHint, empIdInputAttrs, esc, escAttr, helpBox */
-/* global initSkillPicker, label, refresh, scrollMotion, showMsg, skillDatalistHtml, skillPickerHtml, table */
+/* global initSkillPicker, label, refresh, scrollMotion, showMsg, skillDatalistHtml, skillPickerHtml, statusBadge */
+/* global table */
 /* exported renderHumanPool, renderResourceInsights, renderResourcePlanning */
 /* ---------- 사람 인력 ---------- */
 
@@ -315,7 +316,7 @@ async function renderResourcePlanning(content) {
   const dl = (list, overdue) => table(["할 일", "역할", "기한", "상태", "맡은 사람·에이전트", "예상"], list.map(t => [
     "#" + t.id, esc(t.role_name), esc(t.due_date) + ' <span class="gate-badge ' + (overdue ? "gate-warn" : "gate-info") + '">' +
       (overdue ? (-t.days_left) + "일 지남" : t.days_left === 0 ? "오늘" : t.days_left + "일 남음") + "</span>",
-    esc(label(t.status)), t.assignees ? esc(t.assignees) : '<span class="gate-badge gate-warn">배정 없음</span>', t.estimate_hours ? t.estimate_hours + "h" : "-"]),
+    statusBadge(t.status), t.assignees ? esc(t.assignees) : '<span class="gate-badge gate-warn">배정 없음</span>', t.estimate_hours ? t.estimate_hours + "h" : "-"]),
     { empty: overdue ? "기한이 지난 할 일이 없습니다." : "7일 안에 기한인 할 일이 없습니다." });
   content.innerHTML = '<section class="card"><h2>자원 운용</h2>' +
     helpBox('<ul class="muted help-list">' +
@@ -390,7 +391,7 @@ async function _renderHandover(box, humanId) {
   const h = await api("GET", "/api/human-pool/" + humanId + "/handover");
   const users = await api("GET", "/api/approval-delegations").then(d => d.candidates).catch(() => []);
   const workRows = h.work.map(w => [
-    "#" + w.task_id, esc(w.role_name), esc(label(w.status)) + (w.due_date ? '<div class="muted pm-note">기한 ' + esc(w.due_date) + "</div>" : ""),
+    "#" + w.task_id, esc(w.role_name), statusBadge(w.status) + (w.due_date ? '<div class="muted pm-note">기한 ' + esc(w.due_date) + "</div>" : ""),
     w.suggestion ? esc(w.suggestion.name) + ' <span class="muted">(' + esc(label(w.suggestion.type)) + " · " + w.suggestion.score + ")</span>" +
       ((w.suggestion.notes || []).length ? '<div class="muted pm-note">' + w.suggestion.notes.map(esc).join(" · ") + "</div>" : "")
       : (w.status === "requested" ? '<span class="muted">요청 중 — 결재함에서 반려하면 끝납니다</span>' : '<span class="muted">맞는 후보 없음</span>'),

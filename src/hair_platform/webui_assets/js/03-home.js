@@ -1,6 +1,6 @@
 /* global INBOX_LABELS, ME, _dueCell, _meIsDeveloper, api, approvalDecisionCardHtml, bindDecisionCards, esc */
-/* global escAttr, inboxItemDetail, label, qs, refresh, renderCollabWorkspace, renderConversationDetail */
-/* global renderTaskList, scrollMotion, selectTab, showMsg */
+/* global escAttr, inboxItemDetail, qs, refresh, renderCollabWorkspace, renderConversationDetail, renderTaskList */
+/* global scrollMotion, selectTab, showMsg, statusBadge */
 /* exported _renderAgentDirectory, renderHome */
 /* ---------- 홈(2026-11-23, P2-8) — 처리할 일 + AI에게 일을 맡기는 방법 + (admin) 관리 점검 ---------- */
 async function renderHome(content) {
@@ -235,7 +235,7 @@ function _homeTodayBlock(myWork, briefs, approvalsWaiting, myTurn) {
     ' <button class="small" data-open-task="' + w.task_id + '">열기</button></li>').join("");
   const mine = (briefs || []).filter(b => b.submitted_by === ME.id).slice(0, 4);
   const briefRows = mine.map(b => "<li>" + esc((b.raw_text || "").slice(0, 40)) + ((b.raw_text || "").length > 40 ? "…" : "") +
-    ' <span class="muted">— ' + esc(label(b.status)) + "</span></li>").join("");
+    " — " + statusBadge(b.status) + "</li>").join("");
   const parts = [];
   const turnPart = _homeMyTurnPart(myTurn || []);  // 결재·사람 작업·실패 같은 내 차례가 먼저(2026-12-07, UX P0-1)
   if (turnPart) parts.push(turnPart);
