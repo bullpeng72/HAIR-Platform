@@ -1733,6 +1733,8 @@ function _errNoun(words) {
 function friendlyError(raw) {
   const text = String(raw || "").trim();
   if (!text) return "요청을 처리하지 못했습니다";
+  // 날짜 형식 코드(2026-12-07 — 대문자가 들어 있어 아래 코드 모양에 안 맞아 그대로 보였다)
+  if (/^(due_)?date_format_YYYY-MM-DD$/.test(text)) return "날짜는 2026-12-31처럼 연-월-일로 적어 주세요 (오류 코드 " + text + ")";
   const m = text.match(/^([a-z][a-z0-9_]{2,})(?::\s*(.*))?$/s);
   if (!m) return text;  // 이미 사람 말(한국어 문장 등)
   const code = m[1], extra = (m[2] || "").trim();
