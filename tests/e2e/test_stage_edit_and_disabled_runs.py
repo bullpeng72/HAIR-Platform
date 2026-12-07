@@ -49,7 +49,8 @@ def test_manager_edits_one_section_of_a_stage_result(login, live_server):
     ids = _paused_stage(conn, "edit")
     page = login("manager")
     _tab(page, "approvals")
-    page.click(f'button[data-approval-content-toggle="{ids["approval"]}"]')
+    # 결재 판단 카드(2026-12-07) — 카드의 "결과물 보기"를 펼친다
+    page.click(f'[data-dc-content="{ids["approval"]}"] summary')
     page.click("[data-stage-edit-open]")
     page.select_option("[data-stage-edit-section]", label="요약")  # 한 부분만
     assert page.input_value("[data-stage-edit-text]").startswith("# 요약")

@@ -378,8 +378,11 @@ async function _pollInboxBadge() {
     return; // 네트워크 일시 단절 등 — 다음 주기에 다시 시도
   }
   _notifyNewInboxItems(items);
-  if (items.length) {
-    badge.textContent = items.length > 99 ? "99+" : String(items.length);
+  // 배지는 "지금 내가 할 일"만 센다(2026-12-07, UX P0-1) — 알림·요약까지 세면 숫자가 늘 떠 있어 내 차례를 알려 주지 못했다.
+  const mine = items.filter(i => (i.section || "act") === "act").length;
+  if (mine) {
+    badge.textContent = mine > 99 ? "99+" : String(mine);
+    badge.title = "지금 내가 할 일 " + mine + "건";
     badge.hidden = false;
   } else {
     badge.hidden = true;
@@ -626,7 +629,7 @@ function _conversationSingleShotBadge(m) {
   if (m.delegation_count !== null && m.delegation_count !== undefined) return "";
   if (!m.llm_provider) return "";
   return ' <span class="gate-badge gate-na" ' +
-    'title="단발 실행으로 답했습니다 — 계산·차트 같은 커스텀 도구는 필요할 때 직접 호출하지만, 검색 결과는 요청 직전에 한 번 조회한 것만 반영하고 스스로 다시 찾아보지 않습니다(팀·Crew 실행과 다른 점입니다).">' +
+    'title="단발 실행으로 답했습니다 — 계산·차트 같은 커스텀 도구는 필요할 때 직접 호출하지만, 검색 결과는 요청 직전에 한 번 조회한 것만 반영하고 스스로 다시 찾아보지 않습니다(팀 실행과 다른 점입니다).">' +
     '단발 응답</span>';
 }
 

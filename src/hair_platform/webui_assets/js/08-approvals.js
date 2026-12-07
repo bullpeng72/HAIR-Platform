@@ -1,6 +1,6 @@
 /* global ME, ROLE_NAMES, api, confirmModal, decideApproval, esc, fmtTime, helpBox, label, qs, refresh */
 /* global renderContent, renderTextDiff, scrollMotion, showMsg, table */
-/* exported renderApprovals */
+/* exported approvalDecisionCardHtml, bindDecisionCards, renderApprovals */
 /* ---------- 결재 ---------- */
 
 async function renderApprovals(content) {
@@ -16,8 +16,13 @@ async function renderApprovals(content) {
       '</ul>'
     );
     inbox = await api("GET", qs("/api/approvals", { scope: "inbox" }));
-    html += '<section class="card"><h2>내 승인 대기함</h2>' + approvalTable(inbox, true, "requester") +
-      '<div id="approval-content-detail" style="margin-top:0.75rem"></div></section>';
+    // 결재 판단 카드(2026-12-07, UX P0-4) — 오래 기다린 것부터. 한 카드에서 보고 바로 결정한다.
+    const ordered = [...inbox].sort((x, y) => String(x.pending_since || "9").localeCompare(String(y.pending_since || "9")) || x.id - y.id);
+    html += '<section class="card"><h2>내 승인 대기함 <span class="muted">' + inbox.length + "건</span></h2>" +
+      (ordered.length
+        ? '<div class="decision-list" id="decision-list">' + ordered.map(a => approvalDecisionCardHtml(a)).join("") + "</div>"
+        : '<p class="muted">결재할 건이 없습니다 — 누군가 나에게 결재를 요청하면 여기와 인박스(지금 내가 할 일)에 뜹니다.</p>') +
+      "</section>";
   }
   // 도구 실행 요청(2026-11-29, 도구별 사람 확인) — 대화·Agent 실행에서 '사람 확인' 도구를 부르면 여기서 실행·거절한다.
   let toolReqs = [];
@@ -35,26 +40,13 @@ async function renderApprovals(content) {
       '</ul>'
     ) +
     approvalTable(_groupApprovalChains(mine), false, "approver") +
-    (isDecider ? "" : '<div id="approval-content-detail" style="margin-top:0.75rem"></div>') +
+    '<div id="approval-content-detail" style="margin-top:0.75rem"></div>' +
     "</section>" +
     (isDecider ? '<div id="delegation-slot"></div>' : "");
   content.innerHTML = html;
   if (isDecider) _renderDelegations(content.querySelector("#delegation-slot"));
-  content.querySelectorAll("[data-decide]").forEach(btn => {
-    btn.onclick = async () => {
-      const reasonInput = content.querySelector('[data-decide-reason-for="' + btn.dataset.decide + '"]');
-      const reason = reasonInput ? reasonInput.value.trim() : "";
-      try {
-        const done = await decideApproval(btn.dataset.decide, {
-          approve: btn.dataset.approve === "1",
-          reason: reason || null,
-        });
-        if (done === null) return;  // 숫자 확인 창에서 취소
-        showMsg("global-msg", "처리했습니다.", "ok");
-        refresh();
-      } catch (e) { showMsg("global-msg", e.message, "error"); }
-    };
-  });
+  const decisionList = content.querySelector("#decision-list");
+  if (decisionList) bindDecisionCards(decisionList, inbox, () => refresh());
   // "내용 보기" — 결재 대기함과 "내가 요청한 건" 둘 다 같은 id
   // 네임스페이스(approvals.id)를 쓰므로 합친 조회맵 하나로 충분하다.
   const contentById = {};
@@ -450,4 +442,128 @@ function _groupApprovalChains(rows) {
     out.push({ ...cur, step: cur.step + "/" + steps.length, chain_names: steps.map(who), chain_current: idx });
   }
   return out.sort((a, b) => b.id - a.id);
+}
+
+/* ---------- 결재 판단 카드(2026-12-07, UX 개선 P0-4) ----------
+   예전엔 표의 "내용 보기" → 아래쪽 패널에서 결과물과 결재 도우미를 보고, 다시 표의 행으로 돌아가 승인·반려를 눌렀다.
+   이제 한 장의 카드에 "무엇을·누가·얼마나 기다렸나 → 결재 도우미(위험·품질 점검·먼저 확인할 점) → 결과물 → 결정"이
+   위에서 아래로 놓인다. 결재 화면·인박스·홈이 같은 카드를 쓴다. 반려할 때 자주 쓰는 사유는 눌러서 채운다. */
+const REJECT_REASON_CHIPS = ["근거·출처가 부족합니다", "요청한 내용이 빠졌습니다", "숫자·사실 확인이 필요합니다", "형식·분량을 고쳐 주세요"];
+const _DECISION_BRIEF_KINDS = ["deliverable", "pipeline_run_stage"];
+
+function _waitedText(since) {
+  if (!since) return "";
+  const t = Date.parse(String(since).replace(" ", "T") + (String(since).endsWith("Z") ? "" : "Z"));
+  if (Number.isNaN(t)) return "";
+  const hours = Math.max(0, (Date.now() - t) / 3600000);
+  return hours < 1 ? "방금 요청" : hours < 24 ? Math.floor(hours) + "시간째 대기" : Math.floor(hours / 24) + "일째 대기";
+}
+
+function approvalDecisionCardHtml(a, opts) {
+  const o = opts || {};
+  const isKnowledge = a.subject_type === "knowledge_submission";
+  const who = a.resource_name ? esc(label(a.resource_type || a.subject_type)) + " " + esc(a.resource_name) : "";
+  // 제목은 "무엇에 대한 결재인가" — 결과물·단계는 그 일, 배정은 누구를 붙이는지(만든 이·대상은 아래 줄에)
+  let what, task;
+  if (isKnowledge) {
+    what = esc(a.resource_name || label(a.subject_type) + " #" + a.subject_id);
+    task = "";
+  } else if (a.subject_type === "assignment") {
+    what = who ? "배정: " + who : esc(label(a.subject_type)) + " #" + a.subject_id;
+    task = a.task_id != null ? '<span class="muted">→ 할 일 #' + a.task_id + " " + esc(a.task_role_name || "") + "</span>" : "";
+  } else {
+    what = a.task_role_name ? esc(a.task_role_name) : esc(label(a.subject_type)) + " #" + a.subject_id;
+    task = (a.task_id != null ? '<span class="muted">할 일 #' + a.task_id + "</span>" : "") + (who ? ' <span class="muted">· 작성 ' + who + "</span>" : "");
+  }
+  const waited = _waitedText(a.pending_since);
+  const late = a.pending_since && (Date.now() - Date.parse(String(a.pending_since).replace(" ", "T") + "Z")) > 2 * 86400000;
+  const meta = [
+    a.requested_by_username ? "요청 " + esc(a.requested_by_username) : "",
+    a.step > 1 ? a.step + "단계 결재" : "",
+    waited ? (late ? '<span class="gate-badge gate-warn">' + esc(waited) + "</span>" : esc(waited)) : "",
+    a.on_behalf_of ? esc(a.on_behalf_of) + " 님 대신(위임)" : "",
+    a.sole_approver ? "내 요청 — 결정할 다른 결재권자가 없음" : "",
+  ].filter(Boolean).join(" · ");
+  const hasBrief = _DECISION_BRIEF_KINDS.includes(a.subject_type);
+  const hasContent = !!(a.content || a.has_content);
+  // 카드마다 한 구역(section) — 주 단추는 카드의 "승인" 하나(2026-12-07, 한 구역에 주 단추 하나 규칙)
+  return '<section class="decision-card" data-decision-card="' + a.id + '" aria-label="결재 ' + a.id + '">' +
+    '<div class="dc-head"><span class="gate-badge gate-info">' + esc(label(a.subject_type)) + "</span> <b>" + what + "</b> " + task +
+    (meta ? '<div class="muted dc-meta">' + meta + "</div>" : "") + "</div>" +
+    (hasBrief ? '<div class="dc-brief" data-dc-brief="' + a.id + '">' + (o.lazyBrief ? '<button type="button" class="small" data-dc-load-brief="' + a.id + '">결재 도우미 보기</button>' : '<p class="muted">결재 도우미 불러오는 중…</p>') + "</div>" : "") +
+    (hasContent ? '<details class="dc-content" data-dc-content="' + a.id + '"' + (o.openContent ? " open" : "") + "><summary>" +
+      (a.subject_type === "assignment" ? "요청 내용 보기" : "결과물 보기") + '</summary><div class="dc-body"><p class="muted">불러오는 중…</p></div></details>' : "") +
+    '<div class="dc-decide">' +
+    '<div class="dc-chips" role="group" aria-label="반려 사유 고르기">' + REJECT_REASON_CHIPS.map(r =>
+      '<button type="button" class="small dc-chip" data-dc-chip="' + a.id + '">' + esc(r) + "</button>").join("") + "</div>" +
+    '<div class="actions"><input class="dc-reason" aria-label="결재 사유" placeholder="' + (isKnowledge ? "사유(반려 시 필수)" : "사유(선택, 반려하면 작성자에게 전달)") +
+    '" data-decide-reason-for="' + a.id + '">' +
+    '<button class="small primary" data-decide="' + a.id + '" data-approve="1">승인</button>' +
+    '<button class="small danger" data-decide="' + a.id + '" data-approve="0">반려</button></div></div></section>';
+}
+
+// 카드 묶음에 동작을 붙인다 — 도우미 자동 불러오기(앞의 몇 장만), 결과물 펼치면 그때 불러오기, 사유 칩, 승인·반려.
+function bindDecisionCards(root, rows, onDone, opts) {
+  const o = opts || {};
+  const byId = {};
+  (rows || []).forEach(a => { byId[a.id] = a; });
+  const loadBrief = async (id) => {
+    const slot = root.querySelector('[data-dc-brief="' + id + '"]');
+    if (!slot) return;
+    slot.innerHTML = '<p class="muted">결재 도우미 불러오는 중…</p>';
+    try {
+      const b = await api("GET", "/api/approvals/" + id + "/brief");
+      slot.innerHTML = b.supported ? approvalBriefHtml(b) : "";
+      // 카드의 주 단추는 "승인" — "승인하고 실행"은 그 옆의 두 번째 선택
+      slot.querySelectorAll("[data-approve-run]").forEach(x => x.classList.remove("primary"));
+    } catch (_) { slot.innerHTML = ""; }  // 도우미 없이도 결정할 수 있다
+  };
+  let auto = 0;
+  root.querySelectorAll("[data-dc-brief]").forEach(slot => {
+    if (slot.querySelector("[data-dc-load-brief]")) return;
+    if (auto < (o.autoBriefs === undefined ? 6 : o.autoBriefs)) { auto += 1; loadBrief(Number(slot.dataset.dcBrief)); }
+    else slot.innerHTML = '<button type="button" class="small" data-dc-load-brief="' + slot.dataset.dcBrief + '">결재 도우미 보기</button>';
+  });
+  root.addEventListener("click", (ev) => {
+    const lb = ev.target.closest && ev.target.closest("[data-dc-load-brief]");
+    if (lb && root.contains(lb)) loadBrief(Number(lb.dataset.dcLoadBrief));
+    const chip = ev.target.closest && ev.target.closest("[data-dc-chip]");
+    if (chip && root.contains(chip)) {
+      const input = root.querySelector('[data-decide-reason-for="' + chip.dataset.dcChip + '"]');
+      if (input) { input.value = input.value ? input.value + " / " + chip.textContent : chip.textContent; input.focus(); }
+    }
+  });
+  root.querySelectorAll("[data-dc-content]").forEach(det => {
+    const fill = async () => {
+      const a = byId[Number(det.dataset.dcContent)];
+      const body = det.querySelector(".dc-body");
+      if (!a || !body || body.dataset.loaded) return;
+      try {
+        if ((!a.content && a.has_content) || (a.subject_type === "pipeline_run_stage" && a.can_edit_output === undefined)) {
+          Object.assign(a, await api("GET", "/api/approvals/" + a.id + "/content"));
+        }
+        body.dataset.loaded = "1";
+        body.innerHTML = _stageEditBarHtml(a) + '<div class="stage-edit-slot"></div>' + renderContent(a.content, a.content_type || "text");
+        _bindStageEdit(body, a, () => { a.content = null; a.can_edit_output = undefined; delete body.dataset.loaded; fill(); });
+      } catch (e) { body.innerHTML = '<p class="msg error">' + esc(e.message || "") + "</p>"; }
+    };
+    det.addEventListener("toggle", () => { if (det.open) fill(); });
+    if (det.open) fill();
+  });
+  root.querySelectorAll("[data-decide]").forEach(btn => {
+    btn.onclick = async () => {
+      const id = btn.dataset.decide;
+      const reasonInput = root.querySelector('[data-decide-reason-for="' + id + '"]');
+      const reason = reasonInput ? reasonInput.value.trim() : "";
+      btn.disabled = true;
+      try {
+        const done = await decideApproval(id, { approve: btn.dataset.approve === "1", reason: reason || null });
+        if (done === null) { btn.disabled = false; return; }  // 숫자 확인·되돌릴 단계 고르기에서 취소
+        showMsg("global-msg", btn.dataset.approve === "1" ? "승인했습니다." : "반려했습니다 — 사유가 작성자에게 전달됩니다.", "ok");
+        const card = root.querySelector('[data-decision-card="' + id + '"]');
+        if (card) card.remove();
+        if (onDone) onDone(id);
+      } catch (e) { btn.disabled = false; showMsg("global-msg", e.message, "error"); }
+    };
+  });
 }

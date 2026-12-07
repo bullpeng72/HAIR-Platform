@@ -81,11 +81,12 @@ def test_process_detail_lessons_and_approval_brief(login, live_server):
     # 결재 도우미 — 위험·점검·실행 동작 미리 보기
     _tab(page, "approvals")
     aid = conn.execute("SELECT id FROM approvals WHERE subject_type = 'pipeline_run_stage' AND subject_id = ?", (rs,)).fetchone()[0]
-    page.click(f'[data-approval-content-toggle="{aid}"]')
-    page.wait_for_selector(".ab-box")
-    box = page.locator(".ab-box").inner_text()
+    # 결재 판단 카드(2026-12-07) — 도우미가 카드에 바로 뜬다(누르지 않아도)
+    card = page.locator(f'[data-decision-card="{aid}"]')
+    card.locator(".ab-box").wait_for()
+    box = card.locator(".ab-box").inner_text()
     assert "숫자 근거" in box and "위험" in box
-    assert "Slack·Teams" in page.locator(".ab-action").inner_text() and page.locator("[data-approve-run]").count() == 1
+    assert "Slack·Teams" in card.locator(".ab-action").inner_text() and card.locator("[data-approve-run]").count() == 1
     page.set_viewport_size({"width": 390, "height": 860})
     assert _overflow(page) <= 0
     assert not page.errors  # type: ignore[attr-defined]
@@ -520,7 +521,7 @@ def test_task_workspace_shows_request_and_hides_operator_parts_for_member(login,
         page.click("#ws-mark-done")  # 승인됐는데 상태가 완료가 아니면 한 번에(2026-11-28)
         page.wait_for_selector("#ws-mark-done", state="detached")  # 저장 후 다시 그려지면 사라진다
         assert page.locator("#ws-status-select").input_value() == "done"
-        assert "총 재시도" in abody and "여러 에이전트" in abody  # 처리하기 카드의 탭(2026-12-06 — 예전 Crew 빌더 단추)
+        assert "총 재시도" in abody and "임시 팀" in abody  # 처리하기 카드의 탭(2026-12-07 이름 — 예전 "여러 에이전트")
         assert not page.errors and not admin.errors  # type: ignore[attr-defined]
     finally:
         d = "DE" "LETE FROM"
@@ -1700,7 +1701,7 @@ def test_merged_screens_sub_tabs_and_add_stage_fields(login, live_server):
         _tab(page, "teams")
         page.locator("[data-sub-tab='crew']").click()
         page.wait_for_function("currentTab === 'crew'")
-        assert "즉석 실행" in page.inner_text(".sub-tabs")
+        assert "임시 팀 실행" in page.inner_text(".sub-tabs")  # 2026-12-07 이름(예전 "Crew 즉석 실행")
         _tab(page, "pipelines")
         page.locator(f"[data-pipeline-template-card='{tid}'] [data-pl-toggle]").click()
         form = page.locator(f"form[data-add-stage-form='{tid}']")

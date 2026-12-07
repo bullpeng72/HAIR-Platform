@@ -1,11 +1,11 @@
-/* global ME, _pmDur, _pmPct, _pmTemplateId:writable, api, apiUpload, confirmModal, esc, escAttr, fmtTime, helpBox */
-/* global label, openDeepLink, refresh, renderCollabWorkspace, selectTab, showMsg, table */
-/* exported openMyNotifyDialog, renderInbox, runFeedbackHtml */
+/* global ME, _pmDur, _pmPct, _pmTemplateId:writable, api, apiUpload, approvalDecisionCardHtml, bindDecisionCards */
+/* global confirmModal, esc, escAttr, fmtTime, helpBox, label, openDeepLink, qs, refresh, renderCollabWorkspace */
+/* global selectTab, showMsg, table */
+/* exported INBOX_LABELS, inboxItemDetail, openMyNotifyDialog, renderInbox, runFeedbackHtml */
 /* ---------- 통합 인박스(Phase 5, 사용자 요청 2026-09-28) ---------- */
 
-async function renderInbox(content) {
-  const items = await api("GET", "/api/inbox");
-  const labelOf = {
+// 항목 종류 이름(2026-12-07 — 홈의 "지금 내가 할 일"도 같은 이름을 쓴다)
+const INBOX_LABELS = {
     approval_pending: "결재 대기",
     execution_failed: "AI 에이전트 실행 실패",
     pipeline_failed: "파이프라인 실행 실패",
@@ -27,8 +27,30 @@ async function renderInbox(content) {
     helper_share_request: "🤝 함께 쓰자는 도우미",
     knowledge_review_due: "📚 검토할 때가 된 지식 문서",
     knowledge_candidates: "💡 지식으로 남길 만한 결과",
-  };
+};
+
+// 항목 한 줄 설명(홈 "지금 내가 할 일"용) — 무엇에 관한 일인지 이름만.
+function inboxItemDetail(item) {
+  const parts = [item.task_role_name || item.role_name, item.resource_name, item.template_name, item.stage_name,
+    item.human_step && item.human_step.stage_name];
+  return parts.filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).slice(0, 2).join(" · ");
+}
+
+async function renderInbox(content) {
+  const items = await api("GET", "/api/inbox");
+  const labelOf = INBOX_LABELS;
+  // 결재는 인박스에서 바로 결정한다(2026-12-07, UX P0-1·P0-4) — 결재 화면과 같은 판단 카드. 카드에 필요한 요청자·대기 시간·
+  // 내용 유무는 결재 목록에만 있어 한 번 받아 맞춘다.
+  let approvalRows = [];
+  if (items.some(i => i.type === "approval_pending")) {
+    try { approvalRows = await api("GET", qs("/api/approvals", { scope: "inbox" })); } catch (e) { approvalRows = []; }
+  }
+  const approvalById = {};
+  approvalRows.forEach(a => { approvalById[a.id] = a; });
   const cardOf = item => {
+    if (item.type === "approval_pending" && approvalById[item.approval_id]) {
+      return approvalDecisionCardHtml(approvalById[item.approval_id], { lazyBrief: true });
+    }
     if (item.type === "approval_pending") {
       // 사용자 보고(2026-10-13, "에이전트 ID만 노출되고 사람이름이나
       // 에이전트명이 표시되지 않는 경우도 있어") — "결재 대기 · 배정
@@ -223,6 +245,7 @@ async function renderInbox(content) {
   content.querySelectorAll("[data-goto-approvals]").forEach(btn => {
     btn.onclick = () => selectTab("approvals");
   });
+  if (approvalRows.length) bindDecisionCards(content, approvalRows, () => refresh(), { autoBriefs: 0 });
   content.querySelectorAll("[data-human-step-complete]").forEach(btn => {  // 사람 작업 단계 완료(2026-11-29)
     btn.onclick = async () => {
       const id = btn.dataset.humanStepComplete;

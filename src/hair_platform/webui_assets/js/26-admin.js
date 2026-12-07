@@ -25,6 +25,16 @@ function orgPolicyFormHtml() {
         lang.options.map(o => '<option value="' + escAttr(o.code) + '"' + (o.code === lang.code ? " selected" : "") + ">" + esc(o.name) + "</option>").join("") +
         '</select><button class="primary" type="submit">저장</button></form>';
     })() +
+    // AI 배정 결재(2026-12-07, UX 개선 P0-3)
+    (() => {
+      const ai = ORG_POLICY.ai_assignment || { mode: "required", options: [] };
+      return '<h3>AI 배정 결재</h3>' +
+        '<p class="muted">정식 업무는 "배정 결재 → 결과물 결재"로 사람 결재를 두 번 거칩니다. "결과물 결재 한 번"으로 바꾸면 AI 에이전트·파이프라인 배정은 결재 없이 바로 확정되고(파이프라인은 바로 실행), 사람의 판단은 결과물 결재에서 합니다. 사람·팀 배정은 늘 결재를 거칩니다. 바꾸면 활동 기록에 남습니다.</p>' +
+        '<form class="inline" id="ai-assignment-form"><select id="op-ai-assignment" aria-label="AI 배정 결재">' +
+        (ai.options || []).map(o => '<option value="' + escAttr(o.mode) + '"' + (o.mode === ai.mode ? " selected" : "") + ">" +
+          (o.mode === "skip" ? "결과물 결재 한 번(AI 배정은 바로 확정)" : "AI 배정도 결재(지금까지와 같음)") + "</option>").join("") +
+        '</select><button class="primary" type="submit">저장</button></form>';
+    })() +
     '</section>';
 }
 
@@ -316,6 +326,16 @@ async function renderAdmin(content) {
   // 2026-11-25 수정 — 예전엔 renderAdmin 맨 앞에서 setTimeout(…, 0)으로 불러, /api/users 응답보다 먼저 실행돼
   // 이 칸(config-check-section)이 아직 없어서 그냥 끝나고 "불러오는 중…"으로 멈췄다. 화면을 그린 뒤에 채운다.
   renderConfigCheckSection();
+  const aiForm = document.getElementById("ai-assignment-form");
+  if (aiForm) aiForm.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    try {
+      const res = await api("PUT", "/api/org-policy/ai-assignment", { mode: document.getElementById("op-ai-assignment").value });
+      ORG_POLICY.ai_assignment = res;
+      showMsg("global-msg", res.mode === "skip" ? "이제 AI 에이전트·파이프라인 배정은 결재 없이 확정됩니다." : "AI 배정도 결재를 거칩니다.", "ok");
+      refresh();
+    } catch (e) { showMsg("global-msg", e.message, "error"); }
+  });
   document.getElementById("output-language-form").addEventListener("submit", async (ev) => {
     ev.preventDefault();
     try {

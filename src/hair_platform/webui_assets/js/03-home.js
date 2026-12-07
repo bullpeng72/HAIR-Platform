@@ -1,4 +1,5 @@
-/* global ME, _dueCell, _meIsDeveloper, api, esc, escAttr, label, renderCollabWorkspace, renderConversationDetail */
+/* global INBOX_LABELS, ME, _dueCell, _meIsDeveloper, api, approvalDecisionCardHtml, bindDecisionCards, esc */
+/* global escAttr, inboxItemDetail, label, qs, refresh, renderCollabWorkspace, renderConversationDetail */
 /* global renderTaskList, scrollMotion, selectTab, showMsg */
 /* exported _renderAgentDirectory, renderHome */
 /* ---------- 홈(2026-11-23, P2-8) — 처리할 일 + AI에게 일을 맡기는 방법 + (admin) 관리 점검 ---------- */
@@ -28,7 +29,10 @@ async function renderHome(content) {
   ].map(([type, name, tab]) =>
     '<button class="home-stat" data-go="' + tab + '"><b>' + count(type) + "</b><span>" + name + "</span></button>"
   ).join("");
-  const today = _homeTodayBlock(myWork, briefs, count("approval_pending"));
+  // 지금 내가 할 일(2026-12-07, UX P0-1) — 결재·사람 작업·실패·기한 같은 "내 차례"를 인박스와 같은 순서로 맨 위에.
+  // 새로 맡은 일·기한은 아래 "내가 맡은 일" 목록에 기한과 함께 이미 있다 — 두 번 보이지 않게 뺀다.
+  const myTurn = inbox.filter(i => i.section === "act" && !["assigned_to_me", "due_soon"].includes(i.type));
+  const today = _homeTodayBlock(myWork, briefs, myTurn.length ? 0 : count("approval_pending"), myTurn);
   const ways = [
     { title: "빠르게 묻거나 초안 받기", when: "결재 없이 바로 답이 필요할 때 — 질문·요약·초안·코드 리뷰", how: "대화에서 그냥 묻거나 @에이전트이름으로 부르기 — 어떤 AI 에이전트가 있는지는 아래 \"누구에게 맡길까?\"", tab: "conversations", go: "대화 열기", show: true, dir: true },
     { title: "정식 업무로 맡기기", when: "결과를 결재받고 이력·품질 점검 점수를 남겨야 할 때", how: "위 입력창에 적고 [추천 받기] — 정식 업무가 맞으면 업무 요청으로 등록돼 할 일·배정·결재로 이어집니다(대화에서 「업무 요청으로 전환」도 가능)", tab: "briefs", go: "진행 중인 업무 요청 보기", show: role !== "viewer" },
@@ -47,12 +51,14 @@ async function renderHome(content) {
   if (codeRun && !codeRun.mode) checks.push("개발 결과물의 테스트를 실행하지 않습니다 — 격리 실행 환경(Docker)이 없어 테스트 결과가 늘 \"미평가\"입니다. 서버에 Docker를 설치하세요(위험을 알고 로컬 실행을 허용하려면 HAIR_ALLOW_LOCAL_CODE_RUN=1).");
     if (usage && usage.unpriced_models) checks.push("단가가 없는 모델 " + usage.unpriced_models + '개 — 실제 비용을 보려면 <button class="small" data-go="modelregistry">모델 목록</button>에서 단가 입력');
   // 할 일·결재가 있으면 "오늘 내 일"을 맨 위에, 없으면 "AI에게 일 맡기기" 다음에(2026-11-28)
-  const hasToday = (myWork || []).some(w => w.task_status !== "done" && !w.has_final_result) || count("approval_pending") > 0;
+  const hasToday = (myWork || []).some(w => w.task_status !== "done" && !w.has_final_result) || count("approval_pending") > 0 ||
+    inbox.some(i => i.section === "act");
   const firstDay = _homeFirstDayBlock(started);
   content.innerHTML =
     // 맡은 일이 있으면 "오늘 내 일"이 먼저, 첫날 점검표는 그 다음(2026-11-28)
     // 제목도 다른 화면처럼 흰 상자 안에(2026-11-30, 사용자 보고 — "홈" 글자만 상자 밖에 나와 있었다)
-    '<section class="card home-title"><h2>홈</h2><p class="muted">오늘 내 일과 AI에게 일 맡기기</p></section>' + (hasToday ? today : "") + firstDay +
+    '<section class="card home-title"><h2>홈</h2><p class="muted">오늘 내 일과 AI에게 일 맡기기</p></section>' +
+    (hasToday ? today : "") + firstDay +
     // AI에게 일 맡기기 마법사(2026-11-24, P2-8) — 한 문장으로 적으면 방법을 골라 주고 바로 시작한다.
     (role !== "viewer"
       ? '<section class="card"><h3>AI에게 일 맡기기</h3>' +
@@ -90,6 +96,7 @@ async function renderHome(content) {
     if (slot.innerHTML) { slot.innerHTML = ""; return; }
     _renderAgentDirectory(slot);
   }));
+  _bindHomeMyTurn(content);
   content.querySelectorAll("[data-open-task]").forEach(btn => btn.addEventListener("click", async () => {
     await selectTab("mywork");
     renderCollabWorkspace(Number(btn.dataset.openTask));
@@ -173,7 +180,50 @@ async function _startWizardPick(r, text) {
 
 /* 오늘 내 일(2026-11-28, 일반 사용자·신입 관점 Phase A-3) — 홈 첫 화면이 AI 운영 지표(실패·품질 점검)만 보여 "오늘 내가 할 일"이
    없었다. 내게 배정된 끝나지 않은 일(기한 지남 → 가까운 기한 순), 내 결재 대기, 내가 낸 업무 요청의 진행을 모은다. */
-function _homeTodayBlock(myWork, briefs, approvalsWaiting) {
+// 지금 내가 할 일(2026-12-07, UX P0-1) — 홈·인박스·결재·내 업무에 흩어져 있던 "내 차례"를 한 목록으로. 결재는 이 자리에서
+// 판단 카드를 펼쳐 바로 결정하고, 나머지는 그 일을 여는 버튼 하나.
+const HOME_MY_TURN_MAX = 5;
+
+function _homeMyTurnPart(act) {
+  if (!act.length) return "";
+  const rows = act.slice(0, HOME_MY_TURN_MAX).map(i => {
+    const what = (INBOX_LABELS[i.type] || i.type) + (inboxItemDetail(i) ? " — " + inboxItemDetail(i) : "");
+    const late = i.overdue ? ' <span class="gate-badge gate-warn">기한 지남</span>' : "";
+    let action;
+    if (i.type === "approval_pending") {
+      action = '<button class="small" data-myturn-decide="' + i.approval_id + '">결정하기</button>';
+    } else if (i.task_id && !String(i.type).startsWith("human_step")) {
+      action = '<button class="small" data-open-task="' + i.task_id + '">업무 열기</button>';
+    } else {
+      action = '<button class="small" data-go="inbox">처리하기</button>';
+    }
+    return "<li><span>" + esc(what) + late + "</span>" + action + "</li>" +
+      (i.type === "approval_pending" ? '<li class="my-turn-slot" data-myturn-slot="' + i.approval_id + '" hidden></li>' : "");
+  }).join("");
+  return '<h4>지금 내가 할 일 ' + act.length + "건</h4>" +
+    '<ul class="my-turn-list">' + rows + "</ul>" +
+    (act.length > HOME_MY_TURN_MAX ? '<p><button class="small" data-go="inbox">나머지 ' + (act.length - HOME_MY_TURN_MAX) + "건 — 인박스에서 보기</button></p>" : "");
+}
+
+function _bindHomeMyTurn(content) {
+  let rows = null;
+  content.querySelectorAll("[data-myturn-decide]").forEach(btn => btn.addEventListener("click", async () => {
+    const id = Number(btn.dataset.myturnDecide);
+    const slot = content.querySelector('[data-myturn-slot="' + id + '"]');
+    if (!slot) return;
+    if (!slot.hidden) { slot.hidden = true; slot.innerHTML = ""; return; }
+    if (rows === null) {
+      try { rows = await api("GET", qs("/api/approvals", { scope: "inbox" })); } catch (e) { showMsg("global-msg", e.message, "error"); return; }
+    }
+    const a = rows.find(r => r.id === id);
+    if (!a) { selectTab("approvals"); return; }
+    slot.hidden = false;
+    slot.innerHTML = approvalDecisionCardHtml(a);
+    bindDecisionCards(slot, [a], () => refresh(), { autoBriefs: 1 });
+  }));
+}
+
+function _homeTodayBlock(myWork, briefs, approvalsWaiting, myTurn) {
   const todayStr = new Date().toISOString().slice(0, 10);
   // 승인된 최종 결과가 있으면 끝난 일로 본다(2026-11-28 — 상태는 자동으로 '완료'가 되지 않는다)
   const open = (myWork || []).filter(w => w.task_status !== "done" && !w.has_final_result);
@@ -187,6 +237,8 @@ function _homeTodayBlock(myWork, briefs, approvalsWaiting) {
   const briefRows = mine.map(b => "<li>" + esc((b.raw_text || "").slice(0, 40)) + ((b.raw_text || "").length > 40 ? "…" : "") +
     ' <span class="muted">— ' + esc(label(b.status)) + "</span></li>").join("");
   const parts = [];
+  const turnPart = _homeMyTurnPart(myTurn || []);  // 결재·사람 작업·실패 같은 내 차례가 먼저(2026-12-07, UX P0-1)
+  if (turnPart) parts.push(turnPart);
   parts.push("<h4>내가 맡은 일 " + tasks.length + "건" + (overdue ? ' <span class="gate-badge gate-warn">기한 지남 ' + overdue + "</span>" : "") + "</h4>" +
     (taskRows ? '<ul class="home-today-list">' + taskRows + "</ul>" + (tasks.length > 6 ? '<button class="small" data-go="mywork">전부 보기</button>' : "")
       : '<p class="muted">지금 맡은 일이 없습니다. 배정되면 기한과 함께 여기에 보입니다.</p>'));

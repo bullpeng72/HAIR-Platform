@@ -108,6 +108,12 @@ def create_assignment_request(
         is not None
     )
 
+    # AI 배정 결재 정책(2026-12-07, UX 개선 P0-3) — admin이 "결과물 결재 한 번"으로 정했으면 AI 에이전트·파이프라인 배정은
+    # 셀프배정처럼 바로 확정한다(사람의 판단은 결과물 결재에서). 사람·팀 배정은 그대로 결재를 거친다.
+    from hair_platform import org_policy
+
+    confirmed_by_policy = resource_type in ("agent", "pipeline") and org_policy.ai_assignment_approval() == "skip"
+
     with db.transaction(conn):  # 함께 확정·함께 취소(2026-12-01, P0-1)
         cur = conn.execute(
             "INSERT INTO assignments "
@@ -127,7 +133,7 @@ def create_assignment_request(
         assert assignment_id is not None
         _record_history(conn, assignment_id, None, "requested", requested_by)
 
-        if is_self_assignment:
+        if is_self_assignment or confirmed_by_policy:
             # 결재 체인을 만들지 않고 즉시 확정한다. `resolve_assignment_
             # decision()`을 그대로 재사용해 `replaces_assignment_id`의
             # supersede 로직·`requested→confirmed` 히스토리 기록까지
@@ -140,10 +146,12 @@ def create_assignment_request(
                 "approval_ids": [],
                 "status": "confirmed",
             }
+            if confirmed_by_policy:
+                result["confirmed_by"] = "policy"
             audit.record(
                 conn,
                 requested_by,
-                "assignment_self_confirmed",
+                "assignment_confirmed_by_policy" if confirmed_by_policy else "assignment_self_confirmed",
                 "assignment",
                 assignment_id,
                 after=result,

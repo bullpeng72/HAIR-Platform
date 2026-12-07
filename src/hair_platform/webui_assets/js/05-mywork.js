@@ -292,8 +292,8 @@ async function _renderBoardScope(content, scope, canSeeAll) {
    (실시간 WebSocket은 1차 범위 밖으로 명시적으로 뺐다).
    사용자 결정(2026-11-12, "대화 및 업무에 같은 기준이 적용되도록") —
    백엔드(agent_runtime.py/crew_runtime.py)는 단일 Agent 실행·팀
-   Crew 실행·파이프라인 단계 전부 `pollConversationJob()`과 똑같은
-   타임아웃 체계(최대 90분, Ollama reasoning/Crew 경로)를 공유하는데,
+   팀 실행·파이프라인 단계 전부 `pollConversationJob()`과 똑같은
+   타임아웃 체계(최대 90분, Ollama reasoning/팀 경로)를 공유하는데,
    이 함수의 포기 시한만 2분으로 훨씬 짧게 남아 있었다 — 백엔드는
    멀쩡히 돌고 있는데 여기만 먼저 포기해 사용자에게 실패처럼 보이는,
    대화 쪽에서 이미 여러 번 겪은 바로 그 문제가 업무 쪽엔 반영이 안
@@ -830,7 +830,7 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
       // 팀 실행은 팀 리더·팀원과 admin·manager만(2026-12-03 — 서버와 같은 판정 `permission.team_crew`).
       '<button class="small" id="ws-execute-team-crew-btn"' + (hasRunningJob || permission.team_crew === false ? " disabled" : "") +
       (permission.team_crew === false ? ' title="팀 실행은 이 팀의 리더·팀원과 admin·manager만 할 수 있습니다"' : "") + '>' +
-      esc(hasRunningJob ? "생성 중…" : "팀 에이전트 실행(Crew, 비용 발생)") + '</button>' +
+      esc(hasRunningJob ? "생성 중…" : "팀 실행(비용 발생)") + '</button>' +
       (permission.team_crew === false ? '<span class="muted"> 팀 리더·팀원만 실행할 수 있습니다</span>' : "") +
       crewAdvancedOptionsHtml("ws-team-crew", isSupervisor) +
       (confirmedTeams.length > 1
@@ -1021,7 +1021,7 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
         ? (latestPipelineRun.cancel_requested
             ? '<p class="muted">⏳ 중단 요청됨 — 다음 안전한 지점(다음 단계 시작 전)에서 멈춥니다.</p>'
             : '<button class="small danger" data-cancel-pipeline-run="' + latestPipelineRun.id + '">실행 중단 요청</button>' +
-              '<p class="muted">진행 중인 단계가 끝나는 즉시 멈춥니다 — 이미 시작된 Crew 실행 자체를 바로 끊지는 않습니다.</p>')
+              '<p class="muted">진행 중인 단계가 끝나는 즉시 멈춥니다 — 이미 시작된 팀 실행 자체를 바로 끊지는 않습니다.</p>')
         : '<p class="muted">등록된(활성) 파이프라인이 없습니다 — "파이프라인 관리" 탭에서 먼저 만드세요.</p>');
   // 서버 재시작으로 중단된 실행(2026-11-25, P1-6) — 끝난 단계는 다시 하지 않고 진행 중이던 단계부터 이어 간다.
   const interruptedHtml = (latestPipelineRun && latestPipelineRun.status === "failed" && latestPipelineRun.interrupted_at)
@@ -1120,7 +1120,7 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
     ? '<div class="card" style="margin:0.25rem 0 0.75rem">' +
       '<div class="stat-row"><span>총 재시도</span><span>' +
       budget.retries.total_retries + '회(파이프라인 ' + budget.retries.pipeline_stage_attempts +
-      ' + Crew ' + budget.retries.crew_run_count + ')</span></div>' +
+      ' + 팀 ' + budget.retries.crew_run_count + ')</span></div>' +
       '<div class="stat-row"><span>추정 비용(단가 기반)</span><span>' +
       budget.cost.estimated_cost.toFixed(2) + '</span></div>' +
       '<div class="stat-row"><span>실제 토큰 사용량</span><span>' +
@@ -1216,7 +1216,7 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
   // "이 일을 어떻게 처리할까"라는 한 가지 선택이라 탭 하나로 묶고, 확정된 배정에 맞는 방법을 "추천"으로 먼저 연다. 실행이 돌고
   // 있으면 위에 알리고 모든 실행 단추를 끈다(서버도 한 번에 하나만 받는다 — 눌러야 409로 알던 것).
   const confirmedOf = t => assignmentsAll.some(a => a.resource_type === t && a.status === "confirmed");
-  const busyText = hasRunningJob ? "AI 에이전트·Crew 실행"
+  const busyText = hasRunningJob ? "AI 에이전트·팀 실행"
     : (pipelineRunActive ? "파이프라인 #" + latestPipelineRun.id + (latestPipelineRun.status === "paused_for_approval" ? "(승인 대기)" : "") : "");
   const wsNotice = (text) => '<p class="muted">' + esc(text) + "</p>";
   const workTabs = [
@@ -1230,15 +1230,22 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
     { key: "agent", label: "AI 에이전트", html: (isSupervisor || permission.eligible || hasRunningJob)
       ? contentTypeSelectHtml("ws-execute-content-type") + " " + executeBtnHtml
       : wsNotice(EXECUTION_BLOCK_REASONS[permission.reason] || "실행할 수 없습니다.") },
-    { key: "crew", label: "여러 에이전트", html: permission.adhoc_crew
+    { key: "crew", label: "임시 팀", html: permission.adhoc_crew
       ? wsNotice("팀을 미리 등록하지 않아도 에이전트를 골라 이 업무에 바로 실행합니다 — 결과는 이 업무의 결과물로 쌓입니다.") +
         '<div id="ws-adhoc-slot"><button type="button" class="small" id="ws-adhoc-open">에이전트 고르기</button></div>'
-      : wsNotice("여러 에이전트 실행은 이 할 일의 참가자와 admin·manager가 합니다.") },
+      : wsNotice("임시 팀 실행은 이 할 일의 참가자와 admin·manager가 합니다.") },
     confirmedTeams.length
-      ? { key: "team", label: "팀(Crew)", html: contentTypeSelectHtml("ws-team-crew-content-type") + " " + teamCrewBtnHtml } : null,
+      ? { key: "team", label: "등록된 팀", html: contentTypeSelectHtml("ws-team-crew-content-type") + " " + teamCrewBtnHtml } : null,
     ME.role !== "viewer"
       ? { key: "pipeline", label: "파이프라인", html: pipelineExecuteHtml + repoLineHtml } : null,
   ].filter(Boolean);
+  const WS_TAB_WHEN = {
+    write: "내가 직접 쓰거나, AI 초안을 받아 고쳐 낼 때",
+    agent: "한 사람(에이전트)에게 맡겨 빠르게 초안·답을 받을 때",
+    crew: "여러 관점이 필요할 때 — 에이전트 몇 명을 골라 이번 한 번만 함께 일하게",
+    team: "늘 같이 일하는 등록된 팀에게 맡길 때",
+    pipeline: "조사→작성→검토처럼 정해진 절차대로, 단계마다 확인받으며 끝까지 진행할 때",
+  };
   const recommendedTab = confirmedOf("pipeline") ? "pipeline" : confirmedTeams.length ? "team"
     : confirmedAgents.length ? "agent" : "write";
   const remembered = _wsWorkTab.get(taskId);
@@ -1254,7 +1261,7 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
         '<button type="button" role="tab" class="small" data-ws-tab="' + t.key + '" aria-selected="' + (t.key === activeTab) + '">' +
         esc(t.label) + (t.key === recommendedTab ? ' <span class="ws-recommend">추천</span>' : "") + "</button>").join("") + "</div>" +
       workTabs.map(t => '<div role="tabpanel" class="ws-tab-panel" data-ws-panel="' + t.key + '"' + (t.key === activeTab ? "" : " hidden") + ">" +
-        t.html + "</div>").join("") +
+        (WS_TAB_WHEN[t.key] ? '<p class="muted ws-when">언제: ' + esc(WS_TAB_WHEN[t.key]) + "</p>" : "") + t.html + "</div>").join("") +
       "</section>";
   detail.innerHTML =
     '<h3>협업 워크스페이스 — 할 일 #' + esc(taskId) + ' · ' + esc(taskDetail.role_name || "") + '</h3>' +
@@ -1822,7 +1829,7 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
     executeTeamCrewBtn.onclick = async () => {
       const teamPicker = document.getElementById("ws-team-picker");
       const teamId = teamPicker ? Number(teamPicker.value) : confirmedTeams[0].resource_id;
-      if (!(await confirmModal("이 팀의 에이전트 멤버 전원을 Crew로 실행합니다(실제 LLM API 호출, 비용은 참여 에이전트 수만큼 커질 수 있습니다). 계속할까요?"))) return;
+      if (!(await confirmModal("이 팀의 에이전트 멤버 전원을 팀으로 실행합니다(실제 LLM API 호출, 비용은 참여 에이전트 수만큼 커질 수 있습니다). 계속할까요?"))) return;
       const processVal = document.getElementById("ws-team-crew-process").value;
       const payload = Object.assign({
         team_id: teamId,

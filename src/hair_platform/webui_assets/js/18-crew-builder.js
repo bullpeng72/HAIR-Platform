@@ -22,7 +22,7 @@ async function renderCrewBuilder(content) {
   _pendingCrewBuilderTaskId = null;
   const isSupervisor = ["admin", "manager"].includes(ME.role);
   content.innerHTML =
-    '<section class="card"><h2>Crew 즉석 실행 — 여러 에이전트를 등록 없이 묶어 바로 협업시키기</h2>' +
+    '<section class="card"><h2>임시 팀 실행 — 여러 에이전트를 등록 없이 묶어 바로 협업시키기</h2>' +
     '<div class="actions">' +
     '<button class="small" id="crewbuilder-tab-task" type="button">업무에 바로 실행</button>' +
     '<button class="small" id="crewbuilder-tab-sandbox" type="button">즉석 테스트(저장 안 됨)</button>' +
@@ -286,7 +286,7 @@ async function _renderAdhocCrewForm(formBox, taskId) {
       if (row.querySelector(".crew-row-parallel").checked) parallelAgentIds.push(agentId);
     }
     if (!agentIds.length) { showMsg("global-msg", "최소 한 에이전트는 선택해야 합니다.", "error"); return; }
-    if (!(await confirmModal(agentIds.length + "개 에이전트로 이 업무에 바로 Crew를 실행합니다(실제 LLM API 호출, 비용 발생). 계속할까요?"))) return;
+    if (!(await confirmModal(agentIds.length + "개 에이전트로 이 업무에 바로 임시 팀을 실행합니다(실제 LLM API 호출, 비용 발생). 계속할까요?"))) return;
     const managerVal = document.getElementById("crewbuilder-adhoc-manager").value;
     const payload = Object.assign({
       agent_ids: agentIds,
@@ -307,7 +307,7 @@ async function _renderAdhocCrewForm(formBox, taskId) {
         api("POST", "/api/tasks/" + taskId + "/execute-adhoc-crew", payload));
       const jobs = await Promise.all(queued.job_ids.map(id => pollExecutionJob(taskId, id)));
       if (jobs.every(j => j.status === "succeeded")) {
-        showMsg("global-msg", "Crew 실행이 완료됐습니다(" + jobs.length + "건) — 이 업무의 결과물로 쌓였습니다.", "ok");
+        showMsg("global-msg", "팀 실행이 완료됐습니다(" + jobs.length + "건) — 이 업무의 결과물로 쌓였습니다.", "ok");
         // 사용자 요청(2026-10-20, "Crew 빌더... 이 조합을 저장") — 잘
         // 돌아간 조합을 매번 처음부터 다시 고르지 않도록, 방금 실행한
         // Agent 구성 그대로 팀/파이프라인 단계로 저장할 수 있게 한다.
@@ -317,7 +317,7 @@ async function _renderAdhocCrewForm(formBox, taskId) {
         );
       } else {
         const failed = jobs.filter(j => j.status === "failed").length;
-        showMsg("global-msg", "Crew 실행 중 " + failed + "건이 실패했습니다 — 그 업무의 워크스페이스에서 진행 이력을 확인하세요.", "error");
+        showMsg("global-msg", "팀 실행 중 " + failed + "건이 실패했습니다 — 그 업무의 워크스페이스에서 진행 이력을 확인하세요.", "error");
       }
     } catch (e) { showMsg("global-msg", e.message, "error"); }
   });
@@ -566,11 +566,11 @@ async function renderCrew(content) {
   const active = agents.filter(a => a.status === "active");
   const modelsByProvider = await fetchModelsByProvider();
   content.innerHTML =
-    '<section class="card"><h2>Crew 실행(즉석 테스트) — 여러 에이전트를 묶어 실제로 협업시키기</h2>' +
+    '<section class="card"><h2>임시 팀 실행(즉석 테스트) — 여러 에이전트를 묶어 실제로 협업시키기</h2>' +
     '<p class="muted"><b>이 화면은 업무(할 일)와 연결되지 않는 즉석 실험용입니다</b> — 결과가 어떤 할 일의 결과물로도 저장되지 않고, 끝나면 그걸로 끝입니다.</p>' +
     helpBox(
       '<ul class="muted help-list">' +
-      '<li>실제 업무에 여러 에이전트를 역할별로 묶어 투입하려면: ① "새 AI 에이전트 만들기"에서 한 브리프의 여러 할 일을 같이 선택해 역할별 에이전트를 만들고 그 결과 화면에서 "팀으로 묶기"를 누르거나, 이미 있는 에이전트들을 "팀 관리"에서 팀으로 등록한 뒤 ② "업무 요청"의 할 일 상세에서 그 팀을 배정 → 결재까지 마치면 ③ 협업 워크스페이스의 "팀 에이전트 실행(Crew)" 버튼으로 실행하세요 — 그 경로는 결과가 그 할 일의 결과물+결재 체인으로 그대로 쌓입니다.</li>' +
+      '<li>실제 업무에 여러 에이전트를 역할별로 묶어 투입하려면: ① "새 AI 에이전트 만들기"에서 한 브리프의 여러 할 일을 같이 선택해 역할별 에이전트를 만들고 그 결과 화면에서 "팀으로 묶기"를 누르거나, 이미 있는 에이전트들을 "팀 관리"에서 팀으로 등록한 뒤 ② "업무 요청"의 할 일 상세에서 그 팀을 배정 → 결재까지 마치면 ③ 협업 워크스페이스의 "팀 실행" 버튼으로 실행하세요 — 그 경로는 결과가 그 할 일의 결과물+결재 체인으로 그대로 쌓입니다.</li>' +
       '<li>아래는 그 전에 조합·프롬프트를 미리 테스트해보고 싶을 때만 쓰세요.</li>' +
       '<li>에이전트를 드롭다운으로 고르고 그 옆에 할 일을 입력하세요 — "+ 에이전트 추가"로 참여 인원을 늘릴 수 있습니다.</li>' +
       '<li><b>sequential</b>이면 앞줄 에이전트의 산출물이 다음 에이전트에게 자동으로 전달됩니다(순서대로 릴레이).</li>' +
@@ -604,7 +604,7 @@ async function renderCrew(content) {
     '<option value="anthropic">Anthropic</option><option value="openai">OpenAI</option>' +
     '<option value="ollama">Ollama(로컬)</option></select>' +
     modelSelectHtml("crew-model") +
-    '<button class="primary" type="submit"' + (active.length ? "" : " disabled") + '>Crew 실행(비용 발생)</button>' +
+    '<button class="primary" type="submit"' + (active.length ? "" : " disabled") + '>팀 실행(비용 발생)</button>' +
     "</div></form>" +
     crewAdvancedOptionsHtml("crew", true) +
     '<div id="crew-result"></div></section>';
@@ -640,7 +640,7 @@ async function renderCrew(content) {
     }
     if (!agentIds.length) { showMsg("global-msg", "최소 한 에이전트는 선택해야 합니다.", "error"); return; }
     const managerVal = document.getElementById("crew-manager").value;
-    if (!(await confirmModal(agentIds.length + "개 에이전트로 Crew를 실행합니다(실제 LLM API 호출, 비용 발생). 계속할까요?"))) return;
+    if (!(await confirmModal(agentIds.length + "개 에이전트로 임시 팀을 실행합니다(실제 LLM API 호출, 비용 발생). 계속할까요?"))) return;
 
     const submitBtn = ev.submitter || document.querySelector("#crew-form button[type=submit]");
     try {
@@ -952,7 +952,7 @@ async function renderCrewResult(result) {
   // 재사용한다. 비용/실행시간은 CrewAI가 집계해주지 않아(UsageMetrics에
   // 없음) 보여주지 않는다 — 없는 값을 지어내지 않는다.
   const tu = result.token_usage;
-  html += "<h3>토큰 사용량(이 Crew 실행 전체)</h3>" +
+  html += "<h3>토큰 사용량(이 팀 실행 전체)</h3>" +
     '<div class="card">' +
     '<div class="stat-row"><span>총 토큰</span><span>' + tu.total_tokens + '</span></div>' +
     '<div class="stat-row"><span>입력(prompt)</span><span>' + tu.prompt_tokens + '</span></div>' +
@@ -965,7 +965,7 @@ async function renderCrewResult(result) {
   // 따른다.
   const gates = Object.values(result.gate_scores);
   const measured = gates.filter(g => !g.not_measured);
-  html += "<h3>Gate A-G 채점(이 Crew 실행 전체)</h3>";
+  html += "<h3>Gate A-G 채점(이 팀 실행 전체)</h3>";
   html += measured.length === 0
     ? '<p class="muted">Gate 측정 없음</p>'
     : '<p>' + measured.filter(g => g.passed).length + "/" + measured.length + " 통과" +

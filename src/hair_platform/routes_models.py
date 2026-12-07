@@ -486,6 +486,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         return {
             "employee_id": org_policy.employee_id_policy(),
             "output_language": org_policy.output_language_policy(),
+            "ai_assignment": org_policy.ai_assignment_policy(),
         }
 
     @app.put("/api/org-policy")
@@ -500,6 +501,17 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return {"employee_id": result}
+
+    @app.put("/api/org-policy/ai-assignment")
+    def set_ai_assignment_endpoint(
+        payload: dict = Body(...),
+        user: sqlite3.Row = Depends(require_role(Role.ADMIN)),
+    ):
+        """AI 배정 결재 정책(2026-12-07, UX 개선 P0-3) — "required"(AI 배정도 결재) 또는 "skip"(결과물 결재 한 번)."""
+        try:
+            return org_policy.set_ai_assignment_approval(conn, user["id"], str(payload.get("mode") or ""))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.put("/api/org-policy/output-language")
     def set_output_language_endpoint(

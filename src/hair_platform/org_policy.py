@@ -35,6 +35,15 @@ OUTPUT_LANGUAGES = {
 }
 DEFAULT_OUTPUT_LANGUAGE = "ko"
 _STATE["output_language"] = DEFAULT_OUTPUT_LANGUAGE
+# AI 배정 결재(2026-12-07, UX 개선 P0-3) — 정식 업무는 "배정 결재 → 결과물 결재"로 사람 결재를 두 번 거쳤다. AI 에이전트·
+# 파이프라인 배정은 결재 없이 확정하고 사람의 판단을 결과물 결재 한 번에 모을 수 있게 한다. 사람·팀 배정(다른 사람의
+# 시간을 쓰는 일)은 늘 결재를 거친다. 기본은 지금처럼 결재("required").
+AI_ASSIGNMENT_MODES = {
+    "required": "AI 배정도 결재를 거친다(지금까지와 같음)",
+    "skip": "AI 에이전트·파이프라인 배정은 결재 없이 확정하고, 결과물 결재 한 번만 받는다",
+}
+DEFAULT_AI_ASSIGNMENT_MODE = "required"
+_STATE["ai_assignment_approval"] = DEFAULT_AI_ASSIGNMENT_MODE
 
 
 def refresh(conn: sqlite3.Connection) -> None:
@@ -50,6 +59,12 @@ def refresh(conn: sqlite3.Connection) -> None:
         lang_row = None
     language = lang_row[0] if lang_row and lang_row[0] in OUTPUT_LANGUAGES else DEFAULT_OUTPUT_LANGUAGE
     _STATE["output_language"] = language
+    try:
+        ai_row = conn.execute("SELECT ai_assignment_approval FROM org_policy WHERE id = 1").fetchone()
+    except sqlite3.OperationalError:  # 버전 7 이전 DB
+        ai_row = None
+    mode = ai_row[0] if ai_row and ai_row[0] in AI_ASSIGNMENT_MODES else DEFAULT_AI_ASSIGNMENT_MODE
+    _STATE["ai_assignment_approval"] = mode
     pattern = (row[0] if row and row[0] else None) or DEFAULT_PATTERN
     hint = (row[1] if row and row[1] else None) or DEFAULT_HINT
     try:
@@ -117,6 +132,34 @@ def set_employee_id_policy(
         if not regex.fullmatch(emp)
     )
     return {**after, "existing_mismatched": mismatched}
+
+
+def ai_assignment_approval() -> str:
+    return _STATE.get("ai_assignment_approval", DEFAULT_AI_ASSIGNMENT_MODE)
+
+
+def ai_assignment_policy() -> dict:
+    mode = ai_assignment_approval()
+    return {"mode": mode, "description": AI_ASSIGNMENT_MODES[mode],
+            "options": [{"mode": m, "description": d} for m, d in AI_ASSIGNMENT_MODES.items()]}
+
+
+def set_ai_assignment_approval(conn: sqlite3.Connection, actor_id: int, mode: str) -> dict:
+    from hair_platform import audit
+
+    if mode not in AI_ASSIGNMENT_MODES:
+        raise ValueError(f"unsupported_ai_assignment_mode:{mode}")
+    before = ai_assignment_approval()
+    conn.execute(
+        "INSERT INTO org_policy (id, ai_assignment_approval) VALUES (1, ?) "
+        "ON CONFLICT(id) DO UPDATE SET ai_assignment_approval = excluded.ai_assignment_approval",
+        (mode,),
+    )
+    refresh(conn)
+    audit.record(conn, actor_id, "org_policy_ai_assignment_changed", "org_policy", 1,
+                 before={"ai_assignment_approval": before}, after={"ai_assignment_approval": mode})
+    conn.commit()
+    return ai_assignment_policy()
 
 
 def output_language() -> str:

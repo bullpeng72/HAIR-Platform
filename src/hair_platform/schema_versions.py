@@ -98,6 +98,13 @@ def _v6_evaluation_scoring_version(conn: sqlite3.Connection) -> None:
             conn.execute(f"ALTER TABLE agent_evaluations ADD COLUMN {column} TEXT")
 
 
+def _v7_ai_assignment_approval(conn: sqlite3.Connection) -> None:
+    """버전 7 — AI 배정 결재 정책(2026-12-07, UX 개선 P0-3). 비어 있으면 지금처럼 결재를 받는다(`org_policy`)."""
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(org_policy)")}
+    if cols and "ai_assignment_approval" not in cols:
+        conn.execute("ALTER TABLE org_policy ADD COLUMN ai_assignment_approval TEXT")
+
+
 # (버전, 이름, 적용 함수). 번호는 1부터 빠짐없이 늘어난다 — 지운 단계의 번호를 다시 쓰지 않는다.
 MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (BASELINE_VERSION, "baseline-2026-12-02", _baseline),
@@ -106,6 +113,7 @@ MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (4, "user-sessions-2026-12-02", _v4_user_sessions),
     (5, "pipeline-run-return-note-2026-12-06", _v5_pipeline_run_return_note),
     (6, "evaluation-scoring-version-2026-12-07", _v6_evaluation_scoring_version),
+    (7, "ai-assignment-approval-2026-12-07", _v7_ai_assignment_approval),
 ]
 
 

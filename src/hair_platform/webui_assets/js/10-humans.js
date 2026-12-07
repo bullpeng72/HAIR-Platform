@@ -221,7 +221,8 @@ async function _renderResourceLoad(slot) {
   const bar = r => {
     const u = r.utilization || 0;
     const cls = u >= 1 ? "rm-over" : u >= 0.67 ? "rm-high" : "";
-    return '<span class="pm-share rm-bar ' + cls + '"><span style="width:' + Math.min(100, Math.round(u * 100)) + '%"></span></span> ' +
+    // 막대는 꾸밈 — 같은 값을 옆의 "진행 중/용량" 글자로 읽는다(색만으로 알리지 않게, WCAG 1.4.1)
+    return '<span class="pm-share rm-bar ' + cls + '" aria-hidden="true"><span style="width:' + Math.min(100, Math.round(u * 100)) + '%"></span></span> ' +
       (r.active_tasks || 0) + "/" + r.capacity;
   };
   const hRows = humans.map(r => [
@@ -461,7 +462,7 @@ async function renderResourceInsights(content) {
       "<li><b>사람 vs AI</b>: 같은 역할을 사람에게 맡겼을 때와 에이전트에게 맡겼을 때, <b>사람이 결재한 결과물만</b>(자동 승인 제외) 비교합니다 — 승인율, 처음 결정된 결과물이 승인된 비율(한 번에), 배정 확정부터 첫 승인까지 시간, 할 일당 비용(사람은 추정 인건비, 에이전트는 실제 AI 금액). 양쪽 모두 결재 " + hv.min_decisions + "건 이상일 때만 추천합니다.</li>" +
       "<li><b>채워지지 않은 수요</b>: 최근 30일 매칭이 맞는 후보를 하나도 못 찾은 역할(같은 할 일은 하루 한 번만 셈).</li>" +
       "<li><b>스킬 수요·공급</b>: 끝나지 않은 할 일의 필요 스킬 ↔ 가용 사람·활성 에이전트가 가진 스킬. 공급 없음·얇음(1곳뿐인데 할 일 3건 이상)을 먼저.</li>" +
-      "<li><b>팀</b>: 사람 구성원의 부하 합(끝나지 않은 할 일/용량), 다른 팀과 겹치는 사람(3팀 이상이면 경고), 팀에 배정된 열린 할 일, 팀 Crew 실행 결과.</li>" +
+      "<li><b>팀</b>: 사람 구성원의 부하 합(끝나지 않은 할 일/용량), 다른 팀과 겹치는 사람(3팀 이상이면 경고), 팀에 배정된 열린 할 일, 팀 실행 결과.</li>" +
       "<li><b>업무 분배</b>: 같은 역할의 사람 2명 이상일 때, 끝나지 않은 할 일이 고르게 나뉘는지(지니 계수 0 = 고름, 1에 가까울수록 한쪽에 몰림)와 긴급·높음 일의 집중. 성과 점수는 쓰지 않습니다.</li>" +
       "</ul>") +
     "<h3>역할별 사람 vs AI</h3>" + '<div class="pm-wide">' + table(["역할", "사람", "에이전트", "추천"], hv.roles.map(r => [
@@ -476,7 +477,7 @@ async function renderResourceInsights(content) {
       s.supply ? s.skilled + "/" + s.supply : '<span class="muted">-</span>',
       s.people.length ? esc(s.people.join(", ")) : '<span class="muted">-</span>', s.agents.length ? esc(s.agents.join(", ")) : '<span class="muted">-</span>',
       s.suggestion ? esc(s.suggestion) : '<span class="muted">-</span>']), { empty: "열린 할 일에 필요 스킬이 적혀 있지 않습니다." }) + "</div>" +
-    "<h3>팀</h3>" + '<div class="pm-wide">' + table(["팀", "구성", "구성원 부하", "팀 열린 할 일", "Crew 실행", "겹침"], d.teams.map(t => [
+    "<h3>팀</h3>" + '<div class="pm-wide">' + table(["팀", "구성", "구성원 부하", "팀 열린 할 일", "팀 실행", "겹침"], d.teams.map(t => [
       esc(t.name) + '<div class="muted pm-note">' + esc(t.member_names.join(", ")) + "</div>", "사람 " + t.humans + " · 에이전트 " + t.agents,
       t.member_capacity ? t.member_active_tasks + "/" + t.member_capacity + " (" + pct(t.utilization) + ")" : '<span class="muted">-</span>',
       String(t.open_team_tasks), t.crew_runs ? "완료 " + t.crew_completed + " · 실패 " + t.crew_failed + " / " + t.crew_runs : '<span class="muted">-</span>',

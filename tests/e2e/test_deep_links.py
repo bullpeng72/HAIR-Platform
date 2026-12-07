@@ -25,7 +25,7 @@ def test_hash_links_open_the_item(login, live_server):
         # 로그인 직후(boot) 링크가 있으면 홈 대신 그 항목
         page.evaluate("async () => { history.replaceState(null, '', location.pathname + '#approval-" + str(a) + "'); await boot(); }")
         page.wait_for_function("currentTab === 'approvals'")
-        row = page.locator("#content tr.deep-hit")
+        row = page.locator("#content .deep-hit")  # 결재 판단 카드(2026-12-07) — 예전엔 표의 줄
         row.wait_for()
         assert page.evaluate("document.activeElement.dataset.decide") == str(a)
         # 볼 수 없거나 이미 처리된 결재는 알리고 끝

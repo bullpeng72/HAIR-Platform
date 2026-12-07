@@ -945,6 +945,7 @@ table.capped:not(.show-all):not(.filtering) > tbody > tr:nth-child(n+21):not(:ha
 .table-more { margin-top: 0.4rem; }
 /* 바로 열기로 찾아온 줄(2026-12-01) */
 tr.deep-hit > td { background: #fff7d6; box-shadow: inset 0 0 0 1px #e8c35a; }
+.decision-card.deep-hit { background: #fff7d6; box-shadow: inset 0 0 0 1px #e8c35a; }
 /* 누르는 곳 크기 — 링크도(2026-12-01, 접근성 5차): 목록 한 줄을 차지하는 링크(이용 가이드 목차 등)와 버튼처럼 쓰는 작은 링크.
    문장 속 링크는 WCAG 2.5.8 예외라 그대로 둔다 */
 li > a:only-child, a.small { display: inline-flex; align-items: center; min-height: 24px; }
@@ -962,3 +963,24 @@ li > a:only-child, a.small { display: inline-flex; align-items: center; min-heig
 .ws-work .ws-recommend { font-size: 0.75em; padding: 0 0.35em; border-radius: 4px; background: #fef3c7; color: #92400e; margin-left: 0.2em; }
 .ws-work .ws-busy { background: #fff7ed; border: 1px solid #fdba74; border-radius: 6px; padding: 0.45rem 0.6rem; }
 
+
+/* 결재 판단 카드(2026-12-07, UX P0-4) — 결재 화면·인박스·홈이 함께 쓴다 */
+.decision-list { display: flex; flex-direction: column; gap: 0.75rem; }
+.decision-card { border: 1px solid var(--color-border); border-radius: 8px; padding: 0.7rem 0.9rem; background: var(--color-surface); min-width: 0; }
+.decision-card .dc-head { display: block; font-size: 1rem; }
+.decision-card .dc-meta { margin-top: 0.2rem; font-size: 0.85rem; }
+.decision-card .dc-content { margin: 0.4rem 0; }
+.decision-card .dc-content summary { cursor: pointer; font-weight: 600; }
+.decision-card .dc-body { max-height: 28rem; overflow: auto; margin-top: 0.4rem; min-width: 0; }
+.decision-card .dc-decide { border-top: 1px dashed var(--color-border); margin-top: 0.6rem; padding-top: 0.55rem; }
+.decision-card .dc-chips { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-bottom: 0.4rem; }
+.decision-card .dc-chip { font-weight: normal; }
+.decision-card .dc-decide .actions { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
+.decision-card .dc-reason { flex: 1 1 14rem; min-width: 0; }
+/* 내 차례(2026-12-07, UX P0-1) — 홈의 "지금 내가 할 일" */
+.my-turn-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.35rem; }
+.my-turn-list > li { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--color-border); padding: 0.3rem 0; }
+.my-turn-list > li > span { min-width: 0; flex: 1 1 14rem; }
+.my-turn-list > li[hidden] { display: none; }
+.my-turn-list > li.my-turn-slot { display: block; border-bottom: none; }
+.inbox-item .decision-card { margin-bottom: 0.6rem; }

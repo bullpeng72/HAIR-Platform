@@ -123,7 +123,7 @@ async function renderDecomposeForm(briefId, stubRoles) {
     helpBox(
       '<ul class="muted help-list">' +
       '<li>필요 스킬은 하나씩 입력 후 Enter 또는 "추가"로 칩에 담습니다(여러 개 등록 가능, 칩의 ×로 제거).</li>' +
-      '<li>자동완성 중 "실시간웹검색"(Tavily, API 키 필요)과 "일반웹검색"(Parallel Search, MCP — 서버에 접속할 수 있을 때)은 대화·업무 실행·팀·Crew·파이프라인 어디서나 동작합니다.</li>' +
+      '<li>자동완성 중 "실시간웹검색"(Tavily, API 키 필요)과 "일반웹검색"(Parallel Search, MCP — 서버에 접속할 수 있을 때)은 대화·업무 실행·팀·파이프라인 어디서나 동작합니다.</li>' +
       '<li>목록에 없는 이름도 자유롭게 추가할 수 있습니다.</li>' +
       '</ul>'
     ) +
@@ -511,10 +511,13 @@ async function renderTaskDetailPanel(task, forceWorkspace = false) {
         ev.preventDefault();
         const pipelineId = Number(document.getElementById("task-detail-pipeline-select").value);
         try {
-          await api("POST", "/api/tasks/" + task.id + "/assignments", {
+          const r = await api("POST", "/api/tasks/" + task.id + "/assignments", {
             resource_type: "pipeline", resource_id: pipelineId,
           });
-          showMsg("global-msg", "파이프라인 배정 요청을 보냈습니다 — \"결재\" 탭에서 승인하면 바로 실행이 시작됩니다.", "ok");
+          // AI 배정 결재 정책(2026-12-07) — "결과물 결재 한 번"이면 바로 확정되고 실행이 시작된다.
+          showMsg("global-msg", r && r.confirmed_by === "policy"
+            ? "파이프라인을 배정하고 실행을 시작했습니다(조직 정책: AI 배정은 결재 없이 확정) — 결과물은 결재를 받습니다."
+            : "파이프라인 배정 요청을 보냈습니다 — \"결재\" 탭에서 승인하면 바로 실행이 시작됩니다.", "ok");
           renderTaskDetailPanel(task);
         } catch (e) { showMsg("global-msg", e.message, "error"); }
       });

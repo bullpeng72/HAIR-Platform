@@ -8,6 +8,7 @@ import json
 import sqlite3
 
 from fastapi import (
+    BackgroundTasks,
     Body,
     Depends,
     FastAPI,
@@ -132,6 +133,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
     def request_assignment(
         task_id: int,
         payload: AssignmentRequest,
+        background_tasks: BackgroundTasks,
         user: sqlite3.Row = Depends(
             require_role(Role.ADMIN, Role.MANAGER, Role.MEMBER)
         ),
@@ -172,6 +174,16 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                 team_leader_id=payload.team_leader_id,
                 replaces_assignment_id=payload.replaces_assignment_id,
             )
+            # 결재 없이 확정된 파이프라인 배정(2026-12-07, AI 배정 결재 정책) — 결재 승인 때와 같이 바로 실행을 시작한다.
+            if isinstance(result, dict) and result.get("confirmed_by") == "policy" and payload.resource_type == "pipeline":
+                from hair_platform import job_queue, pipeline_runtime
+
+                try:
+                    run_id = pipeline_runtime.start_pipeline_run(conn, user["id"], payload.resource_id, task_id)
+                    job_queue.enqueue(conn, "pipeline.stage", run_id, user["id"], background_tasks=background_tasks)
+                    result = {**result, "pipeline_run_id": run_id}
+                except (LookupError, ValueError):
+                    pass  # 이미 실행 중이거나 템플릿이 그 사이 꺼짐 — 배정만 확정(결재 승인 때와 같다)
             if warnings:
                 audit.record(conn, user["id"], "assignment_requested_with_warning", "task", task_id,
                              after={"resource_type": payload.resource_type, "resource_id": payload.resource_id,

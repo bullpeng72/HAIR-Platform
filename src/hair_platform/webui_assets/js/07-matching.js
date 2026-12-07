@@ -92,7 +92,9 @@ function _wireMatchAssignButtons(container, taskId, onAssigned) {
         // 사용자 요청(2026-11-05, 로드맵 7번 "셀프배정 결재 단순화") —
         // 본인 셀프배정은 결재 없이 즉시 confirmed로 돌아온다.
         showMsg("global-msg",
-          (result.status === "confirmed"
+          (result.confirmed_by === "policy"
+            ? "AI 에이전트 배정이 바로 확정됐습니다(조직 정책: AI 배정은 결재 없이 확정) — 결과물은 결재를 받습니다."
+            : result.status === "confirmed"
             ? "셀프배정이 결재 없이 바로 확정됐습니다 — 바로 협업 워크스페이스에서 작업을 시작할 수 있습니다."
             : "배정 요청을 보냈습니다 — \"결재\" 탭에서 처리하세요.") +
             // 용량·부재 경고(2026-11-27, Phase A) — 막지 않고 알려 준다.

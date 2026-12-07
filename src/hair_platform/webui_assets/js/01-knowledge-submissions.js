@@ -469,7 +469,7 @@ async function skillDatalistHtml() {
 
 /* 사용자 요청(2026-10-06, "운영 관리에 사용 가능한 ollama 모델 및
    openai, anthropic 모델 등록하는 메뉴를 두고 등록된 모델을 불러오는
-   방식으로 UI/UX를 개선" → "에이전트 생성, 관리, Crew 실행 등에도
+   방식으로 UI/UX를 개선" → "에이전트 생성, 관리, 팀 실행 등에도
    연동되도록 적용해줘" → "진한 드롭다운으로 강제 선택") — 처음엔
    datalist 자동완성(참고용, 자유 입력 유지)으로 연결했으나, 사용자가
    실제 `<select>` 드롭다운으로 바꿔 등록된 모델 중에서 고르게 하는
@@ -477,7 +477,7 @@ async function skillDatalistHtml() {
    경우를 위해 "직접 입력..." 옵션을 두고, 고르면 그 옆에 텍스트
    입력이 나타난다 — 등록을 강제하지 않으면서도 평소엔 드롭다운으로
    오타/오입력을 막는다. "새 AI 에이전트 만들기"·"AI 에이전트 관리(모델
-   설정)"·"Crew 실행"·협업 워크스페이스 4곳이 전부 이 셋을 공유한다. */
+   설정)"·"팀 실행"·협업 워크스페이스 4곳이 전부 이 셋을 공유한다. */
 async function fetchModelsByProvider() {
   const byProvider = { anthropic: [], openai: [], ollama: [] };
   let models;
@@ -708,7 +708,7 @@ const TABS = [
   { id: "pipelines", label: "파이프라인 관리", group: "admin", roles: ["admin", "manager"], render: renderPipelines },
   { id: "modelregistry", label: "모델 목록", group: "admin", roles: ["admin"], adminOnly: true, render: renderModelRegistry },
   { id: "knowledgebase", label: "지식 베이스", group: "admin", roles: ["admin", "manager"], render: renderKnowledgeBase },
-  { id: "crew", label: "Crew 즉석 실행", group: "admin", roles: ["admin", "manager"], render: renderCrewBuilder },
+  { id: "crew", label: "임시 팀 실행", group: "admin", roles: ["admin", "manager"], render: renderCrewBuilder },
   { id: "admin", label: "사용자 관리", group: "admin", roles: ["admin"], adminOnly: true, render: renderAdmin },
   // 평가 기준 설정(2026-11-25, 사용자 요청) — Agent-Evaluator 채점 기준(Gate별 통과 기준·SLA·추론 표지·도구 범위 감점,
   // 2026-12-07 평가 프로필·LLM 채점·사람 판정과 비교).
@@ -786,7 +786,7 @@ async function boot() {
 // 헷갈렸다. 메뉴에는 하나만 두고 그 화면 위에 탭으로 나란히 보인다. 화면 id는 그대로라 메뉴 찾기·링크는 그대로 열린다.
 const SUB_TABS = [
   { tabs: [["agentpool", "AI 에이전트 관리"], ["jobs", "새 AI 에이전트 만들기"]] },
-  { tabs: [["teams", "팀 관리"], ["crew", "Crew 즉석 실행"]] },  // 탭 이름 = 화면 이름(2026-11-30 — 도움말·가이드가 한 이름을 쓰게)
+  { tabs: [["teams", "팀 관리"], ["crew", "임시 팀 실행"]] },  // 탭 이름 = 화면 이름(2026-11-30 — 도움말·가이드가 한 이름을 쓰게)
 ];
 function _subTabGroup(id) { return SUB_TABS.find(g => g.tabs.some(([t]) => t === id)) || null; }
 function _subTabsHtml(id) {
@@ -1165,7 +1165,7 @@ async function openDeepLink(hash) {
   // 결재 — 결재 화면에서 그 줄을 찾아 보이고 초점을 둔다. 없으면(이미 처리됐거나 내 결재가 아님) 그렇다고 알린다.
   if ((await selectTab("approvals")) === false) return true;
   const btn = document.querySelector('#content [data-decide="' + id + '"]');
-  const row = btn && btn.closest("tr");
+  const row = btn && btn.closest("tr, .decision-card");  // 결재 판단 카드(2026-12-07)
   if (!row) { showMsg("global-msg", "결재 #" + id + "는 이미 처리됐거나 내가 결정할 결재가 아닙니다.", "ok"); return true; }
   row.classList.add("deep-hit");
   row.scrollIntoView({ block: "center", behavior: scrollMotion() });

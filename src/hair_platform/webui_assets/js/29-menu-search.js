@@ -42,7 +42,7 @@ const MENU_HINTS = {
   pipelines: { help: "새 파이프라인 만들기", desc: "단계별 파이프라인 템플릿을 만들고 고친다", words: "파이프라인 단계 템플릿 Gate 판정 되돌림 승인 단계 초안 업무 설명 자동 설계 AI 설계" },
   modelregistry: { help: "모델 목록", desc: "모델 등록·단가·성능 테스트·실제 사용량", words: "모델 등록 Ollama 단가 성능 테스트 사용량" },
   knowledgebase: { help: "지식 베이스 운영", desc: "지식 베이스 자료 등록·검색·공개 범위", words: "지식 문서 RAG 벡터 검색 공개 범위 업로드" },
-  crew: { help: "방법 B — Crew 즉석 실행", desc: "등록 없이 에이전트를 즉석으로 묶어 실행", words: "Crew 즉석 협업 조합" },
+  crew: { help: "방법 B — 임시 팀 실행", desc: "등록 없이 에이전트를 즉석으로 묶어 실행", words: "Crew 즉석 협업 조합" },
   admin: { help: "사용자·보안 관리", desc: "사용자 계정·유형·조직 정책·기본 구성 점검", words: "사용자 계정 권한 역할 비밀번호 조직 정책 사번 결과물 언어 기본 구성 점검" },
   systemstatus: { help: "시스템 상태", desc: "서버·DB·디스크·작업 큐·AI 모델 연결 상태를 한 화면에", words: "시스템 상태 서버 DB 디스크 용량 작업 큐 Ollama 연결 헬스 health 장애 점검" },
   evalconfig: { help: "평가 기준 설정", desc: "Gate별 통과 기준·응답 시간 SLA·평가 프로필·LLM 채점·사람 판정과 비교", words: "평가 기준 Gate 통과 기준 SLA 임계 프로필 LLM 채점 judge 보정 결재 비교" },

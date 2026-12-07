@@ -99,7 +99,7 @@ function _asSection(title, scopeBadges, intro, body) {
   return '<section class="as-section"><h4>' + title + (scopeBadges || "") + '</h4>' +
     (intro ? '<p class="muted">' + intro + '</p>' : '') + body + '</section>';
 }
-const _AS_SCOPE_ALL = '<span class="as-scope" title="대화 @멘션·업무 실행·팀·Crew 실행·파이프라인 모두(실행 엔진은 하나)">모든 실행</span>';
+const _AS_SCOPE_ALL = '<span class="as-scope" title="대화 @멘션·업무 실행·팀 실행·파이프라인 모두(실행 엔진은 하나)">모든 실행</span>';
 const _AS_SCOPE_MENTION = '<span class="as-scope" title="대화에서 @멘션했을 때">대화 @멘션</span>';
 
 function tuningFormHtml(a) {
@@ -136,7 +136,7 @@ function personaFormHtml(a) {
     _asRow(label, code,
       '<textarea id="' + id + '" rows="3" placeholder="비워두면 자동 생성: ' + escAttr(effective || "") + '">' + esc(stored || "") + '</textarea>', hint);
   return _asSection("역할/인격", _AS_SCOPE_ALL,
-    "직접 적은 값은 대화 @멘션·업무 실행에서는 시스템 프롬프트에, Crew 실행에서는 에이전트·Task 정의에 들어갑니다. 빈 칸으로 저장하면 그 항목만 자동 생성으로 돌아갑니다.",
+    "직접 적은 값은 대화 @멘션·업무 실행에서는 시스템 프롬프트에, 팀 실행에서는 에이전트·Task 정의에 들어갑니다. 빈 칸으로 저장하면 그 항목만 자동 생성으로 돌아갑니다.",
     field("persona-goal-" + a.id, "목표", "goal", a.goal, a.effective_goal, "") +
     field("persona-backstory-" + a.id, "배경", "backstory", a.backstory, a.effective_backstory, "") +
     field("persona-expected-" + a.id, "기대 산출물", "expected_output", a.expected_output, a.effective_expected_output, "결과물의 형식·분량 지시(예: ‘HTML 발표자료로 작성’).") +
@@ -419,7 +419,7 @@ async function renderAgentPool(content) {
     '<li><b>모델 설정</b>은 이 에이전트가 기본으로 쓸 AI 모델(provider·모델)을 저장만 합니다(비용 없음).</li>' +
     '<li><b>실행</b>은 온보딩된(활성) 에이전트에게 실제로 업무를 맡깁니다 — 설정해둔 모델(없으면 전역 기본값)로 실제 API를 호출하므로 비용이 발생합니다. 스킬에 내부지식검색이 있으면 내부지식검색(RAG), 조직배정관계조회가 있으면 관계분석 방식으로 자동 동작합니다.</li>' +
     '<li>에이전트 결과물을 지식베이스에 남기려면 <b>대화 메시지</b>나 <b>승인된 산출물</b>(갤러리·업무 화면)에서 "지식베이스로 보내기"를 누르세요 — admin 결재 후 등록됩니다.</li>' +
-    '<li><b>MCP 서버(JSON)</b>에 예: [{"url":"http://localhost:8000/mcp","transport":"streamable-http"}] 형태로 넣으면 이 에이전트가 일할 때(대화 @멘션·업무 실행·팀·Crew·파이프라인) 그 서버의 도구가 붙습니다. 무엇을 하는 도구인지 알 수 없어 외부 데이터·쓰기 도구로 다룹니다(외부 데이터를 읽은 실행에서는 사람 승인으로 넘어감). 빈 칸으로 두고 저장하면 기존 설정을 그대로 둡니다.</li>' +
+    '<li><b>MCP 서버(JSON)</b>에 예: [{"url":"http://localhost:8000/mcp","transport":"streamable-http"}] 형태로 넣으면 이 에이전트가 일할 때(대화 @멘션·업무 실행·팀·파이프라인) 그 서버의 도구가 붙습니다. 무엇을 하는 도구인지 알 수 없어 외부 데이터·쓰기 도구로 다룹니다(외부 데이터를 읽은 실행에서는 사람 승인으로 넘어감). 빈 칸으로 두고 저장하면 기존 설정을 그대로 둡니다.</li>' +
     '<li><b>도구 연결</b>은 아래에서 "도구·스킬"에 등록된 도구를 골라 연결하면, 스킬 매칭과 무관하게 그 에이전트에 도구가 하나 더 붙습니다.</li>' +
     // 사용자 요청(2026-10-13, "AI Agent에도 이름을 지정하고... AI
     // 에이전트 목록 포함 AI 에이전트 지정 항목이나 호출시(채팅 포함)에도
@@ -429,8 +429,8 @@ async function renderAgentPool(content) {
     // 이름이 매칭·Crew 선택·팀 멤버·결재·채팅 @멘션 전부에서 역할명보다
     // 우선 쓰이게 한다(지정 안 하면 기존처럼 역할명 그대로 — 100% 하위
     // 호환).
-    '<li><b>이름</b>은 선택 입력입니다 — 지정하면 매칭 결과·Crew 실행·팀 멤버·결재·인박스·채팅 @멘션 등 이 에이전트가 보이는 모든 화면에서 역할명 대신 그 이름이 먼저 보입니다. 비워서 저장하면 다시 역할명으로 돌아갑니다.</li>' +
-    '<li><b>⚙ 설정</b>을 누르면 설정 창이 열립니다. 역할/인격·파인튜닝·모델은 <b>모든 실행</b>(대화 @멘션·업무 실행·팀·Crew·파이프라인)에, 대화 컨텍스트는 <b>대화 @멘션</b>에만 적용됩니다.</li>' +
+    '<li><b>이름</b>은 선택 입력입니다 — 지정하면 매칭 결과·팀 실행·팀 멤버·결재·인박스·채팅 @멘션 등 이 에이전트가 보이는 모든 화면에서 역할명 대신 그 이름이 먼저 보입니다. 비워서 저장하면 다시 역할명으로 돌아갑니다.</li>' +
+    '<li><b>⚙ 설정</b>을 누르면 설정 창이 열립니다. 역할/인격·파인튜닝·모델은 <b>모든 실행</b>(대화 @멘션·업무 실행·팀·파이프라인)에, 대화 컨텍스트는 <b>대화 @멘션</b>에만 적용됩니다.</li>' +
     '<li><b>파인튜닝</b>은 모델을 다시 학습시키는 것이 아니라 실행 동작 설정입니다. 창의성(온도)·실행 시간 제한·최대 반복 횟수(기본 5)·추론 모드·품질 검토 다섯 가지이고, 비워두면 기본값을 씁니다.</li>' +
     '<li><b>역할/인격(목표·배경·기대 산출물)</b>은 역할명·스킬로 자동 생성되던 값을 에이전트별로 직접 덮어씁니다 — 모든 실행에 적용되고, 비워두면 자동 생성으로 돌아갑니다.</li>' +
     '<li><b>삭제</b>(관리자 전용)는 레코드를 완전히 지웁니다(되돌릴 수 없음) — 확정된 배정이 있으면 막힙니다.</li>' +
@@ -495,7 +495,7 @@ async function renderAgentPool(content) {
           _asRow("MCP 서버", "JSON",
             '<input class="as-wide" placeholder="예: [{&quot;url&quot;:&quot;http://localhost:8000/mcp&quot;,&quot;transport&quot;:&quot;streamable-http&quot;}]" id="mcp-' + a.id + '" value="' +
             esc(a.mcp_servers && a.mcp_servers.length ? JSON.stringify(a.mcp_servers) : "").replace(/"/g, "&quot;") + '">',
-            "비우고 저장하면 기존 설정을 유지합니다. Crew 실행 때 이 에이전트에 MCP 도구가 붙습니다.") +
+            "비우고 저장하면 기존 설정을 유지합니다. 팀 실행 때 이 에이전트에 MCP 도구가 붙습니다.") +
           '<div class="as-save"><button class="small" data-set-model="' + a.id + '">모델 설정 저장</button></div>');
         const toolOptions = tools.length
           ? tools.map(t => '<option value="' + t.id + '">' + esc(t.name) + " (#" + t.id + ")" +
