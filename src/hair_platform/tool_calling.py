@@ -299,6 +299,37 @@ def record_calls():
         _CALL_LOG.reset(token)
 
 
+# 평가로 넘길 도구 사용 기록(2026-12-07, Agent-Evaluator 1.2 반영) — 평가(`agent_evaluation.run_and_score`)가 감싼 실행에서
+# 부를 수 있던 도구·실제로 부른 도구·끝까지 실행 기록 없이 인용한 도구 결과를 모은다. Gate B의 "주장한 도구 사용 = 실제 도구
+# 사용" 검사(SDK `extra["tool_claims"]`)가 이 기록으로 채점한다. 평가 밖에서는 아무것도 하지 않는다.
+_EVAL_TOOL_USE: contextvars.ContextVar[dict | None] = contextvars.ContextVar("tool_eval_use", default=None)
+
+
+@contextlib.contextmanager
+def evaluation_tool_use():
+    use: dict = {"available": {}, "called": [], "unverified": []}
+    token = _EVAL_TOOL_USE.set(use)
+    try:
+        yield use
+    finally:
+        _EVAL_TOOL_USE.reset(token)
+
+
+def report_tool_use(callable_tools: list, calls: list[tuple[str, str]], unverified: list[str]) -> None:
+    """이번 Agent 호출의 도구 사용을 평가 기록에 더한다(팀·파이프라인처럼 한 평가에 여러 호출이 있으면 합친다)."""
+    use = _EVAL_TOOL_USE.get()
+    if use is None:
+        return
+    from hair_platform import progress
+
+    for tool in callable_tools or []:
+        name = getattr(tool, "name", "")
+        if name:
+            use["available"][name] = progress.TOOL_LABELS.get(name, name)
+    use["called"].extend(name for name, _result in calls or [])
+    use["unverified"].extend(n for n in unverified or [] if n not in use["unverified"])
+
+
 _CHART_TYPES = ("bar", "line", "pie", "doughnut", "radar")
 
 

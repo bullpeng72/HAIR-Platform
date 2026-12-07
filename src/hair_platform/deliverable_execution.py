@@ -303,7 +303,7 @@ def _run_agent_execution_job(
             eval_result["gate_scores"], output, retrieval_sink.get("augmented_prompt") or prompt
         )
         agent_evaluation.record_evaluation(
-            conn, deliverable_id, eval_result["gate_scores"], eval_result["tcr"]
+            conn, deliverable_id, eval_result["gate_scores"], eval_result["tcr"], eval_result.get("meta")
         )
         approvals.create_approval_chain(conn, actor_id, "deliverable", deliverable_id)
         conn.execute(
@@ -744,7 +744,7 @@ def run_adhoc_crew_job(
             deliverable_id = cur.lastrowid
             assert deliverable_id is not None
             agent_evaluation.record_evaluation(
-                conn, deliverable_id, agent_gate_scores, result["tcr"]
+                conn, deliverable_id, agent_gate_scores, result["tcr"], result.get("meta")
             )
             approvals.create_approval_chain(
                 conn, actor_id, "deliverable", deliverable_id
@@ -905,7 +905,7 @@ def run_team_crew_job(
             deliverable_id = cur.lastrowid
             assert deliverable_id is not None
             agent_evaluation.record_evaluation(
-                conn, deliverable_id, agent_gate_scores, result["tcr"]
+                conn, deliverable_id, agent_gate_scores, result["tcr"], result.get("meta")
             )
             approvals.create_approval_chain(
                 conn, actor_id, "deliverable", deliverable_id

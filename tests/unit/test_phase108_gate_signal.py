@@ -34,11 +34,12 @@ def test_single_call_keeps_latency_gates():
     assert "reason" not in gates["C"] and "reason" not in gates["D"]
 
 
-def test_long_running_single_scoring_marks_latency_gates_not_measured():
+def test_long_running_single_scoring_uses_the_long_running_latency_target():
+    # 2026-12-07(Agent-Evaluator 1.2): 여러 호출로 된 단계의 C·D를 아예 재지 않던 것을, 그 성격에 맞는 응답 시간 등급
+    # (`long_running` — p95 10분·p99 30분)으로 잰다. 빠르게 끝난 단계는 응답 시간 미달이 아니다.
     gates = ae.run_and_score("리드", lambda: REPORT, long_running=True)["gate_scores"]
     for gid in ("C", "D"):
-        assert gates[gid]["score"] is None and gates[gid]["not_measured"] is True
-        assert gates[gid]["status"] == "not_measured" and "SLA" in gates[gid]["reason"]
+        assert gates[gid]["score"] is not None and not gates[gid].get("not_measured"), gates[gid]
 
 
 # ---------- 수치 근거 — 도구 결과도 근거로 인정(2026-11-24 실측 오탐: 계산기의 IRR 12.92%) ----------

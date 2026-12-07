@@ -39,11 +39,9 @@ Agent 실행은 도구 호출이 없는 단발 LLM 호출이라 Gate B(행동 �
 
 from __future__ import annotations
 
-import contextlib
 import dataclasses
 from typing import Any
 import json
-import logging
 import re
 import shutil
 import sqlite3
@@ -154,7 +152,39 @@ _NOT_MEASURED_REASONS = {
     "local_model": "로컬 모델(Ollama) 응답 시간은 이 컴퓨터의 성능에 달려 있어 클라우드 기준 응답 시간 SLA로 잴 수 없음",
     "evaluation_failed": "평가 SDK의 Gate 집계가 실패해 이번 실행은 잴 수 없음(원인은 진단 기록 `agent_evaluation.harness_groups`)",
     "structured_output": "코드·HTML·표 위주 결과물이라 문장 속 근거 표현으로 설명가능성을 잴 수 없음",
+    "no_data": "이번 실행에는 이 Gate를 잴 신호가 없음",
+    "gate_error": "평가 SDK가 이 Gate를 계산하다 실패해 이번 실행은 잴 수 없음(원인은 진단 기록 `agent_evaluation.gate_error`)",
 }
+# 평가 프로필이 "해당 없음"으로 둔 Gate의 사유(2026-12-07, SDK 1.2 `profiles`) — 화면에 영어 사유 대신 보인다.
+_PROFILE_REASON_KO = {
+    "code": "코드 결과물이라 문장 속 근거로 설명가능성을 재지 않음(평가 프로필: 코드)",
+    "structured": "표·JSON·HTML 결과물이라 문장 속 근거로 설명가능성을 재지 않음(평가 프로필: 표·JSON·HTML)",
+    "message": "짧은 메시지라 근거 설명을 기대하지 않음(평가 프로필: 짧은 메시지)",
+}
+
+
+def _reason_ko(gate_id: str, measurement: dict | None) -> str | None:
+    """SDK 1.2가 남긴 측정 상태(`measurement = {state, reason}`)를 화면에 보일 한국어 사유로 바꾼다. HAIR가 직접 선언한
+    사유(한국어)는 그대로 둔다."""
+    if not isinstance(measurement, dict):
+        return None
+    state, reason = measurement.get("state"), str(measurement.get("reason") or "")
+    if state == "error":
+        return _NOT_MEASURED_REASONS["gate_error"]
+    if state == "no_data":
+        return _NOT_MEASURED_REASONS["no_data"]
+    if state != "not_applicable":
+        return None
+    if re.search(r"[가-힣]", reason):
+        return reason
+    m = re.match(r"profile (\w+)", reason)
+    if m:
+        return _PROFILE_REASON_KO.get(m.group(1), f"이 결과물 종류에는 해당하지 않는 Gate(평가 프로필: {m.group(1)})")
+    if gate_id == "F":
+        return _NOT_MEASURED_REASONS["single_agent"]
+    if gate_id == "G":
+        return _NOT_MEASURED_REASONS["structured_output"]
+    return reason or None
 
 # Gate G(설명가능성)는 문장 속 근거 표현("근거", "때문" …)을 센다. 평가 실측(2026-12-06): 코드·HTML·표 위주 결과물
 # (프론트엔드·풀스택·데이터 개발자, QA 테스트 표)은 내용이 맞아도 늘 0점이라 Agent 평균을 왜곡했다. 코드 블록·HTML 태그·
@@ -171,37 +201,6 @@ def _mostly_structured(output: str | None) -> bool:
     rest = _TAG_RE.sub("", _CODE_FENCE_RE.sub("", text))
     prose = "\n".join(ln for ln in rest.splitlines() if ln.strip() and not ln.lstrip().startswith("|"))
     return len(prose) / len(text) < _MIN_PROSE_RATIO_FOR_G
-
-
-class _HarnessFailureCapture(logging.Handler):
-    """SDK가 Gate 집계 실패를 debug 로그 한 줄로만 남기고 7개 Gate를 통째로 버린다(`PerformanceMonitor.
-    _generate_report_uncached` — "harness_groups aggregation failed (ignored)"). 그 결과 HAIR는 일부 Gate(C·D·F)만 있는
-    결과를 받아 A·G를 읽는 곳이 `KeyError`로 깨졌다(2026-11-28·12-02 전체 테스트 간헐 실패의 원인 — `harness_groups`가
-    비어 있었다). 그 한 줄을 잡아 진단 기록에 남기고, 7개 Gate를 모두 "측정 안 됨"으로 정직하게 표시한다(2026-12-02, #7)."""
-
-    def __init__(self) -> None:
-        super().__init__(logging.DEBUG)
-        self.messages: list[str] = []
-
-    def emit(self, record: logging.LogRecord) -> None:
-        message = record.getMessage()
-        if "harness_groups aggregation failed" in message:
-            self.messages.append(message)
-
-
-@contextlib.contextmanager
-def _capture_harness_failure():
-    sdk_logger = logging.getLogger("agent_evaluator.core.trackers.monitor")
-    handler = _HarnessFailureCapture()
-    previous = sdk_logger.level
-    sdk_logger.addHandler(handler)
-    if sdk_logger.getEffectiveLevel() > logging.DEBUG:
-        sdk_logger.setLevel(logging.DEBUG)
-    try:
-        yield handler
-    finally:
-        sdk_logger.removeHandler(handler)
-        sdk_logger.setLevel(previous)
 
 
 def _local_only_unmeasured(calls: list) -> bool:
@@ -232,6 +231,116 @@ def _with_response(task_result: Any, text: str) -> Any:
     return task_result
 
 
+def _with_outcome(task_result: Any, has_expected: bool) -> Any:
+    """과업 완료를 실제로 확인했는지 SDK에 알린다(2026-12-07, Agent-Evaluator 1.2 — Gate A는 확인된 결과만 완료율에 넣는다).
+
+    `completion_score()`가 0(빈 답·반복 루프·작업 메모·잘린 HTML·질문과 무관한 답)이면 확인된 실패, 질문의 핵심 낱말로 답을
+    견줬으면 확인된 결과다. 둘 다 아니면(질문이 없는 실행) 확인하지 않은 것으로 둔다 — 예전처럼 "오류 없이 끝났다"만으로
+    완료율 100을 주지 않는다."""
+    if not (dataclasses.is_dataclass(task_result) and not isinstance(task_result, type)):
+        return task_result
+    extra = dict(getattr(task_result, "extra", None) or {})
+    if (getattr(task_result, "completion_score", 1.0) or 0.0) <= 0.0:
+        extra["outcome_verified"] = True
+        return dataclasses.replace(task_result, success=False, extra=extra)
+    if has_expected:
+        extra["outcome_verified"] = True
+        return dataclasses.replace(task_result, extra=extra)
+    return task_result
+
+
+def _sla_class_for(long_running: bool, calls: list) -> str | None:
+    """응답 시간 기준 등급(SDK 1.2 `SLAConfig(sla_class=…)`). 예전엔 여러 호출로 된 실행·로컬 모델 실행의 C·D를 아예 재지
+    않았다 — 이제 그 실행에 맞는 기준(여러 호출: 10분/30분, 로컬 모델: 60초/120초)으로 잰다. admin이 평가 기준 화면에서
+    로컬 모델의 C·D 기준을 정해 뒀으면 설정한 SLA를 그대로 쓴다."""
+    if long_running:
+        return "long_running"
+    if _local_only_unmeasured(calls):
+        return "local_model"
+    return None
+
+
+def _with_sla_class(task_result: Any, sla_class: str | None) -> Any:
+    extra = getattr(task_result, "extra", None) or {}
+    if sla_class is None or not isinstance(extra.get("sla"), dict):
+        return task_result
+    if not (dataclasses.is_dataclass(task_result) and not isinstance(task_result, type)):
+        return task_result
+    from agent_evaluator.gates.gate_d_performance.evaluators import eval_sla
+
+    old = extra["sla"]
+    seconds = getattr(task_result, "execution_time", None) or old.get("execution_time_s") or 0.0
+    new = eval_sla(float(seconds), getattr(task_result, "tokens_used", None) or 0, old.get("cost_usd"),
+                   SLAConfig(sla_class=sla_class))
+    return dataclasses.replace(task_result, extra={**extra, "sla": new})
+
+
+def _profile_for(cfg: dict, pipeline_template_id: int | None, task_type: str, multi_agent: bool) -> str:
+    """평가 프로필(SDK 1.2 `profiles`) — 파이프라인 덮어쓰기·전역 설정이 "자동"이 아니면 그것을, 자동이면 실행 성격으로
+    고른다(코드 생성 → code, 여러 Agent 협업 → multi_agent, 나머지는 SDK가 결과물에서 판단)."""
+    from hair_platform import evaluation_config
+
+    chosen = evaluation_config.profile_for(cfg, pipeline_template_id)
+    if chosen != "auto":
+        return chosen
+    if task_type == "code_generation":
+        return "code"
+    if multi_agent:
+        return "multi_agent"
+    return "auto"
+
+
+def _apply_auto_profile(monitor: Any) -> str:
+    """결과물에 맞는 평가 프로필을 골라 해당되지 않는 Gate를 표시하고 그 이름을 돌려준다(SDK `detect_task_kind` 기준,
+    "짧은 메시지"는 질의응답으로 본다)."""
+    from agent_evaluator.profiles import detect_task_kind, get_profile
+
+    tasks = list(getattr(monitor, "tasks", None) or [])
+    if not tasks:
+        return "qa"
+    kind = detect_task_kind(tasks[-1])
+    if kind == "message":
+        kind = "qa"
+    for gid in get_profile(kind).not_applicable_gates:
+        monitor.set_gate_not_applicable(gid, _PROFILE_REASON_KO.get(
+            kind, f"이 결과물 종류에는 해당하지 않는 Gate(평가 프로필: {kind})"))
+    return kind
+
+
+def _judge_model(cfg: dict) -> tuple[str, str] | None:
+    from hair_platform import model_options
+
+    judge = cfg.get("judge") or {}
+    if judge.get("provider") and judge.get("model"):
+        return str(judge["provider"]), str(judge["model"])
+    return model_options.auxiliary_model() or model_options.platform_default()
+
+
+def _judge_kwargs(cfg: dict, role_name: str) -> dict:
+    """LLM 채점(SDK 1.2 `judge_call_fn`) — 켜져 있으면 이 플랫폼의 모델 호출(`llm.call_llm` — 모델 큐·백업 모델·개인정보
+    가림)로 채점한다. 작업 목록에는 "평가 채점"으로 보이고, 채점 호출은 이번 실행의 호출 기록(로컬 모델 판정)에 섞지 않는다."""
+    judge = cfg.get("judge") or {}
+    target = _judge_model(cfg) if judge.get("enabled") else None
+    if target is None:
+        return {}
+    provider, model = target
+
+    def _call(system_prompt: str, user_message: str, _model: str) -> str:
+        from hair_platform import llm, llm_usage, work
+
+        current = work.current()
+        with llm_usage.track_calls(), work.context(
+            f"평가 채점 — {role_name}", user_id=current.user_id if current else None,
+            job_id=current.job_id if current else None, kind=current.kind if current else None,
+        ):
+            return llm.call_llm(provider, model, system_prompt, user_message, temperature=0.0,
+                                max_output_tokens=1500)
+
+    return {"enable_llm_judge": True, "judge_model": model, "judge_call_fn": _call,
+            "judge_sample_rate": float(judge.get("sample_rate", 0.2)),
+            "judge_criteria": ["explainability"]}
+
+
 def _mark_not_measured(harness_groups: dict, gate_ids: list[str], reason_key: str) -> None:
     for gid in gate_ids:
         group = dict(harness_groups.get(gid) or {})
@@ -246,10 +355,15 @@ def _score_gates(harness_groups: dict, settings: dict | None = None) -> dict:
         harness_groups, gate_ids=GATE_IDS, thresholds=thresholds,
         default_threshold=(settings or {}).get("gate_default", DEFAULT_GATE_THRESHOLD),
     )
-    for gid, group in harness_groups.items():
-        reason = isinstance(group, dict) and group.get("not_measured_reason")
-        if reason and gid in gate_scores:
-            gate_scores[gid] = {**gate_scores[gid], "status": "not_measured", "reason": reason}
+    for gid in GATE_IDS:
+        entry, group = gate_scores.get(gid), harness_groups.get(gid)
+        if not isinstance(entry, dict) or not entry.get("not_measured"):
+            continue
+        group = group if isinstance(group, dict) else {}
+        reason = group.get("not_measured_reason") or _reason_ko(gid, group.get("measurement"))
+        # SDK 1.2는 측정 안 된 Gate를 passed=True로 내지만, 이 플랫폼의 저장 형식은 그대로 둔다(passed=False +
+        # not_measured — 화면·집계는 not_measured를 보고 실패로 세지 않는다).
+        gate_scores[gid] = {**entry, "passed": False, "status": "not_measured", "reason": reason}
     return gate_scores
 _SCOPE = ScopeConfig(allowed_tools=[], fail_on_violation=False, violation_penalty=0.5)
 
@@ -397,9 +511,18 @@ def run_and_score(
     `record_evaluation()`을 따로 불러야 한다(deliverable 생성 실패 시 평가
     행만 붕 뜨는 것을 막는다 — `deliverables.execute_agent_for_task()`의
     "실패 시 아무 것도 안 남는다" 불변식을 그대로 유지)."""
+    from hair_platform import evaluation_config, llm_usage, tool_calling
+
     settings = _current_settings()  # 평가 기준 설정(2026-11-25)
+    cfg = evaluation_config.get()
+    pipeline_template = evaluation_config.template_for_run(llm_usage.current_pipeline_run_id())
+    profile = _profile_for(cfg, pipeline_template, task_type, interactions_fn is not None)
+    judge_kwargs = _judge_kwargs(cfg, role_name)
+    # "자동"은 SDK의 자동 판단(`profile="auto"`) 대신 결과물을 본 뒤 여기서 고른다 — SDK는 짧은 답을 "짧은 메시지"로 보고
+    # Gate G를 빼는데, 이 플랫폼에서는 세 문장짜리 분석 답도 근거를 밝혀야 하는 결과물이다(`_apply_auto_profile`).
     monitor = PerformanceMonitor(
-        output_dir="results/deliverables/", agent_version="auto"
+        output_dir="results/deliverables/", agent_version="auto",
+        profile=None if profile == "auto" else profile, **judge_kwargs,
     )
 
     @agent_eval(
@@ -415,18 +538,26 @@ def run_and_score(
         scope=settings["scope"],
     )
     def _run(role_name: str, question: str) -> tuple[str, EvalMetadata]:
-        response = call_fn()
+        with tool_calling.evaluation_tool_use() as tool_use:
+            response = call_fn()
         interactions = interactions_fn() if interactions_fn is not None else []
+        extra: dict[str, Any] = {"role_name": role_name}
+        # Gate B — 부를 수 있던 도구가 있었던 실행만 "주장한 도구 사용 = 실제 도구 사용"을 잰다(SDK 1.2 `tool_claims`).
+        # 끝까지 실행 기록 없이 남은 도구 결과 인용이 있으면 0. 실제 호출 목록은 Gate B 범위 점수에 넣지 않는다(이 플랫폼이
+        # 고른 도구만 부르므로 늘 1.0이 돼 점수만 부풀린다).
+        if tool_use["available"]:
+            unverified = list(tool_use["unverified"])
+            extra["tool_claims"] = {"claim_integrity": 0.0 if unverified else 1.0,
+                                    "uncalled_claims": unverified, "failed_claims": []}
+            extra["tool_use"] = {"available": sorted(tool_use["available"]), "called": tool_use["called"]}
         metadata = EvalMetadata(
             completion_score=completion_score(response, request),
             tool_calls=[],
             agent_interactions=interactions,
-            extra={"role_name": role_name},
+            extra=extra,
         )
         team_agents.update(str(i["from_agent"]) for i in interactions if i.get("from_agent"))
         return response, metadata
-
-    from hair_platform import llm_usage
 
     # 응답 품질 채점 입력(2026-12-02, #8 골든셋 확장 실측) — SDK는 기대 요소가 없으면 "완전성"을 150낱말 길이로 재서 짧고
     # 정확한 답·HTML 결과물이 Gate A 경고를 받았다(골든셋의 좋은 팀 답 0.68·완결된 발표자료 0.54). 질문의 핵심 낱말을 기대
@@ -446,6 +577,8 @@ def run_and_score(
             kwargs["expected_elements"] = expected
         if isinstance(response, str) and _HTML_TAG_RE.search(response):
             task_result = _with_response(task_result, _visible_text(response))
+        task_result = _with_outcome(task_result, bool(expected))
+        task_result = _with_sla_class(task_result, _sla_class_for(long_running, calls))
         return original_record(task_result, *args, **kwargs)
 
     monitor.record_task = _record_task  # type: ignore[method-assign]  # 이 호출의 monitor 인스턴스에만
@@ -454,30 +587,43 @@ def run_and_score(
         output = _run(role_name, (request or "").strip() or role_name)
     settings = _with_overrides(settings, calls)  # 모델·파이프라인별 기준(2026-11-25, P1-10)
 
-    with _capture_harness_failure() as failure:
-        report = monitor.generate_report()
-    harness_groups = dict((report.extra_metrics or {}).get("harness_groups", {}))
-    if failure.messages or not harness_groups:
-        diagnostics.swallowed("agent_evaluation.harness_groups",
-                              RuntimeError(failure.messages[0] if failure.messages else "harness_groups empty"))
-        harness_groups = {}
-        _mark_not_measured(harness_groups, list(GATE_IDS), "evaluation_failed")
-    # `long_running`: 계획 분담(plan_merge) 단계처럼 이 호출이 여러 LLM 호출로 된 단계 전체를
-    # 대표할 때 — 응답 시간 SLA 기반 C·D는 잴 수 없다(위 `_NOT_MEASURED_REASONS`).
-    if long_running:
-        _mark_not_measured(harness_groups, ["C", "D"], "long_running")
-    elif _local_only_unmeasured(calls):
-        _mark_not_measured(harness_groups, ["C", "D"], "local_model")
+    # HTML 결과물(발표자료·웹 화면)은 SDK가 보이는 글을 문장으로 보지만, 이 플랫폼은 마크업 위주 결과물의 설명가능성을
+    # 재지 않는다(2026-12-06 평가 실측 — 코드·표는 SDK 1.2가 같은 규칙으로 "해당 없음" 처리).
+    if isinstance(output, str) and _HTML_TAG_RE.search(output) and _mostly_structured(output):
+        monitor.set_gate_not_applicable("G", _NOT_MEASURED_REASONS["structured_output"])
+    if profile == "auto":
+        profile = _apply_auto_profile(monitor)
+    # 팀·크루 실행인데 실제로 참여한 에이전트가 1명이면 협업(F)을 재지 않는다(SDK는 주고받음 기록이 없으면 F를 이 경우로
+    # 알아보지 못한다).
     if interactions_fn is not None and len(team_agents) < 2:
-        _mark_not_measured(harness_groups, ["F"], "single_agent")
-    if _mostly_structured(output if isinstance(output, str) else None):
-        _mark_not_measured(harness_groups, ["G"], "structured_output")
+        monitor.set_gate_not_applicable("F", _NOT_MEASURED_REASONS["single_agent"])
+    report = monitor.generate_report()
+    extra_metrics = report.extra_metrics or {}
+    harness_groups = dict(extra_metrics.get("harness_groups", {}))
+    if not harness_groups:
+        # SDK 1.2는 Gate마다 따로 계산해 한 Gate가 실패해도 나머지를 채점한다 — 집계가 통째로 비었을 때만 전부 "측정 안 됨".
+        error = extra_metrics.get("harness_groups_error") or {}
+        diagnostics.swallowed("agent_evaluation.harness_groups",
+                              RuntimeError(str(error.get("message") or "harness_groups empty")))
+        _mark_not_measured(harness_groups, list(GATE_IDS), "evaluation_failed")
+    for gid in GATE_IDS:
+        group = harness_groups.get(gid)
+        if isinstance(group, dict) and (group.get("measurement") or {}).get("state") == "error":
+            err = (group.get("details") or {}).get("error") or {}
+            diagnostics.swallowed("agent_evaluation.gate_error",
+                                  RuntimeError(f"Gate {gid}: {err.get('type')}: {err.get('message')}"))
     gate_scores = _score_gates(harness_groups, settings)
     _attach_html_report(gate_scores, monitor)
     tcr_block = (report.accuracy_metrics or {}).get("tcr") or {}
     tcr = tcr_block.get("tcr")
+    overall_raw = harness_groups.get("overall")
+    overall: dict = overall_raw if isinstance(overall_raw, dict) else {}
+    meta = {"scoring_version": overall.get("scoring_version"),
+            "profile": (overall.get("profile") or {}).get("name") or profile,
+            "judged": any(isinstance(getattr(t, "llm_judge", None), dict) and (t.llm_judge or {}).get("scores")
+                          for t in monitor.tasks)}
 
-    return {"output": output, "gate_scores": gate_scores, "tcr": tcr}
+    return {"output": output, "gate_scores": gate_scores, "tcr": tcr, "meta": meta}
 
 
 def _attach_html_report(gate_scores: dict, monitor) -> None:
@@ -491,7 +637,8 @@ def _attach_html_report(gate_scores: dict, monitor) -> None:
 
 
 def record_evaluation(
-    conn: sqlite3.Connection, deliverable_id: int, gate_scores: dict, tcr: float | None
+    conn: sqlite3.Connection, deliverable_id: int, gate_scores: dict, tcr: float | None,
+    meta: dict | None = None,
 ) -> None:
     """`run_and_score()`의 결과를 `agent_evaluations`에 append한다(커밋은
     호출자 책임 — `deliverables.execute_agent_for_task()`가 deliverable
@@ -501,8 +648,10 @@ def record_evaluation(
     # HTML 리포트 토큰(2026-11-25)은 Gate 점수에 남기지 않고 리포트만 평가 id로 저장한다.
     clean, report_token = evaluation_reports.split(gate_scores)
     cur = conn.execute(
-        "INSERT INTO agent_evaluations (deliverable_id, gate_scores, tcr) VALUES (?, ?, ?)",
-        (deliverable_id, json.dumps(clean, ensure_ascii=False), tcr),
+        "INSERT INTO agent_evaluations (deliverable_id, gate_scores, tcr, scoring_version, profile) "
+        "VALUES (?, ?, ?, ?, ?)",
+        (deliverable_id, json.dumps(clean, ensure_ascii=False), tcr,
+         (meta or {}).get("scoring_version"), (meta or {}).get("profile")),
     )
     evaluation_reports.store(conn, cur.lastrowid, report_token)
 
@@ -526,6 +675,8 @@ def latest_evaluation(conn: sqlite3.Connection, deliverable_id: int) -> dict | N
         "tcr": row["tcr"],
         "evaluated_at": row["evaluated_at"],
         "has_report": evaluation_reports.has_report(conn, row["id"]),  # Agent-Evaluator HTML 리포트(2026-11-25)
+        "scoring_version": row["scoring_version"] if "scoring_version" in row.keys() else None,
+        "profile": row["profile"] if "profile" in row.keys() else None,
     }
 
 
@@ -535,13 +686,19 @@ def aggregate_agent_score(conn: sqlite3.Connection, agent_id: int) -> dict | Non
     Gate별 평균 점수(측정된 것만)와 평균 TCR을 낸다. 평가 이력이 없으면
     None(수동 값만 있고 자동 값은 "아직 없음"을 의미)."""
     rows = conn.execute(
-        "SELECT ae.gate_scores, ae.tcr FROM agent_evaluations ae "
+        "SELECT ae.gate_scores, ae.tcr, ae.scoring_version FROM agent_evaluations ae "
         "JOIN deliverables d ON d.id = ae.deliverable_id "
         "WHERE d.author_type = 'agent' AND d.author_id = ?",
         (agent_id,),
     ).fetchall()
     if not rows:
         return None
+    # 채점 규칙이 바뀌면(2026-12-07 — Agent-Evaluator 1.2) 같은 결과물도 점수가 달라진다. 최신 규칙으로 채점한 평가가
+    # 있으면 그것만 평균낸다(예전 규칙의 점수와 섞지 않는다).
+    versions = sorted({r["scoring_version"] for r in rows if r["scoring_version"]})
+    scoring_version = versions[-1] if versions else None
+    if scoring_version:
+        rows = [r for r in rows if r["scoring_version"] == scoring_version]
 
     gate_totals: dict[str, list[float]] = {gid: [] for gid in GATE_IDS}
     tcr_values: list[float] = []
@@ -562,6 +719,7 @@ def aggregate_agent_score(conn: sqlite3.Connection, agent_id: int) -> dict | Non
         "sample_count": len(rows),
         "gate_averages": gate_averages,
         "avg_tcr": (sum(tcr_values) / len(tcr_values) if tcr_values else None),
+        "scoring_version": scoring_version,
     }
 
 

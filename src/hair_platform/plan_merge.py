@@ -197,6 +197,7 @@ def run(
         "final_output": merged,
         "gate_scores": gate_scores,
         "tcr": scored["tcr"],
+        "meta": scored.get("meta"),
         "delegations": [{"tool": "plan_merge", "from": lead["role_name"], "to": r["role_name"], "task": r["task"]}
                         for r in results],
         "plan_source": plan_source,

@@ -33,7 +33,20 @@ DEFAULTS: dict = {
     # 덮어쓰기(2026-11-25, P1-10) — [{"provider": "ollama"} 또는 {"pipeline_template_id": 3}, "gates": {"D": 0.0},
     # "gate_default": 0.6(선택)}]. 우선순위: 전역 < provider < 파이프라인. 예: 로컬 모델은 응답 시간 Gate D 기준을 낮춘다.
     "overrides": [],
+    # 평가 프로필(2026-12-07, Agent-Evaluator 1.2) — 결과물 종류에 따라 어떤 Gate가 해당되는지·LLM 채점 기준을 정한다.
+    # "auto"면 결과물에서 고른다(코드 실행은 code, 여러 Agent 협업은 multi_agent). 파이프라인 덮어쓰기로 바꿀 수 있다.
+    "profile": "auto",
+    # LLM 채점(judge, 2026-12-07) — 결과물 일부를 모델이 직접 읽고 사실 일치·관련성·설명을 채점한다. 이 플랫폼의 모델 큐
+    # (`llm_gate`)·백업 모델·개인정보 규칙을 그대로 거친다. 실행마다 모델 호출이 하나 늘어 기본은 끔. 모델을 비우면 보조 작업
+    # 모델 → 플랫폼 기본 모델 순으로 쓴다.
+    "judge": {"enabled": False, "sample_rate": 0.2, "provider": None, "model": None},
 }
+# 평가 프로필 이름(SDK `agent_evaluator.profiles`의 내장 프로필) — 화면 선택지와 검증에 쓴다.
+PROFILES = ("auto", "qa", "document", "code", "structured", "message", "review", "rag", "tool_use", "multi_agent",
+            "legacy")
+PROFILE_LABELS = {"auto": "자동(결과물에서 판단)", "qa": "질의응답", "document": "문서·보고서", "code": "코드",
+                  "structured": "표·JSON·HTML", "message": "짧은 메시지", "review": "검토·평가", "rag": "자료 근거 답변",
+                  "tool_use": "도구 사용", "multi_agent": "여러 에이전트 협업", "legacy": "이전 채점 방식(1.1)"}
 PROVIDERS = ("ollama", "openai", "anthropic")
 MAX_OVERRIDES = 50
 MAX_MARKERS = 30
@@ -65,7 +78,7 @@ def _merged(stored: dict | None) -> dict:
     cfg = json.loads(json.dumps(DEFAULTS))
     for key, value in (stored or {}).items():
         if key in cfg:
-            cfg[key] = value
+            cfg[key] = {**cfg[key], **value} if isinstance(cfg[key], dict) and isinstance(value, dict) else value
     return cfg
 
 
@@ -103,6 +116,14 @@ def template_for_run(run_id: int | None) -> int | None:
     except sqlite3.Error:
         return None
     return row[0] if row else None
+
+
+def profile_for(cfg: dict, pipeline_template_id: int | None = None) -> str:
+    """이번 실행에 쓸 평가 프로필 — 파이프라인 덮어쓰기 > 전역 설정."""
+    for ov in cfg.get("overrides") or []:
+        if pipeline_template_id is not None and ov.get("pipeline_template_id") == pipeline_template_id and ov.get("profile"):
+            return str(ov["profile"])
+    return str(cfg.get("profile") or "auto")
 
 
 def effective(cfg: dict, providers: set[str] | None = None, pipeline_template_id: int | None = None) -> dict:
@@ -174,6 +195,23 @@ def validate(payload: dict) -> dict:
     cfg["reasoning_markers"] = markers
     cfg["scope_violation_penalty"] = _ratio(payload.get("scope_violation_penalty", cfg["scope_violation_penalty"]),
                                             "도구 범위 위반 감점")
+    profile = payload.get("profile", cfg["profile"]) or "auto"
+    if profile not in PROFILES:
+        raise ValueError(f"알 수 없는 평가 프로필입니다: {profile}")
+    cfg["profile"] = profile
+    judge_in = payload.get("judge", cfg["judge"])
+    if not isinstance(judge_in, dict):
+        raise ValueError("LLM 채점 설정 형식이 올바르지 않습니다")
+    judge = dict(cfg["judge"])
+    judge["enabled"] = bool(judge_in.get("enabled", judge["enabled"]))
+    judge["sample_rate"] = _ratio(judge_in.get("sample_rate", judge["sample_rate"]), "LLM 채점 비율")
+    provider, model = judge_in.get("provider") or None, (judge_in.get("model") or "").strip() or None
+    if provider is not None and provider not in PROVIDERS:
+        raise ValueError("LLM 채점 모델 종류는 ollama·openai·anthropic 중 하나여야 합니다")
+    if (provider is None) != (model is None):
+        raise ValueError("LLM 채점 모델은 종류와 이름을 함께 고르거나 둘 다 비워 두세요")
+    judge["provider"], judge["model"] = provider, model
+    cfg["judge"] = judge
     raw = payload.get("overrides", [])
     if not isinstance(raw, list) or len(raw) > MAX_OVERRIDES:
         raise ValueError(f"덮어쓰기는 {MAX_OVERRIDES}개까지의 목록이어야 합니다")
@@ -210,7 +248,13 @@ def validate(payload: dict) -> dict:
             if value in (None, ""):
                 continue
             item["gates"][gid] = _ratio(value, f"덮어쓰기 Gate {gid} 기준")
-        if not item["gates"] and "gate_default" not in item:
+        if ov.get("profile"):
+            if "pipeline_template_id" not in item:
+                raise ValueError("평가 프로필 덮어쓰기는 파이프라인에만 쓸 수 있습니다")
+            if ov["profile"] not in PROFILES:
+                raise ValueError(f"알 수 없는 평가 프로필입니다: {ov['profile']}")
+            item["profile"] = ov["profile"]
+        if not item["gates"] and "gate_default" not in item and "profile" not in item:
             raise ValueError("덮어쓰기에 바꿀 기준이 하나도 없습니다")
         overrides.append(item)
     cfg["overrides"] = overrides

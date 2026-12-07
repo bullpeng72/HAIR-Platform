@@ -518,7 +518,8 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         from hair_platform import evaluation_config
 
         return {"config": evaluation_config.get(conn), "defaults": evaluation_config.DEFAULTS,
-                "gate_ids": list(evaluation_config.GATE_IDS)}
+                "gate_ids": list(evaluation_config.GATE_IDS),
+                "profiles": [[p, evaluation_config.PROFILE_LABELS[p]] for p in evaluation_config.PROFILES]}
 
     @app.put("/api/admin/evaluation-config")
     def put_evaluation_config(payload: dict = Body(...), user: sqlite3.Row = Depends(require_role(Role.ADMIN))):
@@ -528,6 +529,13 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             return {"config": evaluation_config.save(conn, user["id"], payload)}
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.get("/api/admin/evaluation-calibration")
+    def get_evaluation_calibration(days: int = 180, user: sqlite3.Row = Depends(require_role(Role.ADMIN))):
+        """자동 평가(Gate) 판정과 사람의 결재(승인·반려)가 얼마나 맞는지(2026-12-07, Agent-Evaluator 1.2)."""
+        from hair_platform import evaluation_calibration
+
+        return evaluation_calibration.calibration(conn, days)
 
     @app.post("/api/admin/evaluation-config/reset")
     def reset_evaluation_config(user: sqlite3.Row = Depends(require_role(Role.ADMIN))):

@@ -89,6 +89,15 @@ def _v5_pipeline_run_return_note(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE pipeline_runs ADD COLUMN return_note TEXT")
 
 
+def _v6_evaluation_scoring_version(conn: sqlite3.Connection) -> None:
+    """버전 6 — 평가 채점 규칙 버전·평가 프로필(2026-12-07, Agent-Evaluator 1.2). 채점 규칙이 바뀐 평가끼리 점수를
+    섞어 평균내지 않도록 남긴다(`agent_evaluation.aggregate_agent_score`). 예전 행은 NULL(1.1 이전 규칙)."""
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(agent_evaluations)")}
+    for column in ("scoring_version", "profile"):
+        if column not in cols:
+            conn.execute(f"ALTER TABLE agent_evaluations ADD COLUMN {column} TEXT")
+
+
 # (버전, 이름, 적용 함수). 번호는 1부터 빠짐없이 늘어난다 — 지운 단계의 번호를 다시 쓰지 않는다.
 MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (BASELINE_VERSION, "baseline-2026-12-02", _baseline),
@@ -96,6 +105,7 @@ MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (3, "drop-dead-tuning-keys-2026-12-02", _v3_drop_dead_tuning_keys),
     (4, "user-sessions-2026-12-02", _v4_user_sessions),
     (5, "pipeline-run-return-note-2026-12-06", _v5_pipeline_run_return_note),
+    (6, "evaluation-scoring-version-2026-12-07", _v6_evaluation_scoring_version),
 ]
 
 

@@ -710,7 +710,8 @@ const TABS = [
   { id: "knowledgebase", label: "지식 베이스", group: "admin", roles: ["admin", "manager"], render: renderKnowledgeBase },
   { id: "crew", label: "Crew 즉석 실행", group: "admin", roles: ["admin", "manager"], render: renderCrewBuilder },
   { id: "admin", label: "사용자 관리", group: "admin", roles: ["admin"], adminOnly: true, render: renderAdmin },
-  // 평가 기준 설정(2026-11-25, 사용자 요청) — Agent-Evaluator 채점 기준(Gate별 통과 기준·SLA·추론 표지·도구 범위 감점).
+  // 평가 기준 설정(2026-11-25, 사용자 요청) — Agent-Evaluator 채점 기준(Gate별 통과 기준·SLA·추론 표지·도구 범위 감점,
+  // 2026-12-07 평가 프로필·LLM 채점·사람 판정과 비교).
   // 시스템 상태(2026-11-27, 사용성 평가 11번 — `system_status.py`) — 서버·DB·디스크·작업 큐·모델·연결·구성을 한 화면에.
   { id: "systemstatus", label: "시스템 상태", group: "admin", roles: ["admin"], adminOnly: true, render: renderSystemStatus },
   { id: "evalconfig", label: "평가 기준", group: "admin", roles: ["admin"], adminOnly: true, render: renderEvaluationConfig },

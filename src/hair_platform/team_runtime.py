@@ -253,7 +253,7 @@ def run(
             for agent in agents:
                 _notify(on_task_complete, agent)
             final_output = result["final_output"]
-            gate_scores, tcr = result["gate_scores"], result["tcr"]
+            gate_scores, tcr, eval_meta = result["gate_scores"], result["tcr"], result.get("meta")
         else:
             holder: dict = {}
 
@@ -273,7 +273,7 @@ def run(
             scored = agent_evaluation.run_and_score(score_label, _chain, task_type=eval_task_type, long_running=True,
                                                     interactions_fn=_interactions)
             agents, final_output = holder.get("agents") or [], scored["output"]
-            gate_scores, tcr = scored["gate_scores"], scored["tcr"]
+            gate_scores, tcr, eval_meta = scored["gate_scores"], scored["tcr"], scored.get("meta")
     # 실제로 쓴 모델을 알린다(2026-12-02) — 로컬 전용 자료를 쓴 실행은 호출마다 로컬 모델로 바뀌었는데(`llm` → `data_policy.
     # enforce`), 결과에는 요청한 클라우드 모델이 적혀 대화·이력의 "사용 모델" 표시가 틀렸다. 같은 규칙으로 다시 판정한다.
     policy_note = None
@@ -289,6 +289,7 @@ def run(
         "agents": agents,
         "gate_scores": gate_scores,
         "tcr": tcr,
+        "meta": eval_meta,
         "resolved_provider": resolved_provider,
         "resolved_model": resolved_model,
         "policy_note": policy_note,

@@ -384,7 +384,7 @@ def _node_run_stage(state: PipelineGraphState, config) -> dict:
         )
         deliverable_id = cur2.lastrowid
         assert deliverable_id is not None
-        agent_evaluation.record_evaluation(conn, deliverable_id, gate_scores, result["tcr"])
+        agent_evaluation.record_evaluation(conn, deliverable_id, gate_scores, result["tcr"], result.get("meta"))
         conn.execute(
             "UPDATE pipeline_run_stages SET deliverable_id = ?, finished_at = datetime('now') "
             "WHERE id = ?",

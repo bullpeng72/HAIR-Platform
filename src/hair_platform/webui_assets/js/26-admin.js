@@ -63,7 +63,7 @@ async function renderConfigCheckSection() {
 // 바꾸면 다음 평가부터 적용된다(이미 기록된 평가는 다시 채점하지 않음).
 const _GATE_NAMES = { A: "목표 달성", B: "행동 무결성", C: "신뢰성", D: "성능 계약", E: "보안 경계", F: "다중 에이전트 협업", G: "관측성" };
 // 모델·파이프라인별 덮어쓰기 행(2026-11-25, P1-10)
-function _ecOverrideRowHtml(ov, gateIds, templates) {
+function _ecOverrideRowHtml(ov, gateIds, templates, profiles) {
   const target = ov.provider ? "provider:" + ov.provider : (ov.pipeline_template_id ? "pipeline:" + ov.pipeline_template_id : "");
   const opts = [["", "대상 선택"], ["provider:ollama", "모델: 로컬(Ollama)"], ["provider:openai", "모델: OpenAI"], ["provider:anthropic", "모델: Anthropic"]]
     .concat((templates || []).map(t => ["pipeline:" + t.id, "파이프라인: " + t.name]));
@@ -73,6 +73,10 @@ function _ecOverrideRowHtml(ov, gateIds, templates) {
     '<td><input type="number" step="0.05" min="0" max="1" class="ec-ov-default" value="' + (ov.gate_default !== undefined ? ov.gate_default : "") + '" placeholder="그대로" style="width:5rem"></td>' +
     gateIds.map(g => '<td><input type="number" step="0.05" min="0" max="1" class="ec-ov-gate" data-gate="' + g + '" value="' +
       ((ov.gates || {})[g] !== undefined ? ov.gates[g] : "") + '" placeholder="-" style="width:4.2rem"></td>').join("") +
+    // 평가 프로필 덮어쓰기(2026-12-07) — 파이프라인 대상에만 쓴다.
+    '<td><select class="ec-ov-profile" aria-label="평가 프로필"><option value="">그대로</option>' +
+    (profiles || []).filter(p => p[0] !== "auto").map(p => '<option value="' + escAttr(p[0]) + '"' + (ov.profile === p[0] ? " selected" : "") + ">" + esc(p[1]) + "</option>").join("") +
+    "</select></td>" +
     '<td><button type="button" class="small danger ec-ov-del">삭제</button></td></tr>';
 }
 
@@ -82,7 +86,9 @@ async function renderEvaluationConfig(content) {
     api("GET", "/api/pipeline-templates").catch(() => []),
   ]);
   const cfg = data.config, def = data.defaults;
-  const ovRows = (cfg.overrides || []).map(ov => _ecOverrideRowHtml(ov, data.gate_ids, ecTemplates)).join("");
+  const profiles = data.profiles || [];
+  const ovRows = (cfg.overrides || []).map(ov => _ecOverrideRowHtml(ov, data.gate_ids, ecTemplates, profiles)).join("");
+  const judge = cfg.judge || {};
   const gateRows = data.gate_ids.map(g =>
     "<tr><td><b>" + g + "</b> " + esc(_GATE_NAMES[g] || "") + "</td>" +
     '<td><input type="number" step="0.05" min="0" max="1" class="ec-gate" data-gate="' + g + '" value="' +
@@ -101,12 +107,12 @@ async function renderEvaluationConfig(content) {
     '<p class="muted">특정 모델 종류나 파이프라인에서만 다른 통과 기준을 씁니다. 비운 칸은 위 기준 그대로입니다. 우선순위: 위 기준 &lt; 모델 &lt; 파이프라인. ' +
     '모델 덮어쓰기는 그 실행의 AI 호출이 <b>모두</b> 그 종류였을 때만 적용됩니다. 예: 로컬 모델은 호출 한 번이 수십 초~몇 분이라 응답 시간 Gate D가 늘 미달 → "모델: 로컬(Ollama)"의 D를 0으로.</p>' +
     '<div class="table-wrap"><table id="ec-ov-table"><thead><tr><th>대상</th><th>기본 기준</th>' +
-    data.gate_ids.map(g => "<th>" + g + "</th>").join("") + "<th></th></tr></thead><tbody>" +
-    (ovRows || '<tr class="table-empty"><td colspan="' + (data.gate_ids.length + 3) + '" class="muted">덮어쓰기가 없습니다 — 모든 실행에 위 기준을 씁니다.</td></tr>') +
+    data.gate_ids.map(g => "<th>" + g + "</th>").join("") + "<th>평가 프로필(파이프라인)</th><th></th></tr></thead><tbody>" +
+    (ovRows || '<tr class="table-empty"><td colspan="' + (data.gate_ids.length + 4) + '" class="muted">덮어쓰기가 없습니다 — 모든 실행에 위 기준을 씁니다.</td></tr>') +
     "</tbody></table></div>" +
     '<p><button type="button" class="small" id="ec-ov-add">덮어쓰기 추가</button></p>' +
     '<h3>응답 시간 SLA(Gate C·D)</h3>' +
-    '<p class="muted">한 번의 AI 호출 기준입니다. 여러 호출로 이루어진 실행(파이프라인 단계·Crew)은 C·D를 재지 않습니다. 로컬 대형 모델이면 넉넉하게 잡으세요.</p>' +
+    '<p class="muted">한 번의 AI 호출 기준입니다. 여러 호출로 이루어진 실행(파이프라인 단계·팀 실행)은 10분·30분, 호출이 모두 로컬 모델(Ollama)인 실행은 60초·120초 기준으로 잽니다(위 "모델: 로컬(Ollama)" 덮어쓰기로 C·D 기준을 정해 두면 여기 값을 그대로 씁니다).</p>' +
     '<label>p95 <input type="number" min="1" step="1" id="ec-p95" value="' + (cfg.sla_p95_ms / 1000) + '" style="width:7rem"> 초</label> ' +
     '<label>p99 <input type="number" min="1" step="1" id="ec-p99" value="' + (cfg.sla_p99_ms / 1000) + '" style="width:7rem"> 초</label>' +
     '<h3>추론 표지(Gate G)</h3>' +
@@ -115,6 +121,15 @@ async function renderEvaluationConfig(content) {
     '<h3>도구 범위 위반 감점</h3>' +
     '<p class="muted">허용 범위 밖 도구를 쓰면 해당 점수에서 이만큼 뺍니다(0~1).</p>' +
     '<input type="number" step="0.05" min="0" max="1" id="ec-penalty" aria-label="감점 비율" value="' + cfg.scope_violation_penalty + '" style="width:7rem">' +
+    '<h3>평가 프로필</h3>' +
+    '<p class="muted">결과물 종류에 따라 해당하지 않는 Gate를 "측정 안 됨"으로 둡니다(예: 코드·표 결과물은 문장 속 근거로 재는 Gate G를 빼고, 여러 에이전트 협업에만 Gate F를 잽니다). "자동"이면 결과물을 보고 고릅니다. 파이프라인마다 다르게 쓰려면 위 덮어쓰기에서 고르세요.</p>' +
+    '<select id="ec-profile" aria-label="평가 프로필">' + profiles.map(p => '<option value="' + escAttr(p[0]) + '"' + ((cfg.profile || "auto") === p[0] ? " selected" : "") + ">" + esc(p[1]) + "</option>").join("") + "</select>" +
+    '<h3>LLM 채점</h3>' +
+    '<p class="muted">결과물 일부를 AI 모델이 직접 읽고 사실 일치·관련성·근거 설명을 채점합니다(규칙 기반 점수와 함께 Gate A·C·G에 반영). 이 플랫폼의 모델 큐·백업 모델·개인정보 규칙을 그대로 거치고, 작업 목록에 "평가 채점"으로 보입니다. 실행마다 모델 호출이 하나 늘어 기본은 꺼져 있습니다. 모델을 비우면 보조 작업 모델 → 플랫폼 기본 모델 순으로 씁니다.</p>' +
+    '<label><input type="checkbox" id="ec-judge-enabled"' + (judge.enabled ? " checked" : "") + "> LLM 채점 사용</label> " +
+    '<label>채점 비율 <input type="number" step="0.05" min="0" max="1" id="ec-judge-rate" value="' + (judge.sample_rate !== undefined ? judge.sample_rate : 0.2) + '" style="width:5rem"></label> ' +
+    '<label>모델 종류 <select id="ec-judge-provider"><option value="">자동</option>' + ["ollama", "openai", "anthropic"].map(p => '<option value="' + p + '"' + (judge.provider === p ? " selected" : "") + ">" + p + "</option>").join("") + "</select></label> " +
+    '<label>모델 이름 <input type="text" id="ec-judge-model" value="' + escAttr(judge.model || "") + '" placeholder="자동" style="width:14rem"></label>' +
     '<p><button class="primary" type="submit">저장</button> <button type="button" class="small" id="ec-reset">기본값으로 되돌리기</button></p>' +
     "</form>" +
     '<h3>평가 도구 CLI와 맞추기(.aoo/targets.json)</h3>' +
@@ -123,7 +138,11 @@ async function renderEvaluationConfig(content) {
     '<textarea id="ec-targets" rows="4" style="width:100%;max-width:28rem" placeholder="targets.json 내용을 붙여 넣기"></textarea>' +
     '<p><button type="button" class="small" id="ec-import">Gate 기준 가져오기</button></p>' +
     '<p class="muted">기본값: 모든 Gate ' + def.gate_default + ", SLA p95 " + (def.sla_p95_ms / 1000) + "초·p99 " + (def.sla_p99_ms / 1000) + "초, 감점 " + def.scope_violation_penalty + ".</p>" +
+    '<h3>사람 판정과 비교</h3>' +
+    '<p class="muted">자동 평가의 통과·미달이 사람의 결재(결과물 승인·반려)와 얼마나 맞는지입니다. 사람이 결재한 에이전트 결과물만 씁니다(최근 180일, 가장 최신 채점 규칙). "놓친 반려"는 Gate는 통과했는데 사람이 반려한 비율, "지나친 미달"은 Gate는 미달인데 사람이 승인한 비율입니다. 권장 기준은 사람 판정과 가장 잘 맞았을 점수 기준입니다.</p>' +
+    '<div id="ec-calibration" class="muted">불러오는 중…</div>' +
     "</section>";
+  _ecLoadCalibration();
   const form = document.getElementById("ec-form");
   form.addEventListener("submit", async (ev) => {
     ev.preventDefault();
@@ -138,6 +157,13 @@ async function renderEvaluationConfig(content) {
         reasoning_markers: document.getElementById("ec-markers").value,
         scope_violation_penalty: Number(document.getElementById("ec-penalty").value),
         overrides: _ecCollectOverrides(form),
+        profile: document.getElementById("ec-profile").value,
+        judge: {
+          enabled: document.getElementById("ec-judge-enabled").checked,
+          sample_rate: Number(document.getElementById("ec-judge-rate").value),
+          provider: document.getElementById("ec-judge-provider").value || null,
+          model: document.getElementById("ec-judge-model").value.trim() || null,
+        },
       });
       showMsg("global-msg", "평가 기준을 저장했습니다 — 다음 평가부터 적용됩니다.", "ok");
       renderEvaluationConfig(content);
@@ -148,7 +174,7 @@ async function renderEvaluationConfig(content) {
   bindOvDelete();
   document.getElementById("ec-ov-add").addEventListener("click", () => {
     ovBody.querySelectorAll("tr.table-empty").forEach(r => r.remove());
-    ovBody.insertAdjacentHTML("beforeend", _ecOverrideRowHtml({}, data.gate_ids, ecTemplates));
+    ovBody.insertAdjacentHTML("beforeend", _ecOverrideRowHtml({}, data.gate_ids, ecTemplates, profiles));
     bindOvDelete();
   });
   document.getElementById("ec-reset").addEventListener("click", async () => {
@@ -170,6 +196,29 @@ async function renderEvaluationConfig(content) {
   });
 }
 
+async function _ecLoadCalibration() {
+  const box = document.getElementById("ec-calibration");
+  if (!box) return;
+  let c;
+  try { c = await api("GET", "/api/admin/evaluation-calibration"); }
+  catch (e) { box.textContent = "불러오지 못했습니다: " + e.message; return; }
+  if (!c.samples) { box.textContent = "아직 사람이 결재한 에이전트 결과물이 없습니다 — 결재가 쌓이면 여기에 비교가 나옵니다."; return; }
+  const pct = v => (v === null || v === undefined) ? "-" : Math.round(v * 100) + "%";
+  const rows = [...(c.gate_ids || ["A", "B", "C", "D", "E", "F", "G"]), "overall"].filter(g => c.gates[g]).map(g => {
+    const r = c.gates[g];
+    const name = g === "overall" ? "종합 판정" : g + " " + (_GATE_NAMES[g] || "");
+    return "<tr><td>" + esc(name) + "</td><td>" + r.n + (r.unmeasured ? ' <span class="muted">(측정 안 됨 ' + r.unmeasured + ")</span>" : "") + "</td><td>" + pct(r.agreement) +
+      "</td><td>" + pct(r.false_pass_rate) + "</td><td>" + pct(r.false_fail_rate) + "</td><td>" +
+      (r.suggested_threshold === null || r.suggested_threshold === undefined ? "-" : r.suggested_threshold + " (일치 " + pct(r.agreement_at_threshold) + ")") + "</td></tr>";
+  }).join("");
+  box.classList.remove("muted");
+  box.innerHTML = '<p class="muted">비교한 결과물 ' + c.samples + "건(승인 " + c.approved + "·반려 " + c.rejected + ")" +
+    (c.scoring_version ? " · 채점 규칙 " + esc(c.scoring_version) : "") +
+    (c.enough ? "" : " — <b>표본이 " + c.min_samples + "건보다 적어</b> 수치가 우연에 크게 흔들립니다") + "</p>" +
+    '<div class="table-wrap"><table><thead><tr><th>Gate</th><th>비교 수</th><th>일치</th><th>놓친 반려</th><th>지나친 미달</th><th>권장 기준</th></tr></thead><tbody>' +
+    rows + "</tbody></table></div>";
+}
+
 function _ecCollectOverrides(form) {
   const rows = [];
   form.querySelectorAll(".ec-ov-row").forEach(tr => {
@@ -177,8 +226,10 @@ function _ecCollectOverrides(form) {
     const gates = {};
     tr.querySelectorAll(".ec-ov-gate").forEach(inp => { if (inp.value !== "") gates[inp.dataset.gate] = Number(inp.value); });
     const dv = tr.querySelector(".ec-ov-default").value;
-    if (!target && !Object.keys(gates).length && dv === "") return;  // 빈 행은 무시
+    const prof = (tr.querySelector(".ec-ov-profile") || {}).value || "";
+    if (!target && !Object.keys(gates).length && dv === "" && !prof) return;  // 빈 행은 무시
     const item = { gates };
+    if (prof) item.profile = prof;
     if (target.startsWith("provider:")) item.provider = target.slice(9);
     else if (target.startsWith("pipeline:")) item.pipeline_template_id = Number(target.slice(9));
     if (dv !== "") item.gate_default = Number(dv);

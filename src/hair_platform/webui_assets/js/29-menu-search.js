@@ -45,7 +45,7 @@ const MENU_HINTS = {
   crew: { help: "방법 B — Crew 즉석 실행", desc: "등록 없이 에이전트를 즉석으로 묶어 실행", words: "Crew 즉석 협업 조합" },
   admin: { help: "사용자·보안 관리", desc: "사용자 계정·유형·조직 정책·기본 구성 점검", words: "사용자 계정 권한 역할 비밀번호 조직 정책 사번 결과물 언어 기본 구성 점검" },
   systemstatus: { help: "시스템 상태", desc: "서버·DB·디스크·작업 큐·AI 모델 연결 상태를 한 화면에", words: "시스템 상태 서버 DB 디스크 용량 작업 큐 Ollama 연결 헬스 health 장애 점검" },
-  evalconfig: { help: "평가 기준 설정", desc: "Gate별 통과 기준·응답 시간 SLA", words: "평가 기준 Gate 통과 기준 SLA 임계" },
+  evalconfig: { help: "평가 기준 설정", desc: "Gate별 통과 기준·응답 시간 SLA·평가 프로필·LLM 채점·사람 판정과 비교", words: "평가 기준 Gate 통과 기준 SLA 임계 프로필 LLM 채점 judge 보정 결재 비교" },
 };
 
 const _CHOSUNG = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ";
