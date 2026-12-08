@@ -1,5 +1,5 @@
-/* global ME, ORG_POLICY:writable, TABS, api, confirmModal, currentTab, empIdInputAttrs, esc, escAttr, helpBox */
-/* global refresh, renderDeckDefaultsForm, showMsg, table */
+/* global GATE_SHORT_NAMES, ME, ORG_POLICY:writable, QUALITY_FINDING_TEXT, TABS, api, confirmModal, currentTab */
+/* global empIdInputAttrs, esc, escAttr, helpBox, refresh, renderDeckDefaultsForm, showMsg, table */
 /* exported renderAdmin, renderEvaluationConfig, renderSystemStatus */
 /* ---------- 관리자 ---------- */
 
@@ -232,7 +232,19 @@ async function _ecLoadCalibration() {
     (c.scoring_version ? " · 채점 규칙 " + esc(c.scoring_version) : "") +
     (c.enough ? "" : " — <b>표본이 " + c.min_samples + "건보다 적어</b> 수치가 우연에 크게 흔들립니다") + "</p>" +
     '<div class="table-wrap"><table><thead><tr><th>Gate</th><th>비교 수</th><th>일치</th><th>놓친 반려</th><th>지나친 미달</th><th>권장 기준</th></tr></thead><tbody>' +
-    rows + "</tbody></table></div>";
+    rows + "</tbody></table></div>" + _ecFindingAccuracyHtml(c.findings, pct);
+}
+
+// "확인할 점"이 결재와 맞는가(2026-12-08, 평가 도구 1.3.1) — 사용자가 직접 겪는 두 수치와 항목별 적중률
+function _ecFindingAccuracyHtml(f, pct) {
+  if (!f || !f.samples) return "";
+  const label = code => QUALITY_FINDING_TEXT[code] || (GATE_SHORT_NAMES[code] || code);
+  const codes = Object.entries(f.by_code || {}).slice(0, 6).map(([code, c]) =>
+    "<li>" + esc(label(code)) + " — " + c.shown + "번 표시, 그중 반려 " + pct(c.precision) + "</li>").join("");
+  return '<h4>확인할 점 정확도</h4><p>승인했는데 확인할 점이 있던 비율(<b>잘못된 경고</b>) ' + pct(f.false_warning_rate) +
+    " · 반려했는데 확인할 점이 없던 비율(<b>놓친 문제</b>) " + pct(f.missed_problem_rate) + "</p>" +
+    (codes ? '<ul class="muted">' + codes + "</ul>" : "") +
+    '<p class="muted">잘못된 경고가 많은 항목은 평가 기준을 낮추거나 끄는 것을, 놓친 문제가 많으면 반려 사유를 보고 점검 항목을 늘리는 것을 검토하세요.</p>';
 }
 
 function _ecCollectOverrides(form) {

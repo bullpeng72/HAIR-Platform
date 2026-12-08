@@ -59,6 +59,7 @@ from agent_evaluator import (
 from agent_evaluator.gates.base import evaluate_gate_scores
 
 from agent_evaluator.task_transforms import (  # SDK 1.2.2 공식 확장 지점 — 기록 직전 결과 조정
+    with_output_model,
     with_pricing,
     with_sla_class,
 )
@@ -474,6 +475,8 @@ def run_and_score(
         """기록 직전 — SDK 1.2.2 공식 확장 지점(`pre_record`): 응답 시간 등급·단가. 결과물 점검은 SDK `output_checks`가 이
         훅 다음에 한다."""
         task_result = with_sla_class(task_result, _sla_class_for(long_running, calls))
+        # 결과물을 쓴 모델 — 채점 모델과 같으면 리포트가 "자기 답 채점" 경고(평가 도구 1.3.1)
+        task_result = with_output_model(task_result, calls[-1][1] if calls else None)
         return with_pricing(task_result, _pricing_for(calls))
 
     monitor.add_pre_record(_prepare)
@@ -598,40 +601,34 @@ def aggregate_agent_score(conn: sqlite3.Connection, agent_id: int) -> dict | Non
     Gate별 평균 점수(측정된 것만)와 평균 TCR을 낸다. 평가 이력이 없으면
     None(수동 값만 있고 자동 값은 "아직 없음"을 의미)."""
     rows = conn.execute(
-        "SELECT ae.gate_scores, ae.tcr, ae.scoring_version FROM agent_evaluations ae "
+        "SELECT ae.id, ae.gate_scores, ae.tcr, ae.scoring_version, ae.evaluated_at FROM agent_evaluations ae "
         "JOIN deliverables d ON d.id = ae.deliverable_id "
         "WHERE d.author_type = 'agent' AND d.author_id = ?",
         (agent_id,),
     ).fetchall()
     if not rows:
         return None
-    # 채점 규칙이 바뀌면(2026-12-07 — Agent-Evaluator 1.2) 같은 결과물도 점수가 달라진다. 최신 규칙으로 채점한 평가가
-    # 있으면 그것만 평균낸다(예전 규칙의 점수와 섞지 않는다).
-    versions = sorted({r["scoring_version"] for r in rows if r["scoring_version"]})
-    scoring_version = versions[-1] if versions else None
-    if scoring_version:
-        rows = [r for r in rows if r["scoring_version"] == scoring_version]
+    # 성적표 계산은 평가 도구 1.3.1 `scorecard` — 최신 채점 규칙만(규칙이 다르면 같은 결과물도 점수가 다르다), 측정한 Gate만
+    # 평균, 통과율과 95% 구간, 앞·뒤 절반의 통과율 변화.
+    from agent_evaluator.scorecard import EvalRecord, scorecard
 
-    gate_totals: dict[str, list[float]] = {gid: [] for gid in GATE_IDS}
-    tcr_values: list[float] = []
+    records = []
     for row in rows:
-        scores = json.loads(row["gate_scores"])
-        for gid in GATE_IDS:
-            score = scores.get(gid, {}).get("score")
-            if score is not None:
-                gate_totals[gid].append(score)
-        if row["tcr"] is not None:
-            tcr_values.append(row["tcr"])
-
-    gate_averages = {
-        gid: (sum(values) / len(values) if values else None)
-        for gid, values in gate_totals.items()
-    }
+        try:
+            gates = json.loads(row["gate_scores"] or "{}")
+        except ValueError:
+            continue
+        records.append(EvalRecord(run_id=str(row["id"]), gates=gates if isinstance(gates, dict) else {},
+                                  scoring_version=row["scoring_version"], at=row["evaluated_at"], tcr=row["tcr"]))
+    card = scorecard(records)
     return {
-        "sample_count": len(rows),
-        "gate_averages": gate_averages,
-        "avg_tcr": (sum(tcr_values) / len(tcr_values) if tcr_values else None),
-        "scoring_version": scoring_version,
+        "sample_count": card["samples"],
+        "gate_averages": card["gate_averages"],
+        "avg_tcr": card["avg_tcr"],
+        "scoring_version": card["scoring_version"],
+        "pass_rate": card["pass_rate"],
+        "pass_rate_ci": card["pass_rate_ci"],
+        "trend": card["trend"],
     }
 
 

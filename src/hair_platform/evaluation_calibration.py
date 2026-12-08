@@ -16,6 +16,7 @@ import json
 import sqlite3
 
 from agent_evaluator.gate_calibration import GateLabel, calibrate_gates
+from agent_evaluator.outcomes import OutcomeLabel, finding_accuracy
 
 from hair_platform.agent_evaluation import GATE_IDS, has_failing_gate
 
@@ -58,6 +59,19 @@ def _groups(gate_scores: dict) -> dict:
     return groups
 
 
+def finding_codes(gate_scores: dict) -> list[str]:
+    """화면의 "확인할 점"에 오른 항목(`qualityFindingItems`와 같은 규칙) — 미달인 Gate, 경고인 참고 항목(장 수·수치 근거 등).
+    측정 안 됨은 확인할 점이 아니다."""
+    codes = []
+    for key, g in (gate_scores or {}).items():
+        if key.startswith("_") or not isinstance(g, dict) or g.get("not_measured"):
+            continue
+        flagged = g.get("status") == "warn" if g.get("advisory") else (g.get("conditional") or g.get("passed") is False)
+        if flagged:
+            codes.append(key)
+    return codes
+
+
 def calibration(conn: sqlite3.Connection, days: int = 180) -> dict:
     """최근 `days`일 동안 사람이 결재한 Agent 결과물로 Gate 판정을 사람 판정과 견준다. 채점 규칙 버전이 섞였으면 가장
     최신 규칙으로 채점한 것만 쓴다(규칙이 다르면 같은 결과물도 점수가 다르다)."""
@@ -69,6 +83,7 @@ def calibration(conn: sqlite3.Connection, days: int = 180) -> dict:
     if scoring_version:
         rows = [r for r in rows if r["scoring_version"] == scoring_version]
     labels = []
+    outcomes = []
     for r in rows:
         try:
             gate_scores = json.loads(r["gate_scores"])
@@ -77,6 +92,7 @@ def calibration(conn: sqlite3.Connection, days: int = 180) -> dict:
         verdict = "pass" if r["status"] == "approved" else "fail"
         labels.append(GateLabel(run_id=str(r["id"]), harness_groups=_groups(gate_scores),
                                 human={**{gid: verdict for gid in GATE_IDS}, "overall": verdict}))
+        outcomes.append(OutcomeLabel(str(r["id"]), human=verdict, findings=finding_codes(gate_scores)))
     report = calibrate_gates(labels)
     approved = sum(1 for lb in labels if lb.human["overall"] == "pass")
     return {
@@ -90,4 +106,7 @@ def calibration(conn: sqlite3.Connection, days: int = 180) -> dict:
         "gates": report["gates"],
         # 어긋난 결과물(최근 20건) — 결과물 id로 열어 볼 수 있게.
         "disagreements": [d for d in report["disagreements"] if d["gate"] == "overall"][-20:],
+        # "확인할 점"이 결재와 맞는가(평가 도구 1.3.1 `outcomes.finding_accuracy`) — 승인했는데 확인할 점이 있던 비율(잘못된
+        # 경고)·반려했는데 확인할 점이 없던 비율(놓친 문제)·항목별 적중률
+        "findings": finding_accuracy(outcomes),
     }

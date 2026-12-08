@@ -195,9 +195,10 @@ def test_scoring_version_is_stored_and_old_rules_are_not_averaged(client_and_con
     new = _deliverable(conn, agent_id=agent_id)
     ae.record_evaluation(conn, new, r["gate_scores"], r["tcr"], r["meta"])
     latest = ae.latest_evaluation(conn, new)
-    assert latest["scoring_version"] == "1.2" and latest["profile"] == "qa"
+    # 평가 도구 1.3.1 — 결과물 점검으로 채점하면 규칙 이름에 표시가 붙어, 점검 없이 채점한 예전 결과와 섞이지 않는다
+    assert latest["scoring_version"] == "1.2+output_checks" and latest["profile"] == "qa"
     agg = ae.aggregate_agent_score(conn, agent_id)
-    assert agg["scoring_version"] == "1.2" and agg["sample_count"] == 1
+    assert agg["scoring_version"] == "1.2+output_checks" and agg["sample_count"] == 1
     assert agg["gate_averages"]["A"] == r["gate_scores"]["A"]["score"]
 
 
@@ -230,6 +231,30 @@ def test_calibration_compares_gate_verdicts_with_human_decisions(client_and_conn
     assert a["suggested_threshold"] == 0.8 and a["agreement_at_threshold"] == 1.0
     assert c["gates"]["G"]["n"] == 0 and c["gates"]["G"]["unmeasured"] == 4
     assert [d["run_id"] for d in c["disagreements"]] == [str(missed)]
+    # "확인할 점"이 결재와 맞는가(평가 도구 1.3.1) — 반려 2건 중 1건은 확인할 점이 없었다(놓친 문제), 승인에는 없었다
+    f = c["findings"]
+    assert (f["samples"], f["false_warning_rate"], f["missed_problem_rate"]) == (4, 0.0, 0.5)
+    assert f["by_code"]["A"] == {"shown": 1, "on_approved": 0, "on_rejected": 1, "precision": 1.0}
+
+
+def test_finding_codes_follow_the_screen_rules():
+    codes = evaluation_calibration.finding_codes({
+        "A": {"score": 0.5, "passed": False}, "C": {"score": 1.0, "passed": True},
+        "G": {"score": None, "not_measured": True, "passed": False},
+        "slide_count": {"advisory": True, "status": "warn", "passed": False},
+        "numeric_grounding": {"advisory": True, "status": "pass", "passed": True}, "_report": {"token": "x"}})
+    assert codes == ["A", "slide_count"]
+
+
+def test_agent_scorecard_uses_the_sdk(client_and_conn):
+    _client, conn = client_and_conn
+    for score in (0.9, 0.8, 0.3):
+        _decided(conn, "approved", score, score >= 0.7)
+    conn.commit()
+    agent = conn.execute("SELECT author_id FROM deliverables WHERE author_type = 'agent' LIMIT 1").fetchone()[0]
+    card = ae.aggregate_agent_score(conn, agent)
+    assert card["sample_count"] >= 3 and card["pass_rate"] is not None and len(card["pass_rate_ci"]) == 2
+    assert set(card) >= {"gate_averages", "avg_tcr", "scoring_version", "trend"}
 
 
 def test_calibration_api_is_admin_only(client_and_conn):

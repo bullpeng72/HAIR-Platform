@@ -1,15 +1,15 @@
 /* global ME, TABS, _focusScreenTitle, _queueKnowledgeButtons, _renderConversationMessage */
 /* global _renderOptimizeRecommendation, _sortTableByColumn, currentTab, openKnowledgeSubmitModal */
 /* global openMyNotifyDialog, refresh, selectTab */
-/* exported GATE_SHORT_NAMES, QUALITY_CHECK_LABELS, QUALITY_DETAIL_ROLES, ROLE_NAMES, _HISTORY_MODE_LABEL */
-/* exported _conversationContextBadge, _fmtCost, _fmtMs, _fmtTokens, _focusIsInOpenDialog, _hasPathedCode */
-/* exported _homeWizardLink, _meIsDeveloper, _meIsDeveloperCache, _reloadConversationMessagesInPlace */
-/* exported _renderContextChip, _renderMarkdown, _setSkillSelectDisplay, _skillContextPolicies, api, apiUpload */
-/* exported confirmLeaveUnsaved, confirmModal, decideApproval, downloadDeliverable, esc, escAttr */
-/* exported flushPendingDeletes, fmtTime, isPendingDelete, localOnlyToggleHtml, openMyAccount, openWorkPanel */
-/* exported pickReturnStageModal, qs, qualityPopoverHtml, qualitySummaryHtml, renderContent, renderTextDiff */
-/* exported restoreFocusAfterDialog, scrollMotion, sectionTabs, setSelected, showMsg, startWorkIndicator */
-/* exported stripOuterFence, textInputModal, withBusy */
+/* exported GATE_SHORT_NAMES, QUALITY_CHECK_LABELS, QUALITY_DETAIL_ROLES, QUALITY_FINDING_TEXT, ROLE_NAMES */
+/* exported _HISTORY_MODE_LABEL, _conversationContextBadge, _fmtCost, _fmtMs, _fmtTokens, _focusIsInOpenDialog */
+/* exported _hasPathedCode, _homeWizardLink, _meIsDeveloper, _meIsDeveloperCache */
+/* exported _reloadConversationMessagesInPlace, _renderContextChip, _renderMarkdown, _setSkillSelectDisplay */
+/* exported _skillContextPolicies, api, apiUpload, confirmLeaveUnsaved, confirmModal, decideApproval */
+/* exported downloadDeliverable, esc, escAttr, flushPendingDeletes, fmtTime, isPendingDelete, localOnlyToggleHtml */
+/* exported openMyAccount, openWorkPanel, pickReturnStageModal, qs, qualityPopoverHtml, qualitySummaryHtml */
+/* exported renderContent, renderTextDiff, restoreFocusAfterDialog, scrollMotion, sectionTabs, setSelected, showMsg */
+/* exported startWorkIndicator, stripOuterFence, textInputModal, withBusy */
 "use strict";
 
 function esc(s) {
