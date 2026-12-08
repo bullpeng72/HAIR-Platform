@@ -65,7 +65,7 @@ def test_api_admin_only_targets_roundtrip_and_reset(client_and_conn):
     r = client.post("/api/admin/evaluation-config/targets", json={"gates": {"G": 0.9}, "gate_default": 0.65})
     assert r.status_code == 200 and r.json()["config"]["gates"] == {"G": 0.9}
     assert r.json()["config"]["sla_p95_ms"] == 120000  # targets는 Gate 기준만 바꾼다
-    assert client.post("/api/admin/evaluation-config/reset").json()["config"]["gates"] == {"G": 0.5}
+    assert client.post("/api/admin/evaluation-config/reset").json()["config"]["gates"] == {"G": 0.3}
 
 
 def test_factory_reset_keeps_criteria_but_not_dangling_user(client_and_conn):

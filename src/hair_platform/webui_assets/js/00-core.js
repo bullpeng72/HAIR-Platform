@@ -7,9 +7,9 @@
 /* exported _reloadConversationMessagesInPlace, _renderContextChip, _renderMarkdown, _setSkillSelectDisplay */
 /* exported _skillContextPolicies, api, apiUpload, confirmLeaveUnsaved, confirmModal, decideApproval */
 /* exported downloadDeliverable, esc, escAttr, flushPendingDeletes, fmtTime, isPendingDelete, localOnlyToggleHtml */
-/* exported openMyAccount, openWorkPanel, pickReturnStageModal, qs, qualityPopoverHtml, qualitySummaryHtml */
-/* exported renderContent, renderTextDiff, restoreFocusAfterDialog, scrollMotion, sectionTabs, setSelected, showMsg */
-/* exported startWorkIndicator, stripOuterFence, textInputModal, withBusy */
+/* exported openMyAccount, openWorkPanel, pickReturnStageModal, qs, qualityCheckStatus, qualityPopoverHtml */
+/* exported qualitySummaryHtml, renderContent, renderTextDiff, restoreFocusAfterDialog, scrollMotion, sectionTabs */
+/* exported setSelected, showMsg, startWorkIndicator, stripOuterFence, textInputModal, withBusy */
 "use strict";
 
 function esc(s) {

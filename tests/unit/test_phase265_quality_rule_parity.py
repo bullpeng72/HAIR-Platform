@@ -68,3 +68,23 @@ def test_page_gets_the_sdk_wording():
     assert texts["help"]["D"] and texts["label"]["numeric_grounding"] == "수치근거"
     assert '"numeric_grounding": "근거 자료로 확인되지 않는 숫자"' in webui.INDEX_HTML
     assert "__QUALITY_TEXTS_JSON__" not in webui.INDEX_HTML
+
+
+def test_failure_judgements_use_the_same_rule():
+    """미달 판단(대시보드·인박스 `has_failing_gate`, 파이프라인 재작업 지시, 좋은 예시 고르기)도 같은 규칙 — 참고 항목(장 수
+    등)은 미달이 아니다(2026-12-08 점검: 재작업 지시와 예시 고르기는 참고 항목도 미달로 봤다)."""
+    from hair_platform import agent_evaluation, pipeline_runtime, process_learning
+
+    advisory_only = {"A": {"score": 0.9, "status": "pass", "passed": True},
+                     "slide_count": {"advisory": True, "status": "warn", "passed": False, "score": 0.0}}
+    assert agent_evaluation.has_failing_gate(advisory_only) is False
+    assert "slide_count" not in pipeline_runtime._gate_failure_summary(advisory_only)
+    assert process_learning._clean_gate(json.dumps(advisory_only)) is True
+
+    failing = {**advisory_only, "D": {"score": 0.2, "status": "fail", "passed": False}}
+    assert agent_evaluation.has_failing_gate(failing) is True
+    assert "D(0.2)" in pipeline_runtime._gate_failure_summary(failing)
+    assert process_learning._clean_gate(json.dumps(failing)) is False
+    for k, v in CHECKS.items():
+        if isinstance(v, dict):
+            assert agent_evaluation.has_failing_gate({k: v}) == (check_status(v) == "fail"), k

@@ -995,10 +995,14 @@ def _required_tools(stage) -> list[str]:
 
 
 def _gate_failure_summary(gate_scores: dict) -> str:
+    # 미달 = 평가 도구 `findings.check_status`의 "fail"(2026-12-08) — 예전엔 참고 항목(장 수 등)과 `passed`가 없는 항목까지
+    # 미달로 넘겨, 에이전트가 고칠 필요 없는 것을 고치라고 받았다.
+    from agent_evaluator.findings import check_status
+
     failed = [
         f"{gid}({g.get('score')})"
         for gid, g in gate_scores.items()
-        if isinstance(g, dict) and not g.get("not_measured") and not g.get("passed")
+        if not str(gid).startswith("_") and check_status(g) == "fail"
     ]
     # 엄격 검토로 되돌아온 조건부 승인(2026-11-25, P0-4) — 고칠 곳을 그대로 짚어 준다.
     verdict = gate_scores.get("review_verdict")

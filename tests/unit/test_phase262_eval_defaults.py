@@ -54,9 +54,9 @@ def judge_always(client_and_conn, monkeypatch):
 def test_defaults_are_the_measured_optimum():
     d = evaluation_config.DEFAULTS
     assert d["gate_default"] == 0.7
-    assert d["gates"] == {"G": 0.5}
+    assert d["gates"] == {"G": 0.3}  # 2026-12-08 재실측(평가 도구 1.3.x)
     assert d["judge"] == {"enabled": True, "sample_rate": 0.2, "provider": None, "model": None, "blend_weight": 0.7}
-    assert evaluation_config.thresholds(evaluation_config.get(None)) == {**{g: 0.7 for g in "ABCDEF"}, "G": 0.5}
+    assert evaluation_config.thresholds(evaluation_config.get(None)) == {**{g: 0.7 for g in "ABCDEF"}, "G": 0.3}
 
 
 def test_judge_uses_the_platform_default_model_not_the_auxiliary_one(judge_always):

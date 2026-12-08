@@ -1,7 +1,7 @@
 /* global ME, _fetchAllTasksGroupedByBrief, _taskPickerOptionsHtml, api, confirmModal, esc, escAttr */
 /* global fetchModelsByProvider, fmtTime, helpBox, label, modelSelectHtml, modelSelectValue, pollExecutionJob */
-/* global refresh, renderContent, renderTextDiff, selectTab, setSelected, showMsg, table, wireProviderModelSelect */
-/* global withBusy */
+/* global qualityCheckStatus, refresh, renderContent, renderTextDiff, selectTab, setSelected, showMsg, table */
+/* global wireProviderModelSelect, withBusy */
 /* exported _initTeamWorkflowCanvas, _renderAdhocCrewForm, _renderCrewHistory, agentDisplayLabel */
 /* exported crewAdvancedOptionsHtml, crewAdvancedOptionsPayload, renderCrewBuilder, wireCrewAdvancedOptions */
 /* ---------- Crew 빌더(Agent 협업) ---------- */
@@ -963,12 +963,14 @@ async function renderCrewResult(result) {
   // 연결해줘") — run_crew()가 이제 gate_scores/tcr을 반환한다. 단건
   // deliverable 카드의 gateBadge와 같은 "측정 없음" 구분 원칙을 그대로
   // 따른다.
-  const gates = Object.values(result.gate_scores);
-  const measured = gates.filter(g => !g.not_measured);
+  // 통과 수 — 화면 공용 규칙(`qualityCheckStatus` = 평가 도구 `check_status`): 측정 안 됨·참고 항목은 세지 않고, 미달만 통과에서 뺀다.
+  // 예전엔 참고 항목까지 세어 다른 화면과 "n/m 통과"가 달랐다(2026-12-08).
+  const gates = Object.values(result.gate_scores).filter(g => g && typeof g === "object" && !g.advisory);
+  const measured = gates.filter(g => qualityCheckStatus(g) !== "not_measured");
   html += "<h3>Gate A-G 채점(이 팀 실행 전체)</h3>";
   html += measured.length === 0
     ? '<p class="muted">Gate 측정 없음</p>'
-    : '<p>' + measured.filter(g => g.passed).length + "/" + measured.length + " 통과" +
+    : '<p>' + measured.filter(g => qualityCheckStatus(g) !== "fail").length + "/" + measured.length + " 통과" +
       (result.tcr === null ? "" : " · TCR " + result.tcr.toFixed(0) + "%") + '</p>';
   // 사용자 요청(2026-10-27, "다른 UI에도 ID가 남아 있는지 확인해줘") —
   // agent_pool은 이미 code가 있으니 raw agent_id 대신 쓴다.

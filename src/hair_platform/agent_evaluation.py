@@ -86,11 +86,10 @@ def has_failing_gate(gate_scores: dict) -> bool:
     `requirements_traceability`)는 `passed: False`로 저장되지만 실패가 아니다. 예전엔 대시보드·인박스가
     각자 `passed is False`만 봐서, 실측(계약서·영업 파이프라인) 평가 7건 중 3건이 측정 안 한 항목
     때문에 "Gate 실패"로 잡혔다."""
-    return any(
-        isinstance(gate, dict) and gate.get("passed") is False and not gate.get("not_measured")
-        and not gate.get("advisory")
-        for gate in (gate_scores or {}).values()
-    )
+    # 판단 규칙은 평가 도구 `findings.check_status`(화면·결재 도우미·리포트와 같은 규칙, 2026-12-08)
+    from agent_evaluator.findings import check_status
+
+    return any(not str(k).startswith("_") and check_status(g) == "fail" for k, g in (gate_scores or {}).items())
 
 def _extract_inline_scripts(html: str) -> list[str]:
     """raw HTML 문서(또는 ` ```html ` 펜스 블록 내용)에서 인라인

@@ -4,8 +4,8 @@
 /* global contentTypeForRun, contentTypeSelectHtml, crewAdvancedOptionsHtml, crewAdvancedOptionsPayload */
 /* global decideApproval, deckActionsHtml, downloadDeliverable, esc, escAttr, fetchModelsByProvider, fmtTime */
 /* global helpBox, knowledgeSubmitButton, label, modelSelectHtml, modelSelectValue, pickReturnStageModal */
-/* global qualitySummaryHtml, renderContent, renderTextDiff, runFeedbackHtml, scrollMotion, showMsg, statusBadge */
-/* global table, wireCrewAdvancedOptions, wireDeckOptions, wireProviderModelSelect, withBusy */
+/* global qualityCheckStatus, qualitySummaryHtml, renderContent, renderTextDiff, runFeedbackHtml, scrollMotion */
+/* global showMsg, statusBadge, table, wireCrewAdvancedOptions, wireDeckOptions, wireProviderModelSelect, withBusy */
 /* exported _dueCell, _renderSkillLevels, pollExecutionJob, renderBoard, renderCollabWorkspace, renderGallery */
 /* exported renderMyWork, setupMentionAutocomplete */
 /* ---------- 내 업무(협업 워크스페이스, 사용자 요청 2026-09-28) ---------- */
@@ -658,7 +658,7 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
           if (measured.length === 0) {
             return '<span class="gate-badge gate-warn" title="이 결과물에는 자동 품질 점검 결과가 없습니다">품질 점검 없음</span>';
           }
-          const passed = measured.filter(g => g.passed).length;
+          const passed = measured.filter(g => qualityCheckStatus(g) !== "fail").length;  // 공용 규칙(평가 도구 check_status)
           const cls = passed === measured.length ? "gate-ok" : "gate-warn";
           // 낱말확인(참고용, 2026-11-25) — 통과 집계와 따로, 찾은 낱말이 있으면 노란 배지로 보인다.
           const lex = d.evaluation.gate_scores.lexicon_check;
@@ -973,7 +973,10 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
               const gname = GATE_SHORT_NAMES[gid] ? label + "(Gate " + gid + ")" : label;
               // 참고용 검사(advisory — 낱말확인)는 통과 여부와 별개로 찾은 게 있으면 노란색(2026-11-25).
               // 조건부 승인(2026-11-25, P0-4) — 검토자가 승인하면서 고칠 곳을 짚었다: 통과여도 노란색, 라벨도 바꾼다.
-              const cls = g.not_measured ? "gate-na" : (g.advisory ? (g.status === "warn" ? "gate-warn" : "gate-ok") : (g.conditional ? "gate-warn" : (g.passed ? "gate-ok" : "gate-warn")));
+              // 배지 색 = 공용 규칙(`qualityCheckStatus` — 평가 도구 check_status, 2026-12-08). 예전엔 "통과했지만 경고"(점검기·검토자
+              // 판정 불일치 등)를 초록으로 칠해 위쪽 "확인할 점" 목록과 달랐다.
+              const st = qualityCheckStatus(g);
+              const cls = st === "not_measured" ? "gate-na" : (st === "ok" ? "gate-ok" : "gate-warn");
               const title = g.not_measured
                 ? gname + " — 미평가" + (g.reason ? " (" + g.reason + ")" : "")
                 : gname + " — " + (g.passed ? "통과" : "미통과") +

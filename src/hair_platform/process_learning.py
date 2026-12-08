@@ -420,12 +420,11 @@ def _clean_gate(gate_scores: str | None) -> bool:
         scores = json.loads(gate_scores) if gate_scores else {}
     except ValueError:
         return False
-    for k, v in (scores or {}).items():
-        if k.startswith("_") or not isinstance(v, dict) or v.get("not_measured"):
-            continue
-        if v.get("passed") is False:
-            return False
-    return True
+    # 미달 = 평가 도구 `findings.check_status`의 "fail"(2026-12-08) — 예전엔 참고 항목(장 수 등)이 `passed: false`면 좋은 예시
+    # 후보에서 뺐다(화면·결재 도우미는 경고로만 본다).
+    from agent_evaluator.findings import check_status
+
+    return not any(not k.startswith("_") and check_status(v) == "fail" for k, v in (scores or {}).items())
 
 
 def refresh_example_candidates(conn: sqlite3.Connection, template_id: int | None = None) -> None:

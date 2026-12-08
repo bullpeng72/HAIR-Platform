@@ -93,6 +93,10 @@ jobs:
       # tiktoken 인코딩 표 미리 받기 — 테스트는 외부 네트워크를 막는다(tests/conftest.py).
       - name: Warm tiktoken cache
         run: python -c "import tiktoken; tiktoken.get_encoding('cl100k_base')"
+      # 도구 격리 실행 이미지 미리 받기(2026-12-08) — 러너에 Docker가 있어 커스텀 도구가 `python:3.11-slim` 컨테이너에서 돈다
+      # (`sandbox.py`). 묶음의 첫 도구 실행이 이미지를 받느라 도구 제한 시간(10초)을 넘겨 실패하던 일(2회)을 막는다.
+      - name: Pull tool sandbox image
+        run: docker pull -q python:3.11-slim
       - name: Show this shard's test files
         run: python scripts/ci_shard.py 8 --summary
       # 커버리지(2026-12-02, #7) — 묶음마다 재고 아래 coverage 잡이 합친다(최저선은 coverage 잡에).
@@ -128,6 +132,10 @@ jobs:
       - run: uv pip install --system -e ".[dev,all]" -c constraints.txt
       - name: Warm tiktoken cache
         run: python -c "import tiktoken; tiktoken.get_encoding('cl100k_base')"
+      # 도구 격리 실행 이미지 미리 받기(2026-12-08) — 러너에 Docker가 있어 커스텀 도구가 `python:3.11-slim` 컨테이너에서 돈다
+      # (`sandbox.py`). 묶음의 첫 도구 실행이 이미지를 받느라 도구 제한 시간(10초)을 넘겨 실패하던 일(2회)을 막는다.
+      - name: Pull tool sandbox image
+        run: docker pull -q python:3.11-slim
       - run: pytest $(python scripts/ci_shard.py 4 ${{ matrix.shard }}) -q -p no:cacheprovider
 
   # 커버리지 합계(2026-12-02, #7) — 3.11 8묶음의 측정을 합쳐 실행 요약(Summary)에 표로 남긴다.
@@ -171,6 +179,10 @@ jobs:
           cache-dependency-glob: constraints.txt
       - run: uv pip install --system -e ".[dev,all,e2e]" -c constraints.txt
       - run: python -m playwright install --with-deps chromium
+      # 도구 격리 실행 이미지 미리 받기(2026-12-08) — 러너에 Docker가 있어 커스텀 도구가 `python:3.11-slim` 컨테이너에서 돈다
+      # (`sandbox.py`). 묶음의 첫 도구 실행이 이미지를 받느라 도구 제한 시간(10초)을 넘겨 실패하던 일(2회)을 막는다.
+      - name: Pull tool sandbox image
+        run: docker pull -q python:3.11-slim
       - run: pytest tests/e2e -q -p no:cacheprovider
 
   # 외부 연결 통합 테스트(2026-11-26, 개선 계획 2-2) — 실제 PostgreSQL·MySQL·메일 서버(GreenMail)를 Docker 서비스로.
