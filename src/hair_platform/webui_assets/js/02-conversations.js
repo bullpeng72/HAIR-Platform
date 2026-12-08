@@ -1,9 +1,9 @@
 /* global ME, _conversationContextBadge, _hasPathedCode, _homeWizardLink, _meIsDeveloper */
 /* global _meIsDeveloperCache:writable, _renderAgentDirectory, _renderContextChip, _setSkillSelectDisplay */
-/* global _skillContextPolicies:writable, api, apiUpload, confirmModal, esc, escAttr, fetchModelsByProvider */
-/* global fmtTime, helpBox, isPendingDelete, knowledgeSubmitButton, label, modelSelectHtml, modelSelectValue, qs */
-/* global qualityVerdict, refresh, renderContent, selectTab, setupMentionAutocomplete, showMsg, stripOuterFence */
-/* global table, wireProviderModelSelect */
+/* global _skillContextPolicies:writable, api, apiUpload, confirmModal, deckActionsHtml, esc, escAttr */
+/* global fetchModelsByProvider, fmtTime, helpBox, isPendingDelete, knowledgeSubmitButton, label, modelSelectHtml */
+/* global modelSelectValue, qs, qualityPopoverHtml, refresh, renderContent, selectTab, setupMentionAutocomplete */
+/* global showMsg, stripOuterFence, table, wireProviderModelSelect */
 /* exported ATTACH_ACCEPT, _hasTable, _loadTaskConversation, _looksLikeFullHtmlDocument */
 /* exported _openConversationFromNotification, _renderConversationMessage, _showPartialOutput */
 /* exported _stopConversationPolling, renderConversationDetail, renderConversations */
@@ -590,10 +590,9 @@ function _conversationGateBadge(m) {
   if (!m.gate_scores) return "";
   const measured = Object.values(m.gate_scores).filter(g => !g.not_measured && !g.advisory);
   if (!measured.length) return "";
-  // 결과 품질 한눈에(2026-12-07, UX 개선 P1-8) — 통과 수 대신 판정 하나, 확인할 점은 마우스를 올리면
-  const v = qualityVerdict(m.gate_scores);
-  return ' <span class="gate-badge ' + v.cls + '" title="' + escAttr("자동 품질 점검 — 참고용, 업무 워크스페이스의 정식 기록과는 별개" +
-    (v.findings.length ? " · 확인할 점: " + v.findings.join(" / ") : "")) + '">' + esc(v.text) + "</span>";
+  // 결과 품질 한눈에(2026-12-07, UX 개선 P1-8) — 판정 하나. 눌러 펼치면 확인할 점·무엇을 쟀는지·리포트 연결(2026-12-08)
+  const reportUrl = m.has_report ? "/api/conversations/" + m.conversation_id + "/messages/" + m.id + "/evaluation-report" : "";
+  return " " + qualityPopoverHtml(m.gate_scores, reportUrl);
 }
 
 // 실측으로 확인한 문제(2026-10-18) — "자율 개발 크루"가 매니저를 통해
@@ -808,7 +807,11 @@ function _renderConversationMessage(m, participants, conv) {
         (/^\s*\|?\s*:?-{2,}:?\s*\|/m.test(m.content) || /<table[\s>]/i.test(m.content)
           ? ' <button type="button" class="small" data-export-message="' + m.conversation_id + ':' + m.id + ':xlsx" title="이 답변의 표를 엑셀로 받기">표를 엑셀로</button>' : '') +
         (_hasPathedCode(m.content)
-          ? ' <button type="button" class="small" data-export-message="' + m.conversation_id + ':' + m.id + ':zip" title="경로가 적힌 코드 블록을 그 경로대로 zip으로">파일로 받기(zip)</button>' : '')
+          ? ' <button type="button" class="small" data-export-message="' + m.conversation_id + ':' + m.id + ':zip" title="경로가 적힌 코드 블록을 그 경로대로 zip으로">파일로 받기(zip)</button>' : '') +
+        // 발표자료 답변(2026-12-08) — PowerPoint로 받기·테마 바꾸기(테마는 메시지 수정과 같은 권한)
+        deckActionsHtml({ kind: "message", id: m.id, conversationId: m.conversation_id, content: m.content, contentType: "html",
+          canRetheme: !!(conv && ME && (conv.created_by === ME.id || (m.author_type === "human" && m.author_id === ME.id))),
+          withPptx: true, refresh: "conversation:" + m.conversation_id })
       : '') +
     // 메시지마다 버튼이 많아 본문보다 먼저 눈에 띄었다(2026-11-28) — 갤러리·지식베이스로 보내기는 "⋯ 더 보기" 안으로.
     // 삭제는 밖에 둔다(2026-11-30 — "⋯" 안에 넣었더니 삭제가 사라진 줄 알았다는 보고).

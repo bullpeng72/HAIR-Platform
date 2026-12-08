@@ -63,6 +63,33 @@ LOOP_ANSWER_MESSAGE = (
 )
 
 
+
+# 평가가 견줄 요청(2026-12-08 실측 — "C-Level 수준, 10장으로 구성"처럼 짧은 후속 지시만 견주면 앞 요청의 주제(기술·시장·
+# 경쟁사…)가 빠져 Gate A가 0.58로 미달이었다. 앞 요청과 함께 견주면 0.81). 이 길이 이하면 후속 지시로 본다.
+_FOLLOWUP_MAX_CHARS = 60
+
+
+def _eval_request(conn, conversation_id: int, current: str | None) -> str | None:
+    current = (current or "").strip()
+    if not current or len(current) > _FOLLOWUP_MAX_CHARS:
+        return current or None
+    rows = conn.execute(
+        "SELECT content FROM conversation_messages WHERE conversation_id = ? AND author_type = 'human' "
+        "ORDER BY id DESC LIMIT 4", (conversation_id,)).fetchall()
+    for row in rows:
+        text = (row[0] or "").strip()
+        if text and text != current:
+            return f"{text}\n{current}"
+    return current
+
+
+def _with_slide_count(gate_scores: dict | None, request: str | None, output: str | None) -> dict | None:
+    """발표자료 답이면 요청한 장 수와 실제 슬라이드 수를 견준 결과를 더한다(`presentation_deck.slide_count_check`)."""
+    check = presentation_deck.slide_count_check(request, output)
+    if check is None or gate_scores is None:
+        return gate_scores
+    return {**gate_scores, "slide_count": check}
+
 def _finish_job_with_message(
     conn: sqlite3.Connection,
     job_id: int,
@@ -106,7 +133,7 @@ def _finish_job_with_message(
             # 스킬 응답이면 디자인 시스템 CSS를 넣은 완전한 HTML 문서로 만든다
             # (대화 화면이 iframe 슬라이드쇼로 보여 주고, 다운로드해도 혼자
             # 열린다). 덱이 아니면 그대로.
-            presentation_deck.finalize(content),
+            presentation_deck.finalize(content, presentation_deck.org_defaults(conn)),  # 회사 기본 테마(2026-12-08)
             used_skill,
             llm_provider,
             llm_model,
@@ -352,7 +379,7 @@ def _run_agent_mention_job(
                 retrieval_sink=sink,
                 retrieval_query=search_query or None,
             ),
-            request=question,  # Gate A 관련성은 사용자가 물은 말과 견준다(2026-12-01)
+            request=_eval_request(conn, conversation_id, question),  # Gate A — 사용자가 물은 말(짧은 후속 지시면 앞 요청과 함께)
             llm_judge=False,  # 대화 답은 LLM 채점하지 않는다 — 답이 채점 호출만큼 늦어진다(2026-12-07)
         )
         output = eval_result["output"]
@@ -399,7 +426,7 @@ def _run_agent_mention_job(
             actor_id,
             llm_provider=sink.get("llm_provider"),
             llm_model=sink.get("llm_model"),
-            gate_scores=eval_result["gate_scores"],
+            gate_scores=_with_slide_count(eval_result["gate_scores"], question, output),
             applied_context_policy=policy,
         )
     except Exception as exc:  # noqa: BLE001 — 백그라운드 작업의 최종 경계
@@ -633,7 +660,7 @@ def run_team_mention_job(
                 (
                     conversation_id,
                     agent["agent_id"],
-                    presentation_deck.finalize(agent["output"]),
+                    presentation_deck.finalize(agent["output"], presentation_deck.org_defaults(conn)),
                     result.get("resolved_provider"),
                     result.get("resolved_model"),
                     gate_scores_json,
@@ -1226,7 +1253,7 @@ def _run_default_ai_job(
                 if callable_tools
                 else llm.call_llm(provider, model, system, transcript, **stream_kwargs)
             ),
-            request=last_human["content"] if last_human else None,  # Gate A 관련성(2026-12-01)
+            request=_eval_request(conn, conversation_id, last_human["content"] if last_human else None),  # Gate A 관련성
             llm_judge=False,  # 대화 답은 LLM 채점하지 않는다(2026-12-07)
         )
         output = eval_result["output"]
@@ -1290,7 +1317,7 @@ def _run_default_ai_job(
             used_skill=skill,
             llm_provider=provider,
             llm_model=model,
-            gate_scores=eval_result["gate_scores"],
+            gate_scores=_with_slide_count(eval_result["gate_scores"], question, output),
             applied_context_policy=policy,
         )
     except Exception as exc:  # noqa: BLE001

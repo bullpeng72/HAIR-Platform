@@ -281,7 +281,10 @@ def to_xlsx(content: str, content_type: str = "markdown", title: str | None = No
 
 
 def _deck_slides_from_html(html: str) -> list[dict] | None:
-    """HAIR 발표자료 덱(`<section>` 슬라이드) → 슬라이드 목록. 덱이 아니면 None."""
+    """HAIR 발표자료 덱(`<section>` 슬라이드) → 슬라이드 목록. 덱이 아니면 None.
+
+    2026-12-08(테마 적용) — 장마다 표면(밝음·어두움)·표지 여부·머리말(eyebrow)·출처·표를 따로 담는다. 예전엔 제목과 글만
+    모아 어두운 표지가 밝게, 표는 칸마다 한 줄 글로 나왔다."""
     from bs4 import BeautifulSoup
 
     soup = BeautifulSoup(html, "html.parser")
@@ -292,15 +295,179 @@ def _deck_slides_from_html(html: str) -> list[dict] | None:
     for sec in sections:
         for tag in sec(["script", "style"]):
             tag.decompose()
+        classes = set(sec.get("class") or [])
         head = sec.find(["h1", "h2", "h3"])
         title = " ".join(head.get_text(" ").split()) if head else ""
+
+        def text_of(el) -> str:
+            return " ".join(el.get_text(" ").split())
+
+        eyebrow_el = sec.find(class_="eyebrow")
+        src_el = sec.find(class_="src")
+        table = None
+        table_el = sec.find("table")
+        if table_el is not None:
+            rows = [[text_of(c) for c in tr.find_all(["th", "td"])] for tr in table_el.find_all("tr")]
+            rows = [r for r in rows if any(r)]
+            if rows:
+                table = {"header": rows[0], "rows": rows[1:]}
         body = []
-        for el in sec.find_all(["li", "p", "td"]):
-            text = " ".join(el.get_text(" ").split())
+        skip = {id(x) for x in (eyebrow_el, src_el) if x is not None}
+        for el in sec.find_all(["li", "p"]):
+            if id(el) in skip or el.find_parent("table") is not None:
+                continue
+            text = text_of(el)
             if text and text != title:
                 body.append(text)
-        slides.append({"title": title, "body": body[:12], "table": None})
+        slides.append({
+            "title": title, "body": body[:12], "table": table,
+            "eyebrow": text_of(eyebrow_el) if eyebrow_el else "",
+            "src": text_of(src_el) if src_el else "",
+            "cover": "cover" in classes,
+            "surface": "black" if ("black" in classes or "cover" in classes) else ("dark" if "dark" in classes
+                                                                                  else ("parch" if "parch" in classes else "light")),
+            "page": sec.get("data-page"),
+        })
     return slides
+
+
+def _set_font(run, name: str | None) -> None:
+    """라틴·한글(동아시아) 글꼴을 함께 정한다 — python-pptx의 font.name은 라틴만 바꿔 한글은 기본 글꼴로 남는다.
+    None이면 PowerPoint 기본 글꼴 그대로."""
+    from pptx.oxml.ns import qn
+
+    if not name:
+        return
+    run.font.name = name
+    rpr = run._r.get_or_add_rPr()
+    ea = rpr.find(qn("a:ea"))
+    if ea is None:
+        ea = rpr.makeelement(qn("a:ea"), {})
+        rpr.append(ea)
+    ea.set("typeface", name)
+    from hair_platform.presentation_deck import PPTX_FONT_FAMILY
+
+    if name in PPTX_FONT_FAMILY:  # 글꼴이 없는 컴퓨터가 같은 계열(고딕·명조)로 바꾸게
+        for tag in ("a:latin", "a:ea"):
+            el = rpr.find(qn(tag))
+            if el is not None:
+                el.set("pitchFamily", PPTX_FONT_FAMILY[name])
+                el.set("charset", "-127")  # 한글(HANGEUL_CHARSET 129)
+
+
+def _deck_to_pptx(prs, slides: list[dict], theme: dict) -> None:
+    """발표자료 덱을 테마대로 칠한다 — 장마다 밝은/어두운 바탕(그라디언트 표지 포함), 제목 색·글꼴, 머리말 강조색, 표, 꼬리말·쪽 번호."""
+    from pptx.dml.color import RGBColor
+    from pptx.enum.text import MSO_ANCHOR
+    from pptx.util import Inches, Pt
+
+    def rgb(hex_color: str) -> RGBColor:
+        return RGBColor.from_string(hex_color)
+
+    def write(frame, text: str, size: int, color: str, font: str, bold: bool = False) -> None:
+        frame.word_wrap = True
+        para = frame.paragraphs[0]
+        run = para.add_run()
+        run.text = text
+        run.font.size = Pt(size)
+        run.font.bold = bold
+        run.font.color.rgb = rgb(color)
+        _set_font(run, font)
+
+    width = prs.slide_width
+    for number, s in enumerate(slides, start=1):
+        # "제목만" 레이아웃 — 제목을 제목 자리(placeholder)에 넣어야 PowerPoint 개요·슬라이드 제목·화면 읽기 프로그램이 안다
+        slide = prs.slides.add_slide(prs.slide_layouts[5])
+        dark = theme["all_dark"] or s["surface"] in ("dark", "black")
+        if theme["theme"] == "minimal":
+            dark = False  # 미니멀은 어두운 장도 흰 바탕(덱과 같음)
+        pal = theme["dark"] if dark else theme["light"]
+        if dark:
+            bg = pal.get("bg_black", pal["bg"]) if s["surface"] == "black" else pal["bg"]
+            grad = pal.get("grad_black") if s["surface"] == "black" else pal.get("grad")
+        else:
+            bg = pal["bg2"] if s["surface"] == "parch" else pal["bg"]
+            grad = None
+        fill = slide.background.fill
+        if grad:
+            fill.gradient()
+            fill.gradient_angle = 135
+            stops = fill.gradient_stops
+            stops[0].color.rgb = rgb(grad[0])
+            stops[1].color.rgb = rgb(grad[1])
+        else:
+            fill.solid()
+            fill.fore_color.rgb = rgb(bg)
+        accent = theme["dark_accent"] if dark and not theme["all_dark"] else theme["accent"]
+        if theme["band"] and not dark:  # 기업 보고 — 위쪽 남색 띠
+            band = slide.shapes.add_shape(1, 0, 0, width, Inches(0.16))
+            band.fill.solid()
+            band.fill.fore_color.rgb = rgb(theme["band"])
+            band.line.fill.background()
+        elif theme["theme"] == "minimal":
+            line = slide.shapes.add_shape(1, 0, 0, width, Inches(0.06))
+            line.fill.solid()
+            line.fill.fore_color.rgb = rgb(accent)
+            line.line.fill.background()
+
+        top = Inches(2.6) if s["cover"] else Inches(0.75)
+        if s["eyebrow"]:
+            eb = slide.shapes.add_textbox(Inches(0.8), top, Inches(11.7), Inches(0.45)).text_frame
+            write(eb, s["eyebrow"][:80], 14, accent, theme["font_body"], bold=True)
+            top += Inches(0.45)
+        title_box = slide.shapes.title
+        if title_box is None:  # "제목만" 레이아웃이라 늘 있지만 타입상 None일 수 있다
+            title_box = slide.shapes.add_textbox(0, 0, Inches(1), Inches(1))
+        title_box.left, title_box.top = Inches(0.8), top
+        title_box.width, title_box.height = Inches(11.7), Inches(1.4 if s["cover"] else 1.0)
+        title_box.text_frame.clear()
+        title_box.text_frame.vertical_anchor = MSO_ANCHOR.TOP
+        title_box.text_frame.paragraphs[0].alignment = 1  # 왼쪽 맞춤(레이아웃 기본은 가운데)
+        write(title_box.text_frame, (s["title"] or "")[:120], 40 if s["cover"] else 30, pal["head"], theme["font_head"], bold=True)
+        top += Inches(1.5 if s["cover"] else 1.15)
+
+        body = s["body"]
+        if body:
+            box = slide.shapes.add_textbox(Inches(0.8), top, Inches(11.7) if not s["table"] else Inches(5.2),
+                                           Inches(4.6 if not s["cover"] else 1.2))
+            tf = box.text_frame
+            tf.word_wrap = True
+            for n, text in enumerate(body[:12]):
+                para = tf.paragraphs[0] if n == 0 else tf.add_paragraph()
+                run = para.add_run()
+                run.text = ("" if s["cover"] else "• ") + text[:300]
+                run.font.size = Pt(16 if s["cover"] else (18 if len(body) <= 6 else 14))
+                run.font.color.rgb = rgb(pal["muted"] if s["cover"] else pal["ink"])
+                _set_font(run, theme["font_body"])
+        if s["table"]:
+            header, rows = s["table"]["header"], s["table"]["rows"][:12]
+            cols = max(len(header), *(len(r) for r in rows)) if rows else len(header)
+            left = Inches(6.3) if body else Inches(0.8)
+            shape = slide.shapes.add_table(1 + len(rows), cols, left, top, Inches(6.2) if body else Inches(11.7),
+                                           Inches(0.42 * (1 + len(rows))))
+            for r, cells in enumerate([header, *rows]):
+                for c in range(cols):
+                    cell = shape.table.cell(r, c)
+                    cell.fill.solid()
+                    cell.fill.fore_color.rgb = rgb(pal["head"] if r == 0 else (pal["bg2"] if r % 2 else pal["bg"]))
+                    cell.text = ""
+                    para = cell.text_frame.paragraphs[0]
+                    run = para.add_run()
+                    run.text = _plain(cells[c]) if c < len(cells) else ""
+                    run.font.size = Pt(12)
+                    run.font.bold = r == 0
+                    run.font.color.rgb = rgb(pal["bg"] if r == 0 else pal["ink"])
+                    _set_font(run, theme["font_body"])
+        if s["src"]:
+            src = slide.shapes.add_textbox(Inches(0.8), Inches(6.55), Inches(11.7), Inches(0.35)).text_frame
+            write(src, s["src"][:200], 10, pal["muted"], theme["font_body"])
+        if not s["cover"] and (theme["footer"] or theme["page_numbers"]):  # 표지는 빼고(덱과 같음)
+            if theme["footer"]:
+                foot = slide.shapes.add_textbox(Inches(0.8), Inches(7.0), Inches(9), Inches(0.35)).text_frame
+                write(foot, theme["footer"], 10, pal["muted"], theme["font_body"])
+            if theme["page_numbers"]:
+                num = slide.shapes.add_textbox(Inches(11.7), Inches(7.0), Inches(0.8), Inches(0.35)).text_frame
+                write(num, str(s.get("page") or number), 10, pal["muted"], theme["font_body"])
 
 
 def _slides_from_markdown(content: str) -> list[dict]:
@@ -338,10 +505,23 @@ def _slides_from_markdown(content: str) -> list[dict]:
 
 
 def to_pptx(content: str, content_type: str = "markdown", title: str | None = None) -> bytes:
-    """제목(#·##)마다 슬라이드 하나 — 목록·문단은 본문, 표는 표로. HTML 덱은 `<section>`마다 한 장."""
+    """제목(#·##)마다 슬라이드 하나 — 목록·문단은 본문, 표는 표로. HTML 덱은 `<section>`마다 한 장이고 덱의 테마를 따른다."""
     from pptx import Presentation
     from pptx.util import Inches, Pt
 
+    from hair_platform import presentation_deck
+
+    prs = Presentation()
+    prs.slide_width, prs.slide_height = Inches(13.333), Inches(7.5)
+    if title:
+        prs.core_properties.title = title
+    if content_type == "html" and presentation_deck.is_deck(content):
+        deck_slides = _deck_slides_from_html(content)
+        if deck_slides:
+            _deck_to_pptx(prs, deck_slides, presentation_deck.pptx_theme(content))
+            buf = io.BytesIO()
+            prs.save(buf)
+            return buf.getvalue()
     slides = None
     if content_type == "html":
         slides = _deck_slides_from_html(content)
@@ -349,10 +529,6 @@ def to_pptx(content: str, content_type: str = "markdown", title: str | None = No
             slides = _slides_from_markdown("\n".join(_html_to_lines(content)))
     else:
         slides = _slides_from_markdown(content)
-    prs = Presentation()
-    prs.slide_width, prs.slide_height = Inches(13.333), Inches(7.5)
-    if title:
-        prs.core_properties.title = title
     for s in slides or [{"title": title or "결과물", "body": [], "table": None}]:
         slide = prs.slides.add_slide(prs.slide_layouts[5])  # 제목만
         title_shape = slide.shapes.title  # "제목만" 레이아웃이라 늘 있지만 타입상 None일 수 있다

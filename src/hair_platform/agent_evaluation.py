@@ -39,7 +39,6 @@ Agent 실행은 도구 호출이 없는 단발 LLM 호출이라 Gate B(행동 �
 
 from __future__ import annotations
 
-import dataclasses
 from typing import Any
 import json
 import re
@@ -59,9 +58,17 @@ from agent_evaluator import (
 )
 from agent_evaluator.gates.base import evaluate_gate_scores
 
+from agent_evaluator.task_transforms import (  # SDK 1.2.2 공식 확장 지점 — 기록 직전 결과 조정
+    with_outcome,
+    with_pricing,
+    with_scoring_text,
+    with_sla_class,
+)
+
 from hair_platform import diagnostics  # 삼킨 오류 기록
 from hair_platform import evaluation_config as _evaluation_config  # Gate G 표지 정본(2026-12-06)
 from hair_platform import browser_check  # HTML 문서 찾기(2026-12-02 — 순환 제거, 표준 라이브러리만 쓰는 모듈)
+from hair_platform import presentation_deck  # 발표자료는 Gate G를 재지 않는다(2026-12-08, 다른 모듈을 부르지 않는 모듈)
 
 GATE_IDS = ["A", "B", "C", "D", "E", "F", "G"]
 DEFAULT_GATE_THRESHOLD = 0.7
@@ -152,6 +159,7 @@ _NOT_MEASURED_REASONS = {
     "local_model": "로컬 모델(Ollama) 응답 시간은 이 컴퓨터의 성능에 달려 있어 클라우드 기준 응답 시간 SLA로 잴 수 없음",
     "evaluation_failed": "평가 SDK의 Gate 집계가 실패해 이번 실행은 잴 수 없음(원인은 진단 기록 `agent_evaluation.harness_groups`)",
     "structured_output": "코드·HTML·표 위주 결과물이라 문장 속 근거 표현으로 설명가능성을 잴 수 없음",
+    "deck_output": "발표자료(슬라이드)라 문장 속 근거 표현으로 설명가능성을 재지 않음",
     "no_data": "이번 실행에는 이 Gate를 잴 신호가 없음",
     "gate_error": "평가 SDK가 이 Gate를 계산하다 실패해 이번 실행은 잴 수 없음(원인은 진단 기록 `agent_evaluation.gate_error`)",
 }
@@ -218,35 +226,29 @@ def _local_only_unmeasured(calls: list) -> bool:
     return True
 
 
-def _with_response(task_result: Any, text: str) -> Any:
-    """채점용 결과 객체의 응답만 바꾼 사본(2026-12-03). SDK 1.1의 `TaskResult`는 바꿀 수 없는(frozen) dataclass라
-    속성 대입이 늘 실패해, HTML 결과물이 태그째 채점되고 있었다 — 사본을 만들어 넘긴다."""
-    if dataclasses.is_dataclass(task_result) and not isinstance(task_result, type):
-        return dataclasses.replace(task_result, response=text)
-    plain: Any = task_result  # dataclass가 아닌 결과 객체(테스트 대역 등)는 그 자리에서 바꾼다
-    try:
-        plain.response = text
-    except Exception as exc:  # noqa: BLE001 — 바꿀 수 없는 결과 객체면 원본으로 채점
-        diagnostics.swallowed("agent_evaluation.record_task_plain_text", exc)
-    return task_result
+def _pricing_for(calls: list) -> dict[str, float] | str:
+    """이번 실행의 단가(USD/1천 토큰, SDK `task_transforms.with_pricing` 형식) — 모델 목록 기준. 로컬(Ollama)은 0원,
+    단가를 등록하지 않은 클라우드 모델을 하나라도 불렀으면 "unknown"(리포트가 비용을 지어내지 않고 "모름"으로 보인다 —
+    예전엔 SDK가 Claude Sonnet 단가로 계산해 무료 로컬 답에도 비용이 찍혔다). 여러 모델이면 비싼 쪽(보수적으로)."""
+    from hair_platform import llm_usage
 
-
-def _with_outcome(task_result: Any, has_expected: bool) -> Any:
-    """과업 완료를 실제로 확인했는지 SDK에 알린다(2026-12-07, Agent-Evaluator 1.2 — Gate A는 확인된 결과만 완료율에 넣는다).
-
-    `completion_score()`가 0(빈 답·반복 루프·작업 메모·잘린 HTML·질문과 무관한 답)이면 확인된 실패, 질문의 핵심 낱말로 답을
-    견줬으면 확인된 결과다. 둘 다 아니면(질문이 없는 실행) 확인하지 않은 것으로 둔다 — 예전처럼 "오류 없이 끝났다"만으로
-    완료율 100을 주지 않는다."""
-    if not (dataclasses.is_dataclass(task_result) and not isinstance(task_result, type)):
-        return task_result
-    extra = dict(getattr(task_result, "extra", None) or {})
-    if (getattr(task_result, "completion_score", 1.0) or 0.0) <= 0.0:
-        extra["outcome_verified"] = True
-        return dataclasses.replace(task_result, success=False, extra=extra)
-    if has_expected:
-        extra["outcome_verified"] = True
-        return dataclasses.replace(task_result, extra=extra)
-    return task_result
+    conn = llm_usage._CONN
+    price_in = price_out = 0.0
+    for provider, model in set(calls or []):
+        if provider == "ollama":
+            continue
+        row = None
+        if conn is not None:
+            try:
+                row = conn.execute("SELECT price_input_per_1m, price_output_per_1m FROM model_registry "
+                                   "WHERE provider = ? AND name = ?", (provider, model)).fetchone()
+            except sqlite3.Error:
+                row = None
+        if not row or row[0] is None or row[1] is None:
+            return "unknown"
+        price_in = max(price_in, float(row[0]) / 1000.0)
+        price_out = max(price_out, float(row[1]) / 1000.0)
+    return {"input": price_in, "output": price_out}
 
 
 def _sla_class_for(long_running: bool, calls: list) -> str | None:
@@ -258,21 +260,6 @@ def _sla_class_for(long_running: bool, calls: list) -> str | None:
     if _local_only_unmeasured(calls):
         return "local_model"
     return None
-
-
-def _with_sla_class(task_result: Any, sla_class: str | None) -> Any:
-    extra = getattr(task_result, "extra", None) or {}
-    if sla_class is None or not isinstance(extra.get("sla"), dict):
-        return task_result
-    if not (dataclasses.is_dataclass(task_result) and not isinstance(task_result, type)):
-        return task_result
-    from agent_evaluator.gates.gate_d_performance.evaluators import eval_sla
-
-    old = extra["sla"]
-    seconds = getattr(task_result, "execution_time", None) or old.get("execution_time_s") or 0.0
-    new = eval_sla(float(seconds), getattr(task_result, "tokens_used", None) or 0, old.get("cost_usd"),
-                   SLAConfig(sla_class=sla_class))
-    return dataclasses.replace(task_result, extra={**extra, "sla": new})
 
 
 def _profile_for(cfg: dict, pipeline_template_id: int | None, task_type: str, multi_agent: bool) -> str:
@@ -529,6 +516,8 @@ def run_and_score(
     monitor = PerformanceMonitor(
         output_dir="results/deliverables/", agent_version="auto",
         profile=None if profile == "auto" else profile, **judge_kwargs,
+        # 응답 시간은 Gate D 하나로(SDK 1.2.2) — 예전엔 같은 지연이 C("답이 믿을 만한지")와 D 두 항목으로 떴다.
+        gate_c_include_sla=False,
     )
 
     @agent_eval(
@@ -569,25 +558,31 @@ def run_and_score(
     # 정확한 답·HTML 결과물이 Gate A 경고를 받았다(골든셋의 좋은 팀 답 0.68·완결된 발표자료 0.54). 질문의 핵심 낱말을 기대
     # 요소로 넘기고, HTML은 태그를 뺀 보이는 글로 채점한다(돌려주는 결과물은 원본 그대로).
     keywords = request_keywords(request or "") if request else []
-    original_record = monitor.record_task
 
     def _expected_for(response: str) -> list[str]:
         if not _HTML_TAG_RE.search(response or ""):
             return keywords
         return [k for k in keywords if k not in _FORMAT_WORDS and not re.fullmatch(r"\d+(장|쪽|페이지)", k)]
 
-    def _record_task(task_result, *args, **kwargs):
+    def _prepare(task_result, options: dict) -> Any:
+        """기록 직전 — SDK 1.2.2 공식 확장 지점(`pre_record`). 예전엔 `record_task`를 바꿔치기하고 frozen `TaskResult`를
+        `dataclasses.replace`로 다시 만들었다. 기대 요소(질문의 핵심 낱말)·보이는 글(HTML)·확인된 결과·응답 시간 등급·단가."""
         response = getattr(task_result, "response", None)
         expected = _expected_for(response if isinstance(response, str) else "")
-        if expected and "expected_elements" not in kwargs:
-            kwargs["expected_elements"] = expected
+        if expected and not options.get("expected_elements"):
+            options["expected_elements"] = expected
         if isinstance(response, str) and _HTML_TAG_RE.search(response):
-            task_result = _with_response(task_result, _visible_text(response))
-        task_result = _with_outcome(task_result, bool(expected))
-        task_result = _with_sla_class(task_result, _sla_class_for(long_running, calls))
-        return original_record(task_result, *args, **kwargs)
+            task_result = with_scoring_text(task_result, _visible_text(response))
+        # 완료를 실제로 확인했나(SDK 1.2 Gate A는 확인된 결과만 완료율에) — 빈 답·반복·작업 메모·무관한 답은 확인된 실패,
+        # 질문의 핵심 낱말로 답을 견줬으면 확인된 결과, 질문이 없으면 확인 안 함.
+        if (getattr(task_result, "completion_score", 1.0) or 0.0) <= 0.0:
+            task_result = with_outcome(task_result, verified=True, success=False)
+        elif expected:
+            task_result = with_outcome(task_result, verified=True)
+        task_result = with_sla_class(task_result, _sla_class_for(long_running, calls))
+        return with_pricing(task_result, _pricing_for(calls))
 
-    monitor.record_task = _record_task  # type: ignore[method-assign]  # 이 호출의 monitor 인스턴스에만
+    monitor.add_pre_record(_prepare)
     team_agents: set[str] = set()
     with llm_usage.track_calls() as calls:
         output = _run(role_name, (request or "").strip() or role_name)
@@ -595,7 +590,10 @@ def run_and_score(
 
     # HTML 결과물(발표자료·웹 화면)은 SDK가 보이는 글을 문장으로 보지만, 이 플랫폼은 마크업 위주 결과물의 설명가능성을
     # 재지 않는다(2026-12-06 평가 실측 — 코드·표는 SDK 1.2가 같은 규칙으로 "해당 없음" 처리).
-    if isinstance(output, str) and _HTML_TAG_RE.search(output) and _mostly_structured(output):
+    if isinstance(output, str) and presentation_deck.is_deck(output):
+        # 발표자료(2026-12-08 실측) — 슬라이드는 "왜냐하면" 같은 근거 문장이 없는 게 정상이라 늘 0점, "확인할 점"만 늘렸다
+        monitor.set_gate_not_applicable("G", _NOT_MEASURED_REASONS["deck_output"])
+    elif isinstance(output, str) and _HTML_TAG_RE.search(output) and _mostly_structured(output):
         monitor.set_gate_not_applicable("G", _NOT_MEASURED_REASONS["structured_output"])
     if profile == "auto":
         profile = _apply_auto_profile(monitor)
@@ -619,7 +617,7 @@ def run_and_score(
             diagnostics.swallowed("agent_evaluation.gate_error",
                                   RuntimeError(f"Gate {gid}: {err.get('type')}: {err.get('message')}"))
     gate_scores = _score_gates(harness_groups, settings)
-    _attach_html_report(gate_scores, monitor)
+    _attach_html_report(gate_scores, monitor, settings)
     tcr_block = (report.accuracy_metrics or {}).get("tcr") or {}
     tcr = tcr_block.get("tcr")
     overall_raw = harness_groups.get("overall")
@@ -632,12 +630,17 @@ def run_and_score(
     return {"output": output, "gate_scores": gate_scores, "tcr": tcr, "meta": meta}
 
 
-def _attach_html_report(gate_scores: dict, monitor) -> None:
+def _attach_html_report(gate_scores: dict, monitor, settings: dict | None = None) -> None:
     """Agent-Evaluator SDK의 HTML 리포트를 만들어 토큰을 `gate_scores`에 싣는다(2026-11-25, `evaluation_reports.py`).
-    `record_evaluation()`이 토큰을 빼고 리포트를 평가와 함께 저장한다."""
+    `record_evaluation()`이 토큰을 빼고 리포트를 평가와 함께 저장한다. 리포트의 목표선은 이 플랫폼의 기준(2026-12-08 —
+    예전엔 SDK 기본 0.7이라 G 기준 0.5와 어긋났다)."""
     from hair_platform import evaluation_reports
 
-    entry = evaluation_reports.capture(monitor)
+    targets = None
+    if settings:
+        targets = {"gate_default": float(settings.get("gate_default", DEFAULT_GATE_THRESHOLD)),
+                   "gates": {g: float(v) for g, v in (settings.get("thresholds") or {}).items() if v}}
+    entry = evaluation_reports.capture(monitor, targets)
     if entry is not None:
         gate_scores[evaluation_reports.REPORT_KEY] = entry
 

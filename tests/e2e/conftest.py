@@ -93,3 +93,33 @@ def login(browser, live_server):
     yield _login
     for ctx in pages:
         ctx.close()
+
+
+def _delete_seeded(conn, before_tasks: int, before_convs: int) -> None:
+    """테스트가 심은 할 일·대화를 지운다 — e2e 서버는 세션 하나를 나눠 써서, 남겨 두면 뒤 테스트(예: 구성원의 빈 목록
+    안내 `test_ui_flows`)가 실행 순서에 따라 실패했다(2026-12-08)."""
+    for (tid,) in conn.execute("SELECT id FROM tasks WHERE id > ?", (before_tasks,)).fetchall():
+        for (did,) in conn.execute("SELECT id FROM deliverables WHERE task_id = ?", (tid,)).fetchall():
+            conn.execute("DELETE FROM deliverable_revisions WHERE deliverable_id = ?", (did,))
+        conn.execute("DELETE FROM deliverables WHERE task_id = ?", (tid,))
+        conn.execute("DELETE FROM assignments WHERE task_id = ?", (tid,))
+        brief = conn.execute("SELECT brief_id FROM tasks WHERE id = ?", (tid,)).fetchone()[0]
+        conn.execute("DELETE FROM tasks WHERE id = ?", (tid,))
+        conn.execute("DELETE FROM briefs WHERE id = ? AND NOT EXISTS (SELECT 1 FROM tasks WHERE brief_id = ?)", (brief, brief))
+    for (cid,) in conn.execute("SELECT id FROM conversations WHERE id > ?", (before_convs,)).fetchall():
+        conn.execute("DELETE FROM message_evaluation_reports WHERE message_id IN "
+                     "(SELECT id FROM conversation_messages WHERE conversation_id = ?)", (cid,))
+        conn.execute("DELETE FROM conversation_messages WHERE conversation_id = ?", (cid,))
+        conn.execute("DELETE FROM conversation_participants WHERE conversation_id = ?", (cid,))
+        conn.execute("DELETE FROM conversations WHERE id = ?", (cid,))
+    conn.commit()
+
+
+@pytest.fixture
+def cleanup_seeded_rows(live_server):
+    """이 테스트가 심은 할 일·대화를 끝나면 지운다(`pytestmark = pytest.mark.usefixtures("cleanup_seeded_rows")`)."""
+    conn = live_server["conn"]
+    before_tasks = conn.execute("SELECT COALESCE(MAX(id), 0) FROM tasks").fetchone()[0]
+    before_convs = conn.execute("SELECT COALESCE(MAX(id), 0) FROM conversations").fetchone()[0]
+    yield
+    _delete_seeded(conn, before_tasks, before_convs)

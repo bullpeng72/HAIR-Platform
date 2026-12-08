@@ -1,11 +1,11 @@
 /* global ATTACH_ACCEPT, GATE_SHORT_NAMES, ME, QUALITY_CHECK_LABELS, QUALITY_DETAIL_ROLES, STATUS_GROUPS, _fmtCost */
 /* global _fmtMs, _fmtTokens, _hasPathedCode, _hasTable, _homeWizardLink, _loadTaskConversation */
 /* global _renderAdhocCrewForm, _renderMarkdown, _showPartialOutput, api, apiUpload, confirmModal */
-/* global contentTypeSelectHtml, crewAdvancedOptionsHtml, crewAdvancedOptionsPayload, decideApproval */
-/* global downloadDeliverable, esc, escAttr, fetchModelsByProvider, fmtTime, helpBox, knowledgeSubmitButton, label */
-/* global modelSelectHtml, modelSelectValue, pickReturnStageModal, qualitySummaryHtml, renderContent */
-/* global renderTextDiff, runFeedbackHtml, scrollMotion, showMsg, statusBadge, table, wireCrewAdvancedOptions */
-/* global wireProviderModelSelect, withBusy */
+/* global contentTypeForRun, contentTypeSelectHtml, crewAdvancedOptionsHtml, crewAdvancedOptionsPayload */
+/* global decideApproval, deckActionsHtml, downloadDeliverable, esc, escAttr, fetchModelsByProvider, fmtTime */
+/* global helpBox, knowledgeSubmitButton, label, modelSelectHtml, modelSelectValue, pickReturnStageModal */
+/* global qualitySummaryHtml, renderContent, renderTextDiff, runFeedbackHtml, scrollMotion, showMsg, statusBadge */
+/* global table, wireCrewAdvancedOptions, wireDeckOptions, wireProviderModelSelect, withBusy */
 /* exported _dueCell, _renderSkillLevels, pollExecutionJob, renderBoard, renderCollabWorkspace, renderGallery */
 /* exported renderMyWork, setupMentionAutocomplete */
 /* ---------- 내 업무(협업 워크스페이스, 사용자 요청 2026-09-28) ---------- */
@@ -142,6 +142,9 @@ async function _renderGalleryFiltered(content, filters) {
         '<p>' + esc(r.preview || "(내용 없음)") + '</p>' +
         '<div class="gallery-card-actions">' +
         '<a href="/deliverables/' + r.id + '/view" target="_blank" rel="noopener">새 탭에서 보기</a>' +
+        // 발표자료(2026-12-08) — 갤러리에서도 PowerPoint로 받기·테마 바꾸기(권한은 서버가 다시 본다)
+        deckActionsHtml({ kind: "deliverable", id: r.id, isDeck: !!r.is_deck, look: r.deck_look, contentType: r.content_type,
+          canRetheme: ME.role !== "viewer", withPptx: true, refresh: "gallery" }) +
         // 승인된 산출물만 지식베이스 후보(2026-11-20) — 업무 결재와 지식
         // 결재는 별개라, 업무에서 승인 안 된 초안은 보내지 못한다.
         (r.status === "approved" && ME.role !== "viewer" ? " " + knowledgeSubmitButton("deliverable", r.id) : "") +
@@ -695,6 +698,9 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
     '<div class="muted">' + esc(label(d.author_type)) + " · " + statusBadge(d.status) + " · " + esc(fmtTime(d.created_at)) + " " + gateBadge + '</div>' + testNote +
     '<div>' + renderContent(d.content, d.content_type, deliverableEditTarget) + '</div>' +
     '<div class="actions"><button class="small" data-download-deliverable="' + d.id + '">다운로드</button>' +
+    // 발표자료 테마 바꾸기(2026-12-08, AI 호출 없음) — PowerPoint는 아래 "PowerPoint로"가 이미 있다
+    deckActionsHtml({ kind: "deliverable", id: d.id, content: d.content, contentType: d.content_type,
+      canRetheme: !!permission.pipeline, withPptx: false, refresh: "workspace:" + taskId + ":" + containerId }) +
     // 버전 이력(2026-11-23, P1-6) — 같은 작성자가 다시 낸 버전·직접 고친 기록을 현재본과 비교.
     '<button class="small" data-deliverable-history="' + d.id + '">버전 이력</button>' +
     // 부분 수정 요청(2026-11-24, P1-6) — 섹션·구간만 AI가 다시 쓰고, 비교를 보고 수락·거절. 권한은 직접 편집과 같다.
@@ -782,6 +788,9 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
       '<div class="muted">' + finalResultLabel + ' · ' + esc(label(finalResult.author_type)) + ' · ' + esc(fmtTime(finalResult.created_at)) + '</div>' +
       '<div>' + renderContent(finalResult.content, finalResult.content_type, finalResultEditTarget) + '</div>' +
       '<div class="actions"><button class="small" data-download-deliverable="' + finalResult.id + '">다운로드</button>' +
+      // 최종 결과 카드 — 발표자료면 PowerPoint로 받기·테마 바꾸기(2026-12-08 사용자 보고: 여기엔 둘 다 없었다)
+      deckActionsHtml({ kind: "deliverable", id: finalResult.id, content: finalResult.content, contentType: finalResult.content_type,
+        canRetheme: !!permission.pipeline, withPptx: true, refresh: "workspace:" + taskId + ":" + containerId }) +
       '<button class="small" data-deliverable-history="' + finalResult.id + '">버전 이력</button>' +  // 이전 판과 줄 단위 비교(2026-11-28)
       // 코드 파일·저장소(2026-11-28) — 예전엔 접힌 "진행 이력" 안의 같은 결과물에만 있어 최종 결과를 보는 사람이 못 찾았다
       (_hasPathedCode(finalResult.content) ? '<button class="small" data-export-docx="' + finalResult.id + '" data-export-fmt="zip">파일로 받기(zip)</button>' : "") +
@@ -1662,6 +1671,9 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
       } catch (e) { showMsg("global-msg", e.message, "error"); }
     };
   });
+  // 결과물 형식에 "발표자료(HTML)" — 고르면 옵션 상자(2026-12-08)
+  wireDeckOptions("ws-execute-content-type", taskId);
+  wireDeckOptions("ws-team-crew-content-type", taskId);
   detail.querySelectorAll("[data-download-deliverable]").forEach(btn => {
     btn.onclick = () => {
       const d = items.find(x => String(x.id) === btn.dataset.downloadDeliverable)
@@ -1815,8 +1827,11 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
   const executeBtn = document.getElementById("ws-execute-agent-btn");
   if (executeBtn) executeBtn.onclick = async () => {  // 실행할 수 없는 구성원에게는 영역이 없다(2026-11-28)
     if (!(await confirmModal("이 업무에 배정된 AI 에이전트를 실행합니다(실제 LLM API 호출, 비용 발생). 계속할까요?"))) return;
+    let runType;
+    try { runType = await contentTypeForRun("ws-execute-content-type", taskId); }
+    catch (e) { showMsg("global-msg", e.message, "error"); return; }
     const formData = new FormData();
-    formData.append("content_type", document.getElementById("ws-execute-content-type").value);
+    formData.append("content_type", runType);
     const agentPicker = document.getElementById("ws-agent-picker");
     if (agentPicker) formData.append("agent_id", agentPicker.value);
     if (isSupervisor) {
@@ -1876,10 +1891,13 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
       const teamId = teamPicker ? Number(teamPicker.value) : confirmedTeams[0].resource_id;
       if (!(await confirmModal("이 팀의 에이전트 멤버 전원을 팀으로 실행합니다(실제 LLM API 호출, 비용은 참여 에이전트 수만큼 커질 수 있습니다). 계속할까요?"))) return;
       const processVal = document.getElementById("ws-team-crew-process").value;
+      let teamRunType;
+      try { teamRunType = await contentTypeForRun("ws-team-crew-content-type", taskId); }
+      catch (e) { showMsg("global-msg", e.message, "error"); return; }
       const payload = Object.assign({
         team_id: teamId,
         process: processVal || null,
-        content_type: document.getElementById("ws-team-crew-content-type").value,
+        content_type: teamRunType,
       }, crewAdvancedOptionsPayload("ws-team-crew", isSupervisor));
       if (isSupervisor) {
         const provider = document.getElementById("ws-team-crew-provider").value;

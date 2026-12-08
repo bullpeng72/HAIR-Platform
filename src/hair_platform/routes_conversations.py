@@ -363,9 +363,12 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             "xlsx": ("to_xlsx", "xlsx_available", "XLSX_INSTALL_HINT",
                      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
             "zip": ("to_zip", "zip_available", "ZIP_INSTALL_HINT", "application/zip"),  # 코드 파일(2026-11-28)
+            # 발표자료 덱(2026-12-08, 사용자 보고 "HTML 방식인데 PPT로 받기가 없음") — 슬라이드마다 한 장, 테마 색을 따라간다
+            "pptx": ("to_pptx", "pptx_available", "PPTX_INSTALL_HINT",
+                     "application/vnd.openxmlformats-officedocument.presentationml.presentation"),
         }
         if fmt not in kinds:
-            raise HTTPException(status_code=404, detail="지원하지 않는 형식입니다(docx·xlsx·zip)")
+            raise HTTPException(status_code=404, detail="지원하지 않는 형식입니다(docx·xlsx·zip·pptx)")
         if not conversations.is_participant(conn, conversation_id, user["id"]):
             raise HTTPException(status_code=403, detail="이 대화의 참가자만 볼 수 있습니다")
         row = conn.execute("SELECT m.content, c.title FROM conversation_messages m JOIN conversations c ON c.id = m.conversation_id "
@@ -586,6 +589,28 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                 background_tasks=background_tasks,
             )
         return result
+
+    @app.post("/api/conversations/{conversation_id}/messages/{message_id}/restyle")
+    def restyle_conversation_message_endpoint(
+        conversation_id: int,
+        message_id: int,
+        payload: dict = Body(...),
+        user: sqlite3.Row = Depends(get_current_user),
+    ):
+        """대화에서 만든 발표자료의 테마 바꾸기(2026-12-08) — 겉모양만, AI 호출 없음. 권한은 메시지 수정과 같다(대화를 만든
+        사람·내가 쓴 메시지)."""
+        from hair_platform import deck_settings
+
+        try:
+            return deck_settings.restyle_message(conn, conversation_id, message_id, user["id"], payload)
+        except LookupError:
+            raise HTTPException(status_code=404, detail="메시지를 찾을 수 없습니다") from None
+        except PermissionError:
+            raise HTTPException(status_code=403, detail="이 대화를 만든 사람만 답변의 테마를 바꿀 수 있습니다") from None
+        except ValueError as exc:
+            if str(exc) == "not_a_deck":
+                raise HTTPException(status_code=400, detail="발표자료(HAIR 덱) 답변만 테마를 바꿀 수 있습니다") from None
+            raise HTTPException(status_code=400, detail=str(exc)) from None
 
     @app.patch("/api/conversations/{conversation_id}/messages/{message_id}")
     def edit_conversation_message_endpoint(

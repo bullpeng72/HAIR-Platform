@@ -27,6 +27,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from hair_platform import diagnostics  # 삼킨 오류 기록
 from hair_platform import agent_evaluation, agent_runtime, data_policy, llm, llm_usage, model_output, plan_merge, progress
+from hair_platform import presentation_deck  # 발표 조건(2026-12-08)
 
 PROCESSES = ("sequential", "hierarchical")
 _EMPTY_RETRY_NOTE = "\n\n[다시 작성] 직전 시도의 결과가 비어 있었습니다. 위 요청에 대한 결과물 본문을 빠짐없이 작성하세요."
@@ -347,6 +348,7 @@ def describe_for_team_task(conn: sqlite3.Connection, task_id: int, content_type:
     parts = [f"'{task['role_name']}' 업무를 수행하세요(필요 스킬: {', '.join(required) if required else '없음'})."]
     if latest_human is not None:
         parts.append(f"참고할 사람 작성 자료:\n{latest_human['content']}")
-    if instructions.get(content_type):
-        parts.append(instructions[content_type])
+    instruction = presentation_deck.format_instruction(conn, task_id, content_type, instructions)  # 발표 조건(2026-12-08)
+    if instruction:
+        parts.append(instruction)
     return "\n\n".join(parts)

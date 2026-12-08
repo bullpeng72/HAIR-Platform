@@ -51,14 +51,18 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
     )
 
 
-def capture(monitor) -> dict | None:
-    """모니터로 HTML 리포트를 만들어 캐시에 두고 `gate_scores`에 넣을 토큰 항목을 돌려준다(꺼져 있거나 실패하면 None)."""
+def capture(monitor, targets: dict | None = None) -> dict | None:
+    """모니터로 HTML 리포트를 만들어 캐시에 두고 `gate_scores`에 넣을 토큰 항목을 돌려준다(꺼져 있거나 실패하면 None).
+    `targets`(`{"gate_default", "gates"}`) — 리포트의 목표선으로 쓸 이 플랫폼의 기준(SDK 1.2.2 매개변수 — 예전엔 SDK가
+    `.aoo/targets.json` 파일로만 받아 읽는 함수를 감쌌다). 결과물 한 건 리포트(`mode="single"`) — 배포 판정·평가 세트 안내·
+    개발자 명령 없이 "이 결과물" 기준으로 보인다."""
     if not enabled():
         return None
     try:
         from agent_evaluator.reporting import generate_comprehensive_html_report
 
-        html = generate_comprehensive_html_report(monitor)
+        host_targets = {**targets, "note": "HAIR-Platform 평가 기준(설정 → 평가 기준)"} if targets else None
+        html = generate_comprehensive_html_report(monitor, targets=host_targets, mode="single")
     except Exception as _exc:  # noqa: BLE001 — 리포트는 부가 기능: 실패해도 평가·실행은 계속
         diagnostics.swallowed("evaluation_reports.capture", _exc)
         return None

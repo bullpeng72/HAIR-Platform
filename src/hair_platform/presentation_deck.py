@@ -27,6 +27,7 @@ from __future__ import annotations
 import html as html_lib
 import json
 import re
+import sqlite3
 from typing import overload
 
 SKILL_NAME = "프레젠테이션작성"
@@ -39,9 +40,9 @@ SKILL_NAME = "프레젠테이션작성"
 # (build-html-ppt의 "고정 1280×720 무대를 균일하게 스케일" 원칙을 JS 없이
 # CSS 컨테이너 단위로 구현). `--px`는 자식 요소에서 계산되므로 `.slide` 자신의
 # 패딩은 %(너비 기준)로 둔다.
-DECK_CSS = """
+DECK_CSS = ("""
 .hair-deck{--accent:#0066cc;--accent-soft:rgba(0,102,204,.08);--on-accent:#fff;
- --ink:#1d1d1f;--ink-2:#3a3a3c;--ink-3:#76767b;--surface:#fff;--surface-2:#f5f5f7;
+ --ink:#1d1d1f;--ink-2:#3a3a3c;--ink-3:#6e6e73;--surface:#fff;--surface-2:#f5f5f7;
  --rule:#e0e0e3;--mark:#fbeaa0;--mark-ink:#1d1d1f;
  --font:'Pretendard','Pretendard Variable','Apple SD Gothic Neo','Malgun Gothic','Noto Sans KR',sans-serif;
  --mono:'SF Mono',ui-monospace,Menlo,Consolas,monospace;
@@ -80,7 +81,7 @@ html,body{margin:0;padding:0;background:#e8e8ec}
 /* 타이포 — 본문 최소 16px(1280 기준) */
 .hair-deck .eyebrow{font-size:calc(var(--px)*16);font-weight:600;letter-spacing:.06em;color:var(--accent)}
 .hair-deck .eyebrow+h1,.hair-deck .eyebrow+h2{margin-top:calc(var(--px)*10)}
-.hair-deck h1,.hair-deck h2,.hair-deck h3{font-weight:700;color:var(--ink);text-wrap:balance}
+.hair-deck h1,.hair-deck h2,.hair-deck h3{font-weight:700;color:var(--head,var(--ink));font-family:var(--font-head,inherit);text-wrap:balance}
 .hair-deck h1.hero{font-size:calc(var(--px)*60);line-height:1.18;letter-spacing:-.025em;max-width:92%}
 .hair-deck h2{font-size:calc(var(--px)*40);line-height:1.25;letter-spacing:-.02em;max-width:90%}
 .hair-deck h3{font-size:calc(var(--px)*22);line-height:1.35;letter-spacing:-.01em}
@@ -182,7 +183,112 @@ html,body{margin:0;padding:0;background:#e8e8ec}
  .hair-deck .slide{width:1280px;height:720px;margin:0;border:none;break-after:page;
   -webkit-print-color-adjust:exact;print-color-adjust:exact}
 }
-""".strip()
+"""
++ """
+/* ── 테마(2026-12-08, 발표자료 생성 옵션) — hair-deck의 data-theme. 부품은 모두 토큰(--surface·--ink·--accent…)을 쓰므로
+   테마는 토큰 값 한 벌 + 제목 색(--head)·제목 글꼴(--font-head)·장식 몇 가지다. --head는 밝은 표면에만 둔다(어두운 장은
+   흰 글자 그대로). 그라디언트 바탕은 끝에 단색을 함께 적는다 — 그 단색이 글자 대비를 재는 기준(어두운 끝·밝은 끝 중
+   대비가 낮은 쪽)이다. 2026-12-08 사용자 보고 "기본·따뜻한 문서·고대비 차이가 별로 나지 않음" — 제목 색·글꼴·띠로 구분을 키웠다. */
+.hair-deck{--serif:'Noto Serif KR','Nanum Myeongjo','AppleMyungjo','Batang','Times New Roman',serif}
+/* 미니멀 — 모두 흰 바탕, 장마다 위쪽 강조색 가는 선, 가벼운 제목 */
+.hair-deck[data-theme=minimal] .slide{--surface:#fff;--surface-2:#f6f6f8;--rule:#e6e6ea;border-top:calc(var(--px,1px)*5) solid var(--accent)}
+.hair-deck[data-theme=minimal] .slide.parch{--surface:#fafafb;--surface-2:#fff}
+.hair-deck[data-theme=minimal] .slide.dark,.hair-deck[data-theme=minimal] .slide.black{--surface:#fff;
+ --ink:#1d1d1f;--ink-2:#3a3a3c;--ink-3:#66666b;--rule:#e6e6ea;--surface-2:#f6f6f8;--accent:inherit;--accent-soft:inherit}
+.hair-deck[data-theme=minimal] h1,.hair-deck[data-theme=minimal] h2,.hair-deck[data-theme=minimal] h3{font-weight:600}
+/* 다크 — 모든 장이 어두운 바탕 */
+.hair-deck[data-theme=dark]{background:#111113}
+.hair-deck[data-theme=dark] .slide{--surface:#1c1c1f;--surface-2:rgba(255,255,255,.07);--ink:#f5f5f7;
+ --ink-2:#d6d6da;--ink-3:#a8a8ad;--rule:#3a3a3e;--accent:#4da3ff;--accent-soft:rgba(77,163,255,.14);border-color:#2c2c30}
+.hair-deck[data-theme=dark] .slide.parch{--surface:#26262a}
+.hair-deck[data-theme=dark] .slide.dark{--surface:#2e2e33}
+.hair-deck[data-theme=dark] .slide.black{--surface:#0b0b0d}
+.hair-deck[data-theme=dark][data-accent=teal] .slide{--accent:#3fc1b9;--accent-soft:rgba(63,193,185,.14)}
+.hair-deck[data-theme=dark][data-accent=indigo] .slide{--accent:#8b8cf8;--accent-soft:rgba(139,140,248,.16)}
+.hair-deck[data-theme=dark][data-accent=orange] .slide{--accent:#fb923c;--accent-soft:rgba(251,146,60,.14)}
+.hair-deck[data-theme=dark][data-accent=green] .slide{--accent:#4ade80;--accent-soft:rgba(74,222,128,.14)}
+/* 따뜻한 문서 — 종이 바탕, 명조 제목, 갈색 제목·이중 밑줄 */
+.hair-deck[data-theme=warm]{background:#e9e3d8;--font-head:var(--serif)}
+.hair-deck[data-theme=warm] .slide{--surface:#fcf9f4;--surface-2:#f3ece0;--ink:#2b2622;--ink-2:#463e37;
+ --ink-3:#6a5f54;--rule:#e3d8c6;border-color:#e3d8c6}
+.hair-deck[data-theme=warm] .slide:not(.dark):not(.black){--head:#5b2c12}
+.hair-deck[data-theme=warm] .slide:not(.cover):not(.statement) h2{padding-bottom:calc(var(--px)*10);border-bottom:calc(var(--px)*4) double var(--rule)}
+.hair-deck[data-theme=warm] .slide.parch{--surface:#f9f5ee;--surface-2:#fffdfa}
+.hair-deck[data-theme=warm] .slide.dark{--surface:#2e2924;--ink:#fbf8f3;--ink-2:#e6ddd0;--ink-3:#bdb2a4;--rule:#4a4239}
+.hair-deck[data-theme=warm] .slide.black{--surface:#1a1612;--ink:#fbf8f3;--ink-2:#e6ddd0;--ink-3:#bdb2a4;--rule:#3d362f}
+/* 고대비 — 흰 바탕·검은 글자, 굵은 제목과 두꺼운 밑줄, 검은 테두리(먼 거리·저시력) */
+.hair-deck[data-theme=contrast]{background:#fff}
+.hair-deck[data-theme=contrast] .slide{--surface:#fff;--surface-2:#f0f0f0;--ink:#000;--ink-2:#111;--ink-3:#333;
+ --rule:#000;border:calc(var(--px,1px)*4) solid #000}
+.hair-deck[data-theme=contrast] h1,.hair-deck[data-theme=contrast] h2,.hair-deck[data-theme=contrast] h3{font-weight:800}
+.hair-deck[data-theme=contrast] .slide:not(.cover) h2{text-decoration:underline;text-decoration-color:var(--accent);
+ text-decoration-thickness:calc(var(--px)*6);text-underline-offset:calc(var(--px)*10)}
+.hair-deck[data-theme=contrast] .slide.parch{--surface:#fff}
+.hair-deck[data-theme=contrast] .slide.dark,.hair-deck[data-theme=contrast] .slide.black{--surface:#000;--ink:#fff;
+ --ink-2:#fff;--ink-3:#e6e6e6;--rule:#fff;--surface-2:#1a1a1a}
+/* 기업 보고(네이비) — 장마다 위쪽 남색 띠, 남색 제목, 남색 표지 */
+.hair-deck[data-theme=corporate]{background:#dfe4ec}
+.hair-deck[data-theme=corporate] .slide{--surface:linear-gradient(#13294b,#13294b) top/100% 2.2% no-repeat #f7f9fc;
+ --surface-2:#e9eef6;--ink:#1b2433;--ink-2:#3a4558;--ink-3:#56627a;--rule:#d5dce8;border-color:#d5dce8}
+.hair-deck[data-theme=corporate] .slide:not(.dark):not(.black){--head:#13294b}
+.hair-deck[data-theme=corporate] .slide.parch{--surface:linear-gradient(#13294b,#13294b) top/100% 2.2% no-repeat #f1f4f9;--surface-2:#fff}
+.hair-deck[data-theme=corporate] .slide.dark,.hair-deck[data-theme=corporate] .slide.black{--ink:#fff;--ink-2:#dbe4f3;
+ --ink-3:#b3c2da;--rule:#3a5a8c;--surface-2:rgba(255,255,255,.08);--accent:#9cc7ff;--accent-soft:rgba(156,199,255,.16)}
+.hair-deck[data-theme=corporate] .slide.dark{--surface:#1d3a66}
+.hair-deck[data-theme=corporate] .slide.black{--surface:#13294b}
+/* 블루 그라디언트 — 하늘색 그라디언트 바탕, 짙은 파랑 표지 */
+.hair-deck[data-theme=ocean]{background:#d9e6f5}
+.hair-deck[data-theme=ocean] .slide{--surface:linear-gradient(135deg,#fbfdff,#eff6fe) #eff6fe;--surface-2:#fff;
+ --ink:#0f2238;--ink-2:#2c4661;--ink-3:#4c6480;--rule:#c9daee;border-color:#c9daee}
+.hair-deck[data-theme=ocean] .slide:not(.dark):not(.black){--head:#0b3a6f}
+.hair-deck[data-theme=ocean] .slide.parch{--surface:linear-gradient(135deg,#f4f9ff,#eef5fe) #eef5fe;--surface-2:#fbfdff}
+.hair-deck[data-theme=ocean] .slide.dark,.hair-deck[data-theme=ocean] .slide.black{--ink:#fff;--ink-2:#dce9f8;
+ --ink-3:#b9cfe9;--rule:#2d5a92;--surface-2:rgba(255,255,255,.1);--accent:#9fd0ff;--accent-soft:rgba(159,208,255,.16)}
+.hair-deck[data-theme=ocean] .slide.dark{--surface:linear-gradient(135deg,#0f2f57,#174a85) #174a85}
+.hair-deck[data-theme=ocean] .slide.black{--surface:linear-gradient(135deg,#071a33,#0e4a8f) #0e4a8f}
+/* 포레스트 — 옅은 초록 바탕, 짙은 숲색 제목·표지 */
+.hair-deck[data-theme=forest]{background:#dde6d8}
+.hair-deck[data-theme=forest] .slide{--surface:#f6f9f4;--surface-2:#e8eee4;--ink:#1c2a20;--ink-2:#34463a;
+ --ink-3:#52655a;--rule:#d6e0d1;border-color:#d6e0d1}
+.hair-deck[data-theme=forest] .slide:not(.dark):not(.black){--head:#1f3d2b}
+.hair-deck[data-theme=forest] .slide.parch{--surface:#f3f7f0;--surface-2:#fbfdfa}
+.hair-deck[data-theme=forest] .slide.dark,.hair-deck[data-theme=forest] .slide.black{--ink:#fff;--ink-2:#dce9e0;
+ --ink-3:#b5cdbb;--rule:#3f6b51;--surface-2:rgba(255,255,255,.09);--accent:#9ee6b8;--accent-soft:rgba(158,230,184,.16)}
+.hair-deck[data-theme=forest] .slide.dark{--surface:#24412f}
+.hair-deck[data-theme=forest] .slide.black{--surface:linear-gradient(135deg,#132619,#24503a) #24503a}
+/* 선셋 — 따뜻한 흰 바탕, 적갈색 제목, 노을빛 그라디언트 표지 */
+.hair-deck[data-theme=sunset]{background:#f3e3d6}
+.hair-deck[data-theme=sunset] .slide{--surface:#fffaf5;--surface-2:#fdeee0;--ink:#2a1710;--ink-2:#4b2c20;
+ --ink-3:#6b4638;--rule:#f1dccb;border-color:#f1dccb}
+.hair-deck[data-theme=sunset] .slide:not(.dark):not(.black){--head:#7c2d12}
+.hair-deck[data-theme=sunset] .slide.parch{--surface:#fff6ee;--surface-2:#fffaf5}
+.hair-deck[data-theme=sunset] .slide.dark,.hair-deck[data-theme=sunset] .slide.black{--ink:#fff;--ink-2:#fde4d3;
+ --ink-3:#f3c4a8;--rule:#8a3a1c;--surface-2:rgba(255,255,255,.1);--accent:#ffd0ad;--accent-soft:rgba(255,208,173,.16)}
+.hair-deck[data-theme=sunset] .slide.dark{--surface:#4a1d0f}
+.hair-deck[data-theme=sunset] .slide.black{--surface:linear-gradient(135deg,#3b0f06,#7a2c12) #7a2c12}
+/* 흑백 인쇄 — 신문·보고서처럼 흰 바탕·명조·검은 줄, 색은 강조 표시(mark)만 */
+.hair-deck[data-theme=mono]{background:#e6e6e6;--font-head:var(--serif)}
+.hair-deck[data-theme=mono] .slide,.hair-deck[data-theme=mono] .slide.dark,.hair-deck[data-theme=mono] .slide.black{
+ --accent:#111;--accent-soft:rgba(0,0,0,.06)}
+.hair-deck[data-theme=mono] .slide{--surface:#fff;--surface-2:#f4f4f4;--ink:#111;--ink-2:#2b2b2b;--ink-3:#555;--rule:#111;border-color:#bdbdbd}
+.hair-deck[data-theme=mono] .slide:not(.dark):not(.black){--head:#000}
+.hair-deck[data-theme=mono] .slide.parch{--surface:#f8f8f8}
+.hair-deck[data-theme=mono] .slide:not(.cover):not(.statement) h2{padding-bottom:calc(var(--px)*10);border-bottom:calc(var(--px)*2) solid #111}
+.hair-deck[data-theme=mono] .slide.dark,.hair-deck[data-theme=mono] .slide.black{--surface:#111;--ink:#fff;--ink-2:#e8e8e8;
+ --ink-3:#c4c4c4;--rule:#fff;--surface-2:rgba(255,255,255,.08);--accent:#fff}
+/* 글꼴 — 테마 기본 / 고딕 / 명조(설치된 글꼴만 — 외부 글꼴은 오프라인에서 깨진다) */
+.hair-deck[data-font=serif]{--font:var(--serif);--font-head:var(--serif)}
+.hair-deck[data-font=sans]{--font-head:var(--font)}
+/* 글자 크기(--px = 1280×720 기준 1px) — 작게 0.9배·크게 1.1배 */
+.hair-deck[data-density=compact] .slide{--px:min(calc(100cqw / 1244),calc(100cqh / 663))}
+.hair-deck[data-density=large] .slide{--px:min(calc(100cqw / 1018),calc(100cqh / 543))}
+/* 꼬리말·쪽 번호 — 표지는 빼고, 슬라이드 아래 여백(패딩)에 작게 */
+.hair-deck[data-footer] .slide:not(.cover)::after{content:var(--deck-footer);position:absolute;left:6.25%;bottom:1.6%;
+ font-size:calc(var(--px,1px)*13);color:var(--ink-3);max-width:70%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* 쪽 번호는 플랫폼이 장마다 data-page로 적는다 — 슬라이드가 크기 컨테이너라 CSS counter는 장마다 갇혀 모두 1이 됐다 */
+.hair-deck[data-page-numbers] .slide:not(.cover)[data-page]::before{content:attr(data-page);position:absolute;right:6.25%;
+ bottom:1.6%;font-size:calc(var(--px,1px)*13);color:var(--ink-3);font-variant-numeric:tabular-nums}
+""").strip()
 
 _CSS_MARKER = 'id="hair-deck-css"'
 _DECK_RE = re.compile(r"""class\s*=\s*["'][^"']*\bhair-deck\b""", re.IGNORECASE)
@@ -231,10 +337,10 @@ def _title_from(markup: str) -> str:
 
 
 @overload
-def finalize(text: str) -> str: ...
+def finalize(text: str, options: dict | None = None) -> str: ...
 @overload
-def finalize(text: None) -> None: ...
-def finalize(text: str | None) -> str | None:
+def finalize(text: None, options: dict | None = None) -> None: ...
+def finalize(text: str | None, options: dict | None = None) -> str | None:
     """덱 마크업이면 디자인 시스템 CSS를 넣은 완전한 HTML 문서로 만든다.
     덱이 아니면 그대로 돌려준다(모든 산출물 저장 경로에서 안전하게 호출할
     수 있다). 이미 CSS가 들어 있으면 그대로(멱등) — 모델이 따로 쓴
@@ -243,9 +349,11 @@ def finalize(text: str | None) -> str | None:
     if not is_deck(text):
         return text
     assert text is not None
-    return _with_chart_runtime(
+    doc = _with_chart_runtime(
         _with_css(_normalize_slide_classes(_fences_to_deck_charts(_extract_markup(text))))
     )
+    # 발표자료 생성 옵션(2026-12-08) — 사용자가 고른 겉모양을 적는다(없으면 모델이 쓴 그대로)
+    return _apply_appearance(doc, options) if options is not None else doc
 
 
 # 정의되지 않은 클래스 감지(2026-11-21 실측 — 모델이 metrics·steps 대신 hair-bignum·
@@ -346,7 +454,7 @@ _CHART_RUNTIME = (
     "function build(el){var spec;try{spec=JSON.parse(el.getAttribute('data-chart'));}catch(e){"
     "el.textContent='차트 데이터를 읽지 못했습니다';return;}\n"
     " var canvas=document.createElement('canvas');el.appendChild(canvas);\n"
-    " var accent=v(el,'--accent','#0066cc'),ink2=v(el,'--ink-2','#3a3a3c'),ink3=v(el,'--ink-3','#76767b'),"
+    " var accent=v(el,'--accent','#0066cc'),ink2=v(el,'--ink-2','#3a3a3c'),ink3=v(el,'--ink-3','#6e6e73'),"
     "rule=v(el,'--rule','#d2d2d7');\n"
     " var pal=[accent,ink3,'#a1a1a6','#c7c7cc','#5b6b7a','#d9d9de'];\n"
     " if(spec.data&&spec.type){spec.options=spec.options||{};spec.options.maintainAspectRatio=false;"
@@ -424,17 +532,341 @@ def _with_css(markup: str) -> str:
 
 
 @overload
-def finalize_with_type(text: str, content_type: str | None) -> tuple[str, str | None]: ...
+def finalize_with_type(text: str, content_type: str | None, options: dict | None = None) -> tuple[str, str | None]: ...
 @overload
-def finalize_with_type(text: None, content_type: str | None) -> tuple[None, str | None]: ...
-def finalize_with_type(text: str | None, content_type: str | None) -> tuple[str | None, str | None]:
+def finalize_with_type(text: None, content_type: str | None, options: dict | None = None) -> tuple[None, str | None]: ...
+def finalize_with_type(
+    text: str | None, content_type: str | None, options: dict | None = None
+) -> tuple[str | None, str | None]:
     """산출물(deliverable) 저장용 — 덱이면 완성된 HTML과 `'html'`을, 아니면
     입력 그대로를 돌려준다. 갤러리·업무 화면은 `content_type`으로 렌더링
     방식을 고르므로(`'html'`이어야 iframe 슬라이드쇼로 보인다), 요청 타입이
     text/markdown이었어도 덱이면 html로 바로잡는다."""
     if not is_deck(text):
         return text, content_type
-    return finalize(text), "html"
+    return finalize(text, options), "html"
+
+
+# ---------------------------------------------------------------------------
+# 발표자료 생성 옵션(2026-12-08, 사용자 요청 "HTML 방식 발표자료 생성 시 테마 등 생성 옵션을 정하는 기능")
+# ---------------------------------------------------------------------------
+# 옵션은 두 종류다.
+# - 겉모양(테마·강조색·글자 크기·꼬리말·쪽 번호) — 플랫폼이 저장할 때(`finalize`) `<main class="hair-deck">`의 속성으로
+#   적는다. 디자인은 원래 플랫폼 몫이라 AI 호출 없이 적용되고, 만든 뒤에도 "테마 바꾸기"로 바꿀 수 있다(`restyle`).
+#   모델이 쓴 data-accent 등은 사용자가 고른 값으로 덮어쓴다("AI가 고름"이면 모델 값을 둔다).
+# - 내용(청중·분량·문체·발표 날짜·발표자) — 생성 지시에 "발표 조건"으로 붙인다(`content_instruction`). 바꾸려면 다시 만든다.
+# 적용 순서: 할 일에 저장한 옵션(`tasks.deck_options`) > 회사 기본값(`org_policy.deck_defaults`) > 아래 기본값.
+
+THEMES = {
+    "default": "기본",
+    "minimal": "미니멀(흰 바탕)",
+    "dark": "다크",
+    "warm": "따뜻한 문서(명조)",
+    "contrast": "고대비",
+    "corporate": "기업 보고(네이비)",
+    "ocean": "블루 그라디언트",
+    "forest": "포레스트",
+    "sunset": "선셋",
+    "mono": "흑백 인쇄(명조)",
+}
+FONTS = {"auto": "테마 기본", "sans": "고딕", "serif": "명조"}
+ACCENTS = {"auto": "AI가 고름", "blue": "파랑", "teal": "청록", "indigo": "남색", "orange": "주황", "green": "초록"}
+DENSITIES = {"normal": "보통", "compact": "작게(내용이 많을 때)", "large": "크게(큰 화면·먼 거리)"}
+AUDIENCES = {
+    "general": ("일반", ""),
+    "executive": ("임원 보고", "결정·영향·리스크·요청 사항을 앞에 두고, 세부 근거는 뒤로 보낸다."),
+    "technical": ("기술 공유", "구체적인 대상(시스템·코드·수치)을 앞에 두고, 구조·절차·예외를 충분히 보인다."),
+    "education": ("교육", "개념 → 예시 → 정리 순서로, 한 장에 개념 하나만 다루고 용어를 처음 나올 때 풀어 쓴다."),
+    "proposal": ("제안", "문제 → 해결안 → 기대 효과(수치) → 비용·일정 → 요청 사항 순서로 설득한다."),
+}
+LENGTHS = {"short": ("짧게", 5, 8), "normal": ("보통", 8, 15), "long": ("자세히", 15, 25)}
+TONES = {"plain": "평서체(~한다·~이다)", "polite": "합니다체(~합니다·~입니다)"}
+
+APPEARANCE_KEYS = ("theme", "accent", "font", "density", "footer", "page_numbers")
+CONTENT_KEYS = ("audience", "length", "tone", "date", "presenter")
+DEFAULT_OPTIONS: dict = {
+    "theme": "default", "accent": "auto", "font": "auto", "density": "normal", "footer": "", "page_numbers": False,
+    "audience": "general", "length": "normal", "tone": "plain", "date": "", "presenter": "",
+}
+MAX_FOOTER_CHARS = 60
+MAX_META_CHARS = 40
+_UNSAFE_TEXT_RE = re.compile(r"""[<>"'\\{};\x00-\x1f]""")
+
+
+def option_catalog() -> dict:
+    """화면이 그리는 선택지 — 이름표는 여기 한 곳에만 둔다."""
+    return {
+        "themes": [[k, v] for k, v in THEMES.items()],
+        "accents": [[k, v] for k, v in ACCENTS.items()],
+        "densities": [[k, v] for k, v in DENSITIES.items()],
+        "fonts": [[k, v] for k, v in FONTS.items()],
+        "audiences": [[k, v[0]] for k, v in AUDIENCES.items()],
+        "lengths": [[k, f"{v[0]}({v[1]}~{v[2]}장)"] for k, v in LENGTHS.items()],
+        "tones": [[k, v] for k, v in TONES.items()],
+        "defaults": dict(DEFAULT_OPTIONS),
+        "max_footer_chars": MAX_FOOTER_CHARS,
+    }
+
+
+def _clean_text(value: object, limit: int, label: str) -> str:
+    text = " ".join(str(value or "").split())
+    if len(text) > limit:
+        raise ValueError(f"deck_option_too_long:{label}")
+    # 꼬리말은 CSS 문자열(`--deck-footer`)로, 날짜·발표자는 지시문으로 들어간다 — 따옴표·꺾쇠·역슬래시는 빼 둔다
+    return _UNSAFE_TEXT_RE.sub("", text)
+
+
+def normalize_options(raw: dict | None, base: dict | None = None) -> dict:
+    """입력 옵션을 검사해 완전한 옵션으로 만든다(빠진 값은 `base` → 기본값). 알 수 없는 값은 ValueError."""
+    out = dict(DEFAULT_OPTIONS)
+    out.update({k: v for k, v in (base or {}).items() if k in DEFAULT_OPTIONS})
+    if raw is None:
+        return out
+    if not isinstance(raw, dict):
+        raise ValueError("deck_options_invalid")
+    for key, choices in (("theme", THEMES), ("accent", ACCENTS), ("font", FONTS), ("density", DENSITIES),
+                         ("audience", AUDIENCES), ("length", LENGTHS), ("tone", TONES)):
+        if key in raw and raw[key] is not None:
+            if raw[key] not in choices:
+                raise ValueError(f"deck_option_unknown:{key}")
+            out[key] = raw[key]
+    if "footer" in raw:
+        out["footer"] = _clean_text(raw["footer"], MAX_FOOTER_CHARS, "footer")
+    for key in ("date", "presenter"):
+        if key in raw:
+            out[key] = _clean_text(raw[key], MAX_META_CHARS, key)
+    if "page_numbers" in raw:
+        out["page_numbers"] = bool(raw["page_numbers"])
+    return out
+
+
+def parse_stored(text: str | None) -> dict | None:
+    if not text:
+        return None
+    try:
+        value = json.loads(text)
+    except (TypeError, ValueError):
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def org_defaults(conn) -> dict:
+    """회사 기본값(admin, 조직 정책) — 없거나 깨졌으면 내장 기본값."""
+    try:
+        row = conn.execute("SELECT deck_defaults FROM org_policy WHERE id = 1").fetchone()
+    except sqlite3.OperationalError:  # 버전 9 이전 DB·테이블 없음
+        row = None
+    try:
+        return normalize_options(parse_stored(row[0]) if row else None)
+    except ValueError:
+        return dict(DEFAULT_OPTIONS)
+
+
+def stored_task_options(conn, task_id: int | None) -> dict | None:
+    if task_id is None:
+        return None
+    try:
+        row = conn.execute("SELECT deck_options FROM tasks WHERE id = ?", (task_id,)).fetchone()
+    except sqlite3.OperationalError:  # 버전 9 이전 DB
+        return None
+    return parse_stored(row[0]) if row else None
+
+
+def options_for_task(conn, task_id: int | None) -> dict:
+    """이 할 일의 발표자료 옵션 — 할 일에 저장한 값 > 회사 기본값 > 내장 기본값."""
+    base = org_defaults(conn)
+    try:
+        return normalize_options(stored_task_options(conn, task_id), base=base)
+    except ValueError:
+        return base
+
+
+def content_instruction(options: dict) -> str:
+    """생성 지시에 붙일 "발표 조건" — 기본값과 같은 항목은 적지 않는다(로컬 모델 지시문을 짧게)."""
+    o = normalize_options(options)
+    lines = []
+    label, lo, hi = LENGTHS[o["length"]]
+    lines.append(f"- 분량: {lo}~{hi}장(표지·결말 포함)")
+    if o["audience"] != "general":
+        name, rule = AUDIENCES[o["audience"]]
+        lines.append(f"- 청중·목적: {name} — {rule}")
+    if o["tone"] != "plain":
+        lines.append(f"- 문체: {TONES[o['tone']]}로 통일한다(평서체와 섞지 않는다).")
+    if o["date"] or o["presenter"]:
+        meta = " · ".join(x for x in (o["date"], o["presenter"]) if x)
+        lines.append(f"- 표지의 .meta에 \"{meta}\"를 그대로 쓴다(날짜·발표자를 지어내지 않는다).")
+    lines.append("- 디자인(테마·색·꼬리말·쪽 번호)은 플랫폼이 넣는다 — <style>을 쓰지 않는다.")
+    return "[발표 조건]\n" + "\n".join(lines)
+
+
+def format_instruction(conn, task_id: int | None, content_type: str, instructions: dict[str, str]) -> str:
+    """결과물 형식 지시 — HTML이고 이 할 일에 발표자료 옵션이 있으면 "발표 조건"을 덧붙인다."""
+    base = instructions.get(content_type, "")
+    if content_type != "html" or stored_task_options(conn, task_id) is None:
+        return base
+    extra = content_instruction(options_for_task(conn, task_id))
+    return f"{base}\n\n{extra}" if base else extra
+
+
+_MAIN_OPEN_RE = re.compile(r"""<main\b[^>]*class\s*=\s*["'][^"']*\bhair-deck\b[^"']*["'][^>]*>""", re.IGNORECASE)
+_OWN_ATTR_RE = re.compile(
+    r"""\s+(?:data-theme|data-font|data-density|data-footer|data-page-numbers|style)\s*=\s*(?:"[^"]*"|'[^']*')""", re.IGNORECASE)
+_SLIDE_OPEN_RE = re.compile(r"""<section\b[^>]*class\s*=\s*["'][^"']*\bslide\b[^"']*["'][^>]*>""", re.IGNORECASE)
+_PAGE_ATTR_RE = re.compile(r"""\s+data-page\s*=\s*(?:"[^"]*"|'[^']*')""", re.IGNORECASE)
+
+
+def _number_slides(doc: str, on: bool) -> str:
+    """쪽 번호를 장마다 data-page로 적는다(켜면 1부터, 끄면 지운다). 표지도 번호를 세지만 그리지는 않는다(CSS)."""
+    count = 0
+
+    def one(m: re.Match) -> str:
+        nonlocal count
+        count += 1
+        tag = _PAGE_ATTR_RE.sub("", m.group(0))
+        return tag[:-1].rstrip() + f' data-page="{count}">' if on else tag
+
+    return _SLIDE_OPEN_RE.sub(one, doc)
+_ACCENT_ATTR_RE = re.compile(r"""\s+data-accent\s*=\s*(?:"[^"]*"|'[^']*')""", re.IGNORECASE)
+_CSS_BLOCK_RE = re.compile(r"<style\s+" + re.escape(_CSS_MARKER) + r"\s*>.*?</style\s*>", re.DOTALL | re.IGNORECASE)
+
+
+def _apply_appearance(doc: str, options: dict) -> str:
+    """완성된 덱 문서에 겉모양 옵션을 적는다 — 디자인 시스템 CSS를 지금 판으로 바꾸고 `<main>` 속성을 고친다(멱등)."""
+    o = normalize_options(options)
+    doc = _CSS_BLOCK_RE.sub(lambda _m: f"<style {_CSS_MARKER}>\n{DECK_CSS}\n</style>", doc, count=1)
+    m = _MAIN_OPEN_RE.search(doc)
+    if not m:
+        return doc
+    tag = _OWN_ATTR_RE.sub("", m.group(0))
+    if o["accent"] != "auto":
+        tag = _ACCENT_ATTR_RE.sub("", tag)
+    attrs = []
+    if o["theme"] != "default":
+        attrs.append(f'data-theme="{o["theme"]}"')
+    if o["accent"] != "auto":
+        attrs.append(f'data-accent="{o["accent"]}"')
+    if o["font"] != "auto":
+        attrs.append(f'data-font="{o["font"]}"')
+    if o["density"] != "normal":
+        attrs.append(f'data-density="{o["density"]}"')
+    if o["page_numbers"]:
+        attrs.append('data-page-numbers="1"')
+    if o["footer"]:
+        attrs.append('data-footer="1"')
+        attrs.append(f'style="--deck-footer:\'{html_lib.escape(o["footer"], quote=True)}\'"')
+    if attrs:
+        tag = tag[:-1].rstrip() + " " + " ".join(attrs) + ">"
+    return _number_slides(doc[: m.start()] + tag + doc[m.end():], bool(o["page_numbers"]))
+
+
+# PowerPoint 내보내기용 테마(2026-12-08) — 덱 CSS와 같은 값. 밝은 장(light·parch)과 어두운 장(dark·black·표지)을 따로 칠하고,
+# 그라디언트 표지는 두 색으로(`exports.to_pptx`). 2026-12-08 사용자 요청 "PowerPoint로 받기 시 테마 적용" — 처음엔 덱 전체를
+# 한 가지 바탕색으로만 칠해 어두운 표지·장이 밝게 나왔고, 제목 색·글꼴·표 색도 따라가지 않았다.
+_L = {"bg": "FFFFFF", "bg2": "F5F5F7", "ink": "1D1D1F", "head": "1D1D1F", "muted": "6E6E73", "rule": "E0E0E3"}
+_D = {"bg": "26262A", "bg_black": "0B0B0D", "ink": "FFFFFF", "head": "FFFFFF", "muted": "9A9AA0", "rule": "3A3A3E"}
+PPTX_THEMES: dict[str, dict] = {
+    "default": {"light": _L, "dark": _D},
+    "minimal": {"light": _L, "dark": {**_L, "bg_black": "FFFFFF", "light_ink": True}},
+    "dark": {"light": {"bg": "1C1C1F", "bg2": "26262A", "ink": "F5F5F7", "head": "F5F5F7", "muted": "A8A8AD", "rule": "3A3A3E"},
+             "dark": {**_D, "bg": "2E2E33"}, "all_dark": True},
+    "warm": {"light": {"bg": "FCF9F4", "bg2": "F9F5EE", "ink": "2B2622", "head": "5B2C12", "muted": "6A5F54", "rule": "E3D8C6"},
+             "dark": {"bg": "2E2924", "bg_black": "1A1612", "ink": "FBF8F3", "head": "FBF8F3", "muted": "BDB2A4", "rule": "4A4239"},
+             "serif": True},
+    "contrast": {"light": {"bg": "FFFFFF", "bg2": "FFFFFF", "ink": "000000", "head": "000000", "muted": "333333", "rule": "000000"},
+                 "dark": {"bg": "000000", "bg_black": "000000", "ink": "FFFFFF", "head": "FFFFFF", "muted": "E6E6E6", "rule": "FFFFFF"}},
+    "corporate": {"light": {"bg": "F7F9FC", "bg2": "F1F4F9", "ink": "1B2433", "head": "13294B", "muted": "56627A", "rule": "D5DCE8"},
+                  "dark": {"bg": "1D3A66", "bg_black": "13294B", "ink": "FFFFFF", "head": "FFFFFF", "muted": "B3C2DA", "rule": "3A5A8C"},
+                  "band": "13294B", "dark_accent": "9CC7FF"},
+    "ocean": {"light": {"bg": "EFF6FE", "bg2": "EEF5FE", "ink": "0F2238", "head": "0B3A6F", "muted": "4C6480", "rule": "C9DAEE"},
+              "dark": {"bg": "174A85", "bg_black": "0E4A8F", "grad": ("0F2F57", "174A85"), "grad_black": ("071A33", "0E4A8F"),
+                       "ink": "FFFFFF", "head": "FFFFFF", "muted": "B9CFE9", "rule": "2D5A92"}, "dark_accent": "9FD0FF"},
+    "forest": {"light": {"bg": "F6F9F4", "bg2": "F3F7F0", "ink": "1C2A20", "head": "1F3D2B", "muted": "52655A", "rule": "D6E0D1"},
+               "dark": {"bg": "24412F", "bg_black": "24503A", "grad_black": ("132619", "24503A"),
+                        "ink": "FFFFFF", "head": "FFFFFF", "muted": "B5CDBB", "rule": "3F6B51"}, "dark_accent": "9EE6B8"},
+    "sunset": {"light": {"bg": "FFFAF5", "bg2": "FFF6EE", "ink": "2A1710", "head": "7C2D12", "muted": "6B4638", "rule": "F1DCCB"},
+               "dark": {"bg": "4A1D0F", "bg_black": "7A2C12", "grad_black": ("3B0F06", "7A2C12"),
+                        "ink": "FFFFFF", "head": "FFFFFF", "muted": "F3C4A8", "rule": "8A3A1C"}, "dark_accent": "FFD0AD"},
+    "mono": {"light": {"bg": "FFFFFF", "bg2": "F8F8F8", "ink": "111111", "head": "000000", "muted": "555555", "rule": "111111"},
+             "dark": {"bg": "111111", "bg_black": "111111", "ink": "FFFFFF", "head": "FFFFFF", "muted": "C4C4C4", "rule": "FFFFFF"},
+             "serif": True, "accent": "111111", "dark_accent": "FFFFFF"},
+}
+PPTX_ACCENTS = {"blue": "0066CC", "teal": "0B7A75", "indigo": "4338CA", "orange": "C2410C", "green": "15803D"}
+PPTX_DARK_ACCENTS = {"blue": "4DA3FF", "teal": "3FC1B9", "indigo": "8B8CF8", "orange": "FB923C", "green": "4ADE80"}
+# 한글 글꼴 — Windows PowerPoint 기본인 "맑은 고딕"·"바탕". 그 글꼴이 없는 컴퓨터(Mac 등)가 비슷한 글꼴로 바꾸도록 글꼴 계열
+# (고딕=swiss·명조=roman)과 한글 문자 집합을 함께 적는다(`exports._set_font`) — 계열 없이 이름만 적으면 Mac 미리보기에서
+# 고딕이 명조로 바뀌어 보였다(2026-12-08 실측).
+PPTX_FONTS: dict[str, str | None] = {"sans": "맑은 고딕", "serif": "바탕"}
+PPTX_FONT_FAMILY = {"맑은 고딕": "34", "바탕": "18"}  # pitchFamily: 가변폭(2) + swiss(0x20)=34 / roman(0x10)=18
+
+
+def pptx_theme(doc: str | None) -> dict:
+    """덱의 겉모양을 PowerPoint 칠하기 값으로 — 밝은 장·어두운 장 색, 강조색, 글꼴, 꼬리말·쪽 번호."""
+    look = appearance_of(doc)
+    t = PPTX_THEMES[look["theme"]]
+    accent = look["accent"] if look["accent"] in PPTX_ACCENTS else "blue"
+    serif = look["font"] == "serif" or (look["font"] == "auto" and t.get("serif"))
+    return {
+        "theme": look["theme"], "light": t["light"], "dark": t["dark"], "all_dark": bool(t.get("all_dark")),
+        "band": t.get("band"),
+        "accent": t.get("accent") or (PPTX_DARK_ACCENTS[accent] if t.get("all_dark") else PPTX_ACCENTS[accent]),
+        "dark_accent": t.get("dark_accent") or PPTX_DARK_ACCENTS[accent],
+        "font_head": PPTX_FONTS["serif" if serif else "sans"],
+        "font_body": PPTX_FONTS["serif" if look["font"] == "serif" else "sans"],
+        "footer": look["footer"], "page_numbers": look["page_numbers"],
+    }
+
+
+_SLIDE_COUNT_RE = re.compile(r"(\d{1,2})\s*(?:장|슬라이드|페이지|쪽)")
+
+
+def slide_count_check(request: str | None, doc: str | None) -> dict | None:
+    """요청이 장 수를 정했으면("10장으로 구성") 실제 슬라이드 수와 견준다(2026-12-08 — 예전엔 Gate A가 "10장"이라는 낱말이
+    본문에 있는지로 재서, 정확히 10장을 만들어도 "요청한 내용에 제대로 답했는지"로 걸렸다). 덱이 아니거나 장 수가 없으면 None."""
+    if not request or not doc or not is_deck(doc):
+        return None
+    m = _SLIDE_COUNT_RE.search(request)
+    if not m:
+        return None
+    expected, actual = int(m.group(1)), len(_SLIDE_OPEN_RE.findall(doc))
+    ok = actual == expected
+    return {"score": 1.0 if ok else 0.0, "status": "pass" if ok else "warn", "passed": ok, "advisory": True,
+            "expected": expected, "actual": actual}
+
+
+def appearance_of(doc: str | None) -> dict:
+    """덱 문서에 적힌 겉모양(테마 바꾸기 창의 처음 값)."""
+    out = {k: DEFAULT_OPTIONS[k] for k in APPEARANCE_KEYS}
+    m = _MAIN_OPEN_RE.search(doc or "")
+    if not m:
+        return out
+    tag = m.group(0)
+
+    def attr(name: str) -> str | None:
+        hit = re.search(rf"""\s{name}\s*=\s*["']([^"']*)["']""", tag, re.IGNORECASE)
+        return hit.group(1) if hit else None
+
+    if attr("data-theme") in THEMES:
+        out["theme"] = attr("data-theme")
+    if attr("data-accent") in ACCENTS:
+        out["accent"] = attr("data-accent")
+    if attr("data-font") in FONTS:
+        out["font"] = attr("data-font")
+    if attr("data-density") in DENSITIES:
+        out["density"] = attr("data-density")
+    out["page_numbers"] = attr("data-page-numbers") is not None
+    footer = re.search(r"--deck-footer:&#x27;(.*?)&#x27;", tag) or re.search(r"--deck-footer:'(.*?)'", tag)
+    if footer:
+        out["footer"] = html_lib.unescape(footer.group(1))
+    return out
+
+
+def restyle(doc: str, appearance: dict) -> str:
+    """이미 만든 덱의 겉모양만 바꾼다(테마 바꾸기) — 슬라이드 내용은 그대로, AI 호출 없음."""
+    if not is_deck(doc):
+        raise ValueError("not_a_deck")
+    current = appearance_of(doc)
+    wanted = {**current, **{k: v for k, v in (appearance or {}).items() if k in APPEARANCE_KEYS}}
+    return _apply_appearance(finalize(doc), wanted)
 
 
 # ---------------------------------------------------------------------------

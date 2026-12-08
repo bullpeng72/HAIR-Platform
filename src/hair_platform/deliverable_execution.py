@@ -185,7 +185,7 @@ def start_agent_execution(
         prompt_parts.append(f"참고할 사람 작성 자료:\n{latest_human['content']}")
     if attachment_text:
         prompt_parts.append(f"이번 실행에 첨부된 참고 자료:\n{attachment_text}")
-    instruction = _CONTENT_TYPE_INSTRUCTIONS.get(content_type, "")
+    instruction = presentation_deck.format_instruction(conn, task_id, content_type, _CONTENT_TYPE_INSTRUCTIONS)
     if instruction:
         prompt_parts.append(instruction)
     prompt = "\n\n".join(prompt_parts)
@@ -294,7 +294,8 @@ def _run_agent_execution_job(
         cur = conn.execute(
             "INSERT INTO deliverables (task_id, author_type, author_id, content, "
             "content_type, status) VALUES (?, 'agent', ?, ?, ?, 'pending_review')",
-            (task_id, agent_id, *presentation_deck.finalize_with_type(output, content_type)),
+            (task_id, agent_id, *presentation_deck.finalize_with_type(
+                output, content_type, presentation_deck.options_for_task(conn, task_id))),
         )
         deliverable_id = cur.lastrowid
         assert deliverable_id is not None
@@ -585,7 +586,8 @@ def _persist_partial_crew_outputs(
         cur = conn.execute(
             "INSERT INTO deliverables (task_id, author_type, author_id, content, "
             "content_type, status) VALUES (?, 'agent', ?, ?, ?, 'pending_review')",
-            (task_id, agent_id, *presentation_deck.finalize_with_type(output_raw, content_type)),
+            (task_id, agent_id, *presentation_deck.finalize_with_type(
+                output_raw, content_type, presentation_deck.options_for_task(conn, task_id))),
         )
         deliverable_id = cur.lastrowid
         assert deliverable_id is not None
@@ -738,7 +740,8 @@ def run_adhoc_crew_job(
                 (
                     task_id,
                     agent["agent_id"],
-                    *presentation_deck.finalize_with_type(agent["output"], content_type),
+                    *presentation_deck.finalize_with_type(
+                        agent["output"], content_type, presentation_deck.options_for_task(conn, task_id)),
                 ),
             )
             deliverable_id = cur.lastrowid
@@ -899,7 +902,8 @@ def run_team_crew_job(
                 (
                     task_id,
                     agent["agent_id"],
-                    *presentation_deck.finalize_with_type(agent["output"], content_type),
+                    *presentation_deck.finalize_with_type(
+                        agent["output"], content_type, presentation_deck.options_for_task(conn, task_id)),
                 ),
             )
             deliverable_id = cur.lastrowid

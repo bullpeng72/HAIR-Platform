@@ -78,6 +78,7 @@ from hair_platform import (
     language_qa,
     llm,
     llm_usage,  # 업무 맥락별 사용량(2026-11-23, P2-11)
+    presentation_deck,  # 발표 조건(2026-12-08)
     )
 
 
@@ -828,6 +829,10 @@ def list_deliverables_gallery(
             "status": row["status"],
             "created_at": row["created_at"],
             "preview": _preview_text(row["content"], content_type=row["content_type"]),
+            # 발표자료(2026-12-08) — 갤러리 카드에도 "PowerPoint로 받기"·"테마 바꾸기"를 보이려고
+            "is_deck": row["content_type"] == "html" and presentation_deck.is_deck(row["content"]),
+            "deck_look": presentation_deck.appearance_of(row["content"])
+            if row["content_type"] == "html" and presentation_deck.is_deck(row["content"]) else None,
         }
         for row in rows
     ]
@@ -1281,7 +1286,7 @@ def assist(
     prompt = draft_context or (
         f"'{task['role_name']}' 업무를 처음 시작합니다. 초안을 작성해 주세요."
     )
-    instruction = _CONTENT_TYPE_INSTRUCTIONS.get(content_type, "")
+    instruction = presentation_deck.format_instruction(conn, task_id, content_type, _CONTENT_TYPE_INSTRUCTIONS)
     if instruction:
         prompt = f"{prompt}\n\n{instruction}"
     return llm.call_llm(resolved_provider, resolved_model, system, prompt)

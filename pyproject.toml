@@ -38,7 +38,7 @@ dependencies = [
     "itsdangerous>=2.1.0",
     # `[sdk]` extra를 쓰지 않는다(2026-11-25, P0-2) — HAIR가 쓰는 SDK 기능(Gate 채점·HTML 리포트)은 기본 설치만으로
     # 동작하고, `[sdk]`가 끌어오는 arize-phoenix는 무겁다(평가·리포트 테스트 240건 통과 확인).
-    "agent-evaluator>=1.2.1",  # 1.2.1: LLM 채점의 근거 설명 점수가 Gate G에 반영된다
+    "agent-evaluator>=1.2.2",  # 1.2.2: 공식 확장 지점(pre_record)·과제별 단가·리포트 목표값/한 건 모드 — 우회 없이 씀
     "python-dotenv>=1.0.0",
     # `llm.py`/`vectorstore.py`/`model_registry.py`/`websearch.py` 4곳이
     # 전부 지연 import로 httpx를 쓴다(2026-10-27 패키징 점검 발견) —

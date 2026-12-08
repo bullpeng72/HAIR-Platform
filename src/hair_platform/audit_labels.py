@@ -40,6 +40,7 @@ WORDS: dict[str, str] = {
     # 동작
     "updated": "수정", "deleted": "삭제", "changed": "변경", "created": "생성", "set": "설정", "started": "시작",
     "removed": "제거", "failed": "실패", "completed": "완료", "added": "추가", "registered": "등록",
+    "restyled": "테마 변경", "deck": "발표자료",
     "toggled": "켜기·끄기", "requested": "요청", "invited": "초대", "fired": "실행", "executed": "실행",
     "read": "읽기", "recorded": "기록", "repaired": "고침", "reordered": "순서 변경", "rejected": "반려",
     "reset": "초기화", "transferred": "넘김", "edited": "수정", "deprecated": "사용 중단", "escalated": "에스컬레이션",

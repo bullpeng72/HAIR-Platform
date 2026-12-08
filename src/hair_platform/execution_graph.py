@@ -377,7 +377,8 @@ def _node_run_stage(state: PipelineGraphState, config) -> dict:
                 author_agent_id,
                 # HAIR 덱(2026-11-20) — `pipeline_runtime`과 동일.
                 *presentation_deck.finalize_with_type(
-                    stage_output, stage["output_content_type"]
+                    stage_output, stage["output_content_type"],
+                    presentation_deck.options_for_task(conn, state["task_id"]),  # 발표자료 옵션(2026-12-08)
                 ),
                 deliverable_status,
             ),

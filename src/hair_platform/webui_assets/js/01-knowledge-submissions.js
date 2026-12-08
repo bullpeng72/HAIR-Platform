@@ -1194,7 +1194,7 @@ function _restoreFocusKey(content, key) {
   else _focusScreenTitle(content);
 }
 
-function _focusScreenTitle(content) {
+function _focusScreenTitle(content, opts) {
   const active = document.activeElement;
   if (active && active !== document.body && content.contains(active)) return;  // 화면이 스스로 입력칸에 두었으면 그대로
   // 화면을 다 그리는 사이 사용자가 창(메뉴 찾기·내 계정 등)을 열었으면 그 창의 초점을 빼앗지 않는다(2026-12-02 CI 실패 —
@@ -1203,13 +1203,18 @@ function _focusScreenTitle(content) {
   const h = Array.from(content.querySelectorAll("h2")).find(x => x.offsetParent !== null);  // 구역 탭에 숨은 제목은 건너뛴다
   if (!h) return;
   h.setAttribute("tabindex", "-1");
+  // 테두리는 사용자가 직접 옮겼을 때만(본문으로 건너뛰기) — 화면이 알아서 옮긴 초점은 화면 읽기 프로그램용이다(2026-12-08)
+  if (opts && opts.ring) {
+    h.classList.add("focus-ring");
+    h.addEventListener("blur", () => h.classList.remove("focus-ring"), { once: true });
+  }
   h.focus({ preventScroll: true });
 }
 
 // 본문으로 건너뛰기(2026-11-30, WCAG 2.4.1) — 메뉴를 Tab으로 하나하나 지나지 않고 지금 화면 제목으로
 document.getElementById("skip-link").addEventListener("click", ev => {
   ev.preventDefault();
-  _focusScreenTitle(document.getElementById("content"));
+  _focusScreenTitle(document.getElementById("content"), { ring: true });
 });
 
 // 바로 열기 링크(2026-12-01, AI Native Phase L) — 메일·Slack 알림의 `<HAIR 주소>/#approval-12`. 번호만 들어 있고 권한은

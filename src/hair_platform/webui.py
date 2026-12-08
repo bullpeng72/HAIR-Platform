@@ -84,6 +84,14 @@ def render_deliverable_view_page(deliverable: dict, task_role_name: str | None) 
     escaped_title = html.escape(title)
     escaped_content_type = html.escape(deliverable["content_type"])
     escaped_created_at = html.escape(deliverable["created_at"])
+    # 발표자료면 PowerPoint로 받기(2026-12-08 사용자 보고 — 새 탭 보기에는 없었다). 테마 바꾸기는 갤러리·내 업무에서.
+    from hair_platform import presentation_deck
+
+    pptx_link = (
+        f' · <a href="/api/deliverables/{int(deliverable["id"])}/export.pptx">PowerPoint로 받기</a>'
+        ' <span class="hint">(테마 바꾸기는 갤러리·내 업무의 카드에서)</span>'
+        if deliverable["content_type"] == "html" and presentation_deck.is_deck(deliverable["content"]) else ""
+    )
     return f"""<!doctype html>
 <html lang="ko">
 <head>
@@ -107,7 +115,7 @@ def render_deliverable_view_page(deliverable: dict, task_role_name: str | None) 
 </head>
 <body>
 <h1>{escaped_title}</h1>
-<div class="meta">content_type: {escaped_content_type} · 작성: <span id="created-at" data-raw-utc="{escaped_created_at}">{escaped_created_at}</span></div>
+<div class="meta">content_type: {escaped_content_type} · 작성: <span id="created-at" data-raw-utc="{escaped_created_at}">{escaped_created_at}</span>{pptx_link}</div>
 <div id="content"></div>
 <script>
 // 사용자 보고(2026-11-17, "대화에 ... 시간정보가 표시되지만 실제

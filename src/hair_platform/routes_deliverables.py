@@ -9,6 +9,7 @@ import sqlite3
 
 from fastapi import (
     BackgroundTasks,
+    Body,
     Depends,
     FastAPI,
     HTTPException,
@@ -17,7 +18,9 @@ from fastapi.responses import HTMLResponse
 
 from hair_platform import job_queue  # 백그라운드 작업 큐(2026-11-26, P1-6 2단계)
 from hair_platform import (
+    deck_settings,
     deliverables,
+    presentation_deck,
     webui,
 )
 from hair_platform.auth import (
@@ -111,6 +114,56 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                 status_code=403, detail="이 결과물을 수정할 권한이 없습니다"
             ) from None
         return updated
+
+    @app.post("/api/deliverables/{deliverable_id}/restyle")
+    def restyle_deliverable_endpoint(
+        deliverable_id: int,
+        payload: dict = Body(...),
+        user: sqlite3.Row = Depends(get_current_user),
+    ):
+        """발표자료 테마 바꾸기(2026-12-08) — 테마·강조색·글자 크기·꼬리말·쪽 번호만 바꾼다(AI 호출 없음, 이전 내용은 수정
+        이력에). 그 할 일에서 AI를 실행할 수 있는 사람(참가자·admin·manager)."""
+        try:
+            return deck_settings.restyle_deliverable(conn, deliverable_id, user["id"], user["role"], payload)
+        except LookupError:
+            raise HTTPException(status_code=404, detail="결과물을 찾을 수 없습니다") from None
+        except PermissionError:
+            raise HTTPException(status_code=403, detail="이 결과물의 테마를 바꿀 권한이 없습니다") from None
+        except ValueError as exc:
+            if str(exc) == "not_a_deck":
+                raise HTTPException(status_code=400, detail="발표자료(HAIR 덱) 결과물만 테마를 바꿀 수 있습니다") from None
+            raise HTTPException(status_code=400, detail=str(exc)) from None
+
+    @app.get("/api/deck-options")
+    def deck_option_catalog_endpoint(user: sqlite3.Row = Depends(get_current_user)):
+        """발표자료 옵션 선택지와 회사 기본값(2026-12-08) — 화면이 옵션 상자를 그릴 때 쓴다."""
+        return {**presentation_deck.option_catalog(), "org_defaults": presentation_deck.org_defaults(conn)}
+
+    @app.get("/api/tasks/{task_id}/deck-options")
+    def get_task_deck_options_endpoint(task_id: int, user: sqlite3.Row = Depends(get_current_user)):
+        try:
+            return deck_settings.task_options(conn, task_id, user["id"], user["role"])
+        except ValueError:
+            raise HTTPException(status_code=404, detail="할 일을 찾을 수 없습니다") from None
+        except PermissionError:
+            raise HTTPException(status_code=403, detail="이 할 일의 발표자료 옵션을 볼 권한이 없습니다") from None
+
+    @app.put("/api/tasks/{task_id}/deck-options")
+    def set_task_deck_options_endpoint(
+        task_id: int,
+        payload: dict = Body(...),
+        user: sqlite3.Row = Depends(get_current_user),
+    ):
+        """할 일의 발표자료 옵션(2026-12-08) — `{"options": {...}}`, `{"options": null}`이면 지운다(회사 기본값으로).
+        그 할 일에서 만드는 발표자료(단일·팀·임시 팀·파이프라인)가 모두 이 옵션을 쓴다."""
+        try:
+            return deck_settings.set_task_options(conn, task_id, user["id"], user["role"], payload.get("options"))
+        except PermissionError:
+            raise HTTPException(status_code=403, detail="이 할 일의 발표자료 옵션을 바꿀 권한이 없습니다") from None
+        except ValueError as exc:
+            if str(exc) == "task_not_found":
+                raise HTTPException(status_code=404, detail="할 일을 찾을 수 없습니다") from None
+            raise HTTPException(status_code=400, detail=str(exc)) from None
 
     @app.post("/api/deliverables/{deliverable_id}/suggest-fix")
     def suggest_deliverable_fix_endpoint(

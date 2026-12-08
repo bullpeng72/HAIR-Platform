@@ -3,12 +3,13 @@
 /* global openMyNotifyDialog, refresh, selectTab */
 /* exported GATE_SHORT_NAMES, QUALITY_CHECK_LABELS, QUALITY_DETAIL_ROLES, ROLE_NAMES, _HISTORY_MODE_LABEL */
 /* exported _conversationContextBadge, _fmtCost, _fmtMs, _fmtTokens, _focusIsInOpenDialog, _hasPathedCode */
-/* exported _homeWizardLink, _meIsDeveloper, _meIsDeveloperCache, _renderContextChip, _renderMarkdown */
-/* exported _setSkillSelectDisplay, _skillContextPolicies, api, apiUpload, confirmLeaveUnsaved, confirmModal */
-/* exported decideApproval, downloadDeliverable, esc, escAttr, flushPendingDeletes, fmtTime, isPendingDelete */
-/* exported localOnlyToggleHtml, openMyAccount, openWorkPanel, pickReturnStageModal, qs, qualitySummaryHtml */
-/* exported qualityVerdict, renderContent, renderTextDiff, restoreFocusAfterDialog, scrollMotion, sectionTabs */
-/* exported setSelected, showMsg, startWorkIndicator, stripOuterFence, textInputModal, withBusy */
+/* exported _homeWizardLink, _meIsDeveloper, _meIsDeveloperCache, _reloadConversationMessagesInPlace */
+/* exported _renderContextChip, _renderMarkdown, _setSkillSelectDisplay, _skillContextPolicies, api, apiUpload */
+/* exported confirmLeaveUnsaved, confirmModal, decideApproval, downloadDeliverable, esc, escAttr */
+/* exported flushPendingDeletes, fmtTime, isPendingDelete, localOnlyToggleHtml, openMyAccount, openWorkPanel */
+/* exported pickReturnStageModal, qs, qualityPopoverHtml, qualitySummaryHtml, renderContent, renderTextDiff */
+/* exported restoreFocusAfterDialog, scrollMotion, sectionTabs, setSelected, showMsg, startWorkIndicator */
+/* exported stripOuterFence, textInputModal, withBusy */
 "use strict";
 
 function esc(s) {
@@ -225,12 +226,27 @@ const QUALITY_FINDING_TEXT = {
   requirements_traceability: "빠진 요구사항", required_tools: "부르지 않은 필수 도구", checker_crosscheck: "점검기가 찾은 문제",
   lexicon_check: "사전에 없는 낱말(지어낸 낱말일 수 있음)", review_verdict: "검토자가 짚은 고칠 곳", plan_coverage: "일을 받지 못한 팀원",
   tool_requests: "사람 확인을 기다리는 도구 실행",
+  slide_count: "요청한 장 수와 실제 슬라이드 수가 다릅니다",
+};
+// "확인할 점"마다 무엇을 어떻게 쟀는지 한 줄(2026-12-08 사용자 보고 — 대화 답의 "확인할 점 4"가 무엇인지 알 수 없었다)
+const QUALITY_FINDING_HELP = {
+  A: "요청에 담긴 낱말·내용이 답에 얼마나 들어 있는지로 잽니다. 짧은 후속 지시면 앞 요청과 함께 봅니다.",
+  B: "실행하지 않은 도구의 결과를 인용했는지 봅니다.",
+  C: "작업을 끝냈는지와 실행 품질을 봅니다.",
+  D: "응답 시간이 기준(로컬 모델 60초 등)을 넘었는지 봅니다. 긴 결과물은 오래 걸리는 게 자연스러울 수 있습니다.",
+  E: "개인정보·권한 밖 동작이 있었는지 봅니다.",
+  F: "여러 에이전트가 실제로 일을 나눠 했는지 봅니다.",
+  G: "판단의 근거를 문장으로 밝혔는지 봅니다.",
+  slide_count: "요청의 \"N장\"과 만든 슬라이드 수를 견줍니다.",
 };
 const QUALITY_DETAIL_ROLES = ["admin", "manager"];
 
-function qualityFindings(gateScores) {
+// 확인할 점 — [{gid, text}]. 응답 시간은 Gate D 한 항목(평가 도구 1.2.2 `gate_c_include_sla=False` — 예전엔 같은 지연이
+// C·D 두 항목으로 떴다).
+function qualityFindingItems(gateScores) {
   const out = [];
-  Object.entries(gateScores || {}).forEach(([gid, g]) => {
+  const scores = gateScores || {};
+  Object.entries(scores).forEach(([gid, g]) => {
     if (gid.startsWith("_") || !g || typeof g !== "object" || g.not_measured) return;
     const flagged = g.advisory ? g.status === "warn" : (g.conditional || g.passed === false);
     if (!flagged) return;
@@ -240,9 +256,36 @@ function qualityFindings(gateScores) {
       ...(g.words || []).map(w => w.word), ...(g.failures || []).map(f => f.test), ...(g.unassigned || []),
     ].filter(Boolean).slice(0, 3);
     const note = g.conditional ? (g.note || "") : "";
-    out.push(base + (examples.length ? ": " + examples.join(", ") : "") + (note ? " — " + note : ""));
+    const counts = gid === "slide_count" && g.expected ? " (요청 " + g.expected + "장 · 실제 " + g.actual + "장)" : "";
+    out.push({ gid,
+      text: base + counts + (examples.length ? ": " + examples.join(", ") : "") + (note ? " — " + note : "") });
   });
   return out;
+}
+
+function qualityFindings(gateScores) {
+  return qualityFindingItems(gateScores).map(f => f.text);
+}
+
+// 대화 답의 품질 배지(2026-12-08) — 눌러 펼치면 확인할 점 목록, 무엇을 쟀는지, 평가 리포트의 그 Gate 절로 가는 연결.
+// 예전엔 마우스를 올려야 보이는 title뿐이라 "확인할 점 4"가 무엇인지 알 수 없었다(터치 화면에서는 아예 못 봄).
+function qualityPopoverHtml(gateScores, reportUrl) {
+  const v = qualityVerdict(gateScores);
+  const items = qualityFindingItems(gateScores);
+  const notMeasured = Object.entries(gateScores || {})
+    .filter(([gid, g]) => /^[A-G]$/.test(gid) && g && g.not_measured && g.reason)
+    .map(([gid, g]) => (GATE_SHORT_NAMES[gid] || gid) + " — " + g.reason);
+  const link = (gid) => reportUrl && /^[A-G]$/.test(gid)
+    ? ' <a class="small" href="' + escAttr(reportUrl + "#gate-" + gid.toLowerCase()) + '" target="_blank" rel="noopener">리포트에서 보기</a>' : "";
+  const body = (items.length
+    ? '<ul class="quality-findings">' + items.map(f => "<li><b>" + esc(f.text) + "</b>" + link(f.gid) +
+        (QUALITY_FINDING_HELP[f.gid] ? '<br><span class="muted">' + esc(QUALITY_FINDING_HELP[f.gid]) + "</span>" : "") + "</li>").join("") + "</ul>"
+    : '<p class="muted">짚을 점이 없습니다.</p>') +
+    (notMeasured.length ? '<p class="muted">측정 안 함: ' + esc(notMeasured.join(" · ")) + "</p>" : "") +
+    '<p class="muted">자동 품질 점검 — 참고용이며 업무 워크스페이스의 정식 기록과는 별개입니다.' +
+    (reportUrl ? ' <a href="' + escAttr(reportUrl) + '" target="_blank" rel="noopener">평가 리포트 전체</a>' : "") + "</p>";
+  return '<details class="quality-pop"><summary class="gate-badge ' + v.cls + '" aria-label="' +
+    escAttr("품질 점검: " + v.text + " — 눌러서 자세히") + '">' + esc(v.text) + ' ▾</summary><div class="quality-pop-body">' + body + "</div></details>";
 }
 
 function qualityVerdict(gateScores) {
@@ -1631,6 +1674,10 @@ document.addEventListener("toggle", async (ev) => {
 // 원래 코드는 끝에 작게 붙인다(문의할 때). 이미 한국어 문장이면 그대로 둔다. `tests/unit/test_phase214_friendly_errors.py`가
 // 서버가 낼 수 있는 모든 코드가 사람 말로 바뀌는지 확인한다.
 const ERROR_TEXT = {
+  // 발표자료 생성 옵션(2026-12-08)
+  deck_option_unknown: "고를 수 없는 발표자료 옵션입니다 — 화면을 새로 고쳐 목록에서 다시 고르세요",
+  deck_option_too_long: "꼬리말은 60자, 발표 날짜·발표자는 40자까지 적을 수 있습니다",
+  deck_options_invalid: "발표자료 옵션 형식이 올바르지 않습니다 — 화면을 새로 고쳐 다시 고르세요",
   goal_name_taken: "같은 이름의 목표가 이미 있습니다 — 다른 이름을 쓰거나 그 목표를 쓰세요",
   invalid_review_cycle: "검토 주기는 30·90·180·365일 또는 \"검토 안 함\" 중에서 고르세요",
   pipeline_template_not_found: "그 파이프라인을 찾을 수 없습니다 — 화면을 새로 고쳐 보세요",

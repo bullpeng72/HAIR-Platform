@@ -1,5 +1,5 @@
 /* global ME, ORG_POLICY:writable, TABS, api, confirmModal, currentTab, empIdInputAttrs, esc, escAttr, helpBox */
-/* global refresh, showMsg, table */
+/* global refresh, renderDeckDefaultsForm, showMsg, table */
 /* exported renderAdmin, renderEvaluationConfig, renderSystemStatus */
 /* ---------- 관리자 ---------- */
 
@@ -35,6 +35,10 @@ function orgPolicyFormHtml() {
           (o.mode === "skip" ? "결과물 결재 한 번(AI 배정은 바로 확정)" : "AI 배정도 결재(지금까지와 같음)") + "</option>").join("") +
         '</select><button class="primary" type="submit">저장</button></form>';
     })() +
+    // 발표자료 기본값(2026-12-08) — 할 일에 옵션이 없을 때·대화에서 만든 발표자료에 쓴다
+    '<h3>발표자료 기본값</h3>' +
+    '<p class="muted">HTML 발표자료의 회사 기본 테마·강조색·꼬리말·쪽 번호와 내용 조건입니다. 사용자는 업무마다 바꿀 수 있고, 이미 만든 발표자료는 "테마 바꾸기"로 바꿉니다. 바꾸면 활동 기록에 남습니다.</p>' +
+    '<div id="deck-defaults-slot"><p class="muted">불러오는 중…</p></div>' +
     '</section>';
 }
 
@@ -328,6 +332,7 @@ async function renderAdmin(content) {
   // 2026-11-25 수정 — 예전엔 renderAdmin 맨 앞에서 setTimeout(…, 0)으로 불러, /api/users 응답보다 먼저 실행돼
   // 이 칸(config-check-section)이 아직 없어서 그냥 끝나고 "불러오는 중…"으로 멈췄다. 화면을 그린 뒤에 채운다.
   renderConfigCheckSection();
+  renderDeckDefaultsForm(document.getElementById("deck-defaults-slot")).catch(e => showMsg("global-msg", e.message, "error"));
   const aiForm = document.getElementById("ai-assignment-form");
   if (aiForm) aiForm.addEventListener("submit", async (ev) => {
     ev.preventDefault();

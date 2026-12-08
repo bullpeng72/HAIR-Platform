@@ -15,11 +15,13 @@ from fastapi import (
 )
 
 from hair_platform import (
+    deck_settings,
     llm,
     llm_usage,
     model_benchmark,
     model_registry,
     org_policy,
+    presentation_deck,
     vectorstore,
 )
 from hair_platform.auth import (
@@ -487,6 +489,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             "employee_id": org_policy.employee_id_policy(),
             "output_language": org_policy.output_language_policy(),
             "ai_assignment": org_policy.ai_assignment_policy(),
+            "deck_defaults": presentation_deck.org_defaults(conn),
         }
 
     @app.put("/api/org-policy")
@@ -510,6 +513,17 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         """AI 배정 결재 정책(2026-12-07, UX 개선 P0-3) — "required"(AI 배정도 결재) 또는 "skip"(결과물 결재 한 번)."""
         try:
             return org_policy.set_ai_assignment_approval(conn, user["id"], str(payload.get("mode") or ""))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.put("/api/org-policy/deck-defaults")
+    def set_deck_defaults_endpoint(
+        payload: dict = Body(...),
+        user: sqlite3.Row = Depends(require_role(Role.ADMIN)),
+    ):
+        """발표자료 회사 기본값(2026-12-08) — 할 일에 옵션이 없을 때와 대화에서 만든 발표자료에 쓴다."""
+        try:
+            return {"deck_defaults": deck_settings.set_org_defaults(conn, user["id"], payload.get("options"))}
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 

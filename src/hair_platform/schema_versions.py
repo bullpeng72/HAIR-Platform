@@ -115,6 +115,16 @@ def _v8_ui_screen_views(conn: sqlite3.Connection) -> None:
     )
 
 
+def _v9_deck_options(conn: sqlite3.Connection) -> None:
+    """버전 9 — 발표자료 생성 옵션(2026-12-08, `presentation_deck`). 할 일마다 고른 옵션과 회사 기본값(JSON)."""
+    task_cols = {r[1] for r in conn.execute("PRAGMA table_info(tasks)")}
+    if task_cols and "deck_options" not in task_cols:
+        conn.execute("ALTER TABLE tasks ADD COLUMN deck_options TEXT")
+    policy_cols = {r[1] for r in conn.execute("PRAGMA table_info(org_policy)")}
+    if policy_cols and "deck_defaults" not in policy_cols:
+        conn.execute("ALTER TABLE org_policy ADD COLUMN deck_defaults TEXT")
+
+
 # (버전, 이름, 적용 함수). 번호는 1부터 빠짐없이 늘어난다 — 지운 단계의 번호를 다시 쓰지 않는다.
 MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (BASELINE_VERSION, "baseline-2026-12-02", _baseline),
@@ -125,6 +135,7 @@ MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (6, "evaluation-scoring-version-2026-12-07", _v6_evaluation_scoring_version),
     (7, "ai-assignment-approval-2026-12-07", _v7_ai_assignment_approval),
     (8, "ui-screen-views-2026-12-07", _v8_ui_screen_views),
+    (9, "deck-options-2026-12-08", _v9_deck_options),
 ]
 
 

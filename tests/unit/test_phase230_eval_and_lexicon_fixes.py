@@ -33,7 +33,9 @@ def test_conversation_and_agent_test_paths_pass_the_request():
 
     src = Path(agent_evaluation.__file__).parent
     jobs = (src / "conversation_jobs.py").read_text()
-    assert "request=question" in jobs and 'request=last_human["content"]' in jobs
+    # 2026-12-08 — 짧은 후속 지시면 앞 요청과 함께 견준다(`_eval_request`). 요청은 그대로 넘긴다.
+    assert "request=_eval_request(conn, conversation_id, question)" in jobs
+    assert 'request=_eval_request(conn, conversation_id, last_human["content"] if last_human else None)' in jobs
     assert 'request=case["prompt"]' in (src / "agent_tests.py").read_text()
 
 
