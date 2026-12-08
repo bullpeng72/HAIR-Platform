@@ -30,18 +30,6 @@ REPORT_KEY = "_eval_report"
 _CACHE_MAX = 256  # 평가 → 기록 사이에만 머문다(보통 수 초). 기록되지 않은 리포트는 오래된 것부터 버린다.
 _CACHE: OrderedDict[str, dict] = OrderedDict()  # 토큰 → {"monitor", "targets"}(렌더 전)
 
-# 이 플랫폼이 평가 뒤에 붙이는 점검 — 리포트의 "What to check"에 같은 문구로(화면 `QUALITY_FINDING_TEXT`와 같은 뜻).
-# 근거 대조(숫자·인용·용어)·장 수는 평가 도구가 직접 재므로 여기에 없다.
-HOST_CHECK_TITLES = {
-    "code_syntax": "코드 문법 오류", "test_execution": "실패한 테스트", "browser_execution": "화면 실행 오류",
-    "deliverable_runnable": "실행할 수 없는 결과물", "requirements_traceability": "빠진 요구사항",
-    "required_tools": "부르지 않은 필수 도구", "checker_crosscheck": "점검기가 찾은 문제",
-    "lexicon_check": "사전에 없는 낱말(지어낸 낱말일 수 있음)", "review_verdict": "검토자가 짚은 고칠 곳",
-    "plan_coverage": "일을 받지 못한 팀원", "tool_requests": "사람 확인을 기다리는 도구 실행",
-    "numeric_grounding": "근거 자료로 확인되지 않는 숫자", "quote_grounding": "출처와 다른 인용",
-    "term_consistency": "근거와 다른 용어", "slide_count": "요청한 장 수와 실제 슬라이드 수가 다릅니다",
-    "delegation_check": "위임 확인", "external_data": "외부 데이터 확인",
-}
 # 평가 도구가 직접 재 리포트에 보이는 점검 — 이번 실행에서 실제로 쟀을 때만 이 플랫폼 목록에서 뺀다(근거 자료를 넘기지 않은
 # 경로는 이 플랫폼이 잰 결과를 그대로 넣는다 — 2026-12-08 점검: 파이프라인 단계 리포트에서 숫자 경고가 빠졌다).
 _SDK_SIGNAL_OF = {"numeric_grounding": "figures", "quote_grounding": "quotes", "term_consistency": "terms",
@@ -99,18 +87,19 @@ def capture(monitor, targets: dict | None = None) -> dict | None:
 
 
 def host_findings(gate_scores: dict | None, skip: set[str] | frozenset[str] = frozenset()) -> list[dict]:
-    """이 플랫폼의 점검 중 "확인할 점"에 오른 것(화면 `qualityFindingItems`와 같은 규칙) — 평가 도구 리포트의 `extra_findings`.
-    `skip` — 평가 도구가 이번에 직접 잰 점검(`sdk_measured`)."""
+    """이 플랫폼의 점검 중 "확인할 점"에 오른 것 — 평가 도구 리포트의 `extra_findings`. 규칙·문구는 화면과 같은
+    `quality_texts.findings`(평가 도구 `check_findings`). Gate A–G와 `skip`(평가 도구가 이번에 직접 잰 점검)은 리포트에
+    이미 있어 뺀다."""
+    from hair_platform import quality_texts
+
+    gates = {"A", "B", "C", "D", "E", "F", "G"}
     out = []
-    for key, g in (gate_scores or {}).items():
-        if key.startswith("_") or key in skip or len(key) == 1 or not isinstance(g, dict) or g.get("not_measured"):
-            continue
-        flagged = g.get("status") == "warn" if g.get("advisory") else (g.get("conditional") or g.get("passed") is False)
-        if not flagged:
-            continue
-        out.append({"code": key, "severity": "warn" if g.get("advisory") or g.get("conditional") else "fail",
-                    "title": HOST_CHECK_TITLES.get(key, key), "measured": g.get("score"),
-                    "detail": {k: g[k] for k in ("note", "failures", "words", "missing", "unassigned") if g.get(k)}})
+    for f in quality_texts.findings(gate_scores, skip=set(skip) | gates):
+        detail = {"examples": f["examples"]} if f["examples"] else {}
+        if f.get("note"):
+            detail["note"] = f["note"]
+        out.append({"code": f["code"], "severity": f["severity"], "title": f["title"], "help": f["help"],
+                    "measured": f["measured"], "detail": detail})
     return out
 
 

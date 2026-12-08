@@ -19,6 +19,8 @@ from __future__ import annotations
 import json
 import sqlite3
 
+from agent_evaluator.scorecard import EvalRecord, consecutive_failures
+
 from hair_platform import agent_evaluation, approvals, cost
 
 
@@ -229,16 +231,25 @@ def agents_with_repeated_gate_failures(
     for agent in agent_rows:
         rows = conn.execute(
             """
-            SELECT ae.gate_scores FROM agent_evaluations ae
+            SELECT ae.id, ae.gate_scores, ae.scoring_version, ae.evaluated_at FROM agent_evaluations ae
             JOIN deliverables d ON d.id = ae.deliverable_id
             WHERE d.author_type = 'agent' AND d.author_id = ?
             ORDER BY ae.id DESC LIMIT ?
             """,
-            (agent["id"], threshold),
+            (agent["id"], threshold * 4),
         ).fetchall()
-        if len(rows) < threshold:
-            continue
-        if all(agent_evaluation.has_failing_gate(json.loads(row["gate_scores"])) for row in rows):
+        # 연속 미달 수는 평가 도구 1.3.3 `scorecard.consecutive_failures` — 최신 채점 규칙으로 채점한 평가만 센다
+        # (예전엔 규칙이 바뀌기 전 평가까지 섞어 셌다).
+        records = []
+        for row in rows:
+            try:
+                gates = json.loads(row["gate_scores"] or "{}")
+            except ValueError:
+                continue
+            records.append(EvalRecord(str(row["id"]), gates if isinstance(gates, dict) else {},
+                                      scoring_version=row["scoring_version"],
+                                      at=f'{row["evaluated_at"]}#{row["id"]:012d}'))
+        if consecutive_failures(records) >= threshold:
             result.append(
                 {
                     "agent_id": agent["id"],

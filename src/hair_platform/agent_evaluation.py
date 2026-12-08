@@ -470,8 +470,7 @@ def run_and_score(
             diagnostics.swallowed("agent_evaluation.gate_error",
                                   RuntimeError(f"Gate {gid}: {err.get('type')}: {err.get('message')}"))
     gate_scores = _score_gates(harness_groups, settings)
-    gate_scores.update(_format_checks(monitor))
-    gate_scores.update(_grounding_checks(monitor))
+    gate_scores.update(_output_checks(monitor))
     _attach_html_report(gate_scores, monitor, settings)
     tcr_block = (report.accuracy_metrics or {}).get("tcr") or {}
     tcr = tcr_block.get("tcr")
@@ -485,43 +484,13 @@ def run_and_score(
     return {"output": output, "gate_scores": gate_scores, "tcr": tcr, "meta": meta}
 
 
-def _format_checks(monitor) -> dict:
-    """요청한 형식과 결과물 구조 — SDK 1.3.0 결과물 점검(`output_signals.format`)의 장 수를 화면 "확인할 점"으로(참고 항목).
-    예전엔 `presentation_deck.slide_count_check`가 따로 셌다."""
-    tasks = list(getattr(monitor, "tasks", None) or [])
-    signals = ((getattr(tasks[-1], "extra", None) or {}).get("output_signals") or {}) if tasks else {}
-    for check in signals.get("format") or []:
-        if check.get("kind") == "slide_count":
-            ok = bool(check.get("passed"))
-            return {"slide_count": {"score": 1.0 if ok else 0.0, "status": "pass" if ok else "warn", "passed": ok,
-                                    "advisory": True, "expected": check.get("expected"), "actual": check.get("actual")}}
-    return {}
+def _output_checks(monitor) -> dict:
+    """평가 도구 결과물 점검이 잰 항목(숫자·인용·용어 대조, 장 수)을 저장 형식 그대로(1.3.3 `output_signals.as_checks`).
+    예전엔 이 플랫폼이 SDK 결과를 받아 점수 공식(1−근거 없는 수/잰 수, 1−0.2×의심 낱말 수)을 다시 썼다."""
+    from agent_evaluator.output_signals import as_checks
 
-
-def _grounding_checks(monitor) -> dict:
-    """근거 대조 결과(평가 도구 1.3.2 결과물 점검의 `figures`·`quotes`·`terms`)를 화면의 점검 항목 형식으로. 예전엔 이 플랫폼의
-    `numeric_check`·`text_checks`가 따로 계산했다 — 이제 같은 규칙이 SDK에 있고 SDK 리포트와 화면이 같은 결과를 쓴다."""
     tasks = list(getattr(monitor, "tasks", None) or [])
-    signals = ((getattr(tasks[-1], "extra", None) or {}).get("output_signals") or {}) if tasks else {}
-    out: dict = {}
-    figures = signals.get("figures")
-    if figures and figures.get("checked"):
-        bad = figures.get("unsupported") or []
-        out["numeric_grounding"] = {"score": round(1 - len(bad) / figures["checked"], 3),
-                                    "status": "warn" if bad else "pass", "passed": not bad, "not_measured": False,
-                                    "checked": figures["checked"], "unsupported": [{"text": t} for t in bad[:10]]}
-    quotes = signals.get("quotes")
-    if quotes and quotes.get("checked"):
-        bad = quotes.get("unsupported") or []
-        out["quote_grounding"] = {"score": round(1 - len(bad) / quotes["checked"], 3),
-                                  "status": "warn" if bad else "pass", "passed": not bad, "not_measured": False,
-                                  "checked": quotes["checked"], "unsupported": [{"text": t} for t in bad[:10]]}
-    terms = signals.get("terms")
-    if terms is not None:
-        sus = terms.get("suspects") or []
-        out["term_consistency"] = {"score": round(max(0.0, 1 - 0.2 * len(sus)), 3), "status": "warn" if sus else "pass",
-                                   "passed": not sus, "not_measured": False, "suspects": sus[:10]}
-    return out
+    return as_checks((getattr(tasks[-1], "extra", None) or {}).get("output_signals")) if tasks else {}
 
 
 def _attach_html_report(gate_scores: dict, monitor, settings: dict | None = None) -> None:

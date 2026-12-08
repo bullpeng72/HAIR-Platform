@@ -2,13 +2,13 @@
 너무 길고 어려워. 명령어를 짧고 명료하게 정리하고, 현행화 해줘.
 명령어에 대한 도움말(--help 도움말 포함)을 가독성 높게 구현해줘").
 
-`hair serve`/`hair bootstrap-admin`/`hair eval` 세 서브커맨드로
+`hair serve`/`hair bootstrap-admin`/`hair eval` 서브커맨드로
 `uvicorn ... --factory --reload`/`hair-platform-bootstrap-admin
 --db-path ... --username ... --password ...`/`python -m
 hair_platform.eval_wiring`를 대체한다. 이 테스트는 (1) `--help`가
 전부 깨끗하게 종료되는지, (2) `bootstrap-admin`이 기존 `bootstrap.py`
 CLI(test_phase7의 test_gc53)와 같은 동작을 유지하는지, (3) `eval`이
-`eval_wiring.py`의 `__main__` 블록을 그대로 위임하는지, (4) 이번에
+운영 DB의 평가를 요약하는지(2026-12-08 — 예전엔 `eval_wiring.py` 스텁 측정을 위임했다), (4) 이번에
 같이 고친 `create_app()`의 `HAIR_PLATFORM_DB_PATH` 환경변수 폴백
 (이전엔 `uvicorn --factory`로 띄우면 DB 경로를 지정할 방법이 없어
 매번 ":memory:"였다)이 제대로 동작하는지를
@@ -314,11 +314,24 @@ def test_gc_serve_no_warning_when_secret_key_is_set(capsys, monkeypatch):
     assert err == ""
 
 
-def test_gc_eval_subcommand_delegates_to_eval_wiring_main_block():
-    with patch("runpy.run_module") as mock_run:
-        code = cli.main(["eval"])
-    assert code == 0
-    mock_run.assert_called_once_with("hair_platform.eval_wiring", run_name="__main__")
+def test_gc_eval_subcommand_summarizes_the_real_evaluations(tmp_path, capsys):
+    """`hair eval`(2026-12-08) — 예전 스텁 측정(`eval_wiring.py`) 대신 운영 DB의 평가 요약(읽기만)."""
+    import json as _json
+
+    from hair_platform import db as db_module
+
+    path = tmp_path / "hair.db"
+    conn = db_module.get_connection(str(path))
+    db_module.init_schema(conn)
+    conn.close()
+    assert cli.main(["eval", "--db-path", str(path)]) == 0
+    out = capsys.readouterr().out
+    assert "평가 0건" in out and "사람이 결재한 결과물 0건" in out
+    assert cli.main(["eval", "--db-path", str(path), "--json"]) == 0
+    data = _json.loads(capsys.readouterr().out)
+    assert data["team"]["sample_count"] == 0 and data["calibration"]["samples"] == 0
+    assert cli.main(["eval", "--db-path", str(tmp_path / "none.db")]) == 1  # 없는 DB를 새로 만들지 않는다
+    assert not (tmp_path / "none.db").exists()
 
 
 # ---------- create_app()의 HAIR_PLATFORM_DB_PATH 환경변수 폴백 ----------
@@ -381,13 +394,10 @@ def _sub_help(capsys, subcommand: str) -> str:
     return capsys.readouterr().out
 
 
-def test_gc_eval_help_names_real_outputs_and_single_file_gate(capsys):
+def test_gc_eval_help_describes_the_summary(capsys):
     out = _sub_help(capsys, "eval")
-    assert "results/agent_generation_eval.json" in out
-    assert "results/agent_generation_eval.html" in out
-    assert "HAIR_EVAL_HTML_REPORT=0" in out
-    # `agent-eval gate`는 결과 파일을 하나만 받는다 — 글롭(*.json)은 파일이 둘 이상이면 인자 오류.
-    assert "results/*.json" not in out
+    assert "확인할 점 정확도" in out and "--db-path" in out and "--json" in out
+    assert "results/" not in out  # 예전 스텁 측정의 결과 파일은 없다
 
 
 def test_gc_reset_data_help_matches_wipe_tables_and_agent_count(capsys):

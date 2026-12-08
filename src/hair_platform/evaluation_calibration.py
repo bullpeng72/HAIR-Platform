@@ -60,16 +60,11 @@ def _groups(gate_scores: dict) -> dict:
 
 
 def finding_codes(gate_scores: dict) -> list[str]:
-    """화면의 "확인할 점"에 오른 항목(`qualityFindingItems`와 같은 규칙) — 미달인 Gate, 경고인 참고 항목(장 수·수치 근거 등).
-    측정 안 됨은 확인할 점이 아니다."""
-    codes = []
-    for key, g in (gate_scores or {}).items():
-        if key.startswith("_") or not isinstance(g, dict) or g.get("not_measured"):
-            continue
-        flagged = g.get("status") == "warn" if g.get("advisory") else (g.get("conditional") or g.get("passed") is False)
-        if flagged:
-            codes.append(key)
-    return codes
+    """화면의 "확인할 점"에 오른 항목 — 평가 도구 `findings.check_findings`(화면·결재 도우미·리포트와 같은 규칙,
+    `quality_texts.findings`). 측정 안 됨은 확인할 점이 아니다."""
+    from hair_platform import quality_texts
+
+    return [f["code"] for f in quality_texts.findings(gate_scores)]
 
 
 def calibration(conn: sqlite3.Connection, days: int = 180) -> dict:

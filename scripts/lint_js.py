@@ -42,7 +42,8 @@ def build_bundle() -> tuple[str, list[tuple[int, str]]]:
     return bundle, starts
 
 
-PLACEHOLDERS = {"__DECK_CLASSES_JSON__": "[]", "__HAIR_MANUAL_MARKDOWN_JSON__": '""'}
+PLACEHOLDERS = {"__DECK_CLASSES_JSON__": "[]", "__HAIR_MANUAL_MARKDOWN_JSON__": '""',
+                "__QUALITY_TEXTS_JSON__": '{"title": {}, "help": {}, "label": {}}'}
 
 
 def locate(line: int, starts: list[tuple[int, str]]) -> tuple[str, int]:

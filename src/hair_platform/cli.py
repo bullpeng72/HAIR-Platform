@@ -8,8 +8,7 @@
 CLI를 직접 호출 — 그리고 DB 경로를 지정할 방법이 아예 없어서 매번
 `:memory:`로 뜨고 있었다는 걸 이번에 처음 발견),
 `hair-platform-bootstrap-admin --db-path hair.db --username admin
---password '...'`(인자 4개짜리 별도 콘솔 스크립트), `python -m
-hair_platform.eval_wiring`(모듈 직접 실행). 전부 `hair <subcommand>`
+--password '...'`(인자 4개짜리 별도 콘솔 스크립트). 전부 `hair <subcommand>`
 하나의 진입점 아래로 모은다 — 기존 `bootstrap.py`의 CLI/테스트는
 그대로 두고(`bootstrap_admin()` 함수만 재사용), `hair-platform-
 bootstrap-admin` 콘솔 스크립트는 `hair bootstrap-admin`으로 대체돼
@@ -77,7 +76,7 @@ _EPILOG_TOP = """\
   hair backup                             지금 데이터 백업(DB+지식 벡터, .tar.gz 한 파일 — 서버가 켜져 있어도 됨)
   hair backup --list                      백업 목록
   hair restore backups/hair-backup-….tar.gz   백업으로 되돌리기(서버를 끄고 실행 — 지금 데이터는 옆에 남겨 둠)
-  hair eval                               Gate A-G 측정 1회 + HTML 리포트(results/)
+  hair eval                               평가 요약 — 팀 평균 점수·확인할 점 정확도·사람 판정 일치(읽기만)
   hair reindex-vectors                    지식 베이스 벡터 색인을 DB에 맞춰 다시 만들기(비용 없음)
 
 환경변수 목록·지금 값: hair check · 설정: hair init
@@ -101,7 +100,7 @@ HAIR-Platform 통합 CLI — 사람과 AI 에이전트를 하나의 조직도에
   reset-data        운영 데이터 초기화(에이전트·도구·스킬·파이프라인은 유지, 팀은 '초기화 시 보호' 팀만 유지)
   backup            데이터 백업(.tar.gz 한 파일) · --list로 목록
   restore           백업으로 되돌리기(서버를 끄고 실행)
-  eval              Gate A-G 측정 1회 + HTML 리포트 생성(results/)
+  eval              평가 요약(팀 평균·확인할 점 정확도·사람 판정 일치)
   reindex-vectors   지식 베이스 벡터 색인 다시 맞추기(ChromaDB)
 
 환경변수 목록·지금 값: hair check (--db-path로 연동 비밀값·작업 프로세스까지) · 설정: hair init
@@ -429,27 +428,27 @@ def _build_parser() -> argparse.ArgumentParser:
 
     p_eval = sub.add_parser(
         "eval",
-        help="Gate A-G 측정 1회 + HTML 리포트 생성(results/에 저장, 비용 없음)",
+        help="평가 요약 — 팀 평균 점수·확인할 점 정확도·Gate별 사람 판정 일치(읽기만)",
         description=(
-            "평가 도구(Agent-Evaluator SDK)가 제대로 연결됐는지 확인하는 측정이다. 'AI 에이전트 만들기'를\n"
-            "모델 없이 정해진 응답으로 한 번 돌려 Gate A-G를 채점한다(AI 모델을 부르지 않아 비용 없음 — 이 측정에서는\n"
-            "A·B·C·D·G가 점수를 내고, 보안 E·협업 F는 신호가 없어 '측정 안 됨'이 정상이다).\n"
-            "결과는 지금 폴더의 results/에 저장한다:\n"
-            "  results/agent_generation_eval.json   측정 결과(agent-eval gate 입력)\n"
-            "  results/agent_generation_eval.html   Gate A-G 종합 리포트(지표·원인 진단·개선 제안)\n"
-            "HTML 리포트는 HAIR_EVAL_HTML_REPORT=0이면 만들지 않는다.\n"
-            "서버에서 실제 결과물을 평가한 리포트는 결과물 카드의 \"평가 리포트\"로 본다."
+            "운영 DB에 쌓인 실제 평가로 자동 품질 점검이 얼마나 믿을 만한지 요약한다(AI 모델을 부르지 않고, DB를 바꾸지 않는다).\n"
+            "  팀 평균 점수       Gate별 평균(측정된 것만) — 최신 채점 규칙으로 채점한 평가만(평가 도구 scorecard)\n"
+            "  확인할 점 정확도   사람이 결재한 결과물 기준: 승인했는데 확인할 점이 있던 비율(잘못된 경고),\n"
+            "                     반려했는데 확인할 점이 없던 비율(놓친 문제)\n"
+            "  Gate별 일치        Gate 통과·미달이 사람의 승인·반려와 맞은 비율과 권장 기준값\n"
+            "같은 내용을 화면 설정 → 평가 기준의 \"사람 판정과 비교\"에서도 본다. 결과물 하나의 평가 리포트는 결과물 카드의\n"
+            "\"평가 리포트\"로 연다."
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
             "예시:\n"
-            "  hair eval\n"
-            "  agent-eval gate results/agent_generation_eval.json --tcr 85\n"
-            "      TCR 85% 이상인지 채점(결과 파일은 한 번에 하나만 받는다)\n"
-            "  agent-eval gate results/agent_generation_eval.json --html-out results/gate.html\n"
-            "      채점 결과도 HTML로 저장\n"
+            "  hair eval                              지금 폴더의 hair.db, 최근 180일\n"
+            "  hair eval --db-path /srv/hair/hair.db --days 90\n"
+            "  hair eval --json                       같은 내용을 JSON으로(다른 도구에 넘길 때)\n"
         ),
     )
+    p_eval.add_argument("-d", "--db-path", default="hair.db", help="SQLite DB 파일 경로(기본: hair.db)")
+    p_eval.add_argument("--days", type=int, default=180, help="사람 판정과 비교할 기간(일, 기본 180)")
+    p_eval.add_argument("--json", action="store_true", help="JSON으로 출력")
     p_eval.set_defaults(func=_cmd_eval)
 
     _localize(parser)
@@ -734,13 +733,45 @@ def _cmd_restore(args: argparse.Namespace) -> int:
     return 0
 
 
-def _cmd_eval(_args: argparse.Namespace) -> int:
-    import runpy
+def _cmd_eval(args: argparse.Namespace) -> int:
+    """평가 요약(2026-12-08) — 예전 `hair eval`은 2026-09의 스텁 연결(`eval_wiring.py`)로 정해진 응답 한 번을 채점했다. 실제
+    평가와 무관해 지우고, 운영 DB의 평가로 자동 점검이 믿을 만한지 요약한다(평가 도구 scorecard·finding_accuracy·
+    gate_calibration — 화면 "평가 기준 → 사람 판정과 비교"와 같은 계산)."""
+    import json as _json
+    from pathlib import Path
 
-    # eval_wiring.py 자체의 `if __name__ == "__main__":` 블록을 그대로
-    # 재사용한다(측정 예시·저장·완료 메시지를 여기서 다시 베껴 쓰면
-    # 그쪽이 바뀔 때 둘이 어긋날 수 있다).
-    runpy.run_module("hair_platform.eval_wiring", run_name="__main__")
+    from hair_platform import dashboard, db, evaluation_calibration
+
+    if args.db_path != ":memory:" and not Path(args.db_path).exists():
+        print(f"DB 파일이 없습니다: {args.db_path} — --db-path로 운영 DB를 지정하세요.")
+        return 1
+    conn = db.get_connection(args.db_path)
+    try:
+        team = dashboard.team_average_gate_scores(conn)
+        cal = evaluation_calibration.calibration(conn, args.days)
+    finally:
+        conn.close()
+    if args.json:
+        print(_json.dumps({"team": team, "calibration": cal}, ensure_ascii=False, indent=2, default=str))
+        return 0
+
+    def pct(v):
+        return "-" if v is None else f"{round(v * 100)}%"
+
+    print(f"평가 {team['sample_count']}건(채점 규칙 {team.get('scoring_version') or '-'})")
+    if team["sample_count"]:
+        print("  팀 평균  " + "  ".join(f"{g} {v:.2f}" if v is not None else f"{g} -"
+                                       for g, v in team["gate_averages"].items()))
+    f = cal.get("findings") or {}
+    print(f"\n사람이 결재한 결과물 {cal['samples']}건(최근 {cal['days']}일 · 승인 {cal['approved']} · 반려 {cal['rejected']})"
+          + ("" if cal["enough"] else f" — 표본이 {cal['min_samples']}건보다 적어 수치가 우연에 크게 흔들립니다"))
+    if cal["samples"]:
+        print(f"  확인할 점 정확도  잘못된 경고 {pct(f.get('false_warning_rate'))} · 놓친 문제 {pct(f.get('missed_problem_rate'))}")
+        for gid, r in cal["gates"].items():
+            if r.get("n"):
+                print(f"  Gate {gid:<8} 일치 {pct(r.get('agreement'))} · 놓친 반려 {pct(r.get('false_pass_rate'))}"
+                      f" · 지나친 미달 {pct(r.get('false_fail_rate'))}"
+                      + (f" · 권장 기준 {r['suggested_threshold']}" if r.get("suggested_threshold") is not None else ""))
     return 0
 
 

@@ -397,7 +397,7 @@ hair bootstrap-admin -u admin -p '...'   # 보통 바로 이어서
 ```bash
 hair reindex-vectors             # 지식 벡터 색인을 SQLite 원본에 맞춤(비용 없음) — 색인 폴더를 지웠거나 옮겼을 때
 hair reindex-vectors --rebuild   # 색인을 비우고 처음부터
-hair eval                        # Gate A-G 측정 1회 + HTML 리포트(results/, 비용 없음 — E·F는 '측정 안 됨'이 정상)
+hair eval                        # 평가 요약 — 팀 평균 점수·확인할 점 정확도(잘못된 경고·놓친 문제)·Gate별 사람 판정 일치(읽기만)
 hair --help                      # 전체 명령, hair <명령> --help로 옵션·예시
 ```
 
@@ -429,12 +429,11 @@ python scripts/js_deps.py --check     # 화면 JS 파일 머리의 쓰는·내�
   이름)가 파일 사이 의존입니다 — 이름을 더하거나 옮기면 `python scripts/js_deps.py --write`(CI가 `--check`와 파일별 ESLint로 확인). 이용 가이드는 `webui_assets/manual/`에 절마다 한 파일(`00-toc.md`~`14-trouble-ops.md`, 이름 순서로 이어 붙임 — 화면의 ❓ 도움말이 절 제목으로 찾음).
 - **권한 확인**: 새 API를 만들면 허용·불허 역할을 테스트로 확인합니다(`.claude/skills/rbac-permission-audit`).
 
-**Gate A–G 수동 측정**(선택 — 서비스 경로에는 이미 상시 연결돼 있음, `agent_evaluation.py`)
+**평가 요약**(Gate A–G는 서비스 경로에 상시 연결돼 있음 — `agent_evaluation.py`, Agent-Evaluator SDK)
 
 ```bash
-agent-eval check
-hair eval
-agent-eval gate results/agent_generation_eval.json --tcr 85
+hair eval                          # 운영 DB(hair.db)의 실제 평가로 — 팀 평균·확인할 점 정확도·사람 판정 일치
+hair eval --db-path /srv/hair/hair.db --days 90 --json
 ```
 
 ## 9. 구조

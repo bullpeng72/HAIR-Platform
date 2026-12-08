@@ -18,6 +18,8 @@ import difflib
 import json
 import sqlite3
 
+from agent_evaluator.findings import check_status
+
 from hair_platform import audit
 
 HIGH_RISK_DOMAINS = {"legal", "hr", "finance"}
@@ -81,16 +83,11 @@ def summarize_checks(gate_scores: dict | None) -> list[dict]:
     for key, v in (gate_scores or {}).items():
         if key.startswith("_") or not isinstance(v, dict):
             continue
-        if v.get("not_measured"):
-            status = "not_measured"
-        elif v.get("advisory"):
-            status = "warn" if v.get("status") == "warn" or v.get("blocked") or v.get("disagree") else "ok"
-        elif v.get("passed") is False:
-            status = "fail"
-        elif v.get("conditional") or v.get("status") == "warn":
+        # 상태 규칙은 평가 도구 `findings.check_status`(화면 "확인할 점"·리포트·보정과 같은 규칙, 2026-12-08). 이 플랫폼의
+        # 참고 점검이 쓰기 막힘(`blocked`)·판정 불일치(`disagree`)를 알리면 경고로 올린다.
+        status = check_status(v) or "ok"
+        if status == "ok" and v.get("advisory") and (v.get("blocked") or v.get("disagree")):
             status = "warn"
-        else:
-            status = "ok"
         if key == "checker_crosscheck" and v.get("disagree"):
             status = "warn"
         out.append({"key": key, "label": CHECK_LABELS.get(key, key), "status": status, "note": _note_of(v)})

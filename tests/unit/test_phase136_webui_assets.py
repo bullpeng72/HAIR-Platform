@@ -28,7 +28,7 @@ def test_every_js_file_is_listed_in_order_and_exists():
 def test_index_html_is_fully_assembled():
     html = webui.INDEX_HTML
     for mark in ("__HAIR_APP_CSS__", "__HAIR_APP_JS__", "__HAIR_MANUAL_MARKDOWN_JSON__", "__APP_VERSION__",
-                 "__CHART_JS_URL__", "__DECK_CLASSES_JSON__"):
+                 "__CHART_JS_URL__", "__DECK_CLASSES_JSON__", "__QUALITY_TEXTS_JSON__"):
         assert mark not in html, mark
     assert html.startswith("<!DOCTYPE html>") and html.rstrip().endswith("</html>")
     css = (ASSETS / "app.css").read_text(encoding="utf-8")

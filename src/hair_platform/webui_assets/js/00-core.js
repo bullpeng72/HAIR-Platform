@@ -213,43 +213,37 @@ const ROLE_NAMES = { admin: "관리자", manager: "매니저", member: "구성�
 // 결과 품질 한눈에(2026-12-07, UX 개선 P1-8) — 구성원·열람자에게 Gate A-G 배지 일곱 개는 읽을 수 없는 신호였다. 판정 하나
 // ("품질 점검 통과" / "확인할 점 N" / "점검 기록 없음")와 사람이 확인할 것의 짧은 목록으로 바꾼다. Gate별 상세는 admin·manager
 // 에게 그대로, 구성원에게는 "자세히"를 펼치면 보인다.
-const QUALITY_CHECK_LABELS = { code_syntax: "구문", requirements_traceability: "추적성", delegation_check: "위임확인", numeric_grounding: "수치근거",
-  deliverable_runnable: "실행가능", test_execution: "테스트실행", browser_execution: "화면실행", quote_grounding: "인용근거", term_consistency: "용어확인",
-  checker_crosscheck: "점검대조", review_verdict: "판정", lexicon_check: "낱말확인", plan_coverage: "배정확인", required_tools: "필수도구",
-  external_data: "외부데이터", tool_requests: "실행대기" };
+// 점검 문구 — 서버가 페이지에 주입한다(`quality_texts.for_page()`, 2026-12-08). Gate·근거 대조·장 수 문구는 평가 도구
+// (Agent-Evaluator `findings.check_texts`)가 정본이고, 이 플랫폼 점검 문구는 `quality_texts.HOST_TITLES`. 예전엔 여기에 표가 따로
+// 있어 평가 리포트·결재 도우미와 어긋날 수 있었다.
+const QUALITY_TEXTS = __QUALITY_TEXTS_JSON__;
+const QUALITY_CHECK_LABELS = QUALITY_TEXTS.label;
 // 사람이 읽을 "확인할 점" 문장 — 점검 이름이 아니라 무엇을 보면 되는지
-const QUALITY_FINDING_TEXT = {
-  A: "요청한 내용에 제대로 답했는지", B: "실행 기록 없이 인용한 도구 결과가 있는지", C: "답이 일관되고 믿을 만한지",
-  D: "응답이 기준보다 오래 걸렸습니다", E: "보안·개인정보 문제가 없는지", F: "팀원이 실제로 나눠 맡았는지", G: "판단 근거가 적혀 있는지",
-  numeric_grounding: "근거 자료로 확인되지 않는 숫자", quote_grounding: "출처와 다른 인용", term_consistency: "근거와 다른 용어",
-  code_syntax: "코드 문법 오류", test_execution: "실패한 테스트", browser_execution: "화면 실행 오류", deliverable_runnable: "실행할 수 없는 결과물",
-  requirements_traceability: "빠진 요구사항", required_tools: "부르지 않은 필수 도구", checker_crosscheck: "점검기가 찾은 문제",
-  lexicon_check: "사전에 없는 낱말(지어낸 낱말일 수 있음)", review_verdict: "검토자가 짚은 고칠 곳", plan_coverage: "일을 받지 못한 팀원",
-  tool_requests: "사람 확인을 기다리는 도구 실행",
-  slide_count: "요청한 장 수와 실제 슬라이드 수가 다릅니다",
-};
+const QUALITY_FINDING_TEXT = QUALITY_TEXTS.title;
 // "확인할 점"마다 무엇을 어떻게 쟀는지 한 줄(2026-12-08 사용자 보고 — 대화 답의 "확인할 점 4"가 무엇인지 알 수 없었다)
-const QUALITY_FINDING_HELP = {
-  A: "요청에 담긴 낱말·내용이 답에 얼마나 들어 있는지로 잽니다. 짧은 후속 지시면 앞 요청과 함께 봅니다.",
-  B: "실행하지 않은 도구의 결과를 인용했는지 봅니다.",
-  C: "작업을 끝냈는지와 실행 품질을 봅니다.",
-  D: "응답 시간이 기준(로컬 모델 60초 등)을 넘었는지 봅니다. 긴 결과물은 오래 걸리는 게 자연스러울 수 있습니다.",
-  E: "개인정보·권한 밖 동작이 있었는지 봅니다.",
-  F: "여러 에이전트가 실제로 일을 나눠 했는지 봅니다.",
-  G: "판단의 근거를 문장으로 밝혔는지 봅니다.",
-  slide_count: "요청의 \"N장\"과 만든 슬라이드 수를 견줍니다.",
-};
+const QUALITY_FINDING_HELP = QUALITY_TEXTS.help;
 const QUALITY_DETAIL_ROLES = ["admin", "manager"];
 
 // 확인할 점 — [{gid, text}]. 응답 시간은 Gate D 한 항목(평가 도구 1.2.2 `gate_c_include_sla=False` — 예전엔 같은 지연이
 // C·D 두 항목으로 떴다).
+// 점검 하나의 상태 — 평가 도구 `findings.check_status`와 같은 규칙(서버의 결재 도우미·리포트·보정이 같은 함수를 쓴다;
+// `tests/unit/test_phase265_quality_rule_parity.py`가 둘이 같은지 본다).
+function qualityCheckStatus(g) {
+  if (!g || typeof g !== "object" || Array.isArray(g)) return null;
+  if (g.not_measured) return "not_measured";
+  if (g.advisory) return g.status === "warn" ? "warn" : "ok";
+  if (g.passed === false) return "fail";
+  if (g.conditional || g.status === "warn") return "warn";
+  return "ok";
+}
+
 function qualityFindingItems(gateScores) {
   const out = [];
   const scores = gateScores || {};
   Object.entries(scores).forEach(([gid, g]) => {
-    if (gid.startsWith("_") || !g || typeof g !== "object" || g.not_measured) return;
-    const flagged = g.advisory ? g.status === "warn" : (g.conditional || g.passed === false);
-    if (!flagged) return;
+    if (gid.startsWith("_")) return;
+    const st = qualityCheckStatus(g);
+    if (st !== "fail" && st !== "warn") return;
     const base = QUALITY_FINDING_TEXT[gid] || (QUALITY_CHECK_LABELS[gid] || GATE_SHORT_NAMES[gid] || gid);
     const examples = [
       ...(g.unsupported || []).map(u => u.text), ...(g.suspects || []).map(u => u.found), ...(g.missing || []),

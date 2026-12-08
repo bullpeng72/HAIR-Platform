@@ -18,7 +18,7 @@ import html
 import json
 from importlib.resources import files
 
-from hair_platform import get_version, presentation_deck
+from hair_platform import get_version, presentation_deck, quality_texts
 
 # 화면 원본(2026-11-26, P2-13 — "화면 코드가 13,325줄짜리 파일 하나"): HTML 셸·CSS·화면별 JS·이용 가이드(마크다운)를
 # `webui_assets/`의 파일로 나눴다. 여기서 기동 때 한 번 읽어 예전과 같은 한 장짜리 페이지로 조립한다(브라우저·API·
@@ -58,6 +58,10 @@ INDEX_HTML = INDEX_HTML.replace(
 # Chart.js 주소·버전도 한 곳(`presentation_deck.CHART_JS_URL`)에서 — 플랫폼 화면과 덱이 같은
 # 버전으로 그린다(2026-11-21 하드코딩 재점검: 두 곳에 같은 URL이 따로 적혀 있었다).
 INDEX_HTML = INDEX_HTML.replace("__CHART_JS_URL__", presentation_deck.CHART_JS_URL)
+# 품질 점검 문구(2026-12-08) — 평가 도구 문구 + 이 플랫폼 점검 문구를 한 곳(`quality_texts`)에서. 화면에 따로 두던 표를 대신한다.
+INDEX_HTML = INDEX_HTML.replace(
+    "__QUALITY_TEXTS_JSON__", json.dumps(quality_texts.for_page(), ensure_ascii=False).replace("</", "<\\/")
+)
 # 상단 버전 표기(2026-11-23) — `hair --version`과 같은 값(`hair_platform.get_version()`).
 INDEX_HTML = INDEX_HTML.replace("__APP_VERSION__", html.escape(get_version()))
 

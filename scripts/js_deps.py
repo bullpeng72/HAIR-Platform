@@ -25,7 +25,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 JS_DIR = ROOT / "src/hair_platform/webui_assets/js"
-PLACEHOLDERS = {"__DECK_CLASSES_JSON__": "[]", "__HAIR_MANUAL_MARKDOWN_JSON__": '""'}
+PLACEHOLDERS = {"__DECK_CLASSES_JSON__": "[]", "__HAIR_MANUAL_MARKDOWN_JSON__": '""',
+                "__QUALITY_TEXTS_JSON__": '{"title": {}, "help": {}, "label": {}}'}
 _HEADER_RE = re.compile(r"\A(?:/\* (?:global|exported) [^\n]*\*/\n)+")
 _UNDEF_RE = re.compile(r"^'([^']+)' is not defined\.")
 _TOP_DECL_RE = re.compile(r"^(?:async\s+)?(?:function\*?|class|const|let|var)\s+([A-Za-z_$][\w$]*)", re.M)
