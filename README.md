@@ -223,22 +223,31 @@ hair check --db-path hair.db     # + 연동 비밀값이 채워졌는지, 작업
 
 **`hair init`·`hair check`가 다루는 변수**
 
-| 그룹 | 변수 | 설명 |
-|------|------|------|
-| LLM Provider API 키 | `ANTHROPIC_API_KEY` | Anthropic(Claude) API 키 |
-| | `OPENAI_API_KEY` | OpenAI API 키 |
-| 로컬 LLM(Ollama) | `OLLAMA_BASE_URL` | 로컬 Ollama 서버 주소(비우면 `http://localhost:11434`) |
-| 외부 웹 검색(Tavily) | `TAVILY_API_KEY` | "실시간웹검색" 등 Tavily 기반 스킬·도구용 키 |
-| 플랫폼 공통 기본 LLM(선택적 폴백) | `HAIR_PLATFORM_LLM_PROVIDER` | 화면(모델 추천·최적화 → 공통 모델 설정)에서 정하지 않았을 때 쓰는 기본 provider(anthropic/openai/ollama) |
-| | `HAIR_PLATFORM_LLM_MODEL` | 위 provider와 함께 쓰는 기본 모델명(provider 없이 지정하면 무시) |
-| 서버/보안 | `HAIR_PLATFORM_SECRET_KEY` | 세션 서명 키 — 127.0.0.1/localhost 바깥으로 띄우면 필수(아래 7.4) |
-| 코드 저장소 PR(GitHub) | `HAIR_GITHUB_TOKEN` | 결과물을 브랜치로 push한 뒤 PR을 자동으로 열 때(Contents·Pull requests 쓰기). 없으면 PR 만들기 링크만 |
-| 메일(SMTP) 알림 | `HAIR_SMTP_HOST`·`HAIR_SMTP_PORT`·`HAIR_SMTP_USER`·`HAIR_SMTP_PASSWORD`·`HAIR_SMTP_FROM`·`HAIR_SMTP_SSL` | 팀 메일 알림과 개인 메일 알림. `HOST`가 있어야 나머지가 의미가 있고, 465 포트면 `SSL=1` |
-| 서버 운영(작업 프로세스·시간대) | `HAIR_WORKER_MODE` | `embedded`(기본) 또는 `external` — 7.1 참고 |
-| | `HAIR_PUBLIC_URL` | 사람들이 여는 HAIR 주소(예: `http://hair.company.local:8000`) — 메일·Slack/Teams 알림에 바로 열기 링크를 붙임 |
-| | `HAIR_TIMEZONE` | 캘린더 일정 시간대(IANA 이름, 예: `Asia/Seoul`, 비우면 서버 PC 시간대) |
-| | `HAIR_TLS_CA_FILE` | 사내 인증서(사내 CA·자체 서명) 파일 경로. 메일 수신함·메일 알림은 서버 인증서를 검증하므로, "인증서를 확인할 수 없습니다"로 실패할 때만 지정 |
-| 고급 옵션(기본값 권장) | 아래 표의 19개 | `hair init`은 원할 때만 묻고, `hair check`는 범위 밖 값을 경고 |
+- **AI 모델 API 키**
+  - `ANTHROPIC_API_KEY` — Anthropic(Claude)
+  - `OPENAI_API_KEY` — OpenAI
+- **로컬 모델(Ollama)**
+  - `OLLAMA_BASE_URL` — 로컬 Ollama 서버 주소(비우면 `http://localhost:11434`)
+- **웹 검색(Tavily)**
+  - `TAVILY_API_KEY` — "실시간웹검색" 등 Tavily를 쓰는 스킬·도구
+- **플랫폼 공통 기본 모델**(화면에서 정하지 않았을 때만 쓰는 대체값)
+  - `HAIR_PLATFORM_LLM_PROVIDER` — anthropic / openai / ollama
+  - `HAIR_PLATFORM_LLM_MODEL` — 위 provider의 모델 이름(provider 없이 정하면 무시)
+  - 보통은 화면(설정 → 모델 관리 → 모델 추천·최적화 → 공통 모델 설정)에서 정합니다.
+- **서버·보안**
+  - `HAIR_PLATFORM_SECRET_KEY` — 세션 서명 키. 127.0.0.1/localhost 밖으로 띄우면 필수(7.4)
+- **코드 저장소 PR(GitHub)**
+  - `HAIR_GITHUB_TOKEN` — 결과물을 브랜치로 올린 뒤 PR을 자동으로 엶(Contents·Pull requests 쓰기 권한). 없으면 PR 만들기 링크만
+- **메일 알림(SMTP)** — 팀 메일 알림과 개인 메일 알림
+  - `HAIR_SMTP_HOST` — 있어야 나머지 값이 쓰입니다
+  - `HAIR_SMTP_PORT`·`HAIR_SMTP_USER`·`HAIR_SMTP_PASSWORD`·`HAIR_SMTP_FROM`
+  - `HAIR_SMTP_SSL` — 465 포트면 `1`
+- **서버 운영**
+  - `HAIR_WORKER_MODE` — `embedded`(기본) 또는 `external`(7.1)
+  - `HAIR_PUBLIC_URL` — 사람들이 여는 HAIR 주소(예: `http://hair.company.local:8000`). 메일·Slack/Teams 알림에 바로 열기 링크를 붙임
+  - `HAIR_TIMEZONE` — 캘린더 일정 시간대(IANA 이름, 예: `Asia/Seoul`). 비우면 서버 PC 시간대
+  - `HAIR_TLS_CA_FILE` — 사내 인증서(사내 CA·자체 서명) 파일 경로. 메일 연결이 "인증서를 확인할 수 없습니다"로 실패할 때만
+- **고급 옵션** — 아래 표의 19개(기본값 권장). `hair init`은 원할 때만 묻고, `hair check`는 범위 밖 값을 경고합니다.
 
 **고급 옵션**(기본값을 그대로 둬도 됩니다)
 
@@ -349,20 +358,40 @@ hair restore backups/hair-backup-20261127-030000-auto.tar.gz   # hair serve·hai
 
 ### 7.3 데이터 초기화 — `hair reset-data`
 
-배포 전 깨끗한 상태로 만들 때 씁니다. 지우기 전에 백업을 먼저 뜹니다(`--no-backup`으로 생략).
-
-| 구분 | 내용 |
-|------|------|
-| 지운다 | 사용자·API 키, 사람 인력, 업무 요청·할 일·배정·결재, 대화, 결과물(댓글·버전·부분 수정 제안·저장소 커밋 기록)·Gate 평가·평가 리포트, 파이프라인·팀·에이전트 실행 이력과 사람 작업 단계, 지식 베이스(벡터 색인)·지식 등록 요청·지식 후보, 프로세스 학습·결재 도우미 기록, 목표, 내 도우미, 인박스 숨김·개인 알림 설정, 부재·결재 위임·스킬 수준·작업 시간, 정기 실행·트리거·실행 동작·알림 기록, 모델 목록·성능 테스트·임베딩 설정, 외부 연결, 활동 기록, AI 사용량·화면 사용 기록, 팀("초기화 시 보호" 팀 제외) |
-| 남긴다 | 에이전트(39종)·스킬·도구·파이프라인 템플릿, 에이전트 시험 문항과 에이전트·스킬 변경 기록, 조직 정책(AI 배정 결재·발표자료 기본값 포함), 평가 기준(평가 프로필·LLM 채점 포함), 기본·보조·백업 모델·검색 설정, AI 사용 한도, "초기화 시 보호" 팀 |
-| 되돌린다 | 에이전트의 모델 지정·비용·성과점수·마지막 결과물을 비움. 기본 에이전트만 '활성'으로 되돌리고, 관리자가 만든 에이전트는 상태 유지 |
+배포 전 깨끗한 상태로 만들 때 씁니다. **되돌릴 수 없으므로** 지우기 전에 백업을 먼저 뜹니다(`--no-backup`으로 생략).
 
 ```bash
-hair reset-data          # 확인 프롬프트(--yes로 생략)
-hair bootstrap-admin -u admin -p '...'   # 보통 바로 이어서
+hair reset-data                          # 확인 프롬프트(--yes로 생략)
+hair bootstrap-admin -u admin -p '...'   # 계정도 지워지므로 바로 이어서 첫 관리자를 다시 만듦
 ```
 
-전체 목록은 `hair reset-data --help`에 있습니다.
+**지우는 것** — 운영 중 쌓인 데이터
+
+- **사람·계정**: 사용자 계정·로그인 세션·개인 API 키, 사람 인력, 부재·결재 위임·스킬 수준·작업 시간 기록
+- **업무**: 업무 요청·할 일·배정 이력·결재, 목표, 내 도우미
+- **결과물·평가**: 결과물(댓글·버전·부분 수정 제안·저장소 커밋 기록), Gate 평가 기록·평가 리포트
+- **대화·지식**: 대화·업로드 문서, 지식 베이스(벡터 색인 포함)·지식 등록 요청·지식 후보
+- **실행 기록**: 에이전트 만들기·팀·파이프라인 실행 이력, 사람 작업 단계, 도구 실행 요청·호출 기록, 에이전트 시험 실행 기록
+- **학습·개선**: 배운 점·좋은 예시·변경 기록, 결재 도우미 추천, 자동화 후보 숨김
+- **자동화·연동**: 정기 실행·이벤트·외부 입력 트리거, 결재 후 실행 동작, 코드 저장소·사내 DB·메일·캘린더 연결
+- **모델**: 모델 목록(단가·생성 옵션)·성능 테스트 기록·임베딩 설정
+- **알림·기록**: 인박스 숨김·개인 메일 알림 설정, 알림 기록, 활동 기록, AI 사용량·화면 사용 기록
+- **팀**: "초기화 시 보호"를 켜지 않은 팀
+
+**남기는 것** — 서버를 다시 켤 때 기준이 되는 설정
+
+- **에이전트·도구·스킬·파이프라인 템플릿**(기본 에이전트 39종과 관리자가 만든 에이전트), 에이전트 시험 문항, 에이전트·스킬 변경 기록
+- **조직 정책**(사번 형식·결과물 언어·알림 설정·AI 배정 결재·발표자료 기본값), 사람 1시간 비용, 결재 에스컬레이션 설정
+- **평가 기준**(Gate별 통과 기준·SLA·평가 프로필·LLM 채점), AI 사용 한도
+- **모델·검색 설정**(플랫폼 기본·보조·백업 모델), 세션 서명 키
+- **"초기화 시 보호"를 켠 팀**
+
+**정리하는 것** — 에이전트는 남기되
+
+- 모델 지정·비용·성과점수·마지막 결과물을 비웁니다.
+- 기본 에이전트는 '활성'으로 되돌리고, 관리자가 만든 에이전트는 상태를 그대로 둡니다.
+
+정확한 목록은 `hair reset-data --help`에 있습니다.
 
 ### 7.4 사내망에서 여러 명이 쓰기
 
@@ -453,23 +482,41 @@ constraints.txt             # 테스트를 통과한 의존성 조합
 
 **영역별 주요 모듈**
 
-| 영역 | 모듈 |
-|---|---|
-| 인증·권한·사용자 | `auth`·`user_sessions`(로그인 세션)·`csrf`(같은 출처 검사)·`login_guard`·`bootstrap`·`org_policy`·`audit`·`audit_labels`·`retention` |
-| 조직·배정·결재 | `pool`·`assignment`(매칭)·`match_llm_judge`·`assignments`·`approvals`·`teams`·`performance`·`fairness`·`cost` |
-| 대화 | `conversations`·`conversation_jobs`·`conversation_memory`·`context_policy`·`wizard`(AI에게 일 맡기기)·`work_status`(업무 현황 묻기)·`helpers`(내 도우미) |
-| 업무·결과물 | `deliverables`·`deliverable_execution`·`edit_proposals`·`exports`·`brief_decompose_llm`·`goals`·`time_entries` |
-| 에이전트 실행 | `agent_runtime`·`team_runtime`(팀·크루·파이프라인 단계)·`stage_runner`·`plan_merge`·`mcp_client`·`tool_shim`(도구 호출 틀)·`agent_profile`·`change_revert`·`crew_history`·`llm`·`llm_gate`(모델별 동시 호출)·`work`·`work_requests`(작업 목록·중단·같은 요청 겹침 막기)·`llm_usage`·`tool_calling`·`token_budget`·`model_output`·`progress`·`jobs`·`job_queue` |
-| 에이전트 관리 | `agent_optimizer`·`agent_changes`(변경 기록)·`agent_tests`·`id_scheme`·`data_policy`(로컬 전용·개인정보 가리기) |
-| 파이프라인 | `pipeline_runtime`·`execution_graph`(LangGraph)·`stage_runner`·`plan_merge`·`human_steps`·`stage_edits`(단계 결과물 사람이 고치기)·`run_versions`·`pipeline_drafting`·`pipeline_transfer` |
-| 품질 검증 | `agent_evaluation`·`evaluation_config`·`evaluation_reports`·`evaluation_calibration`·`quality_texts`(확인할 점 문구)·`numeric_check`·`text_checks`·`language_qa`·`korean_lexicon`·`code_tests`·`browser_check`·`content_validators`·`requirements_traceability_llm`·`checker_crosscheck`·`tool_audit`·`tool_requests`·`sandbox` |
-| 프로세스 개선 | `process_metrics`·`process_learning`·`process_experiments`·`process_owners`·`process_notices`·`process_guide`·`approval_assist`·`automation_candidates`·`run_outcomes`·`run_deadline`·`capacity`·`ai_adoption`·`my_ai_value` |
-| 자원 관리 | `resource_capacity`·`resource_planning`·`resource_lifecycle`·`resource_insights`·`resource_scenarios`·`skill_levels` |
-| 지식 | `vectorstore`·`vector_backends`·`documents`·`knowledge_submissions`·`knowledge_access`·`knowledge_freshness`·`knowledge_candidates`·`graphquery` |
-| 스킬·도구·모델 | `pool_registry`·`skill_catalog`·`skill_markdown`·`skill_prompting`·`pool_catalog`·`presentation_deck`·`websearch`·`model_registry`·`model_benchmark`·`model_recommend`·`model_options` |
-| 연동·자동화 | `integrations`·`automation`·`automation_owner`·`triggers`·`inbound`·`stage_actions`·`personal_notify`·`links`·`data_connectors`·`mail_inbox`·`calendar_feeds`·`code_repos`·`repo_commit`·`tls` |
-| 화면 지원·운영 | `inbox`·`dashboard`·`content_find`·`system_status`·`connection_health`·`config_check`·`backup`·`data_admin`·`ai_budget`·`otel_export`·`diagnostics`(넘어간 오류 기록·로깅)·`sandbox`(도구 격리 실행) |
-| 기반(다른 플랫폼 모듈을 부르지 않음) | `db`(스레드별 연결·트랜잭션)·`schema_util`·`diagnostics`·`browser_check`·`schedule_calc`(자동 실행 일정)·`tool_meta`(도구 보안 속성 표)·`run_context`(사용량·도구 감사·데이터 정책이 함께 쓰는 실행 문맥) — 의존 방향은 `test_phase235_layering`이 지킨다(API 계층은 아래 계층이 부르지 않음, 기동 시 순환 0, 서로 부르는 모듈 짝 0) |
+- **인증·권한·사용자** — `auth`, `user_sessions`(로그인 세션), `csrf`(같은 출처 검사), `login_guard`, `bootstrap`, `org_policy`,
+  `audit`, `audit_labels`, `retention`
+- **조직·배정·결재** — `pool`, `assignment`(매칭), `match_llm_judge`, `assignments`, `approvals`, `teams`, `performance`, `fairness`, `cost`
+- **대화** — `conversations`, `conversation_jobs`, `conversation_memory`, `context_policy`, `wizard`(AI에게 일 맡기기),
+  `work_status`(업무 현황 묻기), `helpers`(내 도우미)
+- **업무·결과물** — `deliverables`, `deliverable_execution`, `edit_proposals`, `exports`, `brief_decompose_llm`, `goals`, `time_entries`
+- **에이전트 실행**
+  - 실행: `agent_runtime`, `team_runtime`(팀·임시 팀·파이프라인 단계), `stage_runner`, `plan_merge`, `agent_profile`, `change_revert`, `crew_history`
+  - 도구: `tool_calling`, `tool_shim`(도구 호출 틀), `mcp_client`
+  - 모델 호출: `llm`, `llm_gate`(모델별 동시 호출), `llm_usage`, `token_budget`, `model_output`
+  - 작업·진행: `jobs`, `job_queue`, `work`, `work_requests`(작업 목록·중단·같은 요청 겹침 막기), `progress`
+- **에이전트 관리** — `agent_optimizer`, `agent_changes`(변경 기록), `agent_tests`, `id_scheme`, `data_policy`(로컬 전용·개인정보 가리기)
+- **파이프라인** — `pipeline_runtime`, `execution_graph`(LangGraph), `stage_runner`, `plan_merge`, `human_steps`,
+  `stage_edits`(단계 결과물 사람이 고치기), `run_versions`, `pipeline_drafting`, `pipeline_transfer`
+- **품질 검증**
+  - 평가: `agent_evaluation`(Agent-Evaluator SDK 연결), `evaluation_config`, `evaluation_reports`, `evaluation_calibration`,
+    `quality_texts`(확인할 점 문구)
+  - 근거·언어: `numeric_check`, `text_checks`, `language_qa`, `korean_lexicon`
+  - 실행 점검: `code_tests`, `browser_check`, `content_validators`, `sandbox`
+  - 그 밖: `requirements_traceability_llm`, `checker_crosscheck`, `tool_audit`, `tool_requests`
+- **프로세스 개선** — `process_metrics`, `process_learning`, `process_experiments`, `process_owners`, `process_notices`,
+  `process_guide`, `approval_assist`, `automation_candidates`, `run_outcomes`, `run_deadline`, `capacity`, `ai_adoption`, `my_ai_value`
+- **자원 관리** — `resource_capacity`, `resource_planning`, `resource_lifecycle`, `resource_insights`, `resource_scenarios`, `skill_levels`
+- **지식** — `vectorstore`, `vector_backends`, `documents`, `knowledge_submissions`, `knowledge_access`, `knowledge_freshness`,
+  `knowledge_candidates`, `graphquery`
+- **스킬·도구·모델** — `pool_registry`, `skill_catalog`, `skill_markdown`, `skill_prompting`, `pool_catalog`, `presentation_deck`,
+  `websearch`, `model_registry`, `model_benchmark`, `model_recommend`, `model_options`
+- **연동·자동화** — `integrations`, `automation`, `automation_owner`, `triggers`, `inbound`, `stage_actions`, `personal_notify`,
+  `links`, `data_connectors`, `mail_inbox`, `calendar_feeds`, `code_repos`, `repo_commit`, `tls`
+- **화면 지원·운영** — `inbox`, `dashboard`, `content_find`, `system_status`, `connection_health`, `config_check`, `backup`,
+  `data_admin`, `ai_budget`, `otel_export`, `diagnostics`(넘어간 오류 기록·로깅)
+- **기반**(다른 플랫폼 모듈을 부르지 않음) — `db`(스레드별 연결·트랜잭션), `schema_util`, `diagnostics`, `browser_check`,
+  `schedule_calc`(자동 실행 일정), `tool_meta`(도구 보안 속성 표), `run_context`(사용량·도구 감사·데이터 정책이 함께 쓰는 실행 문맥)
+
+의존 방향은 `test_phase235_layering`이 지킵니다 — API 계층은 아래 계층이 부르지 않고, 기동 시 순환 0, 서로 부르는 모듈 짝 0.
 
 ## 10. 알려진 한계
 
