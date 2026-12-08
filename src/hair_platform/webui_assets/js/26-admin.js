@@ -119,7 +119,7 @@ async function renderEvaluationConfig(content) {
     '<div class="table-wrap"><table><thead><tr><th>Gate</th><th>통과 기준</th></tr></thead><tbody>' + gateRows + "</tbody></table></div>" +
     '<h3>모델·파이프라인별 덮어쓰기</h3>' +
     '<p class="muted">특정 모델 종류나 파이프라인에서만 다른 통과 기준을 씁니다. 비운 칸은 위 기준 그대로입니다. 우선순위: 위 기준 &lt; 모델 &lt; 파이프라인. ' +
-    '모델 덮어쓰기는 그 실행의 AI 호출이 <b>모두</b> 그 종류였을 때만 적용됩니다. 예: 로컬 모델은 호출 한 번이 수십 초~몇 분이라 응답 시간 Gate D가 늘 미달 → "모델: 로컬(Ollama)"의 D를 0으로.</p>' +
+    '모델 덮어쓰기는 그 실행의 AI 호출이 <b>모두</b> 그 종류였을 때만 적용됩니다. 예: 로컬 모델 실행은 응답 시간을 로컬 모델 기준(60초)으로 따로 재는데, 직접 정한 C·D 기준을 쓰려면 "모델: 로컬(Ollama)" 행에 C·D를 넣습니다.</p>' +
     '<div class="table-wrap"><table id="ec-ov-table"><thead><tr><th>대상</th><th>기본 기준</th>' +
     data.gate_ids.map(g => "<th>" + g + "</th>").join("") + "<th>평가 프로필(파이프라인)</th><th></th></tr></thead><tbody>" +
     (ovRows || '<tr class="table-empty"><td colspan="' + (data.gate_ids.length + 4) + '" class="muted">덮어쓰기가 없습니다 — 모든 실행에 위 기준을 씁니다.</td></tr>') +
@@ -139,7 +139,7 @@ async function renderEvaluationConfig(content) {
     '<p class="muted">결과물 종류에 따라 해당하지 않는 Gate를 "측정 안 됨"으로 둡니다(예: 코드·표 결과물은 문장 속 근거로 재는 Gate G를 빼고, 여러 에이전트 협업에만 Gate F를 잽니다). "자동"이면 결과물을 보고 고릅니다. 파이프라인마다 다르게 쓰려면 위 덮어쓰기에서 고르세요.</p>' +
     '<select id="ec-profile" aria-label="평가 프로필">' + profiles.map(p => '<option value="' + escAttr(p[0]) + '"' + ((cfg.profile || "auto") === p[0] ? " selected" : "") + ">" + esc(p[1]) + "</option>").join("") + "</select>" +
     '<h3>LLM 채점</h3>' +
-    '<p class="muted">결과물 일부를 AI 모델이 직접 읽고 근거 설명을 채점해 규칙 기반 점수와 함께 Gate G(근거 설명)에 반영합니다(A·C는 규칙 점수만으로 사람 판정과 이미 맞아 그대로 둡니다 — 채점 이유는 평가 리포트에 남습니다). 이 플랫폼의 모델 큐·백업 모델·개인정보 규칙을 그대로 거치고, 작업 목록에 "평가 채점"으로 보입니다. 기본은 켬·비율 0.2(결과물 다섯 건에 한 번 모델 호출 하나)이고, 대화 답은 채점하지 않습니다. 모델을 비우면 <b>플랫폼 공통 기본 모델</b>로 채점합니다(없으면 채점 안 함). <b>G 반영 비중</b>은 근거 설명(Gate G)에서 LLM 채점이 차지하는 몫이고 나머지는 추론 표지 규칙 점수입니다.</p>' +
+    '<p class="muted">결과물 일부를 AI 모델이 직접 읽고 근거 설명을 채점해 규칙 기반 점수와 함께 Gate G(근거 설명)에 반영합니다(A·C는 규칙 점수만으로 사람 판정과 이미 맞아 그대로 둡니다 — 채점 이유는 평가 리포트에 남습니다). 이 플랫폼의 모델 큐·백업 모델·개인정보 규칙을 그대로 거치고, 작업 목록에 "평가 채점"으로 보입니다. 기본은 켬·비율 0.2(결과물 다섯 건에 한 번 모델 호출 하나)이고, 대화 답은 채점하지 않습니다. 모델을 비우면 <b>플랫폼 공통 기본 모델</b>로 채점합니다(없으면 채점 안 함). 결과물을 쓴 모델이 자기 답을 채점하면 후하게 보는 경향이 있어(평가 리포트가 알립니다), 독립적인 채점이 중요하면 다른 계열의 모델을 지정하세요. <b>G 반영 비중</b>은 근거 설명(Gate G)에서 LLM 채점이 차지하는 몫이고 나머지는 추론 표지 규칙 점수입니다.</p>' +
     '<label><input type="checkbox" id="ec-judge-enabled"' + (judge.enabled ? " checked" : "") + "> LLM 채점 사용</label> " +
     '<label>채점 비율 <input class="u-w-5" type="number" step="0.05" min="0" max="1" id="ec-judge-rate" value="' + (judge.sample_rate !== undefined ? judge.sample_rate : 0.2) + '"></label> ' +
     '<label>모델 종류 <select id="ec-judge-provider"><option value="">플랫폼 기본</option>' + ["ollama", "openai", "anthropic"].map(p => '<option value="' + p + '"' + (judge.provider === p ? " selected" : "") + ">" + p + "</option>").join("") + "</select></label> " +
@@ -152,9 +152,9 @@ async function renderEvaluationConfig(content) {
     '<p><a class="small" href="/api/admin/evaluation-config/targets.json">targets.json 내려받기</a></p>' +
     '<textarea id="ec-targets" rows="4" style="width:100%;max-width:28rem" placeholder="targets.json 내용을 붙여 넣기"></textarea>' +
     '<p><button type="button" class="small" id="ec-import">Gate 기준 가져오기</button></p>' +
-    '<p class="muted">기본값: 모든 Gate ' + def.gate_default + ", SLA p95 " + (def.sla_p95_ms / 1000) + "초·p99 " + (def.sla_p99_ms / 1000) + "초, 감점 " + def.scope_violation_penalty + ".</p>" +
+    '<p class="muted">기본값: Gate ' + def.gate_default + Object.entries(def.gates || {}).map(([g, v]) => "(" + g + "는 " + v + ")").join("") + ", SLA p95 " + (def.sla_p95_ms / 1000) + "초·p99 " + (def.sla_p99_ms / 1000) + "초, 감점 " + def.scope_violation_penalty + ".</p>" +
     '<h3>사람 판정과 비교</h3>' +
-    '<p class="muted">자동 평가의 통과·미달이 사람의 결재(결과물 승인·반려)와 얼마나 맞는지입니다. 사람이 결재한 에이전트 결과물만 씁니다(최근 180일, 가장 최신 채점 규칙). "놓친 반려"는 Gate는 통과했는데 사람이 반려한 비율, "지나친 미달"은 Gate는 미달인데 사람이 승인한 비율입니다. 권장 기준은 사람 판정과 가장 잘 맞았을 점수 기준입니다.</p>' +
+    '<p class="muted">자동 평가의 통과·미달이 사람의 결재(결과물 승인·반려)와 얼마나 맞는지입니다. 사람이 결재한 에이전트 결과물만 씁니다(최근 180일, 가장 최신 채점 규칙). "놓친 반려"는 Gate는 통과했는데 사람이 반려한 비율, "지나친 미달"은 Gate는 미달인데 사람이 승인한 비율입니다. 권장 기준은 사람 판정과 가장 잘 맞았을 점수 기준입니다. 아래 "확인할 점 정확도"는 사람이 본 확인할 점이 결재와 맞았는지입니다(서버 PC의 <code>hair eval</code>도 같은 요약).</p>' +
     '<div id="ec-calibration" class="muted">불러오는 중…</div>' +
     "</section>";
   _ecLoadCalibration();

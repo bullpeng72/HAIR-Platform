@@ -462,13 +462,13 @@ constraints.txt             # 테스트를 통과한 의존성 조합
 | 에이전트 실행 | `agent_runtime`·`team_runtime`(팀·크루·파이프라인 단계)·`stage_runner`·`plan_merge`·`mcp_client`·`tool_shim`(도구 호출 틀)·`agent_profile`·`change_revert`·`crew_history`·`llm`·`llm_gate`(모델별 동시 호출)·`work`·`work_requests`(작업 목록·중단·같은 요청 겹침 막기)·`llm_usage`·`tool_calling`·`token_budget`·`model_output`·`progress`·`jobs`·`job_queue` |
 | 에이전트 관리 | `agent_optimizer`·`agent_changes`(변경 기록)·`agent_tests`·`id_scheme`·`data_policy`(로컬 전용·개인정보 가리기) |
 | 파이프라인 | `pipeline_runtime`·`execution_graph`(LangGraph)·`stage_runner`·`plan_merge`·`human_steps`·`stage_edits`(단계 결과물 사람이 고치기)·`run_versions`·`pipeline_drafting`·`pipeline_transfer` |
-| 품질 검증 | `agent_evaluation`·`evaluation_config`·`evaluation_reports`·`numeric_check`·`text_checks`·`language_qa`·`korean_lexicon`·`code_tests`·`browser_check`·`content_validators`·`requirements_traceability_llm`·`checker_crosscheck`·`tool_audit`·`tool_requests`·`sandbox` |
+| 품질 검증 | `agent_evaluation`·`evaluation_config`·`evaluation_reports`·`evaluation_calibration`·`quality_texts`(확인할 점 문구)·`numeric_check`·`text_checks`·`language_qa`·`korean_lexicon`·`code_tests`·`browser_check`·`content_validators`·`requirements_traceability_llm`·`checker_crosscheck`·`tool_audit`·`tool_requests`·`sandbox` |
 | 프로세스 개선 | `process_metrics`·`process_learning`·`process_experiments`·`process_owners`·`process_notices`·`process_guide`·`approval_assist`·`automation_candidates`·`run_outcomes`·`run_deadline`·`capacity`·`ai_adoption`·`my_ai_value` |
 | 자원 관리 | `resource_capacity`·`resource_planning`·`resource_lifecycle`·`resource_insights`·`resource_scenarios`·`skill_levels` |
 | 지식 | `vectorstore`·`vector_backends`·`documents`·`knowledge_submissions`·`knowledge_access`·`knowledge_freshness`·`knowledge_candidates`·`graphquery` |
 | 스킬·도구·모델 | `pool_registry`·`skill_catalog`·`skill_markdown`·`skill_prompting`·`pool_catalog`·`presentation_deck`·`websearch`·`model_registry`·`model_benchmark`·`model_recommend`·`model_options` |
 | 연동·자동화 | `integrations`·`automation`·`automation_owner`·`triggers`·`inbound`·`stage_actions`·`personal_notify`·`links`·`data_connectors`·`mail_inbox`·`calendar_feeds`·`code_repos`·`repo_commit`·`tls` |
-| 화면 지원·운영 | `inbox`·`dashboard`·`content_find`·`system_status`·`connection_health`·`config_check`·`backup`·`data_admin`·`ai_budget`·`otel_export`·`eval_wiring`·`diagnostics`(넘어간 오류 기록·로깅)·`sandbox`(도구 격리 실행) |
+| 화면 지원·운영 | `inbox`·`dashboard`·`content_find`·`system_status`·`connection_health`·`config_check`·`backup`·`data_admin`·`ai_budget`·`otel_export`·`diagnostics`(넘어간 오류 기록·로깅)·`sandbox`(도구 격리 실행) |
 | 기반(다른 플랫폼 모듈을 부르지 않음) | `db`(스레드별 연결·트랜잭션)·`schema_util`·`diagnostics`·`browser_check`·`schedule_calc`(자동 실행 일정)·`tool_meta`(도구 보안 속성 표)·`run_context`(사용량·도구 감사·데이터 정책이 함께 쓰는 실행 문맥) — 의존 방향은 `test_phase235_layering`이 지킨다(API 계층은 아래 계층이 부르지 않음, 기동 시 순환 0, 서로 부르는 모듈 짝 0) |
 
 ## 10. 알려진 한계
