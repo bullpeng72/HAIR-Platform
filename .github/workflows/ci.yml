@@ -36,7 +36,11 @@ jobs:
         with:
           enable-cache: true
           cache-dependency-glob: constraints.txt
-      - run: uv pip install --system -e . pytest -c constraints.txt
+      # 의존성 설치(2026-12-09) — 방금 올린 평가 도구(agent-evaluator) 새 버전을 CI 캐시의 낡은 패키지 목록이
+      # 몰라 "No solution found"로 실패한 일이 4번 있었다. 그 패키지 정보는 새로 받고, 실패하면 1분 뒤 한 번 더 한다.
+      - run: |
+          uv pip install --system --refresh-package agent-evaluator -e . pytest -c constraints.txt \
+            || (sleep 60 && uv pip install --system --refresh-package agent-evaluator -e . pytest -c constraints.txt)
       - name: No optional extras installed
         run: python -c "import importlib.util as u, sys; sys.exit(1 if u.find_spec('crewai') or u.find_spec('chromadb') else 0)"
       - run: pytest tests/smoke -q -p no:cacheprovider
@@ -86,7 +90,11 @@ jobs:
           cache-dependency-glob: constraints.txt
       # `all`(korean+vectordb — 나머지 기능은 기본 설치)까지 설치해야 전체 테스트가 돈다. `-c constraints.txt`(2026-11-25, P0-2)
       # — 개발 PC에서 전체 테스트를 통과한 조합(`scripts/update_constraints.py`가 생성)으로 똑같이 설치한다.
-      - run: uv pip install --system -e ".[dev,all]" -c constraints.txt
+      # 의존성 설치(2026-12-09) — 방금 올린 평가 도구(agent-evaluator) 새 버전을 CI 캐시의 낡은 패키지 목록이
+      # 몰라 "No solution found"로 실패한 일이 4번 있었다. 그 패키지 정보는 새로 받고, 실패하면 1분 뒤 한 번 더 한다.
+      - run: |
+          uv pip install --system --refresh-package agent-evaluator -e ".[dev,all]" -c constraints.txt \
+            || (sleep 60 && uv pip install --system --refresh-package agent-evaluator -e ".[dev,all]" -c constraints.txt)
       # 의존성 충돌 검사(2026-12-02, #7) — constraints로 설치한 CI 환경은 충돌이 없어 이제 충돌이 생기면 실패로 본다.
       - name: Check dependency conflicts
         run: pip check
@@ -129,7 +137,11 @@ jobs:
         with:
           enable-cache: true
           cache-dependency-glob: constraints.txt
-      - run: uv pip install --system -e ".[dev,all]" -c constraints.txt
+      # 의존성 설치(2026-12-09) — 방금 올린 평가 도구(agent-evaluator) 새 버전을 CI 캐시의 낡은 패키지 목록이
+      # 몰라 "No solution found"로 실패한 일이 4번 있었다. 그 패키지 정보는 새로 받고, 실패하면 1분 뒤 한 번 더 한다.
+      - run: |
+          uv pip install --system --refresh-package agent-evaluator -e ".[dev,all]" -c constraints.txt \
+            || (sleep 60 && uv pip install --system --refresh-package agent-evaluator -e ".[dev,all]" -c constraints.txt)
       - name: Warm tiktoken cache
         run: python -c "import tiktoken; tiktoken.get_encoding('cl100k_base')"
       # 도구 격리 실행 이미지 미리 받기(2026-12-08) — 러너에 Docker가 있어 커스텀 도구가 `python:3.11-slim` 컨테이너에서 돈다
@@ -177,7 +189,11 @@ jobs:
         with:
           enable-cache: true
           cache-dependency-glob: constraints.txt
-      - run: uv pip install --system -e ".[dev,all,e2e]" -c constraints.txt
+      # 의존성 설치(2026-12-09) — 방금 올린 평가 도구(agent-evaluator) 새 버전을 CI 캐시의 낡은 패키지 목록이
+      # 몰라 "No solution found"로 실패한 일이 4번 있었다. 그 패키지 정보는 새로 받고, 실패하면 1분 뒤 한 번 더 한다.
+      - run: |
+          uv pip install --system --refresh-package agent-evaluator -e ".[dev,all,e2e]" -c constraints.txt \
+            || (sleep 60 && uv pip install --system --refresh-package agent-evaluator -e ".[dev,all,e2e]" -c constraints.txt)
       - run: python -m playwright install --with-deps chromium
       # 도구 격리 실행 이미지 미리 받기(2026-12-08) — 러너에 Docker가 있어 커스텀 도구가 `python:3.11-slim` 컨테이너에서 돈다
       # (`sandbox.py`). 묶음의 첫 도구 실행이 이미지를 받느라 도구 제한 시간(10초)을 넘겨 실패하던 일(2회)을 막는다.
@@ -235,7 +251,11 @@ jobs:
         with:
           enable-cache: true
           cache-dependency-glob: constraints.txt
-      - run: uv pip install --system -e ".[dev,all,dbconnect]" -c constraints.txt
+      # 의존성 설치(2026-12-09) — 방금 올린 평가 도구(agent-evaluator) 새 버전을 CI 캐시의 낡은 패키지 목록이
+      # 몰라 "No solution found"로 실패한 일이 4번 있었다. 그 패키지 정보는 새로 받고, 실패하면 1분 뒤 한 번 더 한다.
+      - run: |
+          uv pip install --system --refresh-package agent-evaluator -e ".[dev,all,dbconnect]" -c constraints.txt \
+            || (sleep 60 && uv pip install --system --refresh-package agent-evaluator -e ".[dev,all,dbconnect]" -c constraints.txt)
       - run: pytest tests/integration -q -p no:cacheprovider -rs
 
       # Gate A-G CI 잡은 아직 없다 — Harness Autopilot이 이 저장소에 설치되지 않아(.aoo/ 없음) claims audit 잡도 해당 없다.

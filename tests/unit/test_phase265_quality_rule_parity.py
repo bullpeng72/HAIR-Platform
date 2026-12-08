@@ -88,3 +88,14 @@ def test_failure_judgements_use_the_same_rule():
     for k, v in CHECKS.items():
         if isinstance(v, dict):
             assert agent_evaluation.has_failing_gate({k: v}) == (check_status(v) == "fail"), k
+
+
+def test_agent_test_pass_ratio_uses_the_stage_rule():
+    """에이전트 테스트의 통과 비율 = 파이프라인 단계와 같은 규칙(평가 도구 `stage_pass_ratio`, 2026-12-09)."""
+    from agent_evaluator.pipeline_runs import stage_pass_ratio
+
+    from hair_platform import agent_tests
+
+    stored = {k: v for k, v in CHECKS.items() if isinstance(v, dict)}
+    assert agent_tests._gate_pass_ratio(stored) == round(stage_pass_ratio(stored), 3)
+    assert agent_tests._gate_pass_ratio({"G": CHECKS["not_measured"], "x": CHECKS["advisory_warn"]}) is None

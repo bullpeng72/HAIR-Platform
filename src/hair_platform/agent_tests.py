@@ -131,11 +131,14 @@ def start_run(conn: sqlite3.Connection, actor_id: int, agent_id: int, background
 
 
 def _gate_pass_ratio(gate_scores: dict) -> float | None:
-    measured = [g for k, g in gate_scores.items() if not k.startswith("_") and isinstance(g, dict) and not g.get("not_measured")
-                and not g.get("advisory")]
-    if not measured:
+    """통과 비율 — 평가 도구 `pipeline_runs.stage_pass_ratio`(측정 안 됨·참고 항목은 세지 않음, 파이프라인 단계와 같은 규칙,
+    2026-12-09). 측정한 항목이 없으면 None(SDK는 1.0 — "막을 근거 없음"이지만 테스트 기록에는 "값 없음"으로 남긴다)."""
+    from agent_evaluator.pipeline_runs import stage_pass_ratio
+
+    checks = {k: g for k, g in gate_scores.items() if not str(k).startswith("_")}
+    if not any(isinstance(g, dict) and not g.get("not_measured") and not g.get("advisory") for g in checks.values()):
         return None
-    return round(sum(1 for g in measured if g.get("passed")) / len(measured), 3)
+    return round(stage_pass_ratio(checks), 3)
 
 
 def _execute_like_users(conn: sqlite3.Connection, agent_id: int, actor_id: int, prompt: str) -> str:

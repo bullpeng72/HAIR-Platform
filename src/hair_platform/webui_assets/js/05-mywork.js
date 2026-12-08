@@ -979,7 +979,7 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
               const cls = st === "not_measured" ? "gate-na" : (st === "ok" ? "gate-ok" : "gate-warn");
               const title = g.not_measured
                 ? gname + " — 미평가" + (g.reason ? " (" + g.reason + ")" : "")
-                : gname + " — " + (g.passed ? "통과" : "미통과") +
+                : gname + " — " + ({ fail: "미달", warn: "확인 필요" }[st] || "통과") +  // 배지 색과 같은 규칙(qualityCheckStatus)
                   (typeof g.score === "number" ? " (점수 " + g.score + ")" : "") +
                   // 무엇이 걸렸는지 첫 몇 건(2026-11-24 — 수치근거·인용근거·용어확인).
                   (!g.passed && g.unsupported && g.unsupported.length ? " — 근거 없음: " + g.unsupported.slice(0, 3).map(u => u.text).join(" / ") : "") +
