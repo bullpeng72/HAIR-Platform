@@ -272,7 +272,10 @@ def run(
 
             score_label = label or (rows[ids[0]]["role_name"] if len(ids) == 1 else f"팀 실행(순차 {len(ids)}명)")
             scored = agent_evaluation.run_and_score(score_label, _chain, task_type=eval_task_type, long_running=True,
-                                                    interactions_fn=_interactions)
+                                                    interactions_fn=_interactions,
+                                                    # 근거 자료 = 받은 지시(앞 단계 산출물·요청) + 이번 실행의 도구 결과 —
+                                                    # 평가 도구가 숫자·인용·용어를 대조한다(1.3.2)
+                                                    evidence=lambda: "\n\n".join([*task_descriptions, *evidence]))
             agents, final_output = holder.get("agents") or [], scored["output"]
             gate_scores, tcr, eval_meta = scored["gate_scores"], scored["tcr"], scored.get("meta")
     # 실제로 쓴 모델을 알린다(2026-12-02) — 로컬 전용 자료를 쓴 실행은 호출마다 로컬 모델로 바뀌었는데(`llm` → `data_policy.

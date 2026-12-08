@@ -838,20 +838,12 @@ def request_pipeline_run_cancel(
 
 
 def _gate_pass_ratio(gate_scores: dict, gate_ids=None) -> float:
-    """통과 비율 — `gate_ids`(단계 설정)를 주면 그 목록에 든 점수만 센다(2026-11-21,
-    "모든 파이프라인 점검"). 예전엔 단계의 `gate_ids` 설정을 무시하고 측정된 모든 점수를
-    셌다 — 파이프라인(CrewAI) 경로에서 C(실행 안정성)·D(응답 30초 SLA)·F(크루 협업
-    구조)·G(추론 노출)는 내용과 무관하게 늘 같은 값이라, 검증 단계가 내용과 상관없이
-    매번 기준 미달로 사람 검토에 넘어갔다. 목록에 없는 점수도 기록·표시는 그대로 한다."""
-    if gate_ids is not None:
-        wanted = set(gate_ids)
-        gate_scores = {k: v for k, v in gate_scores.items() if k in wanted}
-    # 참고용 검사(`advisory` — 낱말확인 등, 2026-11-25)는 통과 판정에 넣지 않는다.
-    measured = [g for g in gate_scores.values() if not g.get("not_measured") and not g.get("advisory")]
-    if not measured:
-        return 1.0  # 측정 신호가 없으면 막을 근거가 없다(기존 webui Gate 표시 원칙과 동일).
-    passed = [g for g in measured if g.get("passed")]
-    return len(passed) / len(measured)
+    """통과 비율 — `gate_ids`(단계 설정)를 주면 그 목록에 든 점수만 센다(2026-11-21, "모든 파이프라인 점검" — C·D·F·G가
+    내용과 무관하게 같은 값이라 검증 단계가 매번 사람 검토로 넘어갔다). 측정 안 됨·참고용(낱말확인 등) 항목은 세지 않고,
+    셀 것이 없으면 1.0. 규칙은 평가 도구 1.3.2 `pipeline_runs.stage_pass_ratio`(2026-12-08 — 예전엔 여기서 직접 셌다)."""
+    from agent_evaluator.pipeline_runs import stage_pass_ratio
+
+    return stage_pass_ratio(gate_scores, gate_ids)
 
 
 def requirements_traceability_score(

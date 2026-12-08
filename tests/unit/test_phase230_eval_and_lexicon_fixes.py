@@ -65,8 +65,12 @@ def test_local_run_measures_c_and_d_against_the_local_model_target(monkeypatch):
     scores = agent_evaluation.run_and_score("r", lambda: (time.sleep(0.02), KB_ANSWER)[1], request=KB_REQUEST)["gate_scores"]
     for gid in ("C", "D"):
         assert scores[gid]["status"] != "not_measured", scores[gid]
-    assert agent_evaluation._sla_class_for(False, [("ollama", "m")]) == "local_model"
-    assert agent_evaluation._sla_class_for(True, []) == "long_running"
+    # 등급 선택은 평가 도구 1.3.2 `sla_class_for_run`(이 플랫폼은 로컬 여부·여러 단계 여부만 넘긴다)
+    from agent_evaluator.task_transforms import sla_class_for_run
+
+    assert sla_class_for_run(local_only=True, plain_class=None) == "local_model"
+    assert sla_class_for_run(multi_step=True, plain_class=None) == "long_running"
+    assert sla_class_for_run(calls=1, plain_class=None) is None  # 그 밖은 평가 기준 화면의 SLA 그대로
 
 
 # ---------------------------------------------------------------- 4) 낱말 교정

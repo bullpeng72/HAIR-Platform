@@ -46,11 +46,16 @@ def test_failed_answers_count_as_verified_failures(client_and_conn):
 # ---------- 2. 측정 상태·응답 시간 등급 ----------
 
 def test_sdk_measurement_states_get_korean_reasons():
-    assert "실패" in ae._reason_ko("C", {"state": "error", "reason": "boom"})
-    assert ae._reason_ko("B", {"state": "no_data", "reason": None}) == ae._NOT_MEASURED_REASONS["no_data"]
-    assert "협업" in ae._reason_ko("F", {"state": "not_applicable", "reason": "fewer than 2 distinct agents"})
-    assert "코드" in ae._reason_ko("G", {"state": "not_applicable", "reason": "profile code: code output"})
-    assert ae._reason_ko("D", {"state": "not_applicable", "reason": "여러 호출로 된 실행"}) == "여러 호출로 된 실행"
+    # 평가 도구 1.3.2 — 사유 코드(`reason_code`)로 한국어 문구를 고른다(예전엔 영어 사유를 정규식으로 해석)
+    assert "실패" in ae._reason_ko("C", {"state": "error", "reason": "boom", "reason_code": "error"})
+    assert ae._reason_ko("B", {"state": "no_data", "reason": None, "reason_code": "no_data"}) == \
+        ae._NOT_MEASURED_REASONS["no_data"]
+    assert "협업" in ae._reason_ko("F", {"state": "not_applicable", "reason": "fewer than 2 distinct agents",
+                                       "reason_code": "single_agent"})
+    assert "코드" in ae._reason_ko("G", {"state": "not_applicable", "reason": "profile code: code output",
+                                       "reason_code": "profile:code"})
+    assert ae._reason_ko("D", {"state": "not_applicable", "reason": "여러 호출로 된 실행", "reason_code": "host"}) == \
+        "여러 호출로 된 실행"
     assert ae._reason_ko("A", {"state": "measured", "reason": None}) is None
 
 
@@ -128,7 +133,7 @@ def test_judge_runs_through_the_platform_model_call(client_and_conn, monkeypatch
     assert result["meta"]["judged"] is True
     assert seen and seen[0][:2] == ("ollama", "exaone3.5:7.8b") and seen[0][2].startswith("평가 채점") and seen[0][3]
     # 채점 호출은 이번 실행의 호출 기록(로컬 모델 판정 등)에 섞이지 않는다
-    assert ae._sla_class_for(False, []) is None
+    assert ae._local_only_unmeasured([]) is False
 
 
 def test_judge_settings_validation():

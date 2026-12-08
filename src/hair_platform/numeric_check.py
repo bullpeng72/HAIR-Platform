@@ -30,203 +30,26 @@ import json
 import os
 import re
 from collections.abc import Callable
-from itertools import permutations
 from hair_platform import diagnostics  # 삼킨 오류 기록(2026-12-02)
 
-# 근거 숫자가 이보다 많으면 조합 수가 커져 우연히 맞는 값이 많아진다 — 검사를 건너뛴다.
-MAX_EVIDENCE_NUMBERS = 60
-_MAX_CLAIMS_TO_REPAIR = 6
+# 검사 규칙(퍼센트·금액이 근거 숫자로 재현되는지)은 평가 도구 1.3.2 `agent_evaluator.grounding`으로 옮겼다(2026-12-08) —
+# SDK 결과물 점검·리포트와 이 플랫폼의 교정·배지가 같은 규칙을 쓴다. 여기에는 교정(LLM 호출)과 안내문만 남는다.
+from agent_evaluator.grounding import (  # noqa: E402, F401 — 이 모듈의 공개 이름을 그대로 유지
+    MAX_EVIDENCE_NUMBERS,
+    amount_claims,
+    checked_count,
+    evidence_amounts,
+    evidence_numbers,
+    percent_claims,
+    unsupported_claims,
+)
+from agent_evaluator.grounding import figures_check as gate_score  # noqa: E402, F401
 
-_FENCE_RE = re.compile(r"```.*?(?:```|\Z)", re.DOTALL)
-_PERCENT_RE = re.compile(r"([+\-−]?\d{1,3}(?:,\d{3})*(?:\.\d+)?|[+\-−]?\d+(?:\.\d+)?)\s*(%p|%포인트|%|퍼센트)")
-_NUMBER_RE = re.compile(r"(?<![\w.])[+\-−]?\d{1,3}(?:,\d{3})+(?:\.\d+)?|(?<![\w.,])[+\-−]?\d+(?:\.\d+)?")
-_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?。])\s+|\n+")
-# 금액(2026-11-29) — 숫자 + 단위(천만·백만은 만보다 먼저). '원'은 선택.
-_AMOUNT_UNITS = {"조": 1e12, "억": 1e8, "천만": 1e7, "백만": 1e6, "만": 1e4}
-_AMOUNT_RE = re.compile(r"(?<![\w.])(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)\s*(천만|백만|조|억|만)(?:\s*원)?")
-_CHANGE_WORDS_RE = re.compile(r"증가|감소|상승|하락|차이|늘|줄|많|적|초과|미달|높|낮|개선|악화|성장")
-_SUM_WORDS_RE = re.compile(r"합계|합쳐|총")
+_MAX_CLAIMS_TO_REPAIR = 6
 
 
 def enabled() -> bool:
     return os.environ.get("HAIR_NUMERIC_CHECK", "1") != "0"
-
-
-def _to_float(raw: str) -> float:
-    return float(raw.replace(",", "").replace("−", "-"))
-
-
-def _decimals(raw: str) -> int:
-    raw = raw.replace(",", "")
-    return len(raw.split(".", 1)[1]) if "." in raw else 0
-
-
-def evidence_numbers(evidence: str) -> list[float]:
-    """근거 자료의 숫자(중복 제거). 연도처럼 보이는 정수(1900~2100)와 0은 뺀다."""
-    seen: list[float] = []
-    for m in _NUMBER_RE.finditer(evidence or ""):
-        try:
-            v = abs(_to_float(m.group(0)))
-        except ValueError:
-            continue
-        if v == 0 or (v.is_integer() and 1900 <= v <= 2100):
-            continue
-        if v not in seen:
-            seen.append(v)
-    return seen
-
-
-def percent_claims(text: str) -> list[dict]:
-    """결과물의 퍼센트 수치(코드 블록 밖) — 값·표시 자릿수·"약" 여부·%p 여부·들어 있는 문장."""
-    body = _FENCE_RE.sub(" ", text or "")
-    claims: list[dict] = []
-    for sentence in _SENTENCE_SPLIT_RE.split(body):
-        for m in _PERCENT_RE.finditer(sentence):
-            raw = m.group(1)
-            claims.append(
-                {
-                    "value": abs(_to_float(raw)),
-                    "decimals": _decimals(raw),
-                    "approx": "약" in sentence[max(0, m.start() - 4) : m.start()],
-                    "point": m.group(2) in ("%p", "%포인트"),
-                    "text": m.group(0),
-                    "sentence": sentence.strip(),
-                }
-            )
-    return claims
-
-
-def _amounts(text: str) -> list[tuple[float, str, int, int, int]]:
-    """(원 단위 값, 원문, 표시 자릿수, 단위 크기, 위치)."""
-    out: list[tuple[float, str, int, int, int]] = []
-    prev_end = -1
-    for m in _AMOUNT_RE.finditer(text or ""):
-        try:
-            unit = _AMOUNT_UNITS[m.group(2)]
-            value = _to_float(m.group(1)) * unit
-        except (ValueError, KeyError):
-            continue
-        # "1억 2천만 원"처럼 큰 단위 뒤에 작은 단위가 이어지면 한 금액으로 합친다(따로 읽으면 맞는 차이를 틀렸다고 본다).
-        if out and prev_end >= 0 and not (text or "")[prev_end:m.start()].strip() and unit < out[-1][3] \
-                and not out[-1][1].rstrip().endswith("원"):
-            v0, raw0, _dec0, _unit0, pos0 = out[-1]
-            out[-1] = (v0 + value, raw0 + " " + m.group(0), _decimals(m.group(1)), int(unit), pos0)
-        else:
-            out.append((value, m.group(0), _decimals(m.group(1)), int(unit), m.start()))
-        prev_end = m.end()
-    return out
-
-
-def evidence_amounts(evidence: str) -> list[float]:
-    seen: list[float] = []
-    for v, *_ in _amounts(evidence):
-        if v and v not in seen:
-            seen.append(v)
-    return seen
-
-
-def amount_claims(text: str) -> list[dict]:
-    """변화·비교를 말하는 문장의 단위 금액(코드 블록 밖)."""
-    body = _FENCE_RE.sub(" ", text or "")
-    claims: list[dict] = []
-    for sentence in _SENTENCE_SPLIT_RE.split(body):
-        if not _CHANGE_WORDS_RE.search(sentence):
-            continue
-        for value, raw, decimals, unit, pos in _amounts(sentence):
-            claims.append({"kind": "amount", "value": value, "decimals": decimals, "unit": unit,
-                           "approx": "약" in sentence[max(0, pos - 4):pos], "sum_ok": bool(_SUM_WORDS_RE.search(sentence)),
-                           "text": raw, "sentence": sentence.strip()})
-    return claims
-
-
-def _amount_supported(claim: dict, amounts: list[float]) -> bool:
-    v = claim["value"]
-    tol = 0.5 * 10 ** (-claim["decimals"]) * claim["unit"] + 1e-6
-    if claim["approx"]:
-        tol = max(tol, 0.02 * v)
-    pool = list(amounts) + [abs(a - b) for a, b in permutations(amounts, 2)]
-    if claim["sum_ok"]:
-        pool += [a + b for a, b in permutations(amounts, 2)]
-    return any(abs(c - v) <= tol for c in pool)
-
-
-def _candidates(nums: list[float]) -> tuple[list[float], list[float]]:
-    """(일반 % 후보, %p 후보) — 둘 다 근거 숫자 자체를 포함한다."""
-    ratios: list[float] = list(nums)
-    diffs: list[float] = list(nums)
-    for a, b in permutations(nums, 2):
-        ratios.append(a / b * 100)
-        ratios.append(abs(a - b) / b * 100)
-        diffs.append(abs(a - b))
-    return ratios, diffs
-
-
-def _matches(claim: dict, cands: tuple[list[float], list[float]]) -> bool:
-    ratios, diffs = cands
-    pool = diffs if claim["point"] else ratios
-    v = claim["value"]
-    tol = 0.5 * 10 ** (-claim["decimals"]) + 1e-9
-    if claim["approx"]:
-        tol = max(tol, 0.02 * v)
-    return any(abs(c - v) <= tol for c in pool)
-
-
-def _measurable_amounts(text: str, evidence: str) -> tuple[list[dict], list[float]] | None:
-    claims = amount_claims(text)
-    if not claims:
-        return [], []
-    amounts = evidence_amounts(evidence)
-    if len(amounts) < 2 or len(amounts) > MAX_EVIDENCE_NUMBERS:
-        return None
-    return claims, amounts
-
-
-def unsupported_claims(text: str, evidence: str) -> list[dict] | None:
-    """근거 자료로 재현되지 않는 퍼센트·금액 수치 목록. 결과물에 있는 종류를 하나도 검사할 수 없으면(근거 숫자가 너무 적거나
-    많음) `None` — 빈 목록(전부 근거 있음)과 구분한다."""
-    parts: list[list[dict] | None] = []
-    claims = percent_claims(text)
-    if claims:
-        nums = evidence_numbers(evidence)
-        if 2 <= len(nums) <= MAX_EVIDENCE_NUMBERS:
-            cands = _candidates(nums)
-            parts.append([c for c in claims if not _matches(c, cands)])
-        else:
-            parts.append(None)
-    amt = _measurable_amounts(text, evidence)
-    if amt is None:
-        parts.append(None)
-    elif amt[0]:
-        parts.append([c for c in amt[0] if not _amount_supported(c, amt[1])])
-    if not parts:
-        return []
-    measured = [p for p in parts if p is not None]
-    return [c for p in measured for c in p] if measured else None
-
-
-def checked_count(text: str, evidence: str) -> int:
-    """검사한 수치 개수 — 퍼센트 전부 + (검사할 수 있으면) 변화 문장의 금액."""
-    amt = _measurable_amounts(text, evidence)
-    return len(percent_claims(text)) + (len(amt[0]) if amt else 0)
-
-
-def gate_score(text: str, evidence: str) -> dict:
-    """파이프라인 단계 기록용 점수 — 단계 `gate_ids`에 넣지 않는 한 통과 판정에 참여하지 않는다
-    (`pipeline_runtime._gate_pass_ratio()`가 단계 목록에 든 키만 센다)."""
-    bad = unsupported_claims(text, evidence)
-    total = checked_count(text, evidence)
-    if bad is None or total == 0:
-        return {"score": None, "status": "not_measured", "passed": True, "not_measured": True,
-                "checked": total, "unsupported": []}
-    score = round(1 - len(bad) / total, 3)
-    return {
-        "score": score,
-        "status": "pass" if not bad else "warn",
-        "passed": not bad,
-        "not_measured": False,
-        "checked": total,
-        "unsupported": [{"text": c["text"], "sentence": c["sentence"][:200]} for c in bad[:10]],
-    }
 
 
 REPAIR_SYSTEM = (

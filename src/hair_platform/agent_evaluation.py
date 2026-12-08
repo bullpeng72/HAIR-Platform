@@ -61,7 +61,7 @@ from agent_evaluator.gates.base import evaluate_gate_scores
 from agent_evaluator.task_transforms import (  # SDK 1.2.2 공식 확장 지점 — 기록 직전 결과 조정
     with_output_model,
     with_pricing,
-    with_sla_class,
+    with_run_info,
 )
 
 from hair_platform import diagnostics  # 삼킨 오류 기록
@@ -160,37 +160,21 @@ _NOT_MEASURED_REASONS = {
     "no_data": "이번 실행에는 이 Gate를 잴 신호가 없음",
     "gate_error": "평가 SDK가 이 Gate를 계산하다 실패해 이번 실행은 잴 수 없음(원인은 진단 기록 `agent_evaluation.gate_error`)",
 }
-# 평가 프로필이 "해당 없음"으로 둔 Gate의 사유(2026-12-07, SDK 1.2 `profiles`) — 화면에 영어 사유 대신 보인다.
-_PROFILE_REASON_KO = {
-    "code": "코드 결과물이라 문장 속 근거로 설명가능성을 재지 않음(평가 프로필: 코드)",
-    "structured": "표·JSON·HTML 결과물이라 문장 속 근거로 설명가능성을 재지 않음(평가 프로필: 표·JSON·HTML)",
-    "message": "짧은 메시지라 근거 설명을 기대하지 않음(평가 프로필: 짧은 메시지)",
-    "deck": "발표자료(슬라이드)라 문장 속 근거 표현으로 설명가능성을 재지 않음",
-}
-
-
 def _reason_ko(gate_id: str, measurement: dict | None) -> str | None:
-    """SDK 1.2가 남긴 측정 상태(`measurement = {state, reason}`)를 화면에 보일 한국어 사유로 바꾼다. HAIR가 직접 선언한
-    사유(한국어)는 그대로 둔다."""
-    if not isinstance(measurement, dict):
+    """측정 안 된 이유(한국어) — 평가 도구 1.3.2의 사유 코드(`measurement.reason_code`)와 한국어 문구(`findings.reason_text`)를
+    쓴다. 예전엔 SDK의 영어 사유를 정규식("profile (\\w+)")으로 해석해, SDK 문구가 바뀌면 조용히 깨질 수 있었다. 이 플랫폼이
+    직접 선언한 사유(`host`)는 그대로 둔다."""
+    from agent_evaluator.findings import reason_text
+
+    if not isinstance(measurement, dict) or measurement.get("state") in (None, "measured"):
         return None
-    state, reason = measurement.get("state"), str(measurement.get("reason") or "")
-    if state == "error":
+    code = measurement.get("reason_code")
+    if code == "host":
+        return measurement.get("reason") or None
+    if measurement.get("state") == "error":
         return _NOT_MEASURED_REASONS["gate_error"]
-    if state == "no_data":
-        return _NOT_MEASURED_REASONS["no_data"]
-    if state != "not_applicable":
-        return None
-    if re.search(r"[가-힣]", reason):
-        return reason
-    m = re.match(r"profile (\w+)", reason)
-    if m:
-        return _PROFILE_REASON_KO.get(m.group(1), f"이 결과물 종류에는 해당하지 않는 Gate(평가 프로필: {m.group(1)})")
-    if gate_id == "F":
-        return _NOT_MEASURED_REASONS["single_agent"]
-    if gate_id == "G":
-        return _NOT_MEASURED_REASONS["structured_output"]
-    return reason or None
+    return reason_text(code) or reason_text(f"profile:{code}") or measurement.get("reason") or None
+
 
 def _local_only_unmeasured(calls: list) -> bool:
     """이번 실행의 호출이 모두 로컬 모델이면 응답 시간 기반 C·D를 재지 않는다(2026-12-01, "skill, agent, 파이프라인 실행
@@ -232,17 +216,6 @@ def _pricing_for(calls: list) -> dict[str, float] | str:
     return {"input": price_in, "output": price_out}
 
 
-def _sla_class_for(long_running: bool, calls: list) -> str | None:
-    """응답 시간 기준 등급(SDK 1.2 `SLAConfig(sla_class=…)`). 예전엔 여러 호출로 된 실행·로컬 모델 실행의 C·D를 아예 재지
-    않았다 — 이제 그 실행에 맞는 기준(여러 호출: 10분/30분, 로컬 모델: 60초/120초)으로 잰다. admin이 평가 기준 화면에서
-    로컬 모델의 C·D 기준을 정해 뒀으면 설정한 SLA를 그대로 쓴다."""
-    if long_running:
-        return "long_running"
-    if _local_only_unmeasured(calls):
-        return "local_model"
-    return None
-
-
 def _profile_for(cfg: dict, pipeline_template_id: int | None, task_type: str, multi_agent: bool) -> str:
     """평가 프로필(SDK 1.2 `profiles`) — 파이프라인 덮어쓰기·전역 설정이 "자동"이 아니면 그것을, 자동이면 실행 성격으로
     고른다(코드 생성 → code, 여러 Agent 협업 → multi_agent, 나머지는 SDK가 결과물에서 판단)."""
@@ -256,23 +229,6 @@ def _profile_for(cfg: dict, pipeline_template_id: int | None, task_type: str, mu
     if multi_agent:
         return "multi_agent"
     return "auto"
-
-
-def _apply_auto_profile(monitor: Any) -> str:
-    """결과물에 맞는 평가 프로필을 골라 해당되지 않는 Gate를 표시하고 그 이름을 돌려준다(SDK `detect_task_kind` 기준,
-    "짧은 메시지"는 질의응답으로 본다)."""
-    from agent_evaluator.profiles import detect_task_kind, get_profile
-
-    tasks = list(getattr(monitor, "tasks", None) or [])
-    if not tasks:
-        return "qa"
-    kind = detect_task_kind(tasks[-1])
-    if kind == "message":
-        kind = "qa"
-    for gid in get_profile(kind).not_applicable_gates:
-        monitor.set_gate_not_applicable(gid, _PROFILE_REASON_KO.get(
-            kind, f"이 결과물 종류에는 해당하지 않는 Gate(평가 프로필: {kind})"))
-    return kind
 
 
 def _judge_model(cfg: dict) -> tuple[str, str] | None:
@@ -397,8 +353,13 @@ def run_and_score(
     request: str | None = None,
     interactions_fn: Callable[[], list[dict]] | None = None,
     llm_judge: bool = True,
+    evidence: str | Callable[[], str | None] | None = None,
 ) -> dict:
     """실제 Agent 실행(`call_fn`)을 감싸 그 자리에서 Gate A-G를 측정한다.
+
+    `evidence`(2026-12-08, 평가 도구 1.3.2) — 근거 자료(요청 원문·조회 결과·도구 결과). 실행 뒤에야 정해지면 함수로 준다.
+    SDK가 숫자·인용·용어를 근거와 대조하고(`agent_evaluator.grounding`), 결과는 예전과 같은 화면 항목
+    (`numeric_grounding`·`quote_grounding`·`term_consistency`)으로 붙는다.
 
     `llm_judge`(2026-12-07) — False면 평가 기준의 LLM 채점이 켜져 있어도 이 실행은 채점하지 않는다(대화 답처럼 채점 호출을
     기다리게 하면 안 되는 실행).
@@ -426,11 +387,11 @@ def run_and_score(
     pipeline_template = evaluation_config.template_for_run(llm_usage.current_pipeline_run_id())
     profile = _profile_for(cfg, pipeline_template, task_type, interactions_fn is not None)
     judge_kwargs = _judge_kwargs(cfg, role_name) if llm_judge else {}
-    # "자동"은 SDK의 자동 판단(`profile="auto"`) 대신 결과물을 본 뒤 여기서 고른다 — SDK는 짧은 답을 "짧은 메시지"로 보고
-    # Gate G를 빼는데, 이 플랫폼에서는 세 문장짜리 분석 답도 근거를 밝혀야 하는 결과물이다(`_apply_auto_profile`).
+    # "자동"은 SDK 자동 판단(`profile="auto"`)에 이 플랫폼 규칙을 얹는다(평가 도구 1.3.2 `profile_aliases`) — SDK는 짧은 답을
+    # "짧은 메시지"로 보고 Gate G를 빼는데, 이 플랫폼에서는 세 문장짜리 분석 답도 근거를 밝혀야 하는 결과물이다.
     monitor = PerformanceMonitor(
         output_dir="results/deliverables/", agent_version="auto",
-        profile=None if profile == "auto" else profile, **judge_kwargs,
+        profile=profile, profile_aliases={"message": "qa"}, **judge_kwargs,
         # 응답 시간은 Gate D 하나로(SDK 1.2.2) — 예전엔 같은 지연이 C("답이 믿을 만한지")와 D 두 항목으로 떴다.
         gate_c_include_sla=False,
         # 결과물 점검(SDK 1.3.0) — 빈 답·반복·작업 메모·잘린 HTML·무관한 답은 확인된 실패, HTML은 보이는 글로, 질문의 핵심
@@ -455,6 +416,9 @@ def run_and_score(
             response = call_fn()
         interactions = interactions_fn() if interactions_fn is not None else []
         extra: dict[str, Any] = {"role_name": role_name}
+        if interactions_fn is not None:
+            # 팀·크루 실행 — 참여 Agent가 2명 미만이면 평가 도구가 Gate F를 "해당 없음"으로 둔다(1.3.2 `team_run`)
+            extra["team_run"] = True
         # Gate B — 부를 수 있던 도구가 있었던 실행만 "주장한 도구 사용 = 실제 도구 사용"을 잰다(SDK 1.2 `tool_claims`).
         # 끝까지 실행 기록 없이 남은 도구 결과 인용이 있으면 0. 실제 호출 목록은 Gate B 범위 점수에 넣지 않는다(이 플랫폼이
         # 고른 도구만 부르므로 늘 1.0이 돼 점수만 부풀린다).
@@ -468,31 +432,28 @@ def run_and_score(
             agent_interactions=interactions,
             extra=extra,
         )
-        team_agents.update(str(i["from_agent"]) for i in interactions if i.get("from_agent"))
         return response, metadata
 
     def _prepare(task_result, options: dict) -> Any:
         """기록 직전 — SDK 1.2.2 공식 확장 지점(`pre_record`): 응답 시간 등급·단가. 결과물 점검은 SDK `output_checks`가 이
         훅 다음에 한다."""
-        task_result = with_sla_class(task_result, _sla_class_for(long_running, calls))
+        # 실행 성격에 맞는 응답 시간 기준(평가 도구 1.3.2 `with_run_info`) — 여러 단계·팀 실행은 long_running, 로컬 모델만 쓴
+        # 실행은 local_model(admin이 로컬 모델 C·D 기준을 정해 뒀으면 그 설정), 그 밖은 평가 기준 화면의 SLA 그대로.
+        task_result = with_run_info(task_result, calls=len(calls), local_only=_local_only_unmeasured(calls),
+                                    multi_step=long_running, plain_class=None)
         # 결과물을 쓴 모델 — 채점 모델과 같으면 리포트가 "자기 답 채점" 경고(평가 도구 1.3.1)
         task_result = with_output_model(task_result, calls[-1][1] if calls else None)
+        basis = evidence() if callable(evidence) else evidence
+        if basis and not options.get("context"):
+            options["context"] = basis  # 근거 대조(평가 도구 1.3.2) — 결과물 점검이 이 훅 다음에 쓴다
         return with_pricing(task_result, _pricing_for(calls))
 
     monitor.add_pre_record(_prepare)
-    team_agents: set[str] = set()
     with llm_usage.track_calls() as calls:
         output = _run(role_name, (request or "").strip() or role_name)
     settings = _with_overrides(settings, calls)  # 모델·파이프라인별 기준(2026-11-25, P1-10)
 
-    # 발표자료·마크업 위주 HTML의 Gate G는 SDK 1.3.0 평가 프로필(deck·structured)이 "해당 없음"으로 둔다 — 예전엔 여기서
-    # `presentation_deck.is_deck`·`_mostly_structured`로 직접 표시했다.
-    if profile == "auto":
-        profile = _apply_auto_profile(monitor)
-    # 팀·크루 실행인데 실제로 참여한 에이전트가 1명이면 협업(F)을 재지 않는다(SDK는 주고받음 기록이 없으면 F를 이 경우로
-    # 알아보지 못한다).
-    if interactions_fn is not None and len(team_agents) < 2:
-        monitor.set_gate_not_applicable("F", _NOT_MEASURED_REASONS["single_agent"])
+    # 발표자료·마크업 위주 HTML의 Gate G는 SDK 평가 프로필(deck·structured)이 "해당 없음"으로 둔다.
     report = monitor.generate_report()
     extra_metrics = report.extra_metrics or {}
     harness_groups = dict(extra_metrics.get("harness_groups", {}))
@@ -510,6 +471,7 @@ def run_and_score(
                                   RuntimeError(f"Gate {gid}: {err.get('type')}: {err.get('message')}"))
     gate_scores = _score_gates(harness_groups, settings)
     gate_scores.update(_format_checks(monitor))
+    gate_scores.update(_grounding_checks(monitor))
     _attach_html_report(gate_scores, monitor, settings)
     tcr_block = (report.accuracy_metrics or {}).get("tcr") or {}
     tcr = tcr_block.get("tcr")
@@ -534,6 +496,32 @@ def _format_checks(monitor) -> dict:
             return {"slide_count": {"score": 1.0 if ok else 0.0, "status": "pass" if ok else "warn", "passed": ok,
                                     "advisory": True, "expected": check.get("expected"), "actual": check.get("actual")}}
     return {}
+
+
+def _grounding_checks(monitor) -> dict:
+    """근거 대조 결과(평가 도구 1.3.2 결과물 점검의 `figures`·`quotes`·`terms`)를 화면의 점검 항목 형식으로. 예전엔 이 플랫폼의
+    `numeric_check`·`text_checks`가 따로 계산했다 — 이제 같은 규칙이 SDK에 있고 SDK 리포트와 화면이 같은 결과를 쓴다."""
+    tasks = list(getattr(monitor, "tasks", None) or [])
+    signals = ((getattr(tasks[-1], "extra", None) or {}).get("output_signals") or {}) if tasks else {}
+    out: dict = {}
+    figures = signals.get("figures")
+    if figures and figures.get("checked"):
+        bad = figures.get("unsupported") or []
+        out["numeric_grounding"] = {"score": round(1 - len(bad) / figures["checked"], 3),
+                                    "status": "warn" if bad else "pass", "passed": not bad, "not_measured": False,
+                                    "checked": figures["checked"], "unsupported": [{"text": t} for t in bad[:10]]}
+    quotes = signals.get("quotes")
+    if quotes and quotes.get("checked"):
+        bad = quotes.get("unsupported") or []
+        out["quote_grounding"] = {"score": round(1 - len(bad) / quotes["checked"], 3),
+                                  "status": "warn" if bad else "pass", "passed": not bad, "not_measured": False,
+                                  "checked": quotes["checked"], "unsupported": [{"text": t} for t in bad[:10]]}
+    terms = signals.get("terms")
+    if terms is not None:
+        sus = terms.get("suspects") or []
+        out["term_consistency"] = {"score": round(max(0.0, 1 - 0.2 * len(sus)), 3), "status": "warn" if sus else "pass",
+                                   "passed": not sus, "not_measured": False, "suspects": sus[:10]}
+    return out
 
 
 def _attach_html_report(gate_scores: dict, monitor, settings: dict | None = None) -> None:
@@ -568,7 +556,7 @@ def record_evaluation(
         (deliverable_id, json.dumps(clean, ensure_ascii=False), tcr,
          (meta or {}).get("scoring_version"), (meta or {}).get("profile")),
     )
-    evaluation_reports.store(conn, cur.lastrowid, report_token)
+    evaluation_reports.store(conn, cur.lastrowid, report_token, clean)
 
 
 def latest_evaluation(conn: sqlite3.Connection, deliverable_id: int) -> dict | None:
@@ -870,14 +858,18 @@ def attach_quality_checks(gate_scores: dict, output: str, evidence: str | None =
     `gate_ids`에 이 키를 넣었을 때만 통과 판정에 참여한다(기본은 기록·배지 표시)."""
     from hair_platform import code_tests, numeric_check, text_checks
 
-    if evidence:
+    # 근거 대조는 평가 도구(`agent_evaluator.grounding`) — `run_and_score(evidence=…)`로 이미 쟀으면 그 결과를 둔다.
+    if evidence and "numeric_grounding" not in gate_scores:
         numeric = numeric_check.gate_score(output or "", evidence)
         if not numeric["not_measured"]:
             gate_scores["numeric_grounding"] = numeric
         # 인용 근거·용어 일관성(2026-11-24, P0-1 — `text_checks.py`): 인용 표지가 붙은 따옴표 문장이 근거에
         # 있는지, 근거의 낱말에서 한 음절이 빠지거나 바뀐 낱말("1분기"→"1분", "발표"→"발포")이 있는지.
-        for key, result in (("quote_grounding", text_checks.quote_grounding(output or "", evidence)),
-                            ("term_consistency", text_checks.term_consistency(output or "", evidence))):
+        for key, check in (("quote_grounding", text_checks.quote_grounding),
+                           ("term_consistency", text_checks.term_consistency)):
+            if key in gate_scores:
+                continue
+            result = check(output or "", evidence)
             if not result["not_measured"]:
                 gate_scores[key] = result
     # 사전에 없는 한국어 낱말(2026-11-25 — `korean_lexicon.py`, 선택 설치 kiwipiepy): 참고용(advisory)이라 통과

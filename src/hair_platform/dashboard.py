@@ -23,34 +23,26 @@ from hair_platform import agent_evaluation, approvals, cost
 
 
 def team_average_gate_scores(conn: sqlite3.Connection) -> dict:
-    """모든 Agent 산출물 평가를 통틀어 Gate별 평균 점수(측정된 것만)와
-    평균 TCR을 낸다 — `agent_evaluation.aggregate_agent_score()`의
-    "Agent 하나" 범위를 "팀 전체"로 넓힌 버전(같은 계산 로직)."""
-    rows = conn.execute("SELECT gate_scores, tcr FROM agent_evaluations").fetchall()
-    if not rows:
-        return {
-            "sample_count": 0,
-            "gate_averages": dict.fromkeys(agent_evaluation.GATE_IDS),
-            "avg_tcr": None,
-        }
-    gate_totals: dict[str, list[float]] = {gid: [] for gid in agent_evaluation.GATE_IDS}
-    tcr_values: list[float] = []
+    """모든 Agent 산출물 평가를 통틀어 Gate별 평균 점수(측정된 것만)와 평균 TCR — `agent_evaluation.aggregate_agent_score()`의
+    "Agent 하나" 범위를 "팀 전체"로 넓힌 버전. 계산은 평가 도구 1.3.2 `scorecard`(2026-12-08 — 예전엔 채점 규칙이 다른
+    평가(예: "1.2"와 "1.2+output_checks")를 섞어 평균냈다. 이제 최신 규칙으로 채점한 것만)."""
+    from agent_evaluator.scorecard import EvalRecord, scorecard
+
+    rows = conn.execute("SELECT id, gate_scores, tcr, scoring_version, evaluated_at FROM agent_evaluations").fetchall()
+    records = []
     for row in rows:
-        scores = json.loads(row["gate_scores"])
-        for gid in agent_evaluation.GATE_IDS:
-            score = scores.get(gid, {}).get("score")
-            if score is not None:
-                gate_totals[gid].append(score)
-        if row["tcr"] is not None:
-            tcr_values.append(row["tcr"])
-    gate_averages = {
-        gid: (sum(values) / len(values) if values else None)
-        for gid, values in gate_totals.items()
-    }
+        try:
+            gates = json.loads(row["gate_scores"] or "{}")
+        except ValueError:
+            continue
+        records.append(EvalRecord(run_id=str(row["id"]), gates=gates if isinstance(gates, dict) else {},
+                                  scoring_version=row["scoring_version"], at=row["evaluated_at"], tcr=row["tcr"]))
+    card = scorecard(records)
     return {
-        "sample_count": len(rows),
-        "gate_averages": gate_averages,
-        "avg_tcr": (sum(tcr_values) / len(tcr_values) if tcr_values else None),
+        "sample_count": card["samples"],
+        "gate_averages": {gid: card["gate_averages"].get(gid) for gid in agent_evaluation.GATE_IDS},
+        "avg_tcr": card["avg_tcr"],
+        "scoring_version": card["scoring_version"],
     }
 
 

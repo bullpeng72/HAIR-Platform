@@ -280,6 +280,8 @@ def _run_agent_execution_job(
                 retrieval_sink=retrieval_sink,
             ),
             task_type=agent_evaluation.eval_task_type_for(content_type),
+            # 근거 자료 = 실행 때 실제로 넣은 프롬프트(조회 결과 포함) — 평가 도구가 숫자·인용·용어를 대조한다(1.3.2)
+            evidence=lambda: retrieval_sink.get("augmented_prompt") or prompt,
         )
         # 언어 품질 검사 + 자동 교정 1회(2026-11-20, `language_qa.py`).
         output = language_qa.repair_output(

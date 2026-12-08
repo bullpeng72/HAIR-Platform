@@ -134,7 +134,7 @@ def _finish_job_with_message(
         ),
     )
     message_id = cur.lastrowid
-    evaluation_reports.store_for_message(conn, message_id, report_token)
+    evaluation_reports.store_for_message(conn, message_id, report_token, gate_scores)
     conn.execute(
         "UPDATE conversation_jobs SET status = 'succeeded', finished_at = datetime('now') "
         "WHERE id = ?",
@@ -369,6 +369,8 @@ def _run_agent_mention_job(
             ),
             request=_eval_request(conn, conversation_id, question),  # Gate A — 사용자가 물은 말(짧은 후속 지시면 앞 요청과 함께)
             llm_judge=False,  # 대화 답은 LLM 채점하지 않는다 — 답이 채점 호출만큼 늦어진다(2026-12-07)
+            # 근거 자료 = 실제로 넣은 프롬프트(지식 검색 결과 포함) — 평가 도구가 숫자·인용·용어를 대조한다(1.3.2)
+            evidence=lambda: sink.get("augmented_prompt"),
         )
         output = eval_result["output"]
         # 사용자 요청(2026-11-18, "스킬이 아니라 에이전트를 호출하는
@@ -655,7 +657,7 @@ def run_team_mention_job(
                     delegation_count,
                 ),
             )
-            evaluation_reports.store_for_message(conn, msg_cur.lastrowid, crew_report_token)
+            evaluation_reports.store_for_message(conn, msg_cur.lastrowid, crew_report_token, crew_gate_scores)
             posted += 1
         conn.execute(
             "UPDATE conversation_jobs SET status = 'succeeded', "
