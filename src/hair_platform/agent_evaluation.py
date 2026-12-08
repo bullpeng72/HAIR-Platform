@@ -59,16 +59,13 @@ from agent_evaluator import (
 from agent_evaluator.gates.base import evaluate_gate_scores
 
 from agent_evaluator.task_transforms import (  # SDK 1.2.2 공식 확장 지점 — 기록 직전 결과 조정
-    with_outcome,
     with_pricing,
-    with_scoring_text,
     with_sla_class,
 )
 
 from hair_platform import diagnostics  # 삼킨 오류 기록
 from hair_platform import evaluation_config as _evaluation_config  # Gate G 표지 정본(2026-12-06)
 from hair_platform import browser_check  # HTML 문서 찾기(2026-12-02 — 순환 제거, 표준 라이브러리만 쓰는 모듈)
-from hair_platform import presentation_deck  # 발표자료는 Gate G를 재지 않는다(2026-12-08, 다른 모듈을 부르지 않는 모듈)
 
 GATE_IDS = ["A", "B", "C", "D", "E", "F", "G"]
 DEFAULT_GATE_THRESHOLD = 0.7
@@ -159,7 +156,6 @@ _NOT_MEASURED_REASONS = {
     "local_model": "로컬 모델(Ollama) 응답 시간은 이 컴퓨터의 성능에 달려 있어 클라우드 기준 응답 시간 SLA로 잴 수 없음",
     "evaluation_failed": "평가 SDK의 Gate 집계가 실패해 이번 실행은 잴 수 없음(원인은 진단 기록 `agent_evaluation.harness_groups`)",
     "structured_output": "코드·HTML·표 위주 결과물이라 문장 속 근거 표현으로 설명가능성을 잴 수 없음",
-    "deck_output": "발표자료(슬라이드)라 문장 속 근거 표현으로 설명가능성을 재지 않음",
     "no_data": "이번 실행에는 이 Gate를 잴 신호가 없음",
     "gate_error": "평가 SDK가 이 Gate를 계산하다 실패해 이번 실행은 잴 수 없음(원인은 진단 기록 `agent_evaluation.gate_error`)",
 }
@@ -168,6 +164,7 @@ _PROFILE_REASON_KO = {
     "code": "코드 결과물이라 문장 속 근거로 설명가능성을 재지 않음(평가 프로필: 코드)",
     "structured": "표·JSON·HTML 결과물이라 문장 속 근거로 설명가능성을 재지 않음(평가 프로필: 표·JSON·HTML)",
     "message": "짧은 메시지라 근거 설명을 기대하지 않음(평가 프로필: 짧은 메시지)",
+    "deck": "발표자료(슬라이드)라 문장 속 근거 표현으로 설명가능성을 재지 않음",
 }
 
 
@@ -193,23 +190,6 @@ def _reason_ko(gate_id: str, measurement: dict | None) -> str | None:
     if gate_id == "G":
         return _NOT_MEASURED_REASONS["structured_output"]
     return reason or None
-
-# Gate G(설명가능성)는 문장 속 근거 표현("근거", "때문" …)을 센다. 평가 실측(2026-12-06): 코드·HTML·표 위주 결과물
-# (프론트엔드·풀스택·데이터 개발자, QA 테스트 표)은 내용이 맞아도 늘 0점이라 Agent 평균을 왜곡했다. 코드 블록·HTML 태그·
-# 표 줄을 뺀 문장이 이 비율보다 적으면 G를 "측정 안 됨"으로 둔다.
-_MIN_PROSE_RATIO_FOR_G = 0.35
-_CODE_FENCE_RE = re.compile(r"```.*?(?:```|\Z)", re.DOTALL)
-_TAG_RE = re.compile(r"<[^>]+>")
-
-
-def _mostly_structured(output: str | None) -> bool:
-    text = (output or "").strip()
-    if not text:
-        return False
-    rest = _TAG_RE.sub("", _CODE_FENCE_RE.sub("", text))
-    prose = "\n".join(ln for ln in rest.splitlines() if ln.strip() and not ln.lstrip().startswith("|"))
-    return len(prose) / len(text) < _MIN_PROSE_RATIO_FOR_G
-
 
 def _local_only_unmeasured(calls: list) -> bool:
     """이번 실행의 호출이 모두 로컬 모델이면 응답 시간 기반 C·D를 재지 않는다(2026-12-01, "skill, agent, 파이프라인 실행
@@ -403,75 +383,9 @@ def eval_task_type_for(content_type: str | None) -> str:
     return EVAL_TASK_TYPE_BY_CONTENT.get(content_type or "", DEFAULT_EVAL_TASK_TYPE)
 
 
-# 과업 완료 점수(2026-12-02, #8 평가 신뢰도 — 골든셋 `tests/unit/test_phase238_eval_golden.py`). 예전엔 늘 1.0이라 Gate A가
-# 아무 출력에나 0.4를 먼저 주고(0.4×TCR), 길기만 하면 완전성 휴리스틱으로 0.3을 더 받아 기준(0.7)에 닿았다 — 실측: 출장비
-# 질문에 회의록 작성 요령을 답해도, 한 문장을 40번 되풀이해도 Gate A 0.70 통과였다. "실제로 답을 냈는가"를 잰다:
-# 비었거나·반복 루프·작업 메모뿐이면 0, 질문이 있는데 질문의 핵심 낱말이 답에 하나도 없으면(다른 주제·다른 언어) 0.
-_REQUEST_PARTICLES = ("에서는", "으로는", "에서", "으로", "에게", "까지", "부터", "하고", "이랑", "처럼", "은", "는", "이", "가",
-                      "을", "를", "에", "로", "와", "과", "의", "도", "만", "요", "야", "께")
-_REQUEST_STOPWORDS = frozenset({"각각", "얼마", "얼마야", "무엇", "어떻게", "해줘", "주세요", "계산해줘", "계산하고", "작성해",
-                                "포함하세요", "대해", "아래", "그리고", "있는", "하는", "같은", "이번", "지금"})
-
-
-# 요청 동사 끝(2026-12-02, 골든셋 확장 실측) — "평가해 주세요"·"정리해줘"·"만들어줘"의 "평가해"·"주세"·"만들어줘"가 핵심 낱말로
-# 잡혀 답에 없다고 감점됐다. 동사 꼬리를 떼어 줄기("평가"·"정리")만 남기고, 줄기가 요청 말투뿐이면 버린다.
-_REQUEST_VERB_TAILS = ("해주세요", "해 주세요", "해줘", "해주세", "하세요", "해라", "하라", "해")
-_REQUEST_VERB_WORDS = frozenset({"주세", "만들어줘", "만들어", "알려줘", "보여줘", "써줘", "줄로", "제품명", "이름", "제목"})
-# 결과물 형식을 말하는 낱말 — HTML 결과물은 형식 자체로 충족한다(덱이 "슬라이드"·"HTML"이라고 다시 적지 않는다).
-_FORMAT_WORDS = frozenset({"HTML", "html", "슬라이드", "발표자료", "프레젠테이션", "PPT", "ppt", "덱", "페이지", "웹페이지", "화면"})
-
-
-def request_keywords(request: str) -> list[str]:
-    """질문의 핵심 낱말(2자 이상, 조사·흔한 지시어·요청 말투 제외) — 한국어는 띄어쓰기 낱말에 조사가 붙어 있어 떼어 낸다."""
-    words: list[str] = []
-    for w in re.findall(r"[가-힣A-Za-z0-9]{2,}", request or ""):
-        if w in _REQUEST_VERB_WORDS:
-            continue
-        for tail in _REQUEST_VERB_TAILS:
-            if w.endswith(tail) and len(w) - len(tail) >= 2:
-                w = w[: -len(tail)]
-                break
-        for p in _REQUEST_PARTICLES:
-            if w.endswith(p):
-                if len(w) - len(p) >= 2:
-                    w = w[: -len(p)]
-                elif len(w) - len(p) == 1 and not w[0].isdigit():
-                    w = ""  # "원의"·"것을"처럼 한 글자 말 + 조사 — 핵심 낱말이 아니다
-                break
-        if w and w not in _REQUEST_STOPWORDS and w not in _REQUEST_VERB_WORDS and not w.isdigit():
-            words.append(w)
-    return list(dict.fromkeys(words))
-
-
-_HTML_TAG_RE = re.compile(r"<(?:main|section|div|h[1-6]|p|ul|ol|li|table|html|body)\b", re.IGNORECASE)
-
-
-def _visible_text(html: str) -> str:
-    """채점용 보이는 글 — 스크립트·스타일을 빼고 태그를 공백으로."""
-    text = re.sub(r"<(script|style)\b.*?</\1\s*>", " ", html, flags=re.IGNORECASE | re.DOTALL)
-    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", text)).strip()
-
-
-def request_coverage(request: str | None, output: str) -> float | None:
-    """질문 핵심 낱말 가운데 답에 들어 있는 비율(부분 문자열 — 조사가 붙어도 잡힌다). 질문이 없거나 낱말이 없으면 None."""
-    words = request_keywords(request or "")
-    if not words:
-        return None
-    return sum(1 for w in words if w in (output or "")) / len(words)
-
-
-def completion_score(output: str | None, request: str | None = None) -> float:
-    from hair_platform import model_output
-
-    text = (output or "").strip()
-    # 잘린 HTML(2026-12-02) — 팀 엔진이 다시 쓰게 하는 것과 같은 바닥선(`team_runtime.retry_reason`).
-    if (not text or model_output.repetition_loop(text) or model_output.work_in_progress(text)
-            or model_output.truncated_markup(text)):
-        return 0.0
-    coverage = request_coverage(request, text)
-    if coverage is not None and coverage == 0.0 and len(request_keywords(request or "")) >= 3:
-        return 0.0
-    return 1.0
+# 결과물 점검(과업 완료·보이는 글·질문 핵심 낱말·장 수·근거 수치)은 평가 도구 1.3.0 `output_checks=True`가 한다(2026-12-08).
+# 예전엔 이 모듈이 `completion_score`·`request_keywords`·HTML 보이는 글을 직접 계산해 SDK에 넘겼다 — 같은 규칙이 SDK
+# `agent_evaluator.output_signals`로 옮겨져 골든셋(`tests/unit/test_phase238_eval_golden.py`)이 SDK에서 그대로 통과한다.
 
 
 def run_and_score(
@@ -518,6 +432,9 @@ def run_and_score(
         profile=None if profile == "auto" else profile, **judge_kwargs,
         # 응답 시간은 Gate D 하나로(SDK 1.2.2) — 예전엔 같은 지연이 C("답이 믿을 만한지")와 D 두 항목으로 떴다.
         gate_c_include_sla=False,
+        # 결과물 점검(SDK 1.3.0) — 빈 답·반복·작업 메모·잘린 HTML·무관한 답은 확인된 실패, HTML은 보이는 글로, 질문의 핵심
+        # 낱말(형식 낱말 "10장"·"HTML" 제외)을 기대 요소로, "N장"은 실제 슬라이드 수로. 결과: task.extra["output_signals"].
+        output_checks=True,
     )
 
     @agent_eval(
@@ -546,7 +463,6 @@ def run_and_score(
                                     "uncalled_claims": unverified, "failed_claims": []}
             extra["tool_use"] = {"available": sorted(tool_use["available"]), "called": tool_use["called"]}
         metadata = EvalMetadata(
-            completion_score=completion_score(response, request),
             tool_calls=[],
             agent_interactions=interactions,
             extra=extra,
@@ -554,31 +470,9 @@ def run_and_score(
         team_agents.update(str(i["from_agent"]) for i in interactions if i.get("from_agent"))
         return response, metadata
 
-    # 응답 품질 채점 입력(2026-12-02, #8 골든셋 확장 실측) — SDK는 기대 요소가 없으면 "완전성"을 150낱말 길이로 재서 짧고
-    # 정확한 답·HTML 결과물이 Gate A 경고를 받았다(골든셋의 좋은 팀 답 0.68·완결된 발표자료 0.54). 질문의 핵심 낱말을 기대
-    # 요소로 넘기고, HTML은 태그를 뺀 보이는 글로 채점한다(돌려주는 결과물은 원본 그대로).
-    keywords = request_keywords(request or "") if request else []
-
-    def _expected_for(response: str) -> list[str]:
-        if not _HTML_TAG_RE.search(response or ""):
-            return keywords
-        return [k for k in keywords if k not in _FORMAT_WORDS and not re.fullmatch(r"\d+(장|쪽|페이지)", k)]
-
     def _prepare(task_result, options: dict) -> Any:
-        """기록 직전 — SDK 1.2.2 공식 확장 지점(`pre_record`). 예전엔 `record_task`를 바꿔치기하고 frozen `TaskResult`를
-        `dataclasses.replace`로 다시 만들었다. 기대 요소(질문의 핵심 낱말)·보이는 글(HTML)·확인된 결과·응답 시간 등급·단가."""
-        response = getattr(task_result, "response", None)
-        expected = _expected_for(response if isinstance(response, str) else "")
-        if expected and not options.get("expected_elements"):
-            options["expected_elements"] = expected
-        if isinstance(response, str) and _HTML_TAG_RE.search(response):
-            task_result = with_scoring_text(task_result, _visible_text(response))
-        # 완료를 실제로 확인했나(SDK 1.2 Gate A는 확인된 결과만 완료율에) — 빈 답·반복·작업 메모·무관한 답은 확인된 실패,
-        # 질문의 핵심 낱말로 답을 견줬으면 확인된 결과, 질문이 없으면 확인 안 함.
-        if (getattr(task_result, "completion_score", 1.0) or 0.0) <= 0.0:
-            task_result = with_outcome(task_result, verified=True, success=False)
-        elif expected:
-            task_result = with_outcome(task_result, verified=True)
+        """기록 직전 — SDK 1.2.2 공식 확장 지점(`pre_record`): 응답 시간 등급·단가. 결과물 점검은 SDK `output_checks`가 이
+        훅 다음에 한다."""
         task_result = with_sla_class(task_result, _sla_class_for(long_running, calls))
         return with_pricing(task_result, _pricing_for(calls))
 
@@ -588,13 +482,8 @@ def run_and_score(
         output = _run(role_name, (request or "").strip() or role_name)
     settings = _with_overrides(settings, calls)  # 모델·파이프라인별 기준(2026-11-25, P1-10)
 
-    # HTML 결과물(발표자료·웹 화면)은 SDK가 보이는 글을 문장으로 보지만, 이 플랫폼은 마크업 위주 결과물의 설명가능성을
-    # 재지 않는다(2026-12-06 평가 실측 — 코드·표는 SDK 1.2가 같은 규칙으로 "해당 없음" 처리).
-    if isinstance(output, str) and presentation_deck.is_deck(output):
-        # 발표자료(2026-12-08 실측) — 슬라이드는 "왜냐하면" 같은 근거 문장이 없는 게 정상이라 늘 0점, "확인할 점"만 늘렸다
-        monitor.set_gate_not_applicable("G", _NOT_MEASURED_REASONS["deck_output"])
-    elif isinstance(output, str) and _HTML_TAG_RE.search(output) and _mostly_structured(output):
-        monitor.set_gate_not_applicable("G", _NOT_MEASURED_REASONS["structured_output"])
+    # 발표자료·마크업 위주 HTML의 Gate G는 SDK 1.3.0 평가 프로필(deck·structured)이 "해당 없음"으로 둔다 — 예전엔 여기서
+    # `presentation_deck.is_deck`·`_mostly_structured`로 직접 표시했다.
     if profile == "auto":
         profile = _apply_auto_profile(monitor)
     # 팀·크루 실행인데 실제로 참여한 에이전트가 1명이면 협업(F)을 재지 않는다(SDK는 주고받음 기록이 없으면 F를 이 경우로
@@ -617,6 +506,7 @@ def run_and_score(
             diagnostics.swallowed("agent_evaluation.gate_error",
                                   RuntimeError(f"Gate {gid}: {err.get('type')}: {err.get('message')}"))
     gate_scores = _score_gates(harness_groups, settings)
+    gate_scores.update(_format_checks(monitor))
     _attach_html_report(gate_scores, monitor, settings)
     tcr_block = (report.accuracy_metrics or {}).get("tcr") or {}
     tcr = tcr_block.get("tcr")
@@ -628,6 +518,19 @@ def run_and_score(
                           for t in monitor.tasks)}
 
     return {"output": output, "gate_scores": gate_scores, "tcr": tcr, "meta": meta}
+
+
+def _format_checks(monitor) -> dict:
+    """요청한 형식과 결과물 구조 — SDK 1.3.0 결과물 점검(`output_signals.format`)의 장 수를 화면 "확인할 점"으로(참고 항목).
+    예전엔 `presentation_deck.slide_count_check`가 따로 셌다."""
+    tasks = list(getattr(monitor, "tasks", None) or [])
+    signals = ((getattr(tasks[-1], "extra", None) or {}).get("output_signals") or {}) if tasks else {}
+    for check in signals.get("format") or []:
+        if check.get("kind") == "slide_count":
+            ok = bool(check.get("passed"))
+            return {"slide_count": {"score": 1.0 if ok else 0.0, "status": "pass" if ok else "warn", "passed": ok,
+                                    "advisory": True, "expected": check.get("expected"), "actual": check.get("actual")}}
+    return {}
 
 
 def _attach_html_report(gate_scores: dict, monitor, settings: dict | None = None) -> None:

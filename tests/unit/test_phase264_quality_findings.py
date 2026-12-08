@@ -16,7 +16,7 @@ import json
 
 from hair_platform import agent_evaluation as ae
 from hair_platform import conversation_jobs as cj
-from hair_platform import evaluation_reports, llm_usage, presentation_deck
+from hair_platform import evaluation_reports, llm_usage
 
 DECK10 = ('<main class="hair-deck">' + "".join(
     f'<section class="slide{" cover black" if i == 0 else ""}"><h2>기술 시장 경쟁사 솔루션 {i}</h2><p>협업 내용</p></section>'
@@ -43,14 +43,14 @@ def test_short_follow_up_is_scored_with_the_earlier_request(client_and_conn):
 
 
 def test_slide_count_is_checked_against_the_actual_slides():
-    ok = presentation_deck.slide_count_check("C-Level 수준, 10장으로 구성", DECK10)
-    assert ok == {"score": 1.0, "status": "pass", "passed": True, "advisory": True, "expected": 10, "actual": 10}
-    short = presentation_deck.slide_count_check("12장으로 만들어 줘", DECK10)
+    """요청한 장 수 = 실제 슬라이드 수 — 평가 도구 1.3.0 결과물 점검(`output_signals.format`)을 화면 "확인할 점"으로."""
+    ok = ae.run_and_score("발표", lambda: DECK10, request="기술 시장 경쟁사 솔루션 C-Level 수준, 10장으로 구성",
+                          llm_judge=False)["gate_scores"]
+    assert ok["slide_count"] == {"score": 1.0, "status": "pass", "passed": True, "advisory": True, "expected": 10, "actual": 10}
+    short = ae.run_and_score("발표", lambda: DECK10, request="기술 시장 경쟁사 솔루션 12장으로 만들어 줘",
+                             llm_judge=False)["gate_scores"]["slide_count"]
     assert short["status"] == "warn" and short["expected"] == 12 and short["actual"] == 10
-    assert presentation_deck.slide_count_check("요약해 줘", DECK10) is None
-    assert presentation_deck.slide_count_check("10장으로", "그냥 글") is None
-    gs = cj._with_slide_count({"A": {"score": 1}}, "10장으로 구성", DECK10)
-    assert gs["slide_count"]["passed"] is True and "A" in gs
+    assert "slide_count" not in ae.run_and_score("발표", lambda: DECK10, request="요약해 줘", llm_judge=False)["gate_scores"]
 
 
 def test_deck_answers_do_not_measure_gate_g(client_and_conn):

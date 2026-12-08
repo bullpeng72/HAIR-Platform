@@ -187,7 +187,8 @@ def test_code_heavy_output_is_not_measured_for_gate_g():
     assert g["status"] == "not_measured" and "코드" in g["reason"]
 
 
-def test_mostly_structured_threshold():
-    assert ae._mostly_structured("| a | b |\n|---|---|\n| 1 | 2 |\n" * 10)
-    assert not ae._mostly_structured("근거를 들어 설명한 문장이 대부분인 보고서다. " * 10)
-    assert not ae._mostly_structured("")
+def test_markup_heavy_html_leaves_gate_g_out():
+    """마크업 위주 HTML의 Gate G "해당 없음" — 평가 도구 1.3.0 프로필 감지(예전 `_mostly_structured`)."""
+    html = "<div><table>" + "<tr><td>1</td><td>2</td></tr>" * 20 + "</table></div><p>표</p>"
+    g = ae.run_and_score("개발", lambda: html, request="표로 정리", llm_judge=False)["gate_scores"]["G"]
+    assert g.get("not_measured") is True, g

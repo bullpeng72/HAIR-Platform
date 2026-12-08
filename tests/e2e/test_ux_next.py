@@ -30,6 +30,13 @@ def test_bulk_approve_low_risk_results(login, live_server):
     # 막대는 위험 낮음 카드가 둘 이상이면 바로 뜬다 — CI에서는 앞 테스트가 남긴 결재 카드가 먼저 채워져, 이 테스트의 카드
     # 하나가 아직 결재 도우미를 불러오는 중에 눌러 그 카드가 빠졌다(2026-12-07 CI 실패 3회). 이 테스트의 카드 둘이 모두
     # "한꺼번에 승인 가능"으로 표시될 때까지 기다린다.
+    # 결재 도우미는 앞의 6장만 자동으로 불러온다 — CI에서는 앞 테스트의 결재 카드가 많아 이 테스트의 카드가 7번째 뒤로
+    # 밀려 도우미가 열리지 않았다(2026-12-08 CI). 그런 카드는 사람이 하듯 "결재 도우미 보기"를 누른다.
+    for aid in ids:
+        page.wait_for_selector(f'[data-dc-brief="{aid}"]', state="attached")
+        load = page.locator(f'[data-dc-load-brief="{aid}"]')
+        if load.count():
+            load.click()
     for aid in ids:
         page.wait_for_selector(f'.decision-card[data-decision-card="{aid}"][data-bulk-ok="1"]', state="attached")
     assert "위험 낮음" in page.inner_text("#bulk-approve-btn")

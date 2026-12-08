@@ -63,32 +63,20 @@ LOOP_ANSWER_MESSAGE = (
 )
 
 
-
 # 평가가 견줄 요청(2026-12-08 실측 — "C-Level 수준, 10장으로 구성"처럼 짧은 후속 지시만 견주면 앞 요청의 주제(기술·시장·
-# 경쟁사…)가 빠져 Gate A가 0.58로 미달이었다. 앞 요청과 함께 견주면 0.81). 이 길이 이하면 후속 지시로 본다.
-_FOLLOWUP_MAX_CHARS = 60
+# 경쟁사…)가 빠져 Gate A가 0.58로 미달이었다. 앞 요청과 함께 견주면 0.81). 60자 이하면 후속 지시로 본다(평가 도구 규칙).
 
 
 def _eval_request(conn, conversation_id: int, current: str | None) -> str | None:
-    current = (current or "").strip()
-    if not current or len(current) > _FOLLOWUP_MAX_CHARS:
-        return current or None
+    """짧은 후속 지시("C-Level 수준, 10장으로 구성")는 앞 요청과 함께 평가한다 — 규칙은 평가 도구 1.3.0
+    `output_signals.effective_request`(이 대화의 사람 메시지를 최신순으로 넘긴다)."""
+    from agent_evaluator.output_signals import effective_request
+
     rows = conn.execute(
         "SELECT content FROM conversation_messages WHERE conversation_id = ? AND author_type = 'human' "
         "ORDER BY id DESC LIMIT 4", (conversation_id,)).fetchall()
-    for row in rows:
-        text = (row[0] or "").strip()
-        if text and text != current:
-            return f"{text}\n{current}"
-    return current
+    return effective_request(current, [r[0] for r in rows])
 
-
-def _with_slide_count(gate_scores: dict | None, request: str | None, output: str | None) -> dict | None:
-    """발표자료 답이면 요청한 장 수와 실제 슬라이드 수를 견준 결과를 더한다(`presentation_deck.slide_count_check`)."""
-    check = presentation_deck.slide_count_check(request, output)
-    if check is None or gate_scores is None:
-        return gate_scores
-    return {**gate_scores, "slide_count": check}
 
 def _finish_job_with_message(
     conn: sqlite3.Connection,
@@ -426,7 +414,7 @@ def _run_agent_mention_job(
             actor_id,
             llm_provider=sink.get("llm_provider"),
             llm_model=sink.get("llm_model"),
-            gate_scores=_with_slide_count(eval_result["gate_scores"], question, output),
+            gate_scores=eval_result["gate_scores"],
             applied_context_policy=policy,
         )
     except Exception as exc:  # noqa: BLE001 — 백그라운드 작업의 최종 경계
@@ -1317,7 +1305,7 @@ def _run_default_ai_job(
             used_skill=skill,
             llm_provider=provider,
             llm_model=model,
-            gate_scores=_with_slide_count(eval_result["gate_scores"], question, output),
+            gate_scores=eval_result["gate_scores"],
             applied_context_policy=policy,
         )
     except Exception as exc:  # noqa: BLE001

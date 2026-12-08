@@ -816,23 +816,6 @@ def pptx_theme(doc: str | None) -> dict:
     }
 
 
-_SLIDE_COUNT_RE = re.compile(r"(\d{1,2})\s*(?:장|슬라이드|페이지|쪽)")
-
-
-def slide_count_check(request: str | None, doc: str | None) -> dict | None:
-    """요청이 장 수를 정했으면("10장으로 구성") 실제 슬라이드 수와 견준다(2026-12-08 — 예전엔 Gate A가 "10장"이라는 낱말이
-    본문에 있는지로 재서, 정확히 10장을 만들어도 "요청한 내용에 제대로 답했는지"로 걸렸다). 덱이 아니거나 장 수가 없으면 None."""
-    if not request or not doc or not is_deck(doc):
-        return None
-    m = _SLIDE_COUNT_RE.search(request)
-    if not m:
-        return None
-    expected, actual = int(m.group(1)), len(_SLIDE_OPEN_RE.findall(doc))
-    ok = actual == expected
-    return {"score": 1.0 if ok else 0.0, "status": "pass" if ok else "warn", "passed": ok, "advisory": True,
-            "expected": expected, "actual": actual}
-
-
 def appearance_of(doc: str | None) -> dict:
     """덱 문서에 적힌 겉모양(테마 바꾸기 창의 처음 값)."""
     out = {k: DEFAULT_OPTIONS[k] for k in APPEARANCE_KEYS}

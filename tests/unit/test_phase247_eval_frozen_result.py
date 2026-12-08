@@ -5,12 +5,13 @@ SDK(agent-evaluator 1.1)의 `TaskResult`는 바꿀 수 없는 dataclass라, 응�
 
 from __future__ import annotations
 
+from agent_evaluator.task_transforms import with_scoring_text
+
 import dataclasses
 from typing import Any
 
 import pytest
 
-from hair_platform import agent_evaluation
 
 base = pytest.importorskip("agent_evaluator.core.trackers.base")
 
@@ -44,7 +45,7 @@ def _placeholder(annotation):
 def test_frozen_sdk_result_gets_a_copy_with_visible_text():
     original = _frozen_result("<html><body><h1>3분기 실적</h1><p>매출 12억</p></body></html>")
     # SDK 1.2.2 공식 변환(`task_transforms.with_scoring_text`) — 플랫폼이 frozen 결과를 직접 다시 만들지 않는다
-    copied = agent_evaluation.with_scoring_text(original, "3분기 실적 매출 12억")
+    copied = with_scoring_text(original, "3분기 실적 매출 12억")
     assert copied is not original
     assert copied.response == "3분기 실적 매출 12억"
     assert original.response.startswith("<html>")  # 원본(돌려주는 결과물)은 그대로
@@ -55,4 +56,4 @@ def test_plain_object_is_updated_in_place():
         response = "<p>a</p>"
 
     obj = Plain()
-    assert agent_evaluation.with_scoring_text(obj, "a") is obj and obj.response == "a"
+    assert with_scoring_text(obj, "a") is obj and obj.response == "a"

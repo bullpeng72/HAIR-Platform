@@ -11,6 +11,8 @@
 
 from __future__ import annotations
 
+import time
+
 import json
 
 import pytest
@@ -53,7 +55,9 @@ def test_sdk_measurement_states_get_korean_reasons():
 
 
 def test_long_running_steps_are_measured_against_the_long_running_target(client_and_conn):
-    scores = ae.run_and_score("계획 분담", lambda: ANSWER, request=REQUEST, long_running=True)["gate_scores"]
+    # 응답 시간이 0초로 기록되면 D는 잴 신호가 없다 — 실제 단계처럼 시간이 걸리는 호출로(평가 도구 1.3.0부터 점검이 호출 밖에서 돈다)
+    scores = ae.run_and_score("계획 분담", lambda: (time.sleep(0.02), ANSWER)[1], request=REQUEST,
+                              long_running=True)["gate_scores"]
     for gid in ("C", "D"):
         assert scores[gid]["status"] != "not_measured", scores[gid]
 

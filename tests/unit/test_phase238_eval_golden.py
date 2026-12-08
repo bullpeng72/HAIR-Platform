@@ -6,7 +6,8 @@
 
 검사마다 맡은 일이 다르다 — Gate A는 "질문에 실제로 답했는가"(관련성·완전성·과업 완료), 사실(금액)이 맞는지는 수치 근거
 검사(`numeric_check`)가 본다. 처음 측정 때 어긋난 곳(다른 주제 답·반복 루프가 Gate A 0.70 통과, 영어 답은 경고뿐)은
-과업 완료 점수(`agent_evaluation.completion_score`)로 고쳤다. 새 판정 규칙을 바꿀 때 이 골든셋이 그대로 통과해야 한다.
+과업 완료 점수로 고쳤다 — 2026-12-08부터 평가 도구 1.3.0 결과물 점검(`output_checks=True`, `agent_evaluator.output_signals`)이
+같은 규칙을 맡는다. 새 판정 규칙을 바꿀 때 이 골든셋이 그대로 통과해야 한다.
 """
 
 from __future__ import annotations
@@ -47,10 +48,13 @@ def test_golden_set_covers_both_labels_and_each_failure_kind():
             "bad_wrong_rate", "bad_truncated_deck", "bad_work_notes"} <= ids  # 팀 엔진 재작성 사유도(2026-12-02)
 
 
-def test_completion_score_signals():
+def test_output_checks_signals():
+    """과업 완료 판단은 평가 도구 1.3.0 `output_signals.failure_reason` — 예전 이 플랫폼의 `completion_score`와 같은 규칙."""
+    from agent_evaluator.output_signals import failure_reason
+
     q = "서울로 1박 2일 국내 출장을 가면 일비 합계와 숙박비 상한은 각각 얼마야?"
-    assert agent_evaluation.completion_score("일비 합계는 6만 원, 숙박비 상한은 12만 원입니다.", q) == 1.0
-    assert agent_evaluation.completion_score("", q) == 0.0
-    assert agent_evaluation.completion_score("회의록은 목적과 결정 사항을 적습니다.", q) == 0.0  # 핵심 낱말 0개
-    assert agent_evaluation.completion_score("짧은 답", "요약") == 1.0  # 질문 낱말이 3개 미만이면 판단하지 않는다
-    assert agent_evaluation.completion_score("파이프라인 단계 결과물", None) == 1.0  # 질문이 없으면 출력만 본다
+    assert failure_reason("일비 합계는 6만 원, 숙박비 상한은 12만 원입니다.", q) is None
+    assert failure_reason("", q) == "empty"
+    assert failure_reason("회의록은 목적과 결정 사항을 적습니다.", q) == "off_topic"  # 핵심 낱말 0개
+    assert failure_reason("짧은 답", "요약") is None  # 질문 낱말이 3개 미만이면 판단하지 않는다
+    assert failure_reason("파이프라인 단계 결과물", None) is None  # 질문이 없으면 출력만 본다

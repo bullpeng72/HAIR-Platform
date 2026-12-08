@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+import time
+
 import pytest
 
 from hair_platform import agent_evaluation, audit_labels, evaluation_config, korean_lexicon
@@ -59,7 +61,8 @@ def test_local_run_measures_c_and_d_against_the_local_model_target(monkeypatch):
     # 2026-12-07(Agent-Evaluator 1.2): 예전엔 로컬 모델 실행의 C·D를 아예 재지 않았다. 이제 SDK의 응답 시간 등급
     # `local_model`(p95 60초·p99 120초)로 잰다 — 빠른 답은 그대로 측정·통과한다.
     monkeypatch.setattr(agent_evaluation, "_local_only_unmeasured", lambda calls: True)
-    scores = agent_evaluation.run_and_score("r", lambda: KB_ANSWER, request=KB_REQUEST)["gate_scores"]
+    # 0초로 기록되면 D는 잴 신호가 없다 — 실제 호출처럼 시간이 걸리게(평가 도구 1.3.0부터 점검은 호출 밖에서 돈다)
+    scores = agent_evaluation.run_and_score("r", lambda: (time.sleep(0.02), KB_ANSWER)[1], request=KB_REQUEST)["gate_scores"]
     for gid in ("C", "D"):
         assert scores[gid]["status"] != "not_measured", scores[gid]
     assert agent_evaluation._sla_class_for(False, [("ollama", "m")]) == "local_model"
