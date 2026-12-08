@@ -19,7 +19,7 @@ HAIR(Human-AI Resource Management)는 사람과 AI 에이전트를 하나의 조
 | 이런 분은 | 이 문서를 |
 |---|---|
 | 무엇을 하는 플랫폼인지 처음 알아보려면 | 이 README의 1~3절 |
-| 개념·설계 이유·아키텍처를 깊이 보려면 | [`docs/OVERVIEW.md`](docs/OVERVIEW.md) |
+| 개념·설계 이유·아키텍처를 깊이 보려면 | [`docs/OVERVIEW.md`](https://github.com/bullpeng72/HAIR-Platform/blob/main/docs/OVERVIEW.md) |
 | 화면을 따라 하며 쓰려면 | 로그인 후 헤더의 **❓ 도움말**(이용 가이드 — 1부 이용자 편·2부 운영자 편) |
 | 설치·운영하려면 | 이 README의 4~7절, `hair <명령> --help` |
 | 코드를 고치려면 | 이 README의 8~9절, 각 모듈 맨 위 설명, `git log`(커밋 메시지에 배경이 남아 있음) |
@@ -47,7 +47,7 @@ HAIR(Human-AI Resource Management)는 사람과 AI 에이전트를 하나의 조
 | **파이프라인** | 단계를 차례로 밟는 업무 프로세스(예: 요구사항 → 작성 → 검토). 단계마다 AI(단독·순차 릴레이·계획 분담) 또는 사람 작업, 품질 기준·재시도·사람 승인 여부를 정합니다. |
 | **결과물과 품질 점검** | 결과물은 사람이 쓰든 에이전트가 만들든 같은 곳에 쌓이고 같은 결재를 거칩니다. 에이전트 결과물은 저장 때 자동 채점되고 평가 리포트가 함께 남습니다. |
 
-자세한 개념과 설계 이유는 [`docs/OVERVIEW.md`](docs/OVERVIEW.md) 2절에 있습니다.
+자세한 개념과 설계 이유는 [`docs/OVERVIEW.md`](https://github.com/bullpeng72/HAIR-Platform/blob/main/docs/OVERVIEW.md) 2절에 있습니다.
 
 ## 3. 무엇을 할 수 있나
 
@@ -474,7 +474,7 @@ constraints.txt             # 테스트를 통과한 의존성 조합
 ## 10. 알려진 한계
 
 메신저 안에서 바로 승인하는 양방향 연동, 외부 시스템 쓰기(읽기만 지원), JSX·TS 전용 문법·그 밖의 언어 실행 검증, 여러 서버·
-PostgreSQL 구성은 아직 없습니다. 자세한 내용은 [`docs/OVERVIEW.md`](docs/OVERVIEW.md) 5절에 있습니다.
+PostgreSQL 구성은 아직 없습니다. 자세한 내용은 [`docs/OVERVIEW.md`](https://github.com/bullpeng72/HAIR-Platform/blob/main/docs/OVERVIEW.md) 5절에 있습니다.
 
 ## 11. 변경 이력
 
