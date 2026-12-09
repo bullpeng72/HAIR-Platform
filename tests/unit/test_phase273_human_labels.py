@@ -108,7 +108,7 @@ def test_edited_feedback_is_not_a_verdict(client_and_conn):
 
 def test_calibration_reports_sources_and_advice(client_and_conn):
     _client, conn = client_and_conn
-    for i in range(12):  # 사람은 승인했는데 A가 0.65로 미달 — 기준 0.7은 사람과 어긋난다
+    for _ in range(12):  # 사람은 승인했는데 A가 0.65로 미달 — 기준 0.7은 사람과 어긋난다
         did = _deliverable(conn, gates={"A": {"score": 0.65, "passed": False}})
         _approve(conn, did, "approved")
     cal = ec.calibration(conn)
