@@ -130,7 +130,7 @@ async function renderKnowledgeBase(content) {
     '<option value="openai"' + (embeddingConfig.provider === "openai" ? " selected" : "") + '>OpenAI</option>' +
     '<option value="ollama"' + (embeddingConfig.provider === "ollama" ? " selected" : "") + '>Ollama(로컬)</option>' +
     '</select>' +
-    '<select id="ec-model-pick" style="min-width:220px"><option value="">모델 목록 불러오는 중…</option></select>' +
+    '<select id="ec-model-pick" class="u-minw-220"><option value="">모델 목록 불러오는 중…</option></select>' +
     '<input id="ec-model" placeholder="모델명(예: mxbai-embed-large:latest)" value="' + escAttr(embeddingConfig.model) + '" style="flex:1;min-width:220px" required>' +
     '<button type="submit" class="small primary">저장</button>' +
     '<span id="ec-fetch-status" class="muted"></span>' +
@@ -151,7 +151,7 @@ async function renderKnowledgeBase(content) {
     ' — 검색 결과 수 <b>' + esc(ragSearchConfig.top_k) + '</b>개, 관련성 하한 <b>' + esc(ragSearchConfig.min_score) + '</b></p>' +
     '<form class="inline" id="rag-search-config-form">' +
     '<input id="rsc-top-k" type="number" min="1" step="1" placeholder="검색 결과 수" aria-label="검색 결과 수" value="' + escAttr(ragSearchConfig.top_k) + '" style="width:100px" required>' +
-    '<input id="rsc-min-score" type="number" min="0" max="1" step="0.05" placeholder="관련성 하한(0~1)" aria-label="관련성 하한(0~1)" value="' + escAttr(ragSearchConfig.min_score) + '" style="width:120px" required>' +
+    '<input id="rsc-min-score" type="number" min="0" max="1" step="0.05" placeholder="관련성 하한(0~1)" aria-label="관련성 하한(0~1)" value="' + escAttr(ragSearchConfig.min_score) + '" class="u-px-120" required>' +
     '<button type="submit" class="small primary">저장</button>' +
     '</form>' +
     "</section>" +

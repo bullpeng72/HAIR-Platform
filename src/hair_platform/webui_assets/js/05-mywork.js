@@ -382,7 +382,7 @@ function renderDependencyGraphSvg(graph, currentTaskId) {
     const p = pos[n.id];
     const isCurrent = n.id === currentTaskId;
     const label20 = n.role_name.length > 16 ? n.role_name.slice(0, 15) + "…" : n.role_name;
-    return '<g data-graph-node="' + n.id + '" style="cursor:pointer">' +
+    return '<g data-graph-node="' + n.id + '" class="u-pointer">' +
       '<rect x="' + p.x + '" y="' + p.y + '" width="' + nodeW + '" height="' + nodeH +
       '" rx="6" fill="' + (isCurrent ? "#eef6ff" : "#fff") + '" stroke="' +
       (priorityColor[n.priority] || "#999") + '" stroke-width="' + (isCurrent ? 3 : 1.5) + '"/>' +
@@ -514,6 +514,20 @@ function _workNowHtml(c) {
     g = "wait"; text = "대기 — 아래 '이 업무 처리하기'에서 방법을 골라 시작하세요";
   }
   return '<p class="work-now state-' + g + '" role="status"><b>' + STATUS_GROUPS[g].icon + " 지금</b> " + esc(text + late) + "</p>";
+}
+
+// 실행 전체 품질 판정 한 줄(2026-12-09) — 서버 `pipeline_runtime.run_quality`(평가 도구 `evaluate_run`). 다시 한 단계가 있거나
+// 끝난 실행일 때만 — 문제가 처음 생긴 단계를 알면 어디를 손볼지 바로 보인다.
+function _runQualityHtml(run) {
+  const q = run.quality;
+  const done = ["completed", "failed", "cancelled"].includes(run.status);
+  if (!q || (!done && !q.reworks && !(q.still_failing || []).length)) return "";
+  const bits = [];
+  if (q.passed) bits.push(q.reworks ? "모든 단계가 기준을 넘었습니다(다시 한 끝에)" : "모든 단계가 한 번에 기준을 넘었습니다");
+  else if ((q.still_failing || []).length) bits.push("아직 기준 미달: " + q.still_failing.map(esc).join(", "));
+  if (q.first_failing_stage) bits.push("문제가 처음 생긴 단계: " + esc(q.first_failing_stage));
+  if (q.reworks) bits.push("다시 한 횟수 " + q.reworks + "번");
+  return '<p class="run-quality ' + (q.passed ? "ok" : "warn") + '">품질 판정 — ' + bits.join(" · ") + "</p>";
 }
 
 async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
@@ -736,7 +750,7 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
     // 기능 삭제해줘")으로 참가자 기능 자체와 함께 제거했다 — 평범한
     // 입력창으로 되돌린다.
     '<input placeholder="댓글" id="comment-input-' + d.id +
-    '" style="flex:1;box-sizing:border-box" autocomplete="off">' +
+    '" class="u-grow u-border-box" autocomplete="off">' +
     '<button class="small" type="submit">댓글</button></form>' +
     '</div>';
   }).join("") + jobCard;
@@ -1034,6 +1048,7 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
       // 실행 중 단계 진행률(2026-11-24, P0-2) — 아래 폴링이 이 블록만 갱신한다.
       '<div id="pipeline-live-' + run.id + '">' + _pipelineLiveHtml(run) + '</div>' +
       (QUALITY_DETAIL_ROLES.includes(ME.role) ? GATE_LEGEND_HTML : "") +
+      _runQualityHtml(run) +
       '<ul class="job-progress-list">' + rows + "</ul>" +
       '<details class="run-trace" data-run-trace="' + run.id + '"><summary>실행 추적 — 모델·도구 호출 순서와 걸린 시간</summary>' +
       '<div class="run-trace-body muted">펼치면 불러옵니다.</div></details>' +
@@ -1152,7 +1167,7 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
   const PRIORITY_OPTIONS = ["low", "medium", "high", "urgent"];
   const workNowLine = _workNowHtml({ taskDetail, run: latestPipelineRun, job: latestJob, items, finalResult, assignments: assignmentsAll });
   const statusPriorityBar =
-    '<div class="inline" style="margin:0.25rem 0 0.75rem">' +
+    '<div class="u-m-tb inline">' +
     '<label>상태 <select id="ws-status-select"' + (viewOnly ? " disabled" : "") + '>' +
     STATUS_OPTIONS.map(s => '<option value="' + s + '"' +
       (s === taskDetail.status ? " selected" : "") + '>' + esc(label(s)) + '</option>').join("") +
@@ -1173,7 +1188,7 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
   // 설정이라 `priority`/`status`와 달리 참가자 전체에 안 열어둠).
   // 재시도·단가 비용·토큰은 운영 지표라 admin·manager에게만(2026-11-28 — 일을 하는 사람에게는 소음이었다)
   const budgetCardHtml = budget && isSupervisor
-    ? '<div class="card" style="margin:0.25rem 0 0.75rem">' +
+    ? '<div class="u-m-tb card">' +
       '<div class="stat-row"><span>총 재시도</span><span>' +
       budget.retries.total_retries + '회(파이프라인 ' + budget.retries.pipeline_stage_attempts +
       ' + 팀 ' + budget.retries.crew_run_count + ')</span></div>' +
@@ -1197,7 +1212,7 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
   // 실패(403 등)에 묶이지 않도록 별도 블록으로 둔다. admin/manager
   // 전용(거버넌스성 설정 — `max_retry_budget`과 같은 권한 범위).
   const humanJudgmentCardHtml = isSupervisor
-    ? '<div class="card" style="margin:0.25rem 0 0.75rem">' +
+    ? '<div class="u-m-tb card">' +
       '<label><input type="checkbox" id="ws-human-judgment-toggle"' +
       (taskDetail.requires_human_judgment ? " checked" : "") + '> ' +
       '사람 판단 필수 — 켜면 이 할 일이 타는 모든 파이프라인 단계는 ' +
@@ -1233,7 +1248,7 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
   const depCandidates = siblingTasks.filter(t => t.id !== taskId && !existingDepIds.has(t.id));
   const dependencyForm = depCandidates.length
     ? '<form class="inline" id="ws-dependency-form">' +
-      '<select id="ws-dependency-input" required style="min-width:220px"><option value="">— 선행 작업 선택 —</option>' +
+      '<select id="ws-dependency-input" required class="u-minw-220"><option value="">— 선행 작업 선택 —</option>' +
       depCandidates.map(t =>
         '<option value="' + t.id + '">#' + t.id + " " + esc(t.role_name) + " (" + esc(label(t.status)) + ")</option>"
       ).join("") +
@@ -1351,7 +1366,7 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
     workCardHtml +
     pipelineSectionHtml +
     '<details class="workspace-timeline-section"' + (_wsTimelineOpen.has(taskId) ? " open" : "") + '>' +
-    '<summary class="muted" style="cursor:pointer">진행 이력(중간 과정 포함)</summary>' +
+    '<summary class="u-pointer muted">진행 이력(중간 과정 포함)</summary>' +
     '<div id="workspace-timeline">' + timeline + '</div>' +
     '</details>' +
     activitySection +
@@ -2339,7 +2354,7 @@ async function _renderMyAbsences(slot) {
   slot.innerHTML = '<section class="card"><h3>내 부재 일정</h3><p class="muted">휴가·출장·교육처럼 일을 맡을 수 없는 기간을 적어 두면 그 기간에는 새 일이 배정 후보에서 빠지고, 2주 전부터 배정하는 사람에게 미리 알려 줍니다.</p>' +
     table(["기간", "사유", ""], mine.map(a => [esc(a.starts_on) + " ~ " + esc(a.ends_on), esc(a.reason || ""),
       '<button class="small danger" data-myabs-del="' + a.id + '">지우기</button>']), { empty: "적어 둔 부재가 없습니다." }) +
-    '<div class="inline" style="flex-wrap:wrap;margin-top:0.4rem"><input type="date" id="myabs-from" value="' + today + '" aria-label="시작">' +
+    '<div class="u-wrap u-mt-04 inline"><input type="date" id="myabs-from" value="' + today + '" aria-label="시작">' +
     '<input type="date" id="myabs-to" value="' + today + '" aria-label="끝"><input id="myabs-why" placeholder="사유(선택)" maxlength="200">' +
     '<button class="small" id="myabs-add">부재 추가</button> <span class="muted" id="myabs-msg"></span></div></section>';
   slot.querySelector("#myabs-add").onclick = async () => {

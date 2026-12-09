@@ -16,7 +16,7 @@ from hair_platform import onboarding, ux_metrics
 ASSETS = pathlib.Path(__file__).resolve().parents[2] / "src/hair_platform/webui_assets"
 JS = "\n".join(p.read_text() for p in sorted((ASSETS / "js").glob("*.js")))
 CSS = (ASSETS / "app.css").read_text()
-INLINE_STYLE_CEILING = 184  # 2026-12-07: 415 → 184. 더 줄이면 이 값도 낮춘다(늘리지 않는다).
+INLINE_STYLE_CEILING = 114  # 2026-12-07: 415 → 184, 2026-12-09: → 114. 더 줄이면 이 값도 낮춘다(늘리지 않는다).
 
 
 def _uid(conn, name):

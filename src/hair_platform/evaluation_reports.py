@@ -116,8 +116,11 @@ def render(token: str | None, gate_scores: dict | None = None) -> bytes | None:
 
         targets = entry.get("targets")
         host_targets = {**targets, "note": "HAIR-Platform 평가 기준(설정 → 평가 기준)"} if targets else None
+        # 한국어 리포트(평가 도구 1.4.0 `locale="ko"`) — 판정·확인할 점·문제 구간을 표시한 결과물 미리보기·채점 정보가 한국어,
+        # Gate별 상세는 영어 그대로
         html = generate_comprehensive_html_report(entry["monitor"], targets=host_targets, mode="single",
-                                                  extra_findings=host_findings(gate_scores, sdk_measured(entry["monitor"])))
+                                                  extra_findings=host_findings(gate_scores, sdk_measured(entry["monitor"])),
+                                                  locale="ko")
     except Exception as _exc:  # noqa: BLE001 — 리포트는 부가 기능: 실패해도 평가·실행은 계속
         diagnostics.swallowed("evaluation_reports.render", _exc)
         return None

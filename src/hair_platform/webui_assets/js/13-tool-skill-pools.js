@@ -176,7 +176,7 @@ async function renderPoolRegistry(content) {
     '<div class="u-mt-05" id="sp-tool-picker">' +
     '<div class="muted" style="margin-bottom:0.2rem">기본 도구(코드로 선택, 복수 가능 — 모드가 tool/always일 때만)</div>' +
     allTools.map(t =>
-      '<label style="margin-right:0.8rem;display:inline-block"><input type="checkbox" class="sp-tool-chk" value="' + t.id + '"> ' + esc(t.code || ("#" + t.id)) + '</label>'
+      '<label class="u-mr-08 u-iblock"><input type="checkbox" class="sp-tool-chk" value="' + t.id + '"> ' + esc(t.code || ("#" + t.id)) + '</label>'
     ).join("") +
     '</div>' +
     '<label class="u-block u-mt-05"><input type="checkbox" id="sp-show-in-conv" checked> 대화창에 표시</label>' +
@@ -198,7 +198,7 @@ async function renderPoolRegistry(content) {
     // 보장되진 않는다 — 예: tool: 참조가 실제 존재하는지는 서버만 안다).
     '<label class="u-block">마크다운 파일<br>' +
     '<input class="u-mt-03" type="file" id="sp-import-file" accept=".md,.markdown,text/markdown"></label>' +
-    '<p id="sp-import-file-check" class="muted" style="margin:0.3rem 0 0"></p>' +
+    '<p id="sp-import-file-check" class="u-m-t03 muted"></p>' +
     '<textarea id="sp-import-markdown" rows="10" placeholder="---&#10;name: 예시스킬&#10;category: general&#10;augmentation_mode: none&#10;---&#10;&#10;## 지침&#10;&#10;..." style="width:100%;box-sizing:border-box;font-family:monospace;resize:vertical;margin-top:0.6rem"></textarea>' +
     '<button class="u-mt-06 primary" type="submit">등록하기</button></form>' +
     "</details></section></div>";
@@ -335,7 +335,7 @@ async function renderPoolRegistry(content) {
         '<button class="small" type="button" id="tool-edit-cancel">취소</button></div>';
       btn.closest("tr").insertAdjacentHTML(
         "afterend",
-        '<tr><td colspan="7"><form id="tool-edit-form" style="padding:0.6rem 0">' + formHtml + "</form></td></tr>"
+        '<tr><td colspan="7"><form id="tool-edit-form" class="u-py-06">' + formHtml + "</form></td></tr>"
       );
       const tr = btn.closest("tr").nextElementSibling;
       openToolEditRow = tr;
@@ -405,7 +405,7 @@ async function renderPoolRegistry(content) {
         '</select></label>' +
         '<div style="margin-top:0.6rem' + (modeAllowsTools ? "" : ";opacity:0.45") + '">기본 도구(코드로 선택, 복수 가능' + (modeAllowsTools ? "" : " — 이 스킬은 모드가 none이라 비활성") + ')<br>' +
         allTools.map(t =>
-          '<label style="margin-right:0.8rem;display:inline-block"><input type="checkbox" class="spe-tool-chk" value="' + t.id + '"' +
+          '<label class="u-mr-08 u-iblock"><input type="checkbox" class="spe-tool-chk" value="' + t.id + '"' +
           (checkedToolIds.has(t.id) ? " checked" : "") + (modeAllowsTools ? "" : " disabled") + '> ' + esc(t.code || ("#" + t.id)) + '</label>'
         ).join("") +
         '</div>' +
@@ -430,7 +430,7 @@ async function renderPoolRegistry(content) {
         '<button class="small" type="button" id="skill-edit-cancel">취소</button></div>';
       btn.closest("tr").insertAdjacentHTML(
         "afterend",
-        '<tr><td colspan="8"><form id="skill-edit-form" style="padding:0.6rem 0">' + formHtml + "</form>" +
+        '<tr><td colspan="8"><form id="skill-edit-form" class="u-py-06">' + formHtml + "</form>" +
         // 스킬 변경 기록(2026-11-29, AI Agent 2차 Phase B) — 이 스킬을 가진 Agent들의 결과 전후·되돌리기·테스트 다시 실행.
         '<details class="agent-changes" data-skill-changes="' + s.id + '"><summary>변경 기록 — 이 스킬을 가진 에이전트들의 결과 전후·되돌리기</summary>' +
         '<div class="agent-changes-body muted">펼치면 불러옵니다.</div></details></td></tr>'

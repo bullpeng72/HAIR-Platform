@@ -44,7 +44,7 @@ async function renderMatch(content) {
     ) +
     (hasTasks
       ? '<form class="inline" id="match-form" data-no-dirty>' +
-        '<select id="match-task-id" required style="min-width:280px"><option value="">— 할 일 선택 —</option>' +
+        '<select id="match-task-id" required class="u-minw-280"><option value="">— 할 일 선택 —</option>' +
         _taskPickerOptionsHtml(groups) + '</select>' +
         '<button class="primary" type="submit">찾기</button></form>' +
         '<div id="match-result"></div>'

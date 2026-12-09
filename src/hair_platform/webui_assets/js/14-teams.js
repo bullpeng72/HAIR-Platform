@@ -48,7 +48,7 @@ async function renderTeams(content) {
     const activeAgentMembers = activeAgentMembersOf(t);
     // 위임형(hierarchical) = 계획 분담(리드가 나누고 팀원이 수행하고 리드가 합침) — 신규 지정 차단을 풀었다(2026-12-02, #14 E3).
     const hierarchicalTitle = ' title="계획 분담 — 매니저(리드)가 하위 작업을 나누고, 팀원이 수행하고, 매니저가 하나로 합칩니다"';
-    return '<form class="inline" data-team-defaults-form="' + t.id + '" style="margin-top:0.5rem;flex-wrap:wrap">' +
+    return '<form class="u-wrap u-mt-05 inline" data-team-defaults-form="' + t.id + '">' +
       '<label>기본 process ' +
       '<select data-default-process>' +
       '<option value="">(미지정)</option>' +
@@ -96,7 +96,7 @@ async function renderTeams(content) {
         '<button type="button" class="small" data-canvas-zoom-fit="' + t.id + '">전체 보기</button>' +
         '</div>' +
         '<div class="team-canvas" id="team-canvas-' + t.id + '" style="height:260px;border:1px solid var(--color-border);border-radius:6px;background:#fafbfc;overflow:hidden"></div>' +
-        '<p class="muted" style="margin:0.3rem 0 0">노드를 좌우로 드래그하면 순차 릴레이 순서가 바뀝니다(hierarchical에서는 순서가 의미 없어 드래그가 반영되지 않습니다). 노드의 "매니저로 지정" 버튼으로 매니저를 바꿀 수 있습니다. Ctrl+스크롤(모바일은 두 손가락)로도 확대/축소할 수 있습니다.</p>' +
+        '<p class="u-m-t03 muted">노드를 좌우로 드래그하면 순차 릴레이 순서가 바뀝니다(hierarchical에서는 순서가 의미 없어 드래그가 반영되지 않습니다). 노드의 "매니저로 지정" 버튼으로 매니저를 바꿀 수 있습니다. Ctrl+스크롤(모바일은 두 손가락)로도 확대/축소할 수 있습니다.</p>' +
         '</div>'
       : '<p class="muted">온보딩(active)된 에이전트 멤버가 있어야 워크플로우를 미리 볼 수 있습니다.</p>';
     // 사용자 요청(2026-10-29, "Team 온보딩 라이프사이클") — 상태 배지는
@@ -137,7 +137,7 @@ async function renderTeams(content) {
       ])) +
       '<form class="inline" data-add-member-form="' + t.id + '">' +
       '<select data-member-select required style="min-width:180px">' + memberOptionsHtml + '</select>' +
-      '<input data-role-label placeholder="역할 라벨(선택)" style="width:140px">' +
+      '<input data-role-label placeholder="역할 라벨(선택)" class="u-px-140">' +
       '<button class="small" type="submit">멤버 추가</button></form>' +
       teamDefaultsFormHtml(t) +
       '<div class="u-mt-05 actions">' +
@@ -179,9 +179,9 @@ async function renderTeams(content) {
     ) +
     '<form class="inline" id="team-create-form">' +
     '<input id="team-name" placeholder="팀 이름" required>' +
-    '<input id="team-description" placeholder="설명(선택)" style="flex:1;min-width:160px">' +
-    '<input id="team-task-id" type="number" min="1" step="1" placeholder="할 일 번호(선택 — TF팀)" style="width:170px">' +
-    '<input id="team-brief-id" type="number" min="1" step="1" placeholder="업무 요청 번호(선택 — TF팀)" style="width:170px">' +
+    '<input id="team-description" placeholder="설명(선택)" class="u-grow u-minw-160">' +
+    '<input id="team-task-id" type="number" min="1" step="1" placeholder="할 일 번호(선택 — TF팀)" class="u-px-170">' +
+    '<input id="team-brief-id" type="number" min="1" step="1" placeholder="업무 요청 번호(선택 — TF팀)" class="u-px-170">' +
     '<button class="primary" type="submit">팀 만들기</button></form>' +
     "</section>" +
     (teams.length ? teams.map(teamCardHtml).join("") : '<p class="muted">등록된 팀이 없습니다.</p>');

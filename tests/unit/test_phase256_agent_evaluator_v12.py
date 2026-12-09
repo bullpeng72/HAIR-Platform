@@ -144,7 +144,8 @@ def test_judge_settings_validation():
     with pytest.raises(ValueError):
         evaluation_config.validate({"judge": {"provider": "bard", "model": "x"}})
     cfg = evaluation_config.validate({"judge": {"enabled": True}})
-    assert cfg["judge"] == {"enabled": True, "sample_rate": 0.2, "provider": None, "model": None, "blend_weight": 0.7}
+    assert cfg["judge"] == {"enabled": True, "sample_rate": 0.2, "provider": None, "model": None, "blend_weight": 0.7,
+                           "independent_provider": None, "independent_model": None}
 
 
 # ---------- 5. 평가 프로필 ----------

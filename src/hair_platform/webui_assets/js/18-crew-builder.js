@@ -185,7 +185,7 @@ async function _renderAdhocCrewComposer(container, presetTaskId) {
       '</ul>'
     ) +
     (hasTasks
-      ? '<select id="crewbuilder-task-id" style="min-width:280px"><option value="">— 할 일 선택 —</option>' +
+      ? '<select id="crewbuilder-task-id" class="u-minw-280"><option value="">— 할 일 선택 —</option>' +
         _taskPickerOptionsHtml(groups) + '</select>'
       : '<p class="msg error">아직 할 일이 없습니다 — "업무 요청" 탭에서 먼저 만드세요.</p>') +
     '</section>' +
@@ -348,8 +348,8 @@ async function _renderCrewPromotionPanel(container, { agentIds, taskDescriptions
     '<option value="">— 새 파이프라인 만들기 —</option>' +
     templates.map(t => '<option value="' + t.id + '">' + esc(t.name) + " (" + t.stage_count + "단계)</option>").join("") +
     '</select>' +
-    '<input id="crewbuilder-save-pipeline-new-name" placeholder="새 파이프라인 이름" style="min-width:140px">' +
-    '<input id="crewbuilder-save-pipeline-stage-name" placeholder="단계 이름" required style="min-width:140px">' +
+    '<input id="crewbuilder-save-pipeline-new-name" placeholder="새 파이프라인 이름" class="u-minw-140">' +
+    '<input id="crewbuilder-save-pipeline-stage-name" placeholder="단계 이름" required class="u-minw-140">' +
     '<button class="small" type="submit">이 구성을 파이프라인 단계로 저장</button>' +
     '</form>' +
     (process === "hierarchical" && !managerAgentId
@@ -511,7 +511,7 @@ function crewRowHtml(active, presetAgentId, presetTaskDesc) {
     agentDisplayLabel(a) + (a.skill_tags.length ? " (" + esc(a.skill_tags.join(", ")) + ")" : "") + "</option>"
   ).join("");
   return '<div class="u-mb-03 inline crew-row">' +
-    '<select class="crew-row-agent" style="min-width:220px"><option value="">— 에이전트 선택 —</option>' +
+    '<select class="u-minw-220 crew-row-agent"><option value="">— 에이전트 선택 —</option>' +
     agentOptions + "</select>" +
     '<input class="u-grow u-minw-200 crew-row-task" placeholder="이 에이전트가 할 일"' +
     (presetTaskDesc ? ' value="' + escAttr(presetTaskDesc) + '"' : "") + ">" +
@@ -971,7 +971,7 @@ async function renderCrewResult(result) {
   html += measured.length === 0
     ? '<p class="muted">Gate 측정 없음</p>'
     : '<p>' + measured.filter(g => qualityCheckStatus(g) !== "fail").length + "/" + measured.length + " 통과" +
-      (result.tcr === null ? "" : " · TCR " + result.tcr.toFixed(0) + "%") + '</p>';
+      (result.tcr === null ? "" : " · 과업 완료율 " + result.tcr.toFixed(0) + "%") + '</p>';
   // 사용자 요청(2026-10-27, "다른 UI에도 ID가 남아 있는지 확인해줘") —
   // agent_pool은 이미 code가 있으니 raw agent_id 대신 쓴다.
   // 사용자 요청(2026-11-05, 로드맵 8번) — "비교" 열 추가, 이전 실행에

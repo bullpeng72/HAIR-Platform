@@ -32,7 +32,7 @@ async function renderJobs(content) {
   content.innerHTML =
     '<section class="card"><h2>새 AI 에이전트 만들기</h2>' +
     '<form class="inline" id="job-form">' +
-    '<select id="job-brief-id" aria-label="업무 요청" required style="width:220px">' + briefOptionsHtml + '</select>' +
+    '<select id="job-brief-id" aria-label="업무 요청" required class="u-px-220">' + briefOptionsHtml + '</select>' +
     // 기본 선택 — 스킬의 도구를 쓰며 첫 결과물을 만드는 방식(tools, 2026-12-02 #14 E3: CrewAI 방식을 대신함).
     '<select id="job-framework" aria-label="첫 결과물을 만드는 방식"><option value="tools" selected>도구를 쓰는 에이전트(권장)</option>' +
     '<option value="simple_llm">가볍게 한 번 답하기</option>' +
@@ -196,7 +196,7 @@ function renderJobResult(result) {
     ? '<input type="checkbox" class="bundle-agent-checkbox" value="' + it.agent_pool_id + '" checked>'
     : "";
   const bundleFormHtml = agentItems.length > 1
-    ? '<form id="bundle-team-form" class="inline" style="margin-top:0.75rem">' +
+    ? '<form id="bundle-team-form" class="u-mt-075 inline">' +
       '<input id="bundle-team-name" placeholder="팀 이름" required>' +
       '<button class="small" type="submit">체크한 에이전트를 팀으로 묶기</button></form>' +
       '<p class="muted">역할별로 같이 만든 에이전트를 팀으로 등록해두면, 나중에 "업무 요청"의 할 일 상세에서 팀 전체를 배정하고 "팀 에이전트 실행"으로 함께 일하게 할 수 있습니다 — "팀 관리" 탭에서 멤버를 더 추가/제외할 수도 있습니다.</p>'

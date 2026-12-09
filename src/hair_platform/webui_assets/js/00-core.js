@@ -783,7 +783,7 @@ function renderContent(raw, contentType, editTarget, rawForStorage) {
       '<div style="display:flex;gap:0.5rem;align-items:center;margin-bottom:0.4rem">' +
       '<input type="text" id="' + artifactId + '-fix-feedback" placeholder="' +
       (contentType === "html" ? "예: 이 부분 색이 안 보여" : "예: 이 부분을 더 간결하게 줄여줘") + '" ' +
-      'style="flex:1;box-sizing:border-box" autocomplete="off">' +
+      'class="u-grow u-border-box" autocomplete="off">' +
       '<button type="button" class="small" data-suggest-fix-artifact="' + artifactId + '">AI에게 요청</button>' +
       '</div>' +
       modeToggleHtml +

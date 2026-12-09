@@ -69,7 +69,7 @@ async function renderModelRegistry(content) {
       ).join(" ");
     }
     if (d.warnings && d.warnings.length) {
-      html += '<br><span class="gate-warn" style="font-size:0.85em">⚠ ' + d.warnings.map(esc).join("<br>⚠ ") + "</span>";
+      html += '<br><span class="u-fs-085 gate-warn">⚠ ' + d.warnings.map(esc).join("<br>⚠ ") + "</span>";
     }
     return html;
   };

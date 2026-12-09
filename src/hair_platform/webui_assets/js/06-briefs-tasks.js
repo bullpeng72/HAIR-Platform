@@ -126,7 +126,7 @@ async function renderDecomposeForm(briefId, stubRoles) {
     '<form class="inline" id="decompose-form">' +
     '<input id="d-role" placeholder="필요한 역할(예: 백엔드 개발자)" required>' +
     skillPickerHtml("d-skills-picker", "d-skills") +
-    '<input id="d-headcount" type="number" min="1" value="1" style="width:70px" title="인원 수">' +
+    '<input id="d-headcount" type="number" min="1" value="1" class="u-px-70" title="인원 수">' +
     '<button class="primary" type="submit">할 일 추가</button></form>' +
     helpBox(
       '<ul class="muted help-list">' +
@@ -401,7 +401,7 @@ async function renderTaskDetailPanel(task, forceWorkspace = false) {
     cancelBtnHtml(a) +
     (isSupervisor && a.resource_type === "team"
       ? ' <span class="inline" style="display:inline-flex;gap:0.25rem">' +
-        '<input type="number" min="1" step="1" placeholder="새 팀 리더 user ID" data-team-leader-input="' + a.id + '" style="width:140px">' +
+        '<input type="number" min="1" step="1" placeholder="새 팀 리더 user ID" data-team-leader-input="' + a.id + '" class="u-px-140">' +
         '<button class="small" data-change-team-leader="' + a.id + '">팀 리더 변경</button></span>'
       : "") +
     "</p>"

@@ -16,7 +16,7 @@ function _aiBudgetCardHtml(b) {
     u.ratio === null ? '<span class="muted">' + (u.role === "admin" ? "admin(사용자별 한도 제외)" : "-") + "</span>" : Math.round(u.ratio * 100) + "% " + bar(u.ratio),
   ]);
   const editable = ME.role === "admin";
-  const inp = (id, v, ph) => '<input type="number" min="0" step="0.01" id="' + id + '" value="' + (v === null || v === undefined ? "" : v) + '" placeholder="' + ph + '" style="width:8rem"' + (editable ? "" : " disabled") + ">";
+  const inp = (id, v, ph) => '<input type="number" min="0" step="0.01" id="' + id + '" value="' + (v === null || v === undefined ? "" : v) + '" placeholder="' + ph + '" class="u-w-8"' + (editable ? "" : " disabled") + ">";
   return '<section class="card"><h2>AI 사용 한도(이번 달)</h2>' +
     '<p class="muted">이번 달(UTC 1일부터) 실제 AI 호출 비용 = 토큰 × "모델 목록" 단가입니다. 단가를 등록하지 않은 모델(로컬 Ollama 등)은 0으로 셉니다. 한도에 도달하면 그 사람(또는 조직 전체)의 AI 호출을 하지 않고 이유를 보여 줍니다. admin은 사용자별 한도에서 빠지고 조직 전체 한도만 적용됩니다.</p>' +
     "<p><b>조직 전체</b> $" + Number(b.org_cost).toFixed(4) + " / " + money(c.org_monthly_usd) + warn + bar(b.org_ratio) + "</p>" +

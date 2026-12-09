@@ -117,7 +117,7 @@ function pipelineStageCardHtml(templateId, stage, index, total, stages) {
   // 끌어서 순서 바꾸기(2026-11-30, 사용성 Phase D) — ↑↓ 버튼도 그대로 둔다(키보드·작은 화면)
   return '<div class="card pl-stage-card" style="margin-bottom:0.5rem" draggable="true" data-pipeline-stage-card="' + stage.id + '" data-stage-index="' + index + '">' +
     '<span class="pl-drag" title="끌어서 순서 바꾸기" aria-hidden="true">⠿</span>' +
-    '<div class="inline" style="justify-content:space-between">' +
+    '<div class="u-between inline">' +
     '<b>' + stage.seq_order + ". " + esc(stage.name) + "</b>" +
     '<span class="muted">' + (PIPELINE_MODE_LABEL[stage.mode] || stage.mode) +
     (stage.is_primary_deliverable ? ' <span class="gate-badge gate-ok">최종 결과물 단계</span>' : "") +
@@ -175,7 +175,7 @@ function pipelineAddStageFormHtml(templateId, activeAgents) {
   return '<form class="u-mt-05 card" data-add-stage-form="' + templateId + '">' +
     "<h4>+ 단계 추가</h4>" +
     '<div class="inline">' +
-    '<input class="stage-name" placeholder="단계 이름" required style="min-width:140px">' +
+    '<input class="u-minw-140 stage-name" placeholder="단계 이름" required>' +
     '<select class="stage-mode">' +
     Object.keys(PIPELINE_MODE_LABEL).map(m => '<option value="' + m + '">' + PIPELINE_MODE_LABEL[m] + "</option>").join("") +
     "</select>" +
@@ -183,7 +183,7 @@ function pipelineAddStageFormHtml(templateId, activeAgents) {
     // 사람 작업 단계(2026-11-29) — 맡을 사람(계정) 또는 사람 인력의 역할, 기한. 비우면 실행을 시작한 사람이 맡는다.
     '<div class="stage-human-fields inline" hidden style="margin-top:0.3rem;flex-wrap:wrap;gap:0.4rem">' +
     '<label>맡을 사람 <select class="stage-human-user"><option value="">(지정 안 함)</option></select></label>' +
-    '<label>또는 역할 <input class="stage-human-role" placeholder="사람 인력의 역할 — 예: 영업 담당" style="width:12rem"></label>' +
+    '<label>또는 역할 <input class="u-w-12 stage-human-role" placeholder="사람 인력의 역할 — 예: 영업 담당"></label>' +
     '<label>기한 <input type="number" class="u-w-5 stage-human-due" min="1" max="720" placeholder="시간"> 시간</label>' +
     // 입력 칸 — 만들 때부터(2026-11-30, 예전엔 만든 뒤 "맡을 사람·기한 바꾸기"에서만)
     '<fieldset class="hs-form-editor" style="flex-basis:100%"><legend>입력 칸(선택 — 사람이 끝낼 때 적을 값)</legend>' +
@@ -192,13 +192,13 @@ function pipelineAddStageFormHtml(templateId, activeAgents) {
     '<textarea class="u-full" data-hs-form-spec rows="3" hidden aria-label="입력 칸 — 한 줄에 하나: 라벨 | 종류 | 필수 | 선택지"></textarea></fieldset>' +
     '<p class="muted" style="margin:0;flex-basis:100%">사람이 할 일은 아래 지시문에 적으세요. 실행이 이 단계에 오면 맡은 사람의 인박스에 앞 단계 결과와 함께 뜨고, ' +
     "결과를 적어 완료하면 다음 단계가 그 결과를 받아 이어 갑니다. 역할로 정하면 그 역할의 로그인 계정이 있는 사람 중 맡은 일이 적은 사람에게 갑니다.</p></div>" +
-    '<textarea class="stage-instructions" placeholder="이 단계 공통 지시문(선택 — 예: &quot;설계 산출물을 검증하세요&quot;)" style="width:100%;margin-top:0.3rem;min-height:2.2rem"></textarea>' +
+    '<textarea class="u-full u-mt-03 u-minh-22 stage-instructions" placeholder="이 단계 공통 지시문(선택 — 예: &quot;설계 산출물을 검증하세요&quot;)"></textarea>' +
     // 사용자 요청(2026-10-20, "고급 에이전트 관리") — 지금까지 모든
     // 단계가 똑같은 플랫폼 공통 Task.expected_output 문구를 썼다(예:
     // "QA 기능테스트" 단계도 "구현" 단계와 같은 기대 산출물 문구). 빈
     // 칸이면 그 공통 문구를 그대로 쓴다.
-    '<textarea class="stage-expected-output" placeholder="이 단계의 기대 산출물(선택 — 예: &quot;실제로 실행 가능한 테스트 코드와 통과/실패 리포트&quot;, 비우면 공통 기본 문구 사용)" style="width:100%;margin-top:0.3rem;min-height:2.2rem"></textarea>' +
-    '<p class="muted" style="margin:0.3rem 0 0">역할을 추가한 순서가 "순차 릴레이"의 처리 순서입니다. "계획 분담"에서는 <b>첫 번째로 추가한 역할이 리드(나누고 합치는 쪽)</b>가 됩니다.</p>' +
+    '<textarea class="u-full u-mt-03 u-minh-22 stage-expected-output" placeholder="이 단계의 기대 산출물(선택 — 예: &quot;실제로 실행 가능한 테스트 코드와 통과/실패 리포트&quot;, 비우면 공통 기본 문구 사용)"></textarea>' +
+    '<p class="u-m-t03 muted">역할을 추가한 순서가 "순차 릴레이"의 처리 순서입니다. "계획 분담"에서는 <b>첫 번째로 추가한 역할이 리드(나누고 합치는 쪽)</b>가 됩니다.</p>' +
     '<div class="stage-agent-rows">' + pipelineStageAgentRowHtml(activeAgents) + "</div>" +
     '<button type="button" class="small stage-add-agent-row">+ 역할 추가</button>' +
     '<div class="u-mt-04 inline">' +
@@ -215,8 +215,8 @@ function pipelineAddStageFormHtml(templateId, activeAgents) {
     '<label class="u-gap-03 inline" title="이 단계 산출물이 요구사항을 빠짐없이 반영했는지 LLM이 판정"><input type="checkbox" class="stage-checks-trace"> 요구사항 추적성 검사</label>' +
     '</div>' +
     '<div class="u-mt-03 inline">' +
-    '<label>최대 재시도 <input type="number" class="stage-max-retry" value="2" min="1" max="10" style="width:60px"></label>' +
-    '<label>Gate 통과 기준 <input type="number" class="stage-min-gate-ratio" value="0" min="0" max="100" style="width:60px">%</label>' +
+    '<label>최대 재시도 <input type="number" class="u-px-60 stage-max-retry" value="2" min="1" max="10"></label>' +
+    '<label>Gate 통과 기준 <input type="number" class="u-px-60 stage-min-gate-ratio" value="0" min="0" max="100">%</label>' +
     "</div>" +
     '<button class="u-mt-04 primary small" type="submit">이 단계 추가</button>' +
     "</form>";
@@ -286,7 +286,7 @@ async function renderPipelines(content) {
     ) +
     '<form class="inline" id="pipeline-template-create-form">' +
     '<input id="pipeline-template-name" placeholder="파이프라인 이름" required>' +
-    '<input id="pipeline-template-description" placeholder="설명(선택)" style="flex:1;min-width:160px">' +
+    '<input id="pipeline-template-description" placeholder="설명(선택)" class="u-grow u-minw-160">' +
     '<label>업무 영역 <select id="pipeline-template-domain">' + _plDomainOptions("general") + "</select></label>" +
     '<button class="primary" type="submit">파이프라인 만들기</button>' +
     // 가져오기(2026-12-01, AI Native Phase M) — 다른 팀·설치에서 내보낸 파일로 새 파이프라인(덮어쓰지 않음). 같은 줄에 둔다.
@@ -750,7 +750,7 @@ async function openProcessGuide(templateId) {
   overlay.className = "confirm-modal-overlay";
   overlay.innerHTML =
     '<div class="confirm-modal-box guide-box" role="dialog" aria-modal="true" aria-label="업무 안내서">' +
-    '<div class="guide-head"><h3 style="margin:0">업무 안내서 — ' + esc(g.name) + "</h3>" +
+    '<div class="guide-head"><h3 class="u-m-0">업무 안내서 — ' + esc(g.name) + "</h3>" +
     '<button type="button" class="small" data-guide-close aria-label="닫기">닫기</button></div>' +
     (g.description ? '<p class="muted">' + esc(g.description) + "</p>" : "") +
     '<p class="muted guide-meta">책임자 ' + esc(g.owner || "없음") + (g.last_changed_at ? " · 마지막 변경 " + esc(fmtTime(g.last_changed_at)) : "") +

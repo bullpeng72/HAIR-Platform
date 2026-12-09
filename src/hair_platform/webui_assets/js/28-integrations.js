@@ -199,7 +199,7 @@ async function renderIntegrations(content) {
       '<input class="u-w-6" id="mb-port" type="number" min="1" max="65535" value="993" title="IMAP SSL 포트">' +
       '<input id="mb-user" placeholder="메일 계정(예: support@회사.com)" required>' +
       '<input class="u-minw-16" id="mb-pwenv" placeholder="앱 비밀번호 환경변수 이름(예: HAIR_MAIL_SUPPORT_PASSWORD)" required maxlength="64">' +
-      '<input id="mb-folder" placeholder="폴더(기본 INBOX)" style="width:9rem">' +
+      '<input id="mb-folder" placeholder="폴더(기본 INBOX)" class="u-w-9">' +
       '<select id="mb-vis" aria-label="볼 수 있는 사람"><option value="admin">admin만</option><option value="manager">manager 이상</option><option value="all">모든 사람</option></select>' +
       '<input class="u-minw-14" id="mb-desc" placeholder="설명(에이전트가 어떤 메일함인지 알 수 있게)" maxlength="500">' +
       '<button class="primary" type="submit">메일함 등록</button></form>' +

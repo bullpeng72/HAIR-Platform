@@ -33,14 +33,14 @@ async function renderHumanPool(content) {
     '<select id="hp-user-id" required>' + linkableOptionsHtml(null) + '</select>' +
     '<input id="hp-name" placeholder="이름(표시용, 계정 선택 시 자동 채움)" required>' +
     '<input id="hp-role" placeholder="역할" required>' +
-    '<input id="hp-department" placeholder="부서(선택 — 예: 영업본부/영업1팀)" style="width:13rem">' +  // 부서(2026-11-29) — AI 활용 현황을 부서별로
+    '<input id="hp-department" placeholder="부서(선택 — 예: 영업본부/영업1팀)" class="u-w-13">' +  // 부서(2026-11-29) — AI 활용 현황을 부서별로
     skillPickerHtml("hp-skills-picker", "hp-skills") +
     skillDatalist +
     '<input id="hp-cost" type="number" step="0.01" placeholder="비용" value="0">' +
     // 사용자 요청(2026-10-27, "사람의 경우 ID는 향후 사번 적용 예정으로
     // 8자리~12자리 입력 및 표시 가능해야 함") — 아직 전사 사번 체계가
     // 없는 사람이 많아 선택 입력(비워도 등록 가능).
-    '<input id="hp-employee-id"' + empIdInputAttrs(true) + ' style="width:160px">' +
+    '<input id="hp-employee-id"' + empIdInputAttrs(true) + ' class="u-px-160">' +
     '<button class="primary" type="submit">등록</button></form>' +
     helpBox(
       '<ul class="muted help-list">' +
@@ -370,7 +370,7 @@ async function _renderResourceCosts(slot) {
       money(b.ai_cost) + (b.ai_partial ? '<div class="muted pm-note">단가 없는 모델 포함</div>' : ""),
       "<b>" + money(b.total) + "</b>", b.budget_usd ? money(b.budget_usd) + '<div class="muted pm-note">' + Math.round(b.ratio * 100) + "%</div>" : '<span class="muted">-</span>',
       b.status ? st[b.status] : "-",
-      '<span class="pair"><input type="number" min="1" step="1" id="rp-bud-' + b.brief_id + '" placeholder="USD" style="width:5.5rem" aria-label="예산(USD)"><button class="small" data-rp-bud="' + b.brief_id + '">예산</button></span>',
+      '<span class="pair"><input type="number" min="1" step="1" id="rp-bud-' + b.brief_id + '" placeholder="USD" class="u-w-55" aria-label="예산(USD)"><button class="small" data-rp-bud="' + b.brief_id + '">예산</button></span>',
     ]), { empty: "비용이 생긴 업무 요청이 없습니다." }) + "</div>" +
     (c.teams.length ? "<h4>팀별 비용</h4>" + table(["팀", "할 일", "인건비(기록)", "인건비(추정)", "AI(실측)"], c.teams.map(t => [esc(t.name), String(t.tasks), money(t.labor_logged || 0), money(t.labor_estimated), money(t.ai_cost)])) : "") +
     '<p class="muted" id="rp-cost-msg"></p>';

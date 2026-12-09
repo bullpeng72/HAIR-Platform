@@ -24,6 +24,7 @@ BADGE_LABELS = {
     "browser_execution": "화면실행", "quote_grounding": "인용근거", "term_consistency": "용어확인",
     "checker_crosscheck": "점검대조", "review_verdict": "판정", "lexicon_check": "낱말확인", "plan_coverage": "배정확인",
     "required_tools": "필수도구", "external_data": "외부데이터", "tool_requests": "실행대기",
+    "sensitive_data": "민감정보",  # 평가 도구 1.4.0 — 결과물 속 비밀값·주민번호·카드 번호(Gate E)
 }
 
 

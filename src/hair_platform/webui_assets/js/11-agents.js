@@ -1,6 +1,7 @@
-/* global ME, _HISTORY_MODE_LABEL, _fmtMs, _looksLikeFullHtmlDocument, api, confirmModal, currentTab, esc, escAttr */
-/* global fetchModelsByProvider, fmtTime, helpBox, label, modelSelectHtml, modelSelectValue, refresh, renderContent */
-/* global selectTab, showMsg, table, textInputModal, wireProviderModelSelect, withBusy */
+/* global ME, QUALITY_CHECK_LABELS, _HISTORY_MODE_LABEL, _fmtMs, _looksLikeFullHtmlDocument, api, confirmModal */
+/* global currentTab, esc, escAttr, fetchModelsByProvider, fmtTime, helpBox, label, modelSelectHtml */
+/* global modelSelectValue, refresh, renderContent, selectTab, showMsg, table, textInputModal */
+/* global wireProviderModelSelect, withBusy */
 /* exported _OPTIMIZE_TIER_LABELS, _optimizeCandidateOption, _renderOptimizeRecommendation, renderAgentPool */
 /* ---------- AI 에이전트 ---------- */
 
@@ -188,10 +189,10 @@ function _agentTestsHtml(agentId, data) {
     const sm = run.summary;
     const model = run.settings && run.settings.llm_model ? " · 모델 " + esc(run.settings.llm_model) : " · 기본 모델";
     results = "<h5>최근 테스트 — " + esc(fmtTime(run.created_at)) + " · " + esc(st) + model + "</h5>" +
-      (sm.cases ? '<p class="muted">요청 ' + sm.cases + "개 · Gate 통과 평균 " + pct(sm.avg_gate_pass_ratio) + " · TCR 평균 " + (sm.avg_tcr ?? "—") +
+      (sm.cases ? '<p class="muted">요청 ' + sm.cases + "개 · Gate 통과 평균 " + pct(sm.avg_gate_pass_ratio) + " · 과업 완료율 평균 " + (sm.avg_tcr ?? "—") +
         " · 낱말 모두 포함 " + sm.words_ok + "개" + (sm.errors ? ' · <span class="gate-warn">실행 실패 ' + sm.errors + "개</span>" : "") + "</p>" : "") +
       (run.error ? '<p class="msg error">' + esc(run.error) + "</p>" : "") +
-      (run.results.length ? '<div class="table-wrap"><table><thead><tr><th>요청</th><th>Gate 통과</th><th>TCR</th><th>낱말</th><th>시간</th><th>결과</th></tr></thead><tbody>' +
+      (run.results.length ? '<div class="table-wrap"><table><thead><tr><th>요청</th><th>Gate 통과</th><th>완료율</th><th>낱말</th><th>시간</th><th>결과</th></tr></thead><tbody>' +
         run.results.map(r => {
           const p = r.previous;
           const delta = (cur, prev, fmt) => p && prev != null && cur != null && cur !== prev
@@ -262,7 +263,7 @@ function _agentChangesHtml(rows, opts) {
     }).join(" · ");
   };
   const metric = (m) => m.results + "건" + (m.approval_rate != null ? " · 승인 " + Math.round(m.approval_rate * 100) + "%" : "") +
-    (m.avg_tcr != null ? " · TCR " + m.avg_tcr : "");
+    (m.avg_tcr != null ? " · 완료율 " + m.avg_tcr : "");
   // 변경 전후 테스트(2026-11-29, AI Agent 2차 Phase B) — 저장한 테스트 요청이 있는 Agent만.
   const pct = (v) => v == null ? "—" : Math.round(v * 100) + "%";
   const testLine = (t) => !t ? "" : '<div class="muted">테스트: 전 ' + (t.before ? "Gate " + pct(t.before.avg_gate_pass_ratio) : "없음") +
@@ -280,10 +281,31 @@ function _agentChangesHtml(rows, opts) {
       "</td></tr>").join("") +
     "</tbody></table></div>" + rerun;
 }
+// 에이전트 성적표(2026-12-09) — `aggregate_agent_score`(평가 도구 `scorecard`): 통과율(95% 구간), 앞·뒤 절반 추세,
+// 측정한 품질 점검별 평균. 표본이 적으면 구간이 넓다는 걸 그대로 보여 준다.
+function _agentScorecardHtml(ae) {
+  if (!ae) return '<span class="muted">아직 없음</span>';
+  const pct = v => Math.round(v * 100) + "%";
+  const parts = [];
+  if (ae.pass_rate !== null && ae.pass_rate !== undefined) {
+    const ci = ae.pass_rate_ci;
+    parts.push("통과율 " + pct(ae.pass_rate) + (ci ? " (95% 구간 " + pct(ci[0]) + "–" + pct(ci[1]) + ")" : ""));
+  }
+  if (ae.trend) {
+    const ch = Math.round(ae.trend.change * 100);
+    parts.push("최근 " + (ch > 0 ? "↑ " + ch + "%p" : ch < 0 ? "↓ " + (-ch) + "%p" : "변화 없음"));
+  }
+  if (ae.avg_tcr !== null && ae.avg_tcr !== undefined) parts.push("과업 완료율 " + Math.round(ae.avg_tcr) + "%");
+  parts.push("결과물 " + ae.sample_count + "건");
+  const gates = Object.entries(ae.gate_averages || {}).filter(([, v]) => v !== null && v !== undefined)
+    .map(([g, v]) => '<span title="' + escAttr(QUALITY_CHECK_LABELS[g] || g) + '">' + esc(g) + " " + v.toFixed(2) + "</span>");
+  return esc(parts.join(" · ")) + (gates.length ? '<br><span class="muted">점검별 평균: ' + gates.join(" · ") + "</span>" : "");
+}
+
 function _agentTrendHtml(weeks) {
   if (!weeks.some(w => w.results)) return '<p class="muted">최근 8주 동안 이 에이전트의 결과물이 없어 품질 추이를 그릴 수 없습니다.</p>';
   const pct = v => v === null || v === undefined ? "—" : Math.round(v * 100) + "%";
-  return "<h4>최근 8주 품질 추이</h4>" + table(["주(시작일)", "결과물", "결재 승인률", "자동 평가(TCR)"],
+  return "<h4>최근 8주 품질 추이</h4>" + table(["주(시작일)", "결과물", "결재 승인률", "과업 완료율"],
     weeks.map(w => [esc(w.week_start), String(w.results), pct(w.approval_rate), w.avg_tcr === null ? "—" : esc(String(w.avg_tcr))]),
     { empty: "기록이 없습니다." });
 }
@@ -513,10 +535,10 @@ async function renderAgentPool(content) {
         settings += personaFormHtml(a);
         settings += contextPolicyFormHtml(a);
         // Agent 테스트(2026-11-29, AI Agent 관점 Phase D) — 저장한 요청으로 지금 설정을 시험(온보딩 전에도).
-        settings += _asSection("테스트", "", "자주 맡길 요청을 몇 개 저장해 두고 지금 설정으로 실제 실행해 봅니다. 결과마다 자동 평가(Gate·TCR)와 꼭 들어가야 할 낱말을 확인하고, 지난 테스트와 비교합니다. 온보딩 전에도 돌릴 수 있습니다. 실제 모델을 부르므로 비용이 들고, 메일 보내기 같은 쓰기·실행 도구는 테스트에서 실행하지 않습니다. 결과는 결과물·성과 기록에 넣지 않습니다.",
+        settings += _asSection("테스트", "", "자주 맡길 요청을 몇 개 저장해 두고 지금 설정으로 실제 실행해 봅니다. 결과마다 자동 평가(품질 점검·과업 완료율)와 꼭 들어가야 할 낱말을 확인하고, 지난 테스트와 비교합니다. 온보딩 전에도 돌릴 수 있습니다. 실제 모델을 부르므로 비용이 들고, 메일 보내기 같은 쓰기·실행 도구는 테스트에서 실행하지 않습니다. 결과는 결과물·성과 기록에 넣지 않습니다.",
           '<details class="agent-tests" data-agent-tests="' + a.id + '"><summary>테스트 요청·결과 보기</summary><div class="agent-tests-body muted">펼치면 불러옵니다.</div></details>');
         // 변경 기록(2026-11-29, AI Agent 관점 Phase D) — 설정을 바꾼 뒤 결과가 좋아졌는지, 되돌리기.
-        settings += _asSection("변경 기록", "", "역할/인격·모델·파인튜닝·도구 연결을 바꾼 기록입니다. 변경마다 그 전 30일과 그 뒤(다음 변경까지, 최대 30일) 이 에이전트 결과물의 결재 승인률·자동 평가(TCR)를 비교합니다. 양쪽 모두 결과물이 3건 이상이어야 판정합니다.",
+        settings += _asSection("변경 기록", "", "역할/인격·모델·파인튜닝·도구 연결을 바꾼 기록입니다. 변경마다 그 전 30일과 그 뒤(다음 변경까지, 최대 30일) 이 에이전트 결과물의 결재 승인률·과업 완료율를 비교합니다. 양쪽 모두 결과물이 3건 이상이어야 판정합니다.",
           '<details class="agent-changes" data-agent-changes="' + a.id + '"><summary>변경 기록 보기</summary><div class="agent-changes-body muted">펼치면 불러옵니다.</div></details>');
       }
       if (isAdmin) {
@@ -558,10 +580,8 @@ async function renderAgentPool(content) {
       // 이 Agent가 만든 산출물들의 실측 Gate A-G/TCR 평균을 보여준다
       // (사용자 요청, 2026-09-28, "Phase1~4까지... 분석하고 개선해줘"
       // 리뷰 중 발견 — 이전까지 API에 있어도 화면 어디에도 안 보였다).
-      const autoEval = a.auto_evaluation
-        ? (a.auto_evaluation.avg_tcr === null ? "TCR 미측정" : "TCR " + a.auto_evaluation.avg_tcr.toFixed(0) + "%") +
-          " (n=" + a.auto_evaluation.sample_count + ")"
-        : "-";
+      // 성적표(2026-12-09) — 통과율과 95% 구간·최근 추세·품질 점검별 평균(평가 도구 `scorecard`). 예전엔 TCR 평균만 보였다.
+      const autoEvalHtml = _agentScorecardHtml(a.auto_evaluation);
       // 사용자 요청(2026-10-07, "현재 UI가 복수의 에이전트 그룹 생성 및
       // HAIR 관점의 연동에 적합한 경우는 아님... AI 에이전트 관리 노출
       // 검토") — 이 Agent가 어느 팀 소속인지 여기서 바로 보여준다.
@@ -577,7 +597,7 @@ async function renderAgentPool(content) {
         '<div>소속팀: ' + teamNames + '</div>' +
         '<div>비용: ' + a.cost_estimate + '</div>' +
         '<div>성과점수(수동): ' + (a.performance_score === null ? "-" : a.performance_score) + '</div>' +
-        '<div>자동평가(Gate/TCR): ' + esc(autoEval) + '</div>' +
+        '<div>자동 평가: ' + autoEvalHtml + '</div>' +
         '<div>최근 산출물:' + (a.last_output ? "" : " " + output) + '</div>' +
         (a.last_output ? output : "") +
         '</div></details>';

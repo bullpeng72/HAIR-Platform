@@ -45,7 +45,7 @@ async function renderApprovals(content) {
       '</ul>'
     ) +
     approvalTable(_groupApprovalChains(mine), false, "approver") +
-    '<div id="approval-content-detail" style="margin-top:0.75rem"></div>' +
+    '<div id="approval-content-detail" class="u-mt-075"></div>' +
     "</section>" +
     (isDecider ? '<div id="delegation-slot"></div>' : "");
   content.innerHTML = html;
@@ -90,7 +90,7 @@ async function renderApprovals(content) {
       }
       detailPanel.innerHTML =
         '<div class="card" style="background:var(--bg-alt,#f7f7f7)">' +
-        '<div class="actions" style="justify-content:space-between"><b>#' + a.id + " " +
+        '<div class="u-between actions"><b>#' + a.id + " " +
         esc(a.resource_name || label(a.subject_type)) + '</b>' +
         '<button type="button" class="small" data-approval-content-close>닫기</button></div>' +
         '<div class="ab-slot"></div>' + _stageEditBarHtml(a) +
@@ -376,7 +376,7 @@ function approvalTable(rows, withActions, personColumn) {
     if (withActions) {
       row.push(a.status === "pending"
         ? '<div class="actions">' +
-          '<input placeholder="' + (isKnowledge ? "사유(반려 시 필수)" : "사유(선택)") + '" data-decide-reason-for="' + a.id + '" style="width:120px">' +
+          '<input placeholder="' + (isKnowledge ? "사유(반려 시 필수)" : "사유(선택)") + '" data-decide-reason-for="' + a.id + '" class="u-px-120">' +
           '<button class="small" data-decide="' + a.id + '" data-approve="1">승인</button>' +
           '<button class="small danger" data-decide="' + a.id + '" data-approve="0">반려</button></div>'
         : "");
@@ -403,7 +403,7 @@ async function _renderDelegations(slot) {
     table(["결재 주인", "대결자", "기간", "사유", ""], d.delegations.map(x => [esc(x.user_name), esc(x.delegate_name),
       esc(x.starts_on) + " ~ " + esc(x.ends_on), esc(x.reason || ""), '<button class="small danger" data-dg-del="' + x.id + '">지우기</button>']),
       { empty: "설정된 위임이 없습니다." }) +
-    '<div class="inline" style="flex-wrap:wrap;margin-top:0.4rem">' + ownerOpts +
+    '<div class="u-wrap u-mt-04 inline">' + ownerOpts +
     '<label>대결자 <select id="dg-delegate">' + opts + '</select></label> <input type="date" id="dg-from" value="' + today + '" aria-label="시작">' +
     '<input type="date" id="dg-to" value="' + today + '" aria-label="끝"> <input id="dg-why" placeholder="사유(선택)" maxlength="200">' +
     '<button class="small" id="dg-add">위임 추가</button> <span class="muted" id="dg-msg"></span></div>' +

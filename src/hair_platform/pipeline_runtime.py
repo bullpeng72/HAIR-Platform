@@ -1699,6 +1699,32 @@ def _run_progress_fields(conn: sqlite3.Connection, run: sqlite3.Row) -> dict:
     }
 
 
+def run_quality(stage_results) -> dict | None:
+    """실행 하나의 품질 판정 — 평가 도구 `pipeline_runs.evaluate_run`(2026-12-09). 단계마다 이 플랫폼과 같은 규칙
+    (`_gate_pass_ratio` — 단계의 `gate_ids`·통과 비율)으로 시도별 통과를 보고, 실행 전체로 `passed`(단계마다 마지막 시도가
+    통과), `first_failing_stage`(처음 시도에서 미달한 가장 앞 단계 — 문제가 시작된 곳), `still_failing`, `reworks`를 낸다.
+    점수가 없는 시도(사람 작업 단계·실행 중)는 빼고, 하나도 없으면 None."""
+    from agent_evaluator.pipeline_runs import StageResult, evaluate_run
+
+    stages = []
+    for sr in stage_results:
+        if not sr["gate_scores"]:
+            continue
+        try:
+            checks = json.loads(sr["gate_scores"])
+            include = json.loads(sr["stage_gate_ids"]) if sr["stage_gate_ids"] else None
+        except ValueError:
+            continue
+        if not isinstance(checks, dict):
+            continue
+        stages.append(StageResult(name=sr["stage_name"], checks=checks, include=include or None,
+                                  threshold=float(sr["stage_min_ratio"] or 0.0), attempt=int(sr["attempt"] or 1)))
+    if not stages:
+        return None
+    result = evaluate_run(stages)
+    return {k: result[k] for k in ("passed", "first_failing_stage", "still_failing", "reworks")}
+
+
 def list_pipeline_runs_for_task(conn: sqlite3.Connection, task_id: int) -> list[dict]:
     """Task 협업 워크스페이스 진행상황 카드가 폴링한다."""
     from hair_platform import tool_audit
@@ -1714,7 +1740,8 @@ def list_pipeline_runs_for_task(conn: sqlite3.Connection, task_id: int) -> list[
         ).fetchone()
         stage_results = conn.execute(
             "SELECT prs.*, ps.name AS stage_name, ps.seq_order AS stage_seq_order, "
-            "ps.is_primary_deliverable AS stage_is_primary_deliverable "
+            "ps.is_primary_deliverable AS stage_is_primary_deliverable, "
+            "ps.gate_ids AS stage_gate_ids, ps.min_gate_pass_ratio AS stage_min_ratio "
             "FROM pipeline_run_stages prs "
             "JOIN pipeline_stages ps ON ps.id = prs.stage_id "
             "WHERE prs.pipeline_run_id = ? ORDER BY ps.seq_order, prs.attempt",
@@ -1749,6 +1776,8 @@ def list_pipeline_runs_for_task(conn: sqlite3.Connection, task_id: int) -> list[
                 "deadline": _deadline(conn, run["id"]) if run["status"] in ("running", "paused_for_approval") else None,
                 # 이 실행이 시작한 뒤 설정이 바뀐 단계(2026-11-30) — 이 실행은 시작할 때 설정으로 끝까지 돈다
                 "settings_changed": _settings_changed(conn, run["id"]) if run["status"] in ("running", "paused_for_approval") else [],
+                # 실행 전체 품질 판정(2026-12-09) — 처음 문제가 생긴 단계·아직 미달인 단계·다시 한 횟수(평가 도구 `evaluate_run`)
+                "quality": run_quality(stage_results),
                 "stage_results": [
                     {
                         "id": sr["id"],

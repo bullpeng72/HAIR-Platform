@@ -174,9 +174,9 @@ async function renderDashboard(content) {
     '<div class="card"><h3>팀 에이전트 평균 Gate 점수(표본 ' + gs.sample_count + '건)</h3>' +
     '<div style="text-align:center">' + renderGateRadarChart() + '</div>' +
     '<details class="muted"><summary>숫자로 보기</summary>' + gateRow + '</details>' +
-    '<div class="stat-row"><span>평균 TCR</span><span>' + (gs.avg_tcr === null ? "-" : gs.avg_tcr.toFixed(1) + "%") + '</span></div></div>' +
-    '<div class="card"><h3>대기 승인 건수</h3><p style="font-size:2em;margin:0">' + d.pending_approval_count + '</p></div>' +
-    '<div class="card"><h3>현재 비용 스냅샷</h3><p style="font-size:2em;margin:0">' + d.cost_snapshot.total_cost + '</p></div>' +
+    '<div class="stat-row"><span>평균 과업 완료율</span><span>' + (gs.avg_tcr === null ? "-" : gs.avg_tcr.toFixed(1) + "%") + '</span></div></div>' +
+    '<div class="card"><h3>대기 승인 건수</h3><p class="u-big-num">' + d.pending_approval_count + '</p></div>' +
+    '<div class="card"><h3>현재 비용 스냅샷</h3><p class="u-big-num">' + d.cost_snapshot.total_cost + '</p></div>' +
     '</div>' +
     '<h3>팀 부하(진행 중인 업무 수)</h3>' + workloadRows +
     '<h3>주의 필요(' + d.bottlenecks.length + '건)</h3><ul>' + bottleneckRows + '</ul>' +
@@ -320,7 +320,7 @@ async function renderProcessMetrics(content) {
       "기준 시간과 곱해 건당 가치·순절감을 계산합니다(AI 비용과 같은 USD).</span></p>" : "") +
     _pmTiles(t, true) +
     '<div class="pm-legend muted"><span aria-hidden="true" class="pm-seg pm-ai"></span> AI 작업 <span aria-hidden="true" class="pm-seg pm-human"></span> 사람 작업 <span aria-hidden="true" class="pm-seg pm-wait"></span> 사람 대기(결재) <span aria-hidden="true" class="pm-seg pm-other"></span> 그 밖</div>' +
-    '<div class="pm-head"><h3 style="margin:0">파이프라인별</h3><div class="pm-period" role="group" aria-label="보이는 열">' +
+    '<div class="pm-head"><h3 class="u-m-0">파이프라인별</h3><div class="pm-period" role="group" aria-label="보이는 열">' +
       [["core", "핵심만"], ["all", "모든 열"]].map(([k, l]) => '<button class="small' + (k === _pmColsMode() ? " active" : "") + '" data-pm-cols="' + k +
         '" aria-pressed="' + (k === _pmColsMode()) + '">' + l + "</button>").join("") + "</div></div>" +
     '<div class="pm-wide' + (_pmColsMode() === "core" ? " pm-core" : "") + '">' + _pmPickCols(["파이프라인", "책임자", "실행", "완료율", "완료까지", "시간 구성", "한 번에 완료", "재작업/건", "자동 처리율", "쓸 만했나", "건당 비용", "기준 시간", "지금 맡기면", "먼저 손볼 곳", "개선 제안", "동작"],
@@ -390,7 +390,7 @@ async function _pmLoadOwner(content, templateId) {
     '<span class="muted">— "먼저 손볼 곳"·개선 제안·검토 알림이 책임자의 인박스로 갑니다.</span><br>' +
     "<b>마지막 검토</b> " + (st.reviewed_at ? esc(fmtTime(st.reviewed_at)) + (st.reviewed_by_name ? " · " + esc(st.reviewed_by_name) : "") : '<span class="muted">없음</span>') +
     " · 그 뒤 끝난 실행 " + st.runs_since_review + "건" + (st.review_due ? ' <span class="gate-badge gate-warn">검토할 때</span>' : "") +
-    (canReview ? ' <input id="pm-review-note" placeholder="검토 메모(선택)" style="width:12rem"> <button class="small" id="pm-reviewed">검토 완료</button>' : "");
+    (canReview ? ' <input id="pm-review-note" placeholder="검토 메모(선택)" class="u-w-12"> <button class="small" id="pm-reviewed">검토 완료</button>' : "");
   box.querySelector("#pm-owner-select").onchange = async (ev) => {
     try {
       await api("PUT", "/api/process-metrics/templates/" + templateId + "/owner", { owner_id: ev.target.value ? Number(ev.target.value) : null });
@@ -878,9 +878,9 @@ async function _pmLoadExperiments(slot, templateId) {
       '<label>단계 <select id="pm-exp-stage">' + x.stages.map(st => '<option value="' + st.id + '">' + st.seq_order + ". " + esc(st.name) + "</option>").join("") + "</select></label>" +
       '<label>바꿀 것 <select id="pm-exp-field">' + Object.entries(x.fields).map(([k, l]) => '<option value="' + k + '">' + esc(l) + "</option>").join("") + "</select></label>" +
       '<label>변경안 비율 <input class="u-w-45" id="pm-exp-share" type="number" min="' + x.share_range[0] + '" max="' + x.share_range[1] + '" value="20"> %</label></div>' +
-      '<textarea id="pm-exp-value" rows="4" style="width:100%;box-sizing:border-box;margin-top:0.3rem" aria-label="변경안"></textarea>' +
+      '<textarea id="pm-exp-value" rows="4" class="u-full u-mt-03" aria-label="변경안"></textarea>' +
       '<select id="pm-exp-model" hidden aria-label="변경안 모델"><option value="">모델 고르기</option>' + modelOpts + "</select>" +
-      '<input id="pm-exp-note" placeholder="무엇을 기대하는지(선택 — 예: 검토 반려가 줄어드는지)" style="width:100%;box-sizing:border-box;margin-top:0.3rem">' +
+      '<input id="pm-exp-note" placeholder="무엇을 기대하는지(선택 — 예: 검토 반려가 줄어드는지)" class="u-full u-mt-03">' +
       '<div class="actions"><button class="small primary" type="submit">비교 시작</button> <span class="muted" id="pm-exp-msg"></span></div></form>';
   }
   if (x.past.length) {

@@ -1766,9 +1766,10 @@ def test_knowledge_doc_review_cycle(login, live_server):
         assert "검토 필요" in cell.inner_text()
         page.locator(f"[data-kb-reviewed='{doc}']").first.click()
         assert wait_db("SELECT reviewed_at IS NOT NULL FROM documents WHERE id = ?", 1)
-        page.wait_for_load_state("networkidle")
-        page.locator(f"[data-kb-review-cycle='{doc}']").wait_for()
-        assert "검토 필요" not in page.locator(f"[data-kb-review-cycle='{doc}']").locator("xpath=..").inner_text()
+        # 저장 뒤 목록을 다시 그리기까지 기다린다(2026-12-09 CI — DB는 바뀌었는데 예전 칸을 읽어 실패)
+        page.wait_for_function(
+            "(id) => { const c = document.querySelector(`[data-kb-review-cycle='${id}']`);"
+            " return c && !c.parentElement.innerText.includes('검토 필요'); }", arg=doc, timeout=10000)
         page.locator(f"[data-kb-review-cycle='{doc}']").select_option("0")
         assert wait_db("SELECT review_every_days FROM documents WHERE id = ?", 0)
         page.set_viewport_size({"width": 390, "height": 800})

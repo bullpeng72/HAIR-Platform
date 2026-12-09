@@ -248,19 +248,24 @@ def _judge_kwargs(cfg: dict, role_name: str) -> dict:
     if target is None:
         return {}
     provider, model = target
+    # 독립 채점(2026-12-09, 평가 도구 1.4.0) — 결과물을 쓴 모델이 채점 모델과 같으면 SDK가 이 모델 이름으로 채점을 부른다.
+    ind_provider, ind_model = judge.get("independent_provider"), judge.get("independent_model")
+    independent = (str(ind_provider), str(ind_model)) if ind_provider and ind_model and ind_model != model else None
 
     def _call(system_prompt: str, user_message: str, _model: str) -> str:
         from hair_platform import llm, llm_usage, work
 
+        use_provider, use_model = independent if independent and _model == independent[1] else (provider, model)
         current = work.current()
         with llm_usage.track_calls(), work.context(
             f"평가 채점 — {role_name}", user_id=current.user_id if current else None,
             job_id=current.job_id if current else None, kind=current.kind if current else None,
         ):
-            return llm.call_llm(provider, model, system_prompt, user_message, temperature=0.0,
+            return llm.call_llm(use_provider, use_model, system_prompt, user_message, temperature=0.0,
                                 max_output_tokens=1500)
 
     return {"enable_llm_judge": True, "judge_model": model, "judge_call_fn": _call,
+            "judge_independent_model": independent[1] if independent else None,
             "judge_sample_rate": float(judge.get("sample_rate", 0.2)),
             "judge_criteria": ["explainability"]}
 

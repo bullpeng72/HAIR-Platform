@@ -386,6 +386,14 @@
    .msg.error { background: var(--status-danger-bg); color: var(--status-danger-fg); }
    .msg.ok { background: var(--status-success-bg); color: var(--status-success-fg); }
    .msg.warn { background: var(--status-warn-bg); color: var(--status-warn-fg); }
+   /* 평가 기준 고급 설정 접기·추론 표지 입력(2026-12-09) */
+   .ec-advanced { margin: 1rem 0; border: 1px solid var(--color-border); border-radius: 6px; padding: 0.5rem 0.75rem; }
+   .ec-advanced > summary { cursor: pointer; font-weight: 600; }
+   .ec-markers { width: 100%; max-width: 28rem; }
+   /* 파이프라인 실행 품질 판정 한 줄(2026-12-09) */
+   .run-quality { margin: 0.4rem 0; padding: 0.35rem 0.6rem; border-radius: 4px; font-size: 0.92em; }
+   .run-quality.ok { background: var(--status-success-bg); color: var(--status-success-fg); }
+   .run-quality.warn { background: var(--status-warn-bg); color: var(--status-warn-fg); }
   /* 사용자 요청(2026-11-12, "협업공간에서 진행과정과 결과물 확인이
      어려워(숨겨져 있는 느낌)") — 지금까지 #global-msg가 <main> 맨
      위 일반 플로우에 있어, 긴 목록 아래쪽에서 액션을 하면 결과
@@ -1068,6 +1076,40 @@ li > a:only-child, a.small { display: inline-flex; align-items: center; min-heig
 .u-minw-16 { min-width: 16rem !important; }
 .u-minw-18 { min-width: 18rem !important; }
 .u-minw-200 { min-width: 200px !important; }
+.u-px-60 { width: 60px !important; }
+.u-px-70 { width: 70px !important; }
+.u-px-110 { width: 110px !important; }
+.u-px-120 { width: 120px !important; }
+.u-px-140 { width: 140px !important; }
+.u-px-160 { width: 160px !important; }
+.u-px-170 { width: 170px !important; }
+.u-px-220 { width: 220px !important; }
+.u-px-240 { width: 240px !important; }
+.u-px-260 { width: 260px !important; }
+.u-w-12 { width: 12rem !important; }
+.u-w-13 { width: 13rem !important; }
+.u-w-9 { width: 9rem !important; }
+.u-w-8 { width: 8rem !important; }
+.u-w-55 { width: 5.5rem !important; }
+.u-w-42 { width: 4.2rem !important; }
+.u-minw-140 { min-width: 140px !important; }
+.u-minw-220 { min-width: 220px !important; }
+.u-minw-280 { min-width: 280px !important; }
+.u-m-t03 { margin: 0.3rem 0 0 !important; }
+.u-m-tb { margin: 0.25rem 0 0.75rem !important; }
+.u-m-0 { margin: 0 !important; }
+.u-mt-075 { margin-top: 0.75rem !important; }
+.u-py-06 { padding: 0.6rem 0 !important; }
+.u-between { justify-content: space-between !important; }
+.u-fs-085 { font-size: 0.85em !important; }
+.u-pointer { cursor: pointer !important; }
+.u-big-num { font-size: 2em !important; margin: 0 !important; }
+.u-minw-160 { min-width: 160px !important; }
+.u-border-box { box-sizing: border-box !important; }
+.u-mr-08 { margin-right: 0.8rem !important; }
+.u-iblock { display: inline-block; }
+.u-m-field { margin: 0.2rem 0 0.6rem !important; }
+.u-minh-22 { min-height: 2.2rem !important; }
 /* hidden은 언제나 이긴다(2026-12-07) — 위 u-* 표시 클래스(!important)가 화면 탭이 숨긴 구역(hidden)을 다시 보이게 했다(연동 설정
    화면에서 다른 탭의 양식이 보임 — 화면 확인에서 발견). 유틸리티보다 뒤에 두어 같은 무게에서 이기게 한다. */
 [hidden], .section-off { display: none !important; }  /* 화면 탭이 숨긴 구역(.section-off)도 — 위 u-grid 등보다 뒤에서 이긴다 */

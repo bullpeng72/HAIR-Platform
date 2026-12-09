@@ -47,7 +47,11 @@ DEFAULTS: dict = {
     # 요청). 기본 켬·비율 0.2(2026-12-07 골든셋 실측 — Gate G가 사람 판정과 9/13 → 12/13 일치; 결과물 다섯 건에 한 번 모델
     # 호출 하나가 는다). 대화 답은 채점하지 않는다(`run_and_score(llm_judge=False)`). 플랫폼 기본 모델이 없으면 채점 안 함.
     # blend_weight = Gate G에서 LLM 채점이 차지하는 몫(나머지는 추론 표지 규칙 점수) — 0.7이 일치 구간이 가장 넓었다.
-    "judge": {"enabled": True, "sample_rate": 0.2, "provider": None, "model": None, "blend_weight": 0.7},
+    # independent_*(2026-12-09, 평가 도구 1.4.0 `judge_independent_model`) — 결과물을 쓴 모델이 채점 모델과 같으면 이 모델로 채점한다
+    # (모델은 자기 답을 후하게 본다). 기본은 비움 — 채점 모델은 플랫폼 공통 기본 모델(2026-12-07 사용자 방침)을 그대로 쓴다.
+    # 골든셋 실측(2026-12-08): 다른 계열 7.8B 모델이 판정은 같고 3.4배 빨랐다.
+    "judge": {"enabled": True, "sample_rate": 0.2, "provider": None, "model": None, "blend_weight": 0.7,
+              "independent_provider": None, "independent_model": None},
 }
 # 평가 프로필 이름(SDK `agent_evaluator.profiles`의 내장 프로필) — 화면 선택지와 검증에 쓴다.
 PROFILES = ("auto", "qa", "document", "code", "structured", "message", "review", "rag", "tool_use", "multi_agent",
@@ -222,6 +226,13 @@ def validate(payload: dict) -> dict:
     if (provider is None) != (model is None):
         raise ValueError("LLM 채점 모델은 종류와 이름을 함께 고르거나 둘 다 비워 두세요")
     judge["provider"], judge["model"] = provider, model
+    ind_provider = judge_in.get("independent_provider") or None
+    ind_model = (judge_in.get("independent_model") or "").strip() or None
+    if ind_provider is not None and ind_provider not in PROVIDERS:
+        raise ValueError("독립 채점 모델 종류는 ollama·openai·anthropic 중 하나여야 합니다")
+    if (ind_provider is None) != (ind_model is None):
+        raise ValueError("독립 채점 모델은 종류와 이름을 함께 고르거나 둘 다 비워 두세요")
+    judge["independent_provider"], judge["independent_model"] = ind_provider, ind_model
     cfg["judge"] = judge
     raw = payload.get("overrides", [])
     if not isinstance(raw, list) or len(raw) > MAX_OVERRIDES:

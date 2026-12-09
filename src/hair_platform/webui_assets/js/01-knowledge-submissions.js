@@ -117,8 +117,8 @@ async function openKnowledgeSubmitModal(sourceType, sourceId, btn) {
     '<div class="confirm-modal-box" style="max-width:720px">' +
     '<h3 class="u-mt-0">지식베이스로 보내기' + (pv.is_update ? ' <span class="gate-badge gate-warn">기존 지식 갱신 요청</span>' : '') + '</h3>' +
     '<p class="muted" style="margin:0 0 0.6rem">출처: ' + esc(pv.source_label) + '</p>' +
-    '<label class="muted">제목<input id="ks-title" value="' + escAttr(pv.title) + '" maxlength="80" style="width:100%;box-sizing:border-box;margin:0.2rem 0 0.6rem"></label>' +
-    '<label class="muted">설명(선택 — 결재자에게 등록 이유를 알려주세요)<textarea id="ks-note" rows="2" maxlength="2000" style="width:100%;box-sizing:border-box;margin:0.2rem 0 0.6rem"></textarea></label>' +
+    '<label class="muted">제목<input id="ks-title" value="' + escAttr(pv.title) + '" maxlength="80" class="u-full u-m-field"></label>' +
+    '<label class="muted">설명(선택 — 결재자에게 등록 이유를 알려주세요)<textarea id="ks-note" rows="2" maxlength="2000" class="u-full u-m-field"></textarea></label>' +
     '<div class="muted">등록될 내용 미리보기(' + pv.content_snapshot.length.toLocaleString() + '자' +
     (pv.content_type === "html" ? " — HTML에서 본문 텍스트만 추출" : "") + ')</div>' +
     '<div style="max-height:280px;overflow:auto;border:1px solid var(--color-border, #cbd5e1);border-radius:6px;padding:0.5rem;margin:0.2rem 0 0.6rem">' +
@@ -381,7 +381,7 @@ function _sortTableByColumn(th) {
 // .table-wrap보다 좁게 강제로 욱여넣으려는 시도(열 폭 비례 축소,
 // table{max-width:100%} 등)를 몇 차례 더 해봤지만 전부 효과가 없어
 // 전부 되돌렸다. 원인은 CSS의 근본 규칙이다 — 셀 안에 줄어들 수 없는
-// 내용(`<input style="width:120px">`처럼 폭이 고정된 폼 컨트롤, 버튼
+// 내용(`<input class="u-px-120">`처럼 폭이 고정된 폼 컨트롤, 버튼
 // 여러 개)이 있으면 그 "최소 콘텐츠 폭(min-content)"이 `max-width`나
 // JS로 지정한 어떤 값보다도 우선한다 — 브라우저는 max-width가 더
 // 좁아도 min-content 밑으로는 못 줄인다(table-layout 값과도 무관).

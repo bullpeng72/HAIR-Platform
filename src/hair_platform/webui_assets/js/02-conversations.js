@@ -604,7 +604,7 @@ function _conversationDelegationBadge(m) {
   if (m.delegation_count > 0) {
     return ' <span class="gate-badge gate-ok">위임 ' + m.delegation_count + '건</span>';
   }
-  return ' <span class="muted" style="font-size:0.85em">위임 0건</span>';
+  return ' <span class="u-fs-085 muted">위임 0건</span>';
 }
 
 // 사용자 요청(2026-11-17, "Human Agency Scale/ReAct 등 개념과 비교해
@@ -956,7 +956,7 @@ async function renderConversationDetail(conversationId, containerId) {
     // 보고 있는 사용자에게는 화면 밖이라 안 보였다 — 메시지 목록
     // 바로 아래, 입력창 바로 위에 똑같은 역할의 인라인 표시를 추가한다.
     '<div id="conv-pending-indicator" style="display:none"></div>' +
-    '<form class="inline" id="conv-message-form" style="margin-top:0.5rem;flex-wrap:wrap">' +
+    '<form class="u-wrap u-mt-05 inline" id="conv-message-form">' +
     // 사용자 요청(2026-11-11, "개발업무 Skill의 경우 Default로 대화창에
     // 보이지 않도록 설정하고, 필요시 노출하도록") — 완전히 숨기지 않고
     // default-off 체크박스로 켜면 보이게 한다. 켜면 즉시 목록을 다시

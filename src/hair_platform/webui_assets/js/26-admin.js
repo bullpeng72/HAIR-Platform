@@ -10,8 +10,8 @@ function orgPolicyFormHtml() {
     '<p class="muted">사번 입력 검사에 쓰는 형식(정규식, 전체 일치)과 입력란에 보여 줄 설명입니다. ' +
     '비우고 저장하면 기본값(숫자 8~12자리)으로 돌아갑니다. 이미 등록된 사번은 바뀌지 않으며, 새 형식에 맞지 않는 건수를 알려 드립니다.</p>' +
     '<form class="inline" id="org-policy-form">' +
-    '<input id="op-pattern" placeholder="정규식(예: ^EMP-\\d{6}$)" value="' + escAttr(p.is_default ? "" : (p.pattern || "")) + '" style="width:260px">' +
-    '<input id="op-hint" placeholder="설명(예: EMP- 뒤 숫자 6자리)" value="' + escAttr(p.is_default ? "" : (p.hint || "")) + '" style="width:240px">' +
+    '<input id="op-pattern" placeholder="정규식(예: ^EMP-\\d{6}$)" value="' + escAttr(p.is_default ? "" : (p.pattern || "")) + '" class="u-px-260">' +
+    '<input id="op-hint" placeholder="설명(예: EMP- 뒤 숫자 6자리)" value="' + escAttr(p.is_default ? "" : (p.hint || "")) + '" class="u-px-240">' +
     '<button class="primary" type="submit">저장</button>' +
     '<span class="muted">현재: ' + esc(p.hint || "숫자 8~12자리") + (p.is_default ? " (기본값)" : " · " + esc(p.pattern || "")) + '</span>' +
     '</form>' +
@@ -86,7 +86,7 @@ function _ecOverrideRowHtml(ov, gateIds, templates, profiles) {
     "</select></td>" +
     '<td><input type="number" step="0.05" min="0" max="1" class="u-w-5 ec-ov-default" value="' + (ov.gate_default !== undefined ? ov.gate_default : "") + '" placeholder="그대로"></td>' +
     gateIds.map(g => '<td><input type="number" step="0.05" min="0" max="1" class="ec-ov-gate" data-gate="' + g + '" value="' +
-      ((ov.gates || {})[g] !== undefined ? ov.gates[g] : "") + '" placeholder="-" style="width:4.2rem"></td>').join("") +
+      ((ov.gates || {})[g] !== undefined ? ov.gates[g] : "") + '" placeholder="-" class="u-w-42"></td>').join("") +
     // 평가 프로필 덮어쓰기(2026-12-07) — 파이프라인 대상에만 쓴다.
     '<td><select class="ec-ov-profile" aria-label="평가 프로필"><option value="">그대로</option>' +
     (profiles || []).filter(p => p[0] !== "auto").map(p => '<option value="' + escAttr(p[0]) + '"' + (ov.profile === p[0] ? " selected" : "") + ">" + esc(p[1]) + "</option>").join("") +
@@ -117,6 +117,19 @@ async function renderEvaluationConfig(content) {
     '<p class="muted">비운 Gate는 기본 기준을 씁니다. 점수가 기준 이상이면 통과입니다.</p>' +
     '<label>기본 기준 <input class="u-w-7" type="number" step="0.05" min="0" max="1" id="ec-default" value="' + cfg.gate_default + '"></label>' +
     '<div class="table-wrap"><table><thead><tr><th>Gate</th><th>통과 기준</th></tr></thead><tbody>' + gateRows + "</tbody></table></div>" +
+    '<h3>LLM 채점</h3>' +
+    '<p class="muted">결과물 일부를 AI 모델이 직접 읽고 근거 설명을 채점해 규칙 기반 점수와 함께 Gate G(근거 설명)에 반영합니다(A·C는 규칙 점수만으로 사람 판정과 이미 맞아 그대로 둡니다 — 채점 이유는 평가 리포트에 남습니다). 이 플랫폼의 모델 큐·백업 모델·개인정보 규칙을 그대로 거치고, 작업 목록에 "평가 채점"으로 보입니다. 기본은 켬·비율 0.2(결과물 다섯 건에 한 번 모델 호출 하나)이고, 대화 답은 채점하지 않습니다. 모델을 비우면 <b>플랫폼 공통 기본 모델</b>로 채점합니다(없으면 채점 안 함). 결과물을 쓴 모델이 자기 답을 채점하면 후하게 보는 경향이 있어(평가 리포트가 알립니다), 독립적인 채점이 중요하면 다른 계열의 모델을 지정하세요. <b>G 반영 비중</b>은 근거 설명(Gate G)에서 LLM 채점이 차지하는 몫이고 나머지는 추론 표지 규칙 점수입니다.</p>' +
+    '<label><input type="checkbox" id="ec-judge-enabled"' + (judge.enabled ? " checked" : "") + "> LLM 채점 사용</label> " +
+    '<label>채점 비율 <input class="u-w-5" type="number" step="0.05" min="0" max="1" id="ec-judge-rate" value="' + (judge.sample_rate !== undefined ? judge.sample_rate : 0.2) + '"></label> ' +
+    '<label>모델 종류 <select id="ec-judge-provider"><option value="">플랫폼 기본</option>' + ["ollama", "openai", "anthropic"].map(p => '<option value="' + p + '"' + (judge.provider === p ? " selected" : "") + ">" + p + "</option>").join("") + "</select></label> " +
+    '<label>모델 이름 <input class="u-w-14" type="text" id="ec-judge-model" value="' + escAttr(judge.model || "") + '" placeholder="플랫폼 기본 모델"></label> ' +
+    '<label>G 반영 비중 <input class="u-w-5" type="number" step="0.05" min="0" max="1" id="ec-judge-blend" value="' + (judge.blend_weight !== undefined ? judge.blend_weight : 0.7) + '"></label>' +
+    // 독립 채점 모델(2026-12-09) — 결과물을 쓴 모델이 채점 모델과 같을 때만 대신 채점
+    '<p class="muted"><b>독립 채점 모델</b>(선택) — 결과물을 쓴 모델이 위 채점 모델과 같을 때만 이 모델이 대신 채점합니다. 다른 모델이 쓴 결과물은 위 모델이 그대로 채점합니다. 비우면 늘 위 모델로 채점합니다. 다른 계열의 작은 모델이면 충분합니다(골든셋 실측: 7.8B 모델이 판정은 같고 3.4배 빨랐습니다).</p>' +
+    '<label>독립 채점 모델 종류 <select id="ec-judge-ind-provider"><option value="">쓰지 않음</option>' + ["ollama", "openai", "anthropic"].map(p => '<option value="' + p + '"' + (judge.independent_provider === p ? " selected" : "") + ">" + p + "</option>").join("") + "</select></label> " +
+    '<label>모델 이름 <input class="u-w-14" type="text" id="ec-judge-ind-model" value="' + escAttr(judge.independent_model || "") + '" placeholder="예: exaone3.5:7.8b"></label>' +
+    // 단계적 공개(2026-12-09, UX P1-7) — 자주 바꾸는 Gate 기준·LLM 채점은 펼쳐 두고, 나머지는 접는다.
+    '<details class="ec-advanced"><summary>고급 설정 — 모델·파이프라인별 덮어쓰기 · 응답 시간 · 추론 표지 · 감점 · 평가 프로필</summary>' +
     '<h3>모델·파이프라인별 덮어쓰기</h3>' +
     '<p class="muted">특정 모델 종류나 파이프라인에서만 다른 통과 기준을 씁니다. 비운 칸은 위 기준 그대로입니다. 우선순위: 위 기준 &lt; 모델 &lt; 파이프라인. ' +
     '모델 덮어쓰기는 그 실행의 AI 호출이 <b>모두</b> 그 종류였을 때만 적용됩니다. 예: 로컬 모델 실행은 응답 시간을 로컬 모델 기준(60초)으로 따로 재는데, 직접 정한 C·D 기준을 쓰려면 "모델: 로컬(Ollama)" 행에 C·D를 넣습니다.</p>' +
@@ -131,20 +144,14 @@ async function renderEvaluationConfig(content) {
     '<label>p99 <input class="u-w-7" type="number" min="1" step="1" id="ec-p99" value="' + (cfg.sla_p99_ms / 1000) + '"> 초</label>' +
     '<h3>추론 표지(Gate G)</h3>' +
     '<p class="muted">결과물에 이런 낱말이 있으면 근거를 밝히며 썼다고 봅니다. 평가 도구의 기본 표지(영어 중심, "따라서"·"왜냐하면")에 더해집니다. 한 줄에 하나(최대 30개).</p>' +
-    '<textarea id="ec-markers" aria-label="근거 표지 낱말(한 줄에 하나)" rows="4" style="width:100%;max-width:28rem">' + esc(cfg.reasoning_markers.join(String.fromCharCode(10))) + "</textarea>" +
+    '<textarea id="ec-markers" aria-label="근거 표지 낱말(한 줄에 하나)" rows="4" class="ec-markers">' + esc(cfg.reasoning_markers.join(String.fromCharCode(10))) + "</textarea>" +
     '<h3>도구 범위 위반 감점</h3>' +
     '<p class="muted">허용 범위 밖 도구를 쓰면 해당 점수에서 이만큼 뺍니다(0~1).</p>' +
     '<input class="u-w-7" type="number" step="0.05" min="0" max="1" id="ec-penalty" aria-label="감점 비율" value="' + cfg.scope_violation_penalty + '">' +
     '<h3>평가 프로필</h3>' +
     '<p class="muted">결과물 종류에 따라 해당하지 않는 Gate를 "측정 안 됨"으로 둡니다(예: 코드·표 결과물은 문장 속 근거로 재는 Gate G를 빼고, 여러 에이전트 협업에만 Gate F를 잽니다). "자동"이면 결과물을 보고 고릅니다. 파이프라인마다 다르게 쓰려면 위 덮어쓰기에서 고르세요.</p>' +
     '<select id="ec-profile" aria-label="평가 프로필">' + profiles.map(p => '<option value="' + escAttr(p[0]) + '"' + ((cfg.profile || "auto") === p[0] ? " selected" : "") + ">" + esc(p[1]) + "</option>").join("") + "</select>" +
-    '<h3>LLM 채점</h3>' +
-    '<p class="muted">결과물 일부를 AI 모델이 직접 읽고 근거 설명을 채점해 규칙 기반 점수와 함께 Gate G(근거 설명)에 반영합니다(A·C는 규칙 점수만으로 사람 판정과 이미 맞아 그대로 둡니다 — 채점 이유는 평가 리포트에 남습니다). 이 플랫폼의 모델 큐·백업 모델·개인정보 규칙을 그대로 거치고, 작업 목록에 "평가 채점"으로 보입니다. 기본은 켬·비율 0.2(결과물 다섯 건에 한 번 모델 호출 하나)이고, 대화 답은 채점하지 않습니다. 모델을 비우면 <b>플랫폼 공통 기본 모델</b>로 채점합니다(없으면 채점 안 함). 결과물을 쓴 모델이 자기 답을 채점하면 후하게 보는 경향이 있어(평가 리포트가 알립니다), 독립적인 채점이 중요하면 다른 계열의 모델을 지정하세요. <b>G 반영 비중</b>은 근거 설명(Gate G)에서 LLM 채점이 차지하는 몫이고 나머지는 추론 표지 규칙 점수입니다.</p>' +
-    '<label><input type="checkbox" id="ec-judge-enabled"' + (judge.enabled ? " checked" : "") + "> LLM 채점 사용</label> " +
-    '<label>채점 비율 <input class="u-w-5" type="number" step="0.05" min="0" max="1" id="ec-judge-rate" value="' + (judge.sample_rate !== undefined ? judge.sample_rate : 0.2) + '"></label> ' +
-    '<label>모델 종류 <select id="ec-judge-provider"><option value="">플랫폼 기본</option>' + ["ollama", "openai", "anthropic"].map(p => '<option value="' + p + '"' + (judge.provider === p ? " selected" : "") + ">" + p + "</option>").join("") + "</select></label> " +
-    '<label>모델 이름 <input class="u-w-14" type="text" id="ec-judge-model" value="' + escAttr(judge.model || "") + '" placeholder="플랫폼 기본 모델"></label> ' +
-    '<label>G 반영 비중 <input class="u-w-5" type="number" step="0.05" min="0" max="1" id="ec-judge-blend" value="' + (judge.blend_weight !== undefined ? judge.blend_weight : 0.7) + '"></label>' +
+    '</details>' +
     '<p><button class="primary" type="submit">저장</button> <button type="button" class="small" id="ec-reset">기본값으로 되돌리기</button></p>' +
     "</form>" +
     '<h3>평가 도구 CLI와 맞추기(.aoo/targets.json)</h3>' +
@@ -179,6 +186,8 @@ async function renderEvaluationConfig(content) {
           provider: document.getElementById("ec-judge-provider").value || null,
           model: document.getElementById("ec-judge-model").value.trim() || null,
           blend_weight: Number(document.getElementById("ec-judge-blend").value),
+          independent_provider: document.getElementById("ec-judge-ind-provider").value || null,
+          independent_model: document.getElementById("ec-judge-ind-model").value.trim() || null,
         },
       });
       showMsg("global-msg", "평가 기준을 저장했습니다 — 다음 평가부터 적용됩니다.", "ok");
@@ -289,7 +298,7 @@ async function renderAdmin(content) {
     '<option value="member" selected>팀원</option><option value="viewer">뷰어</option></select>' +
     // 사용자 요청(2026-10-27, "사용자 등록에 사번 입력 및 표시되도록
     // UI개선") — human_pool과 같은 선택 입력(숫자 8~12자리).
-    '<input id="u-employee-id"' + empIdInputAttrs(true) + ' style="width:160px">' +
+    '<input id="u-employee-id"' + empIdInputAttrs(true) + ' class="u-px-160">' +
     '<button class="primary" type="submit">계정 만들기</button></form>' +
     "</section>" +
     orgPolicyFormHtml() +
@@ -326,12 +335,12 @@ async function renderAdmin(content) {
         esc(u.employee_id || ("#" + u.id)), esc(u.username), esc(u.role),
         u.is_active ? '<span class="gate-badge gate-ok">활성</span>' : '<span class="gate-badge gate-warn">비활성</span>',
         u.manager_id === null ? "-" : esc(managerUser ? managerUser.username : "#" + u.manager_id),
-        '<div class="actions"><span class="pair"><select id="mgr-' + u.id + '" style="width:110px"><option value="">(없음)</option>' +
+        '<div class="actions"><span class="pair"><select id="mgr-' + u.id + '" class="u-px-110"><option value="">(없음)</option>' +
           users.filter(m => m.id !== u.id).map(m => '<option value="' + m.id + '"' + (m.id === u.manager_id ? " selected" : "") + ">" + esc(m.username) + "</option>").join("") +
         '</select><button class="small" data-set-manager="' + u.id + '">저장</button></span></div>',
-        '<div class="actions"><span class="pair"><input type="password" id="pw-' + u.id + '" placeholder="새 비밀번호" autocomplete="new-password" style="width:120px">' +
+        '<div class="actions"><span class="pair"><input type="password" id="pw-' + u.id + '" placeholder="새 비밀번호" autocomplete="new-password" class="u-px-120">' +
           '<button class="small" data-reset-password="' + u.id + '">초기화</button></span></div>',
-        '<div class="actions"><span class="pair"><input id="uempid-' + u.id + '"' + empIdInputAttrs(false) + ' value="' + escAttr(u.employee_id || "") + '" style="width:120px">' +
+        '<div class="actions"><span class="pair"><input id="uempid-' + u.id + '"' + empIdInputAttrs(false) + ' value="' + escAttr(u.employee_id || "") + '" class="u-px-120">' +
           '<button class="small" data-set-user-employee-id="' + u.id + '">저장</button></span></div>',
         isSelf
           ? '<span class="muted">본인 계정</span>'
