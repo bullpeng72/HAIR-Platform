@@ -218,10 +218,27 @@ function approvalBriefHtml(b) {
   }
   if (b.past_rejections.length) html += "<h4>이 단계의 최근 반려 사유</h4><ul class=\"ab-list\">" + b.past_rejections.map(x => "<li>" + esc(x) + "</li>").join("") + "</ul>";
   if (b.active_lessons.length) html += '<p class="muted">이 단계에 적용 중인 배운 점 ' + b.active_lessons.length + "개가 지시문에 들어가 있습니다.</p>";
+  // 평가 요약(2026-12-09, H12) — 판정·확인할 점·문제 구간을 표시한 미리보기를 새 탭 없이. 펼칠 때 불러온다.
+  if (b.has_evaluation_summary) html += '<details class="ab-eval" data-ab-eval="' + b.deliverable_id + '"><summary>평가 요약 보기(문제 구간 표시)</summary>' +
+    '<div class="ab-eval-body"><p class="muted">불러오는 중…</p></div></details>';
   if (b.action) html += approvalActionHtml(b);
   if (b.tool_requests && b.tool_requests.length) html += approvalToolRequestsHtml(b);
   return html + "</div>";
 }
+
+// 평가 요약 펼치기 — 조각은 평가 도구가 글을 이스케이프해 만든 HTML(스크립트 없음, 스타일은 `.aer` 안에만)
+document.addEventListener("toggle", async ev => {
+  const box = ev.target;
+  if (!(box instanceof HTMLDetailsElement) || !box.open || !box.dataset.abEval || box.dataset.loaded) return;
+  box.dataset.loaded = "1";
+  const body = box.querySelector(".ab-eval-body");
+  try {
+    const r = await api("GET", "/api/deliverables/" + box.dataset.abEval + "/evaluation-summary");
+    body.innerHTML = r.fragment;
+  } catch (e) {
+    body.innerHTML = '<p class="muted">평가 요약을 불러오지 못했습니다: ' + esc(e.message || String(e)) + "</p>";
+  }
+}, true);
 
 // 결재 후 실행 동작(2026-11-27, AI Native 분석 4단계 — 5번) — 무엇을 어디로 보낼지 미리 보고, "승인하고 실행"을 눌러야 보낸다.
 function approvalActionHtml(b) {

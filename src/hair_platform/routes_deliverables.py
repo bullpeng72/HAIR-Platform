@@ -434,6 +434,19 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                      "Cache-Control": "private, max-age=300"},
         )
 
+    @app.get("/api/deliverables/{deliverable_id}/evaluation-summary")
+    def deliverable_evaluation_summary(deliverable_id: int, user: sqlite3.Row = Depends(get_current_user)):
+        """평가 리포트 요약(2026-12-09, 평가 개선 H12) — 판정·확인할 점(민감 정보 포함)·문제 구간을 표시한 미리보기를 결재
+        화면 안에서 보여 줄 데이터와 HTML 조각. 권한은 결과물 조회와 같다. 조각은 평가 도구가 글을 이스케이프해 만들고 스크립트가
+        없다."""
+        from hair_platform import evaluation_reports
+
+        _deliverable_viewable(deliverable_id, user)
+        summary = evaluation_reports.summary_for_deliverable(conn, deliverable_id)
+        if summary is None:
+            raise HTTPException(status_code=404, detail="이 결과물에는 평가 요약이 없습니다(이 기능 도입 전 평가이거나 리포트가 꺼져 있음)")
+        return summary
+
     @app.post("/api/deliverables/{deliverable_id}/submit")
     def submit_task_deliverable(
         deliverable_id: int, user: sqlite3.Row = Depends(get_current_user)

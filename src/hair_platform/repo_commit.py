@@ -72,6 +72,10 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
     cols = {r[1] for r in conn.execute("PRAGMA table_info(deliverable_repo_commits)")}
     if "pr_url" not in cols:
         conn.execute("ALTER TABLE deliverable_repo_commits ADD COLUMN pr_url TEXT")
+    # 실제 결과(2026-12-09, 평가 개선 H6) — PR이 병합됐나·CI가 통과했나. 결과물 평가가 맞았는지 가리는 정답이 된다.
+    for col in ("pr_number INTEGER", "pr_state TEXT", "ci_state TEXT", "outcome TEXT", "outcome_checked_at TEXT"):
+        if col.split()[0] not in cols:
+            conn.execute(f"ALTER TABLE deliverable_repo_commits ADD COLUMN {col}")
 
 
 # ------------------------------------------------------------------ extraction
@@ -382,7 +386,8 @@ def commit(conn: sqlite3.Connection, deliverable_id: int, repo_name: str, actor:
     )
     row_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
     if pr is not None:
-        conn.execute("UPDATE deliverable_repo_commits SET pr_url = ? WHERE id = ?", (pr["url"], row_id))
+        conn.execute("UPDATE deliverable_repo_commits SET pr_url = ?, pr_number = ?, pr_state = ? WHERE id = ?",
+                     (pr["url"], pr.get("number"), "open" if pr.get("created") else None, row_id))
     audit.record(conn, actor["id"], "deliverable_committed_to_repository", "deliverables", deliverable_id,
                  after={"repository": repo["name"], "branch": work_branch, "commit": sha, "mode": mode,
                         "pushed": pushed, "pr": pr, "files": [f["path"] for f in p["files"]]})
@@ -413,9 +418,102 @@ def _rollback(root: str, written: list[dict]) -> None:
                 pass
 
 
+# ------------------------------------------------------------------ outcome (2026-12-09, H6)
+OUTCOME_RECHECK_MINUTES = 30
+OUTCOME_BATCH = 10
+OUTCOME_LABELS = {"accepted": "병합·CI 통과", "rejected": "받아들여지지 않음", "pending": "진행 중"}
+
+
+def _gh_get(path: str, token: str) -> dict | list | None:
+    import httpx
+
+    try:
+        resp = httpx.get(f"{GITHUB_API}{path}", timeout=20, headers={
+            "Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28"})
+    except httpx.HTTPError:
+        return None
+    if resp.status_code >= 300:
+        return None
+    try:
+        return resp.json()
+    except ValueError:
+        return None
+
+
+def ci_state(check_runs: list[dict], statuses: list[dict]) -> str:
+    """CI 상태 하나 — 실패가 하나라도 있으면 failure, 끝나지 않은 게 있으면 pending, 모두 성공이면 success, 없으면 none."""
+    results = [str(c.get("conclusion") or "") if c.get("status") == "completed" else "pending" for c in check_runs]
+    results += [{"error": "failure"}.get(str(s.get("state")), str(s.get("state") or "")) for s in statuses]
+    if not results:
+        return "none"
+    if any(r in ("failure", "timed_out", "cancelled", "action_required") for r in results):
+        return "failure"
+    if any(r in ("pending", "queued", "in_progress", "") for r in results):
+        return "pending"
+    return "success"
+
+
+def outcome_of(pr_state: str | None, ci: str | None) -> str:
+    """받아들여짐(병합 + CI 실패 아님) / 받아들여지지 않음(병합 없이 닫힘 또는 CI 실패) / 진행 중."""
+    if pr_state == "closed" or ci == "failure":
+        return "rejected"
+    if pr_state == "merged" and ci in ("success", "none", None):
+        return "accepted"
+    return "pending"
+
+
+def refresh_outcome(conn: sqlite3.Connection, row_id: int) -> dict | None:
+    """PR 하나의 실제 결과를 GitHub에서 읽어 기록한다(`HAIR_GITHUB_TOKEN`이 있을 때만). 결과가 처음 정해지면 활동 기록에
+    `deliverable_code_outcome`으로 남긴다 — 평가가 맞았는지 사람 판정과 함께 보는 근거."""
+    token = os.environ.get("HAIR_GITHUB_TOKEN", "").strip()
+    row = conn.execute(
+        "SELECT c.*, r.path AS repo_path FROM deliverable_repo_commits c JOIN code_repositories r ON r.id = c.repository_id "
+        "WHERE c.id = ?", (row_id,)).fetchone()
+    if not token or row is None or not row["pr_number"]:
+        return None
+    gh = github_repo(_origin_url(row["repo_path"])) if row["repo_path"] else None
+    if gh is None:
+        return None
+    base = f"/repos/{gh[0]}/{gh[1]}"
+    pr = _gh_get(f"{base}/pulls/{int(row['pr_number'])}", token)
+    if not isinstance(pr, dict):
+        return None
+    pr_state = "merged" if pr.get("merged_at") else str(pr.get("state") or "open")
+    head_sha = ((pr.get("head") or {}).get("sha")) or row["commit_sha"]
+    runs = _gh_get(f"{base}/commits/{head_sha}/check-runs", token)
+    combined = _gh_get(f"{base}/commits/{head_sha}/status", token)
+    ci = ci_state((runs or {}).get("check_runs") or [] if isinstance(runs, dict) else [],
+                  (combined or {}).get("statuses") or [] if isinstance(combined, dict) else [])
+    outcome = outcome_of(pr_state, ci)
+    before = row["outcome"]
+    conn.execute(
+        "UPDATE deliverable_repo_commits SET pr_state = ?, ci_state = ?, outcome = ?, "
+        "outcome_checked_at = datetime('now') WHERE id = ?", (pr_state, ci, outcome, row_id))
+    if outcome != before and outcome in ("accepted", "rejected"):
+        audit.record(conn, row["committed_by"], "deliverable_code_outcome", "deliverables", row["deliverable_id"],
+                     after={"outcome": outcome, "pr_state": pr_state, "ci_state": ci, "pr_url": row["pr_url"]})
+    conn.commit()
+    return {"pr_state": pr_state, "ci_state": ci, "outcome": outcome}
+
+
+def refresh_open_outcomes(conn: sqlite3.Connection) -> int:
+    """자동화 루프 단계 — 결과가 아직 정해지지 않은 PR을 30분에 한 번씩 다시 본다(토큰이 없으면 아무것도 안 함)."""
+    if not os.environ.get("HAIR_GITHUB_TOKEN", "").strip():
+        return 0
+    ensure_schema(conn)
+    rows = conn.execute(
+        "SELECT id FROM deliverable_repo_commits WHERE pr_number IS NOT NULL "
+        "AND (outcome IS NULL OR outcome = 'pending') AND (outcome_checked_at IS NULL OR "
+        "outcome_checked_at < datetime('now', ?)) ORDER BY id LIMIT ?",
+        (f"-{OUTCOME_RECHECK_MINUTES} minutes", OUTCOME_BATCH)).fetchall()
+    return sum(1 for r in rows if refresh_outcome(conn, r["id"]) is not None)
+
+
 def history(conn: sqlite3.Connection, deliverable_id: int) -> list[dict]:
     rows = conn.execute(
-        "SELECT c.commit_sha, c.branch, c.files, c.created_at, c.pr_url, r.name AS repository, u.username "
+        "SELECT c.commit_sha, c.branch, c.files, c.created_at, c.pr_url, c.pr_state, c.ci_state, c.outcome, "
+        "r.name AS repository, u.username "
         "FROM deliverable_repo_commits c JOIN code_repositories r ON r.id = c.repository_id "
         "LEFT JOIN users u ON u.id = c.committed_by WHERE c.deliverable_id = ? ORDER BY c.id DESC",
         (deliverable_id,),

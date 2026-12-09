@@ -1349,6 +1349,33 @@ def update_task_notes(
     return detail
 
 
+def task_criteria(conn: sqlite3.Connection, task_id: int | None) -> list[str]:
+    """할 일의 받아들일 조건 — 한 줄에 하나(빈 줄·글머리표 제거)."""
+    if task_id is None:
+        return []
+    row = conn.execute("SELECT acceptance_criteria FROM tasks WHERE id = ?", (task_id,)).fetchone()
+    text = (row[0] if row else "") or ""
+    return [ln.strip(" -•*\t") for ln in text.splitlines() if ln.strip(" -•*\t")]
+
+
+def update_task_criteria(
+    conn: sqlite3.Connection, task_id: int, actor_id: int, criteria: str, allow_supervisor_override: bool = False
+) -> dict:
+    """`PATCH /api/tasks/{task_id}/acceptance-criteria`(2026-12-09, 평가 개선 H5) — 메모와 같은 권한(참가자, admin·manager
+    감독). 결과물 평가가 조건마다 다뤘는지 본다."""
+    task = conn.execute("SELECT id FROM tasks WHERE id = ?", (task_id,)).fetchone()
+    if task is None:
+        raise ValueError("task_not_found")
+    if not allow_supervisor_override and task_participant_relationship(conn, task_id, actor_id) is None:
+        raise PermissionError("not_a_participant")
+    conn.execute("UPDATE tasks SET acceptance_criteria = ? WHERE id = ?", (criteria.strip() or None, task_id))
+    audit.record(conn, actor_id, "task_criteria_updated", "tasks", task_id, after={"criteria": criteria.strip()})
+    conn.commit()
+    detail = get_task_detail(conn, task_id)
+    assert detail is not None
+    return detail
+
+
 def update_task_status(
     conn: sqlite3.Connection, task_id: int, actor_id: int, status: str
 ) -> dict:

@@ -320,6 +320,11 @@ def call_llm(
     백업 모델이 없거나 다른 종류의 실패면 예외를 그대로 올린다."""
     kwargs: dict[str, Any] = {"timeout_seconds": timeout_seconds, "temperature": temperature, "on_partial": on_partial,
                               "max_output_tokens": max_output_tokens}
+    with _auto_reasoning(provider, model, system, prompt):
+        return _call_llm_with_fallback(provider, model, system, prompt, kwargs)
+
+
+def _call_llm_with_fallback(provider: str, model: str, system: str, prompt: str, kwargs: dict[str, Any]) -> str:
     try:
         result = _call_llm_once(provider, model, system, prompt, **kwargs)
     except Exception as exc:
@@ -436,6 +441,44 @@ def _think_field() -> dict:
     return {} if value is None else {"think": value}
 
 
+# 생각만 하다 끝나는 낭비 줄이기(2026-12-09 서버 로그 — 파이프라인 #21에서 같은 모델이 "빈 답(생각만 하다 끝남)"을 네 번
+# 냈고, 그때마다 생각에 쓴 호출 시간(수 분~십수 분)을 통째로 버린 뒤 생각을 끄고 다시 불렀다). 호출하는 쪽이 생각을 정하지
+# 않았을 때(`reasoning` 밖)만, 이런 호출은 처음부터 생각을 끈다:
+#  - 같은 모델이 최근 THINKING_EXHAUSTED_TTL_SECONDS 안에 생각만 하다 끝난 적이 있고 프롬프트가 RECENT_EXHAUSTION_MIN_CHARS 이상,
+#  - 또는 프롬프트가 LONG_PROMPT_CHARS 이상(사고 과정이 컨텍스트 창에 들어갈 자리가 거의 없다).
+THINKING_EXHAUSTED_TTL_SECONDS = 6 * 3600
+RECENT_EXHAUSTION_MIN_CHARS = 8_000
+LONG_PROMPT_CHARS = 40_000
+_THINKING_EXHAUSTED: dict[str, float] = {}
+
+
+def _skip_thinking(provider: str, model: str, system: str, prompt: str) -> str | None:
+    """처음부터 생각을 끌 이유(없으면 None)."""
+    if provider != "ollama" or _THINK.get() is not None:
+        return None
+    size = len(system or "") + len(prompt or "")
+    if size >= LONG_PROMPT_CHARS:
+        return f"프롬프트가 길어({size:,}자) 생각 없이 바로 답을 씁니다"
+    last = _THINKING_EXHAUSTED.get(model)
+    if last is not None and time.time() - last < THINKING_EXHAUSTED_TTL_SECONDS and size >= RECENT_EXHAUSTION_MIN_CHARS:
+        return "이 모델이 최근 생각만 하다 답을 쓰지 못해, 긴 요청은 생각 없이 바로 답을 씁니다"
+    return None
+
+
+@contextlib.contextmanager
+def _auto_reasoning(provider: str, model: str, system: str, prompt: str):
+    why = _skip_thinking(provider, model, system, prompt)
+    if why is None:
+        yield
+        return
+    from hair_platform import progress
+
+    diagnostics.log.info("생각 끄고 호출 — %s: %s", model, why)
+    progress.report(why)
+    with reasoning(False):
+        yield
+
+
 def _retry_empty_without_thinking(provider: str, model: str, result: str, again) -> str:
     """빈 답이면 생각을 끄고 한 번 더(2026-12-02, 사용자 보고 — "데이터분석" 스킬 답이 비어 있었다).
 
@@ -448,6 +491,7 @@ def _retry_empty_without_thinking(provider: str, model: str, result: str, again)
     from hair_platform import diagnostics, progress
 
     diagnostics.log.warning("빈 답(생각만 하다 끝남) — 생각을 끄고 다시 부른다: %s", model)
+    _THINKING_EXHAUSTED[model] = time.time()
     progress.report("생각만 하다 답을 쓰지 못해 생각을 끄고 다시 쓰는 중")
     with reasoning(False):
         return again()
@@ -522,6 +566,11 @@ def call_llm_with_tools(
     if not tools:
         return call_llm(provider, model, system, prompt, timeout_seconds=timeout_seconds, **extra)
     # 백업 모델(2026-11-29, Phase C) — 도구가 하나도 실행되기 전에 실패했을 때만 다시 부른다(쓰기 도구가 두 번 실행되지 않게).
+    with _auto_reasoning(provider, model, system, prompt):
+        return _call_tools_with_fallback(provider, model, system, prompt, tools, timeout_seconds, max_iterations, extra)
+
+
+def _call_tools_with_fallback(provider, model, system, prompt, tools, timeout_seconds, max_iterations, extra) -> str:
     executed: list[str] = []
     token = tool_calling._EXECUTED.set(executed)
     try:
@@ -639,7 +688,8 @@ def _call_anthropic_with_tools(
         messages.append({"role": "user", "content": tool_results})
     # 상한 도달 — 도구를 끄고(tool_choice none) 최종 답을 받는다.
     messages[-1]["content"].append({"type": "text", "text": _FINAL_ANSWER_INSTRUCTION})
-    try:
+
+    def _final() -> str:
         t0 = time.monotonic()  # 호출 시간(2026-11-29, 실행 추적)
         resp = client.messages.create(
             model=model,
@@ -651,10 +701,9 @@ def _call_anthropic_with_tools(
             **model_options.request_options("anthropic", model, temperature),
         )
         llm_usage.record_anthropic(model, resp, started=t0)
-        final = "".join(b.text for b in resp.content if b.type == "text")
-    except Exception as _exc:  # noqa: BLE001 — 마무리 실패 시 기존 안내문으로
-        diagnostics.swallowed("llm._call_anthropic_with_tools", _exc)
-        final = ""
+        return "".join(b.text for b in resp.content if b.type == "text")
+
+    final = _final_answer(_final, "llm._call_anthropic_with_tools")
     return tool_calling.merge_interim_text(interim, final) or _TOOL_CALL_LIMIT_EXCEEDED_MESSAGE
 
 
@@ -713,7 +762,8 @@ def _call_openai_with_tools(
             )
     # 상한 도달 — 도구를 끄고(tool_choice none) 최종 답을 받는다.
     messages.append({"role": "user", "content": _FINAL_ANSWER_INSTRUCTION})
-    try:
+
+    def _final() -> str:
         t0 = time.monotonic()  # 호출 시간(2026-11-29, 실행 추적)
         resp = client.chat.completions.create(
             model=model,
@@ -723,11 +773,43 @@ def _call_openai_with_tools(
             **model_options.request_options("openai", model, temperature),
         )
         llm_usage.record_openai(model, resp, started=t0)
-        final = resp.choices[0].message.content or ""
-    except Exception as _exc:  # noqa: BLE001 — 마무리 실패 시 기존 안내문으로
-        diagnostics.swallowed("llm._call_openai_with_tools", _exc)
-        final = ""
+        return resp.choices[0].message.content or ""
+
+    final = _final_answer(_final, "llm._call_openai_with_tools")
     return tool_calling.merge_interim_text(interim, final) or _TOOL_CALL_LIMIT_EXCEEDED_MESSAGE
+
+
+# 도구 상한 뒤 마지막 답 호출의 일시 오류 재시도(2026-12-09) — 파이프라인 #21 구현 단계가 이 호출 하나의 Ollama 500(러너가
+# 재시작되던 순간)으로 결과 전체를 잃고 안내문만 남겼다. 서버 오류(5xx)·연결 끊김이면 잠시 뒤 한 번 더 부른다. 시간 초과는
+# 다시 불러도 같은 시간을 또 쓰므로 재시도하지 않는다.
+FINAL_ANSWER_RETRY_DELAY_SECONDS = 5.0
+
+
+def _transient_error(exc: BaseException) -> bool:
+    name = type(exc).__name__
+    if "Timeout" in name:
+        return False
+    if name in ("ConnectError", "RemoteProtocolError", "ReadError", "WriteError", "APIConnectionError",
+                "InternalServerError", "ServiceUnavailableError", "OverloadedError"):
+        return True
+    status = getattr(exc, "status_code", None) or getattr(getattr(exc, "response", None), "status_code", None)
+    return isinstance(status, int) and status >= 500
+
+
+def _final_answer(call, label: str) -> str:
+    """도구 상한 뒤 최종 답 — `call()`이 일시 오류면 한 번 더, 그래도 실패하면 ""(호출자가 안내문으로 바꾼다)."""
+    for attempt in (1, 2):
+        try:
+            return call()
+        except Exception as _exc:  # noqa: BLE001 — 마무리 실패 시 기존 안내문으로
+            if attempt == 1 and _transient_error(_exc):
+                diagnostics.log.warning("최종 답 호출 일시 오류 — %s초 뒤 다시: %s(%s)", FINAL_ANSWER_RETRY_DELAY_SECONDS,
+                                        label, type(_exc).__name__)
+                time.sleep(FINAL_ANSWER_RETRY_DELAY_SECONDS)
+                continue
+            diagnostics.swallowed(label, _exc)
+            return ""
+    return ""
 
 
 def _call_ollama_with_tools(
@@ -799,7 +881,8 @@ def _call_ollama_with_tools(
             messages.append({"role": "tool", "content": result})
     # 상한 도달 — tools 없이 한 번 더 불러 최종 답을 받는다.
     messages.append({"role": "user", "content": _FINAL_ANSWER_INSTRUCTION})
-    try:
+
+    def _final() -> str:
         resp = httpx.post(
             f"{base_url}/api/chat",
             json={
@@ -813,10 +896,9 @@ def _call_ollama_with_tools(
         resp.raise_for_status()
         final_data = resp.json()
         llm_usage.record_ollama(model, final_data)
-        final = (final_data.get("message") or {}).get("content", "")
-    except Exception as _exc:  # noqa: BLE001 — 마무리 실패 시 기존 안내문으로
-        diagnostics.swallowed("llm._call_ollama_with_tools", _exc)
-        final = ""
+        return (final_data.get("message") or {}).get("content", "")
+
+    final = _final_answer(_final, "llm._call_ollama_with_tools")
     return tool_calling.merge_interim_text(interim, final) or _TOOL_CALL_LIMIT_EXCEEDED_MESSAGE
 
 

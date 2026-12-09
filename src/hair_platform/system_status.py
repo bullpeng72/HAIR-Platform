@@ -183,6 +183,24 @@ def _swallowed_item() -> dict:
     return _item("swallowed", "넘어간 오류", status, detail, top=s["top"])
 
 
+def evaluator_version_item() -> dict:
+    """평가 도구 버전(2026-12-09) — 서버가 불러온 Agent-Evaluator와 디스크에 설치된 것이 다르면 재시작해야 새 채점 규칙이
+    쓰인다. 실측: SDK를 1.4로 올렸는데 아침부터 떠 있던 서버가 1.3대로 채점해 Gate E가 5건 모두 "측정 안 됨"이었다."""
+    import sys
+    from importlib.metadata import PackageNotFoundError, version
+
+    loaded = getattr(sys.modules.get("agent_evaluator"), "__version__", None)
+    try:
+        installed = version("agent-evaluator")
+    except PackageNotFoundError:
+        installed = None
+    if loaded and installed and loaded != installed:
+        return _item("evaluator", "평가 도구", "warn",
+                     f"Agent-Evaluator {installed}이 설치돼 있지만 서버는 {loaded}로 채점 중 — 서버(작업 프로세스 포함)를 "
+                     "재시작해야 새 채점 규칙이 쓰입니다")
+    return _item("evaluator", "평가 도구", "ok", f"Agent-Evaluator {loaded or installed or '알 수 없음'}")
+
+
 def summary(conn: sqlite3.Connection) -> dict:
     from hair_platform import get_version
 
@@ -191,7 +209,7 @@ def summary(conn: sqlite3.Connection) -> dict:
                    f"HAIR {get_version()} · 켜진 지 {uptime // 3600}시간 {uptime % 3600 // 60}분 · Python "
                    f"{platform.python_version()} · {platform.system()}")
     sections = [
-        {"title": "서버·데이터", "items": [server, *_database(conn)]},
+        {"title": "서버·데이터", "items": [server, evaluator_version_item(), *_database(conn)]},
         {"title": "실행", "items": [*_jobs(conn), *_models(conn)]},
         {"title": "연결·구성", "items": [*_connections(conn), *_config(conn)]},
         {"title": "내부 오류", "items": [_swallowed_item()]},

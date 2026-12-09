@@ -96,12 +96,56 @@ async function renderBriefs(content) {
     btn.onclick = async () => {
       if (!(await confirmModal("이 업무 요청과 그 아래 할 일·배정·결과물(산출물 평가 이력 포함)을 전부 지웁니다(되돌릴 수 없음). 계속할까요?"))) return;
       try {
-        await api("DELETE", "/api/briefs/" + btn.dataset.deleteBrief);
+        const id = btn.dataset.deleteBrief;
+        if (!(await deleteWithCleanup("/api/briefs/" + id, "/api/briefs/" + id + "/stop-for-delete", "이 업무 요청"))) return;
         showMsg("global-msg", "업무 요청을 삭제했습니다.", "ok");
         refresh();
       } catch (e) { showMsg("global-msg", e.message, "error"); }
     };
   });
+}
+
+// 지우기 전에 정리하기(2026-12-09) — 삭제가 확정 배정·실행 중인 파이프라인으로 막히면(409 `blockers`) 무엇이 막는지 보여 주고,
+// 동의하면 배정 취소·파이프라인 중단(`/stop-for-delete`) 뒤 지운다. 실행 중인 단계는 지금 만드는 응답이 끝나야 멈추므로, 멈출
+// 때까지 15초마다 다시 지워 본다(화면을 열어 둔 동안, 최대 30분). 지워졌으면 true, 사용자가 그만두면 false.
+function _deleteBlockers(err) {
+  const b = err && err.body && err.body.blockers;
+  if (!b) return null;
+  const lines = [
+    ...(b.running_pipelines || []).map(r => "실행 중인 파이프라인 #" + r.run_id + " — 할 일 '" + r.task + "'" +
+      (r.cancel_requested ? " (중단 요청됨 — 지금 단계가 끝나면 멈춤)" : "")),
+    ...(b.confirmed_assignments || []).map(a => "확정된 배정 #" + a.assignment_id + " — 할 일 '" + a.task + "' (" + a.resource + ")"),
+  ];
+  return lines.length ? lines : null;
+}
+
+async function deleteWithCleanup(deletePath, stopPath, what) {
+  try {
+    await api("DELETE", deletePath);
+    return true;
+  } catch (e) {
+    const lines = _deleteBlockers(e);
+    if (!lines) throw e;
+    const ok = await confirmModal(what + "을(를) 지우려면 먼저 정리해야 합니다.\n\n• " + lines.join("\n• ") +
+      "\n\n배정을 취소하고 파이프라인을 중단한 뒤 지울까요? 실행 중인 단계는 지금 만드는 응답이 끝나야 멈춥니다(몇 분 걸릴 수 있음).",
+      { danger: true, okText: "정리하고 지우기" });
+    if (!ok) return false;
+  }
+  const r = await api("POST", stopPath);
+  for (let i = 0; i <= 120; i++) {
+    try {
+      await api("DELETE", deletePath);
+      return true;
+    } catch (e) {
+      if (!_deleteBlockers(e)) throw e;
+    }
+    if (i === 0) {
+      showMsg("global-msg", "파이프라인 #" + (r.stopping_runs || []).join(", #") + "에 중단을 요청했습니다 — 지금 단계가 끝나면 멈추고, " +
+        "그때 지웁니다. 이 화면을 열어 두세요.", "warn");
+    }
+    await new Promise(res => setTimeout(res, 15000));
+  }
+  throw new Error("파이프라인이 30분 안에 멈추지 않았습니다 — 멈춘 뒤 다시 지우세요(중단 요청은 그대로 남아 있습니다).");
 }
 
 async function renderDecomposeForm(briefId, stubRoles) {
@@ -336,7 +380,8 @@ async function renderTaskList(briefId) {
     btn.onclick = async () => {
       if (!(await confirmModal("이 할 일과 그 배정·결과물(산출물 평가 이력 포함)을 전부 지웁니다(되돌릴 수 없음). 계속할까요?"))) return;
       try {
-        await api("DELETE", "/api/briefs/" + briefId + "/tasks/" + btn.dataset.deleteTask);
+        const path = "/api/briefs/" + briefId + "/tasks/" + btn.dataset.deleteTask;
+        if (!(await deleteWithCleanup(path, path + "/stop-for-delete", "이 할 일"))) return;
         showMsg("global-msg", "할 일을 삭제했습니다.", "ok");
         renderTaskList(briefId);
       } catch (e) { showMsg("global-msg", e.message, "error"); }

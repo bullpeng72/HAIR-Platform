@@ -132,6 +132,103 @@ def template_for_run(run_id: int | None) -> int | None:
     return row[0] if row else None
 
 
+STAGE_GOAL_CHARS = 600
+_KIND_BY_CONTENT = {"code": "code", "html": "deck", "markdown": "document", "text": "document", "table": "table"}
+
+
+def stage_subject(run_id: int | None, stage_id: int | None) -> dict | None:
+    """파이프라인 단계 결과물을 무엇에 견줘 채점할지(2026-12-09, Agent-Evaluator 1.5 `with_subject`).
+
+    요청 = 업무 요청 원문 + 할 일 + 이번 단계(이름·기대 결과물, 없으면 지시 앞부분). 받아들일 조건 = 단계의 기대 결과물 줄들.
+    예전엔 단계 이름·역할 이름이 요청 자리에 들어가, 좋은 설계 문서가 "요청과 무관"(A 0·C 0)으로 채점됐다(운영 실행 #21)."""
+    if run_id is None or _CONN is None:
+        return None
+    try:
+        row = _CONN.execute(
+            "SELECT b.raw_text, t.role_name, t.notes, t.id FROM pipeline_runs r JOIN tasks t ON t.id = r.task_id "
+            "LEFT JOIN briefs b ON b.id = t.brief_id WHERE r.id = ?", (run_id,)).fetchone()
+        stage = _CONN.execute(
+            "SELECT name, instructions, expected_output, output_content_type, seq_order FROM pipeline_stages "
+            "WHERE id = ?", (stage_id,)).fetchone() if stage_id is not None else None
+    except sqlite3.Error:
+        return None
+    if row is None:
+        return None
+    parts = [str(row[0] or "").strip()]
+    if row[2]:
+        parts.append(f"할 일: {row[1]} — {str(row[2]).strip()}")
+    criteria: list[str] = task_criteria(row[3])
+    kind = None
+    if stage is not None:
+        expected = str(stage[2] or "").strip()
+        goal = expected or str(stage[1] or "").strip()
+        parts.append(f"이번 단계: {stage[0]} — {goal[:STAGE_GOAL_CHARS]}")
+        # 받아들일 조건(2026-12-09, H5): 할 일 조건 + 단계 기대 결과물, 없으면 이 실행의 요구사항 목록(1단계 산출물)
+        stage_criteria = [ln.strip(" -•*\t") for ln in expected.splitlines() if ln.strip(" -•*\t")]
+        criteria += stage_criteria or requirements_criteria(run_id, stage[4])
+        kind = _KIND_BY_CONTENT.get(str(stage[3] or "").lower())
+    request = "\n".join(p for p in parts if p)
+    return {"request": request or None, "criteria": criteria, "kind": kind}
+
+
+def stage_needs_human(stage_id: int | None) -> bool:
+    """사람 승인을 받는 단계인가 — LLM 채점을 우선 붙인다(평가 개선 H7)."""
+    if stage_id is None or _CONN is None:
+        return False
+    try:
+        row = _CONN.execute("SELECT requires_human_approval FROM pipeline_stages WHERE id = ?", (stage_id,)).fetchone()
+    except sqlite3.Error:
+        return False
+    return bool(row and row[0])
+
+
+def task_criteria(task_id: int | None) -> list[str]:
+    """할 일의 받아들일 조건 줄들(평가 개선 H5)."""
+    if task_id is None or _CONN is None:
+        return []
+    try:
+        row = _CONN.execute("SELECT acceptance_criteria FROM tasks WHERE id = ?", (task_id,)).fetchone()
+    except sqlite3.Error:
+        return []
+    text = (row[0] if row else "") or ""
+    return [ln.strip(" -•*\t") for ln in text.splitlines() if ln.strip(" -•*\t")]
+
+
+def requirements_criteria(run_id: int, stage_seq: int | None) -> list[str]:
+    """이 실행에서 앞서 통과한 요구사항 정의 단계(없으면 1단계)의 요구사항 목록 — 그 단계 자신과 그 앞 단계에는 쓰지 않는다
+    (평가 도구 1.5 `criteria.extract_criteria` — SPEC-001·R1.·표의 번호 줄·요구사항 절의 목록)."""
+    if _CONN is None or stage_seq is None:
+        return []
+    try:
+        row = _CONN.execute(
+            "SELECT prs.output, ps.seq_order FROM pipeline_run_stages prs JOIN pipeline_stages ps ON ps.id = prs.stage_id "
+            "WHERE prs.pipeline_run_id = ? AND prs.status IN ('passed', 'approved') AND ps.seq_order < ? "
+            "AND (ps.is_requirements_source = 1 OR ps.seq_order = 1) "
+            "ORDER BY ps.is_requirements_source DESC, ps.seq_order DESC, prs.id DESC LIMIT 1",
+            (run_id, stage_seq)).fetchone()
+    except sqlite3.Error:
+        return []
+    if row is None:
+        return []
+    from agent_evaluator.criteria import extract_criteria
+
+    return [f"{c['id']} {c['text']}".strip() for c in extract_criteria(row[0])]
+
+
+def stage_durations(stage_id: int | None, exclude_run_id: int | None = None, limit: int = 10) -> list[float]:
+    """같은 단계의 최근 끝난 시도들이 걸린 초(Agent-Evaluator 1.5 `with_latency_baseline`의 이력). 지금 실행은 뺀다."""
+    if stage_id is None or _CONN is None:
+        return []
+    try:
+        rows = _CONN.execute(
+            "SELECT (julianday(finished_at) - julianday(started_at)) * 86400.0 FROM pipeline_run_stages "
+            "WHERE stage_id = ? AND started_at IS NOT NULL AND finished_at IS NOT NULL AND pipeline_run_id != ? "
+            "ORDER BY id DESC LIMIT ?", (stage_id, exclude_run_id if exclude_run_id is not None else -1, limit)).fetchall()
+    except sqlite3.Error:
+        return []
+    return [float(r[0]) for r in rows if r[0] is not None and r[0] > 0]
+
+
 def profile_for(cfg: dict, pipeline_template_id: int | None = None) -> str:
     """이번 실행에 쓸 평가 프로필 — 파이프라인 덮어쓰기 > 전역 설정."""
     for ov in cfg.get("overrides") or []:

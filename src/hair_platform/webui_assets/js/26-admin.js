@@ -118,7 +118,7 @@ async function renderEvaluationConfig(content) {
     '<label>기본 기준 <input class="u-w-7" type="number" step="0.05" min="0" max="1" id="ec-default" value="' + cfg.gate_default + '"></label>' +
     '<div class="table-wrap"><table><thead><tr><th>Gate</th><th>통과 기준</th></tr></thead><tbody>' + gateRows + "</tbody></table></div>" +
     '<h3>LLM 채점</h3>' +
-    '<p class="muted">결과물 일부를 AI 모델이 직접 읽고 근거 설명을 채점해 규칙 기반 점수와 함께 Gate G(근거 설명)에 반영합니다(A·C는 규칙 점수만으로 사람 판정과 이미 맞아 그대로 둡니다 — 채점 이유는 평가 리포트에 남습니다). 이 플랫폼의 모델 큐·백업 모델·개인정보 규칙을 그대로 거치고, 작업 목록에 "평가 채점"으로 보입니다. 기본은 켬·비율 0.2(결과물 다섯 건에 한 번 모델 호출 하나)이고, 대화 답은 채점하지 않습니다. 모델을 비우면 <b>플랫폼 공통 기본 모델</b>로 채점합니다(없으면 채점 안 함). 결과물을 쓴 모델이 자기 답을 채점하면 후하게 보는 경향이 있어(평가 리포트가 알립니다), 독립적인 채점이 중요하면 다른 계열의 모델을 지정하세요. <b>G 반영 비중</b>은 근거 설명(Gate G)에서 LLM 채점이 차지하는 몫이고 나머지는 추론 표지 규칙 점수입니다.</p>' +
+    '<p class="muted">결과물 일부를 AI 모델이 직접 읽고 근거 설명을 채점해 규칙 기반 점수와 함께 Gate G(근거 설명)에 반영합니다(A·C는 규칙 점수만으로 사람 판정과 이미 맞아 그대로 둡니다 — 채점 이유는 평가 리포트에 남습니다). 이 플랫폼의 모델 큐·백업 모델·개인정보 규칙을 그대로 거치고, 작업 목록에 "평가 채점"으로 보입니다. 기본은 켬·비율 0.2(결과물 다섯 건에 한 번 모델 호출 하나)이고, 대화 답은 채점하지 않습니다. 다만 규칙 점검이 문제를 찾은 결과물(근거 없는 숫자·출처와 다른 인용·다루지 않은 조건 등)과 사람 승인을 받는 파이프라인 단계는 비율과 상관없이 늘 채점합니다. 모델을 비우면 <b>플랫폼 공통 기본 모델</b>로 채점합니다(없으면 채점 안 함). 결과물을 쓴 모델이 자기 답을 채점하면 후하게 보는 경향이 있어(평가 리포트가 알립니다), 독립적인 채점이 중요하면 다른 계열의 모델을 지정하세요. <b>G 반영 비중</b>은 근거 설명(Gate G)에서 LLM 채점이 차지하는 몫이고 나머지는 추론 표지 규칙 점수입니다.</p>' +
     '<label><input type="checkbox" id="ec-judge-enabled"' + (judge.enabled ? " checked" : "") + "> LLM 채점 사용</label> " +
     '<label>채점 비율 <input class="u-w-5" type="number" step="0.05" min="0" max="1" id="ec-judge-rate" value="' + (judge.sample_rate !== undefined ? judge.sample_rate : 0.2) + '"></label> ' +
     '<label>모델 종류 <select id="ec-judge-provider"><option value="">플랫폼 기본</option>' + ["ollama", "openai", "anthropic"].map(p => '<option value="' + p + '"' + (judge.provider === p ? " selected" : "") + ">" + p + "</option>").join("") + "</select></label> " +
@@ -161,7 +161,7 @@ async function renderEvaluationConfig(content) {
     '<p><button type="button" class="small" id="ec-import">Gate 기준 가져오기</button></p>' +
     '<p class="muted">기본값: Gate ' + def.gate_default + Object.entries(def.gates || {}).map(([g, v]) => "(" + g + "는 " + v + ")").join("") + ", SLA p95 " + (def.sla_p95_ms / 1000) + "초·p99 " + (def.sla_p99_ms / 1000) + "초, 감점 " + def.scope_violation_penalty + ".</p>" +
     '<h3>사람 판정과 비교</h3>' +
-    '<p class="muted">자동 평가의 통과·미달이 사람의 결재(결과물 승인·반려)와 얼마나 맞는지입니다. 사람이 결재한 에이전트 결과물만 씁니다(최근 180일, 가장 최신 채점 규칙). "놓친 반려"는 Gate는 통과했는데 사람이 반려한 비율, "지나친 미달"은 Gate는 미달인데 사람이 승인한 비율입니다. 권장 기준은 사람 판정과 가장 잘 맞았을 점수 기준입니다. 아래 "확인할 점 정확도"는 사람이 본 확인할 점이 결재와 맞았는지입니다(서버 PC의 <code>hair eval</code>도 같은 요약).</p>' +
+    '<p class="muted">자동 평가의 통과·미달이 사람의 판정과 얼마나 맞는지입니다. 사람 판정은 결재(승인·반려)에 더해 맡긴 사람의 "쓸 만했나"(그대로 씀·못 씀), 결재 전 AI 원문의 30% 이상을 고친 결과물, 저장소 PR의 병합·CI 결과에서 모읍니다 — 한 결과물에 여럿이면 PR 결과 &gt; 쓸 만했나 &gt; 크게 고침 &gt; 결재 순으로 하나만 셉니다(최근 180일, 가장 최신 채점 규칙). 아래 "기준 추천"은 판정이 10건 이상이고 일치가 5%p 넘게 오를 때만 보이며 자동으로 바꾸지 않습니다. "놓친 반려"는 Gate는 통과했는데 사람이 반려한 비율, "지나친 미달"은 Gate는 미달인데 사람이 승인한 비율입니다. 권장 기준은 사람 판정과 가장 잘 맞았을 점수 기준입니다. 아래 "확인할 점 정확도"는 사람이 본 확인할 점이 결재와 맞았는지입니다(서버 PC의 <code>hair eval</code>도 같은 요약).</p>' +
     '<div id="ec-calibration" class="muted">불러오는 중…</div>' +
     "</section>";
   _ecLoadCalibration();
@@ -227,7 +227,7 @@ async function _ecLoadCalibration() {
   let c;
   try { c = await api("GET", "/api/admin/evaluation-calibration"); }
   catch (e) { box.textContent = "불러오지 못했습니다: " + e.message; return; }
-  if (!c.samples) { box.textContent = "아직 사람이 결재한 에이전트 결과물이 없습니다 — 결재가 쌓이면 여기에 비교가 나옵니다."; return; }
+  if (!c.samples) { box.textContent = "아직 사람 판정(결재·쓸 만했나·사람이 크게 고침·PR 병합/CI)이 있는 에이전트 결과물이 없습니다 — 쌓이면 여기에 비교가 나옵니다."; return; }
   const pct = v => (v === null || v === undefined) ? "-" : Math.round(v * 100) + "%";
   const rows = [...(c.gate_ids || ["A", "B", "C", "D", "E", "F", "G"]), "overall"].filter(g => c.gates[g]).map(g => {
     const r = c.gates[g];
@@ -237,11 +237,28 @@ async function _ecLoadCalibration() {
       (r.suggested_threshold === null || r.suggested_threshold === undefined ? "-" : r.suggested_threshold + " (일치 " + pct(r.agreement_at_threshold) + ")") + "</td></tr>";
   }).join("");
   box.classList.remove("muted");
-  box.innerHTML = '<p class="muted">비교한 결과물 ' + c.samples + "건(승인 " + c.approved + "·반려 " + c.rejected + ")" +
+  const sources = Object.entries(c.sources || {}).map(([k, v]) => esc(k) + " " + v).join(" · ");
+  box.innerHTML = '<p class="muted">비교한 결과물 ' + c.samples + "건(통과 " + c.approved + "·미달 " + c.rejected + ")" +
+    (sources ? " · 판정 출처: " + sources : "") +
     (c.scoring_version ? " · 채점 규칙 " + esc(c.scoring_version) : "") +
     (c.enough ? "" : " — <b>표본이 " + c.min_samples + "건보다 적어</b> 수치가 우연에 크게 흔들립니다") + "</p>" +
     '<div class="table-wrap"><table><thead><tr><th>Gate</th><th>비교 수</th><th>일치</th><th>놓친 반려</th><th>지나친 미달</th><th>권장 기준</th></tr></thead><tbody>' +
-    rows + "</tbody></table></div>" + _ecFindingAccuracyHtml(c.findings, pct);
+    rows + "</tbody></table></div>" + _ecRecommendationsHtml(c) + _ecFindingAccuracyHtml(c.findings, pct);
+}
+
+// 기준 추천(2026-12-09, 평가 개선 S9·H8 — 평가 도구 1.5 `recommend_thresholds`) — 표본이 충분하고 사람 판정과의 일치가 오를 때만
+// "바꿀 만함". 자동으로 바꾸지 않는다 — 위 Gate별 기준이나 "모델·파이프라인별 덮어쓰기"에서 admin이 정한다.
+function _ecRecommendationsHtml(c) {
+  const pct = v => (v === null || v === undefined) ? "-" : Math.round(v * 100) + "%";
+  const line = r => "<li><b>" + esc(r.group ? r.group + " · " : "") + r.gate + "</b> " + r.current + " → " + r.suggested +
+    " — 사람 판정과 일치 " + pct(r.agreement_now) + " → " + pct(r.agreement_at_suggested) + " (" + r.n + "건)</li>";
+  const all = [...(c.recommendations || []), ...Object.values(c.groups || {}).flatMap(g => g.recommendations || [])]
+    .filter(r => r.action === "change");
+  const few = Object.entries(c.groups || {}).filter(([, g]) => g.samples < (c.min_samples || 10)).map(([k, g]) => esc(k) + " " + g.samples + "건");
+  return "<h4>기준 추천</h4>" +
+    (all.length ? '<ul>' + all.map(line).join("") + '</ul><p class="muted">바꾸려면 위 Gate별 기준(전체) 또는 고급 설정의 "모델·파이프라인별 덮어쓰기"(파이프라인)에 넣으세요. 자동으로 바꾸지 않습니다.</p>'
+      : '<p class="muted">지금 기준을 바꿀 만한 근거가 아직 없습니다(표본이 충분하고 사람 판정과의 일치가 5%p 넘게 오를 때만 추천).</p>') +
+    (few.length ? '<p class="muted">표본이 적은 파이프라인: ' + few.join(" · ") + "</p>" : "");
 }
 
 // "확인할 점"이 결재와 맞는가(2026-12-08, 평가 도구 1.3.1) — 사용자가 직접 겪는 두 수치와 항목별 적중률

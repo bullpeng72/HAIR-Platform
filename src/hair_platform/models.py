@@ -435,6 +435,12 @@ class TaskNotesUpdate(BaseModel):
     notes: str
 
 
+
+class TaskCriteriaUpdate(BaseModel):
+    """2026-12-09 — 할 일의 받아들일 조건(한 줄에 하나, 평가 개선 H5)."""
+
+    criteria: str = Field("", max_length=4000)
+
 class TaskParticipantInvite(BaseModel):
     """2026-10-08, Phase 2 — 결재가
     필요 없는 가벼운 참가자 초대. `participant_id`는 `participant_type=

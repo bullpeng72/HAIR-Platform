@@ -303,10 +303,12 @@ function _agentScorecardHtml(ae) {
 }
 
 function _agentTrendHtml(weeks) {
-  if (!weeks.some(w => w.results)) return '<p class="muted">최근 8주 동안 이 에이전트의 결과물이 없어 품질 추이를 그릴 수 없습니다.</p>';
+  if (!weeks.some(w => w.results || w.chat_answers)) return '<p class="muted">최근 8주 동안 이 에이전트의 결과물·대화 답이 없어 품질 추이를 그릴 수 없습니다.</p>';
   const pct = v => v === null || v === undefined ? "—" : Math.round(v * 100) + "%";
-  return "<h4>최근 8주 품질 추이</h4>" + table(["주(시작일)", "결과물", "결재 승인률", "과업 완료율"],
-    weeks.map(w => [esc(w.week_start), String(w.results), pct(w.approval_rate), w.avg_tcr === null ? "—" : esc(String(w.avg_tcr))]),
+  // 대화 답(2026-12-09, H7) — 그 주의 답 수와 확인할 점이 없었던 비율(규칙 점검). 모델·스킬을 바꾼 뒤의 변화를 본다.
+  return "<h4>최근 8주 품질 추이</h4>" + table(["주(시작일)", "결과물", "결재 승인률", "과업 완료율", "대화 답", "대화 답 확인할 점 없음"],
+    weeks.map(w => [esc(w.week_start), String(w.results), pct(w.approval_rate), w.avg_tcr === null ? "—" : esc(String(w.avg_tcr)),
+      String(w.chat_answers || 0), pct(w.chat_clean_rate)]),
     { empty: "기록이 없습니다." });
 }
 

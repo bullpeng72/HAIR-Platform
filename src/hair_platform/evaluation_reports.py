@@ -19,6 +19,7 @@ HAIR는 평가마다 새 `PerformanceMonitor`를 만들고 점수만 읽은 뒤 
 from __future__ import annotations
 
 import gzip
+import json
 import os
 import secrets
 import sqlite3
@@ -63,6 +64,10 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
         " html_gz BLOB NOT NULL,"
         " created_at TEXT NOT NULL DEFAULT (datetime('now')))"
     )
+    # 리포트 데이터(2026-12-09, 평가 개선 H12 — 평가 도구 `report_data`) — 결재 화면 안에서 보여 줄 판정·확인할 점·문제 구간
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(evaluation_reports)")}
+    if "data_json" not in cols:
+        conn.execute("ALTER TABLE evaluation_reports ADD COLUMN data_json TEXT")
     # 대화 메시지의 리포트(2026-11-25 — 대화 응답은 `agent_evaluations`를 거치지 않고 Gate 점수를 메시지에 바로 저장한다).
     conn.execute(
         "CREATE TABLE IF NOT EXISTS message_evaluation_reports ("
@@ -117,7 +122,7 @@ def render(token: str | None, gate_scores: dict | None = None) -> bytes | None:
         targets = entry.get("targets")
         host_targets = {**targets, "note": "HAIR-Platform 평가 기준(설정 → 평가 기준)"} if targets else None
         # 한국어 리포트(평가 도구 1.4.0 `locale="ko"`) — 판정·확인할 점·문제 구간을 표시한 결과물 미리보기·채점 정보가 한국어,
-        # Gate별 상세는 영어 그대로
+        # Gate별 상세의 제목·표·요약도 한국어(평가 도구 1.5) — 계산식·설정 이름·조언 문장은 원문
         html = generate_comprehensive_html_report(entry["monitor"], targets=host_targets, mode="single",
                                                   extra_findings=host_findings(gate_scores, sdk_measured(entry["monitor"])),
                                                   locale="ko")
@@ -125,6 +130,40 @@ def render(token: str | None, gate_scores: dict | None = None) -> bytes | None:
         diagnostics.swallowed("evaluation_reports.render", _exc)
         return None
     return gzip.compress(html.encode("utf-8"))
+
+
+def render_data(token: str | None, gate_scores: dict | None = None) -> str | None:
+    """토큰의 모니터로 결과물 한 건 리포트 데이터(JSON, 한국어)를 만든다(평가 도구 1.4 `report_data`) — 결재 화면이 새 탭
+    없이 보여 준다(H12). 실패하면 None."""
+    if not token:
+        return None
+    with _LOCK:
+        entry = _CACHE.get(token)
+    if entry is None:
+        return None
+    try:
+        from agent_evaluator.reporting.output_report import report_data
+
+        targets = entry.get("targets")
+        data = report_data(entry["monitor"], targets=targets, locale="ko",
+                           extra_findings=host_findings(gate_scores, sdk_measured(entry["monitor"])))
+        return json.dumps(data, ensure_ascii=False)
+    except Exception as _exc:  # noqa: BLE001 — 부가 기능
+        diagnostics.swallowed("evaluation_reports.render_data", _exc)
+        return None
+
+
+def summary_for_deliverable(conn: sqlite3.Connection, deliverable_id: int) -> dict | None:
+    """결과물의 최신 평가 리포트 데이터와 끼워 넣을 HTML 조각(평가 도구 `render_fragment` — CSS는 `.aer` 안에만)."""
+    row = conn.execute(
+        "SELECT r.data_json FROM evaluation_reports r JOIN agent_evaluations e ON e.id = r.evaluation_id "
+        "WHERE e.deliverable_id = ? ORDER BY e.evaluated_at DESC, e.id DESC LIMIT 1", (deliverable_id,)).fetchone()
+    if row is None or not row[0]:
+        return None
+    from agent_evaluator.reporting.output_report import render_fragment
+
+    data = json.loads(row[0])
+    return {"data": data, "fragment": render_fragment(data)}
 
 
 def public(gate_scores: dict | None) -> dict | None:
@@ -152,7 +191,8 @@ def store(conn: sqlite3.Connection, evaluation_id: int | None, token: str | None
     if blob is None:
         return False
     conn.execute(
-        "INSERT OR REPLACE INTO evaluation_reports (evaluation_id, html_gz) VALUES (?, ?)", (evaluation_id, blob)
+        "INSERT OR REPLACE INTO evaluation_reports (evaluation_id, html_gz, data_json) VALUES (?, ?, ?)",
+        (evaluation_id, blob, render_data(token, gate_scores)),
     )
     return True
 

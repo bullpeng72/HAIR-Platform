@@ -59,9 +59,13 @@ from agent_evaluator import (
 from agent_evaluator.gates.base import evaluate_gate_scores
 
 from agent_evaluator.task_transforms import (  # SDK 1.2.2 공식 확장 지점 — 기록 직전 결과 조정
+    with_host_security,
+    with_judge_priority,
+    with_latency_baseline,
     with_output_model,
     with_pricing,
     with_run_info,
+    with_subject,
 )
 
 from hair_platform import diagnostics  # 삼킨 오류 기록
@@ -264,7 +268,9 @@ def _judge_kwargs(cfg: dict, role_name: str) -> dict:
             return llm.call_llm(use_provider, use_model, system_prompt, user_message, temperature=0.0,
                                 max_output_tokens=1500)
 
-    return {"enable_llm_judge": True, "judge_model": model, "judge_call_fn": _call,
+    # 위험 기반 채점(2026-12-09, 평가 개선 S10·H7 — 평가 도구 1.5 `judge_select="risk"`): 규칙 점검이 문제를 찾았거나 사람 승인으로
+    # 가는 결과물은 늘 채점하고, 나머지만 채점 비율대로 — 같은 호출 수로 판정이 바뀔 만한 곳에 쓴다.
+    return {"enable_llm_judge": True, "judge_model": model, "judge_call_fn": _call, "judge_select": "risk",
             "judge_independent_model": independent[1] if independent else None,
             "judge_sample_rate": float(judge.get("sample_rate", 0.2)),
             "judge_criteria": ["explainability"]}
@@ -358,6 +364,8 @@ def run_and_score(
     interactions_fn: Callable[[], list[dict]] | None = None,
     llm_judge: bool = True,
     evidence: str | Callable[[], str | None] | None = None,
+    criteria: list[str] | None = None,
+    kind: str | None = None,
 ) -> dict:
     """실제 Agent 실행(`call_fn`)을 감싸 그 자리에서 Gate A-G를 측정한다.
 
@@ -387,6 +395,10 @@ def run_and_score(
     from hair_platform import evaluation_config, llm_usage, tool_calling
 
     settings = _current_settings()  # 평가 기준 설정(2026-11-25)
+    subject, stage_ref = _subject_for(request, criteria, kind)
+    from hair_platform import tool_audit as _tool_audit
+
+    tool_mark = _tool_audit.last_id()  # 이 실행 동안의 도구 기록을 가르는 경계(H10 — Gate E)
     cfg = evaluation_config.get()
     pipeline_template = evaluation_config.template_for_run(llm_usage.current_pipeline_run_id())
     profile = _profile_for(cfg, pipeline_template, task_type, interactions_fn is not None)
@@ -450,6 +462,22 @@ def run_and_score(
         basis = evidence() if callable(evidence) else evidence
         if basis and not options.get("context"):
             options["context"] = basis  # 근거 대조(평가 도구 1.3.2) — 결과물 점검이 이 훅 다음에 쓴다
+        # 무엇에 견줘 채점하나(평가 도구 1.5 `with_subject`, 2026-12-09) — 실제 요청·단계 목표. 모르면 추측하지 않는다.
+        task_result = with_subject(task_result, request=subject["request"], criteria=subject["criteria"],
+                                   kind=subject["kind"])
+        # 파이프라인 단계의 응답 시간은 같은 단계의 이전 시도와 견준다(1.5 `with_latency_baseline`) — 고정 10분 기준은
+        # 로컬 큰 모델 단계(한 번 10~20분)를 늘 0점으로 만들었다.
+        # 이 플랫폼의 보안 장치가 막은 시도(외부 데이터를 읽은 뒤의 쓰기 도구 등) → Gate E(평가 도구 1.5 `with_host_security`)
+        security = _tool_audit.security_since(tool_mark)
+        if security is not None:
+            task_result = with_host_security(task_result, blocked=security["blocked"],
+                                             tool_calls=security["tool_calls"],
+                                             external_reads=security["external_reads"], notes=security["notes"])
+        if stage_ref is not None and _evaluation_config.stage_needs_human(stage_ref[1]):
+            task_result = with_judge_priority(task_result)  # 사람 승인으로 가는 단계 — LLM 채점을 붙여 결재를 돕는다
+        if stage_ref is not None:
+            task_result = with_latency_baseline(
+                task_result, _evaluation_config.stage_durations(stage_ref[1], exclude_run_id=stage_ref[0]))
         return with_pricing(task_result, _pricing_for(calls))
 
     monitor.add_pre_record(_prepare)
@@ -480,12 +508,34 @@ def run_and_score(
     tcr = tcr_block.get("tcr")
     overall_raw = harness_groups.get("overall")
     overall: dict = overall_raw if isinstance(overall_raw, dict) else {}
+    from agent_evaluator.findings import evaluation_record
+
     meta = {"scoring_version": overall.get("scoring_version"),
+            # 판정 근거(평가 도구 1.5, 2026-12-09) — `record_evaluation`이 저장한다
+            "record": evaluation_record(harness_groups, list(monitor.tasks)),
             "profile": (overall.get("profile") or {}).get("name") or profile,
             "judged": any(isinstance(getattr(t, "llm_judge", None), dict) and (t.llm_judge or {}).get("scores")
                           for t in monitor.tasks)}
 
     return {"output": output, "gate_scores": gate_scores, "tcr": tcr, "meta": meta}
+
+
+def _subject_for(request: str | None, criteria: list[str] | None, kind: str | None
+                 ) -> tuple[dict, tuple[int, int | None] | None]:
+    """채점 기준이 될 요청(2026-12-09) — 호출이 넘긴 요청 > 지금 파이프라인 단계(업무 요청·할 일·단계 목표) > 모름.
+    두 번째 값은 (실행 id, 단계 id) — 파이프라인 단계일 때만(응답 시간 이력용)."""
+    from hair_platform import llm_usage, run_context
+
+    run_id = llm_usage.current_pipeline_run_id()
+    stage_id = (run_context.STAGE.get() or {}).get("stage_id")
+    stage_ref = (run_id, stage_id) if run_id is not None and stage_id is not None else None
+    if (request or "").strip():
+        return {"request": request, "criteria": list(criteria or []), "kind": kind}, stage_ref
+    staged = _evaluation_config.stage_subject(run_id, stage_id) if run_id is not None else None
+    if staged is not None:
+        return {"request": staged["request"], "criteria": list(criteria or staged["criteria"]),
+                "kind": kind or staged["kind"]}, stage_ref
+    return {"request": None, "criteria": list(criteria or []), "kind": kind}, stage_ref
 
 
 def _output_checks(monitor) -> dict:
@@ -523,11 +573,13 @@ def record_evaluation(
 
     # HTML 리포트 토큰(2026-11-25)은 Gate 점수에 남기지 않고 리포트만 평가 id로 저장한다.
     clean, report_token = evaluation_reports.split(gate_scores)
+    record = (meta or {}).get("record")
     cur = conn.execute(
-        "INSERT INTO agent_evaluations (deliverable_id, gate_scores, tcr, scoring_version, profile) "
-        "VALUES (?, ?, ?, ?, ?)",
+        "INSERT INTO agent_evaluations (deliverable_id, gate_scores, tcr, scoring_version, profile, record) "
+        "VALUES (?, ?, ?, ?, ?, ?)",
         (deliverable_id, json.dumps(clean, ensure_ascii=False), tcr,
-         (meta or {}).get("scoring_version"), (meta or {}).get("profile")),
+         (meta or {}).get("scoring_version"), (meta or {}).get("profile"),
+         json.dumps(record, ensure_ascii=False) if record else None),
     )
     evaluation_reports.store(conn, cur.lastrowid, report_token, clean)
 

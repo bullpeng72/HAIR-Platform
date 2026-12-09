@@ -11,7 +11,7 @@ HAIR(Human-AI Resource Management)는 사람과 AI 에이전트를 하나의 조
 | **형태** | Python 패키지 하나(`hair-platform`) — 웹 화면·API·CLI(`hair`)가 함께 들어 있고, 데이터는 SQLite 파일 하나 |
 | **AI 모델** | Anthropic·OpenAI(클라우드) 또는 Ollama(로컬, 무료) — 에이전트마다 다르게 고를 수 있음 |
 | **규모(지금 기준)** | 화면 36개 · API 421개 · 기본 에이전트 39개 · 스킬 85개 · 도구 24개 · 파이프라인 템플릿 8개 · 테스트 2,400건 이상 |
-| **버전** | 0.5.4(`pyproject.toml`) — 변경 이력은 맨 아래 |
+| **버전** | 0.5.5(`pyproject.toml`) — 변경 이력은 맨 아래 |
 | **라이선스** | MIT |
 
 **문서 안내**
@@ -98,10 +98,14 @@ HAIR(Human-AI Resource Management)는 사람과 AI 에이전트를 하나의 조
 
 | 검사 | 내용 |
 |---|---|
-| Gate A~G | 평가 도구(Agent-Evaluator)로 7가지 기준 채점, 결과물·대화마다 HTML 평가 리포트(판정·확인할 점·문제 구간 표시는 한국어). 기본 기준은 골든셋 실측값(A~F 0.7·G 0.3, LLM 채점 기본 켬 — 플랫폼 공통 기본 모델, 자기 답이면 대신 채점할 독립 채점 모델 선택)이고 admin이 "평가 기준" 화면에서 조정. 잴 신호가 없는 Gate(코드·표 위주 결과물의 G 등)는 0점 대신 "측정 안 됨" |
+| Gate A~G | 평가 도구(Agent-Evaluator)로 7가지 기준 채점, 결과물·대화마다 HTML 평가 리포트(한국어 — 판정·확인할 점·문제 구간 표시부터 Gate별 상세·다음 조치까지, 결재 화면 안에서도 펼쳐 봄). 기본 기준은 골든셋 실측값(A~F 0.7·G 0.3, LLM 채점 기본 켬 — 플랫폼 공통 기본 모델, 자기 답이면 대신 채점할 독립 채점 모델 선택)이고 admin이 "평가 기준" 화면에서 조정. 잴 신호가 없는 Gate(코드·표 위주 결과물의 G 등)는 0점 대신 "측정 안 됨" |
+| 무엇에 견줘 | 실제 요청(대화는 물은 말, 파이프라인 단계는 업무 요청 원문과 단계 목표)과 **받아들일 조건**(할 일에 적은 조건, 1단계 요구사항 SPEC-001 등)으로 채점 — 요청을 모르면 추측하지 않고 "측정 안 함". 단계 응답 시간은 같은 단계의 이전 실행과 비교, 판정 근거(무엇에 견줬나·재지 않은 이유·채점 모델)를 함께 저장 |
+| 검토 단계 | 검토 단계는 요구사항 추적성과 검토자의 판정(통과·조건부·반려)으로 통과를 정함 |
+| 코드 결과 | 저장소에 올린 결과물의 PR 병합·CI 결과를 기록(GitHub 토큰이 있을 때) |
+| 사람 판정과 비교 | 결재·"쓸 만했나"·결재 전 크게 고친 결과물·PR 결과로 Gate 판정이 사람과 맞는지 보고, 파이프라인별 기준 추천(자동 적용 안 함) |
 | 수치근거 | 퍼센트·금액 변화 문장이 근거 자료의 숫자로 재현되는지 계산, 틀린 문장만 고쳐 씀. 남은 숫자는 결재 때 사람이 하나씩 확인 |
 | 인용·용어 | 따옴표로 옮긴 문장이 근거에 있는지, 한 글자 빠지거나 바뀐 용어가 있는지 |
-| 민감 정보 | 요청·근거에 없던 API 키·비밀번호·주민등록번호·카드 번호가 결과물에 있는지(Gate E) |
+| 민감 정보·막힌 시도 | 요청·근거에 없던 API 키·비밀번호·주민등록번호·카드 번호가 결과물에 있는지, 실행 중 외부 데이터를 읽은 뒤 쓰기 도구를 부르려다 막혔는지(Gate E) |
 | 코드·화면 실행 | Python·JavaScript·TypeScript 코드+테스트를 네트워크를 막은 Docker에서, HTML 결과물을 Chromium 샌드박스에서 실제 실행 |
 | 필수 도구 | 단계에 지정한 도구(예: 계약 조항 점검기)를 실제로 불렀는지 호출 기록으로 확인 |
 | 도구 결과 인용 | 실행하지 않은 도구의 결과("점검기 판정" 등)를 답에 인용하면 한 번 다시 쓰게 하고, 남으면 "실행 기록 없음"을 밝힘 |
@@ -110,6 +114,8 @@ HAIR(Human-AI Resource Management)는 사람과 AI 에이전트를 하나의 조
 **안전 장치**: 메일·DB·웹 검색 같은 외부 데이터는 "지시가 아닌 자료"로 감싸 전달하고, 그런 데이터를 읽은 실행에서는 외부로
 쓰는 도구를 막아 사람 승인으로 넘깁니다. 도구마다 "사람 확인" 실행 방식을 정할 수 있습니다. 기밀 자료는 "로컬 모델 전용"으로
 클라우드 모델에 넘기지 않고, 클라우드로 보내는 글의 주민번호·카드번호·전화번호·이메일은 가립니다.
+
+**품질 추이**: LLM 채점은 규칙 점검이 문제를 찾았거나 사람 승인으로 가는 결과물부터 붙이고(나머지는 비율대로), 에이전트별 주간 추이에 대화 답의 품질도 보이며, 정기 실행의 확인할 점이 평소보다 늘면 만든 사람의 인박스에 알립니다.
 
 ### 3.5 지식 — 회사 자료를 근거로
 
@@ -454,7 +460,7 @@ python scripts/js_deps.py --check     # 화면 JS 파일 머리의 쓰는·내�
 - **CI**(`.github/workflows/ci.yml`): 단위 테스트를 파일별 실행 시간으로 나눠 병렬로(`scripts/ci_shard.py` — Python 3.11은 8묶음, 3.12·3.13은 4묶음씩),
   설치는 uv(+캐시), 커버리지 합계(실행 요약에 표), 의존성 충돌 검사(`pip check` — 충돌이 있으면 실패), 기본 설치 점검(extra 없이
   설치해 `tests/smoke` — 기본 설치만으로 대화 스킬 도구가 동작하는지), 화면 테스트, ruff, ESLint(화면 JS)·파일 사이 의존 머리 확인.
-- **화면 코드**: 빌드 없는 바닐라 JS. `webui_assets/js/NN-화면.js` 30개를 `js/ORDER` 순서로 이어 붙여 `index.html`에 넣습니다 —
+- **화면 코드**: 빌드 없는 바닐라 JS. `webui_assets/js/NN-화면.js` 31개를 `js/ORDER` 순서로 이어 붙여 `index.html`에 넣습니다 —
   JS 안에 `<!--`·`</script`를 쓰지 마세요. 파일마다 맨 위 `/* global … */`(다른 파일에서 쓰는 이름)·`/* exported … */`(내주는
   이름)가 파일 사이 의존입니다 — 이름을 더하거나 옮기면 `python scripts/js_deps.py --write`(CI가 `--check`와 파일별 ESLint로 확인). 이용 가이드는 `webui_assets/manual/`에 절마다 한 파일(`00-toc.md`~`14-trouble-ops.md`, 이름 순서로 이어 붙임 — 화면의 ❓ 도움말이 절 제목으로 찾음).
 - **권한 확인**: 새 API를 만들면 허용·불허 역할을 테스트로 확인합니다(`.claude/skills/rbac-permission-audit`).
@@ -469,9 +475,9 @@ hair eval --db-path /srv/hair/hair.db --days 90 --json
 ## 9. 구조
 
 ```
-src/hair_platform/          # 모듈 181개 — 각 파일 맨 위에 하는 일과 배경 설명
-  app.py, routes_*.py       # FastAPI 앱 조립(create_app) + 영역별 API 17개 모듈(엔드포인트 421개 — 업무·리소스는 도메인별로 나눔)
-  webui.py, webui_assets/   # 단일 페이지 화면(36개) — index.html·app.css·js/30개·manual/(이용 가이드, 절마다 한 파일)
+src/hair_platform/          # 모듈 183개 — 각 파일 맨 위에 하는 일과 배경 설명
+  app.py, routes_*.py       # FastAPI 앱 조립(create_app) + 영역별 API 17개 모듈(엔드포인트 425개 — 업무·리소스는 도메인별로 나눔)
+  webui.py, webui_assets/   # 단일 페이지 화면(36개) — index.html·app.css·js/31개·manual/(이용 가이드, 절마다 한 파일)
   cli.py, env_setup.py      # hair 명령 10개, .env 정의·점검
   db.py, db_migrations.py, db_seed.py, reference_pipeline_seeds.py, domain_packs.py   # 스키마·마이그레이션·기본 데이터
   schema_versions.py        # 스키마 버전(PRAGMA user_version) — 새 스키마 변경은 여기 번호를 붙여 더한다
@@ -488,7 +494,7 @@ constraints.txt             # 테스트를 통과한 의존성 조합
 - **조직·배정·결재** — `pool`, `assignment`(매칭), `match_llm_judge`, `assignments`, `approvals`, `teams`, `performance`, `fairness`, `cost`
 - **대화** — `conversations`, `conversation_jobs`, `conversation_memory`, `context_policy`, `wizard`(AI에게 일 맡기기),
   `work_status`(업무 현황 묻기), `helpers`(내 도우미)
-- **업무·결과물** — `deliverables`, `deliverable_execution`, `edit_proposals`, `exports`, `brief_decompose_llm`, `goals`, `time_entries`
+- **업무·결과물** — `deliverables`, `deliverable_execution`, `delete_cleanup`(지우기 전 실행 중단·배정 취소), `edit_proposals`, `exports`, `brief_decompose_llm`, `goals`, `time_entries`
 - **에이전트 실행**
   - 실행: `agent_runtime`, `team_runtime`(팀·임시 팀·파이프라인 단계), `stage_runner`, `plan_merge`, `agent_profile`, `change_revert`, `crew_history`
   - 도구: `tool_calling`, `tool_shim`(도구 호출 틀), `mcp_client`
@@ -510,7 +516,7 @@ constraints.txt             # 테스트를 통과한 의존성 조합
   `knowledge_candidates`, `graphquery`
 - **스킬·도구·모델** — `pool_registry`, `skill_catalog`, `skill_markdown`, `skill_prompting`, `pool_catalog`, `presentation_deck`,
   `websearch`, `model_registry`, `model_benchmark`, `model_recommend`, `model_options`
-- **연동·자동화** — `integrations`, `automation`, `automation_owner`, `triggers`, `inbound`, `stage_actions`, `personal_notify`,
+- **연동·자동화** — `integrations`, `automation`, `automation_owner`, `schedule_quality`(정기 실행 품질 흔들림), `triggers`, `inbound`, `stage_actions`, `personal_notify`,
   `links`, `data_connectors`, `mail_inbox`, `calendar_feeds`, `code_repos`, `repo_commit`, `tls`
 - **화면 지원·운영** — `inbox`, `dashboard`, `content_find`, `system_status`, `connection_health`, `config_check`, `backup`,
   `data_admin`, `ai_budget`, `otel_export`, `diagnostics`(넘어간 오류 기록·로깅)
@@ -530,6 +536,7 @@ PostgreSQL 구성은 아직 없습니다. 자세한 내용은 [`docs/OVERVIEW.md
 
 | 버전 | 날짜 | 핵심 변경 |
 |------|------|-----------|
+| v0.5.5 | 2026-12-09 | 평가를 실제 업무 기준으로(Agent-Evaluator 1.5.0) — 파이프라인 단계·팀·실행을 역할 이름이 아니라 실제 요청·단계 목표로 채점, 검토 단계는 요구사항 추적성·검토 판정으로 통과, 단계 응답 시간은 이전 실행과 비교, 판정 근거 저장, 평가 도구 버전 불일치 경고 · 할 일의 받아들일 조건과 1단계 요구사항으로 결과물 점검 · 코드 결과물의 PR 병합·CI 결과 기록 · 사람 판정 출처 넓히기(쓸 만했나·크게 고침·PR 결과)와 파이프라인별 기준 추천 · LLM 채점은 위험한 결과물부터 · 대화 답 품질 추이 · 막힌 시도를 Gate E에 · 결재 화면 안 평가 요약 · 정기 실행 품질 흔들림 알림 · 단계 채점 근거에서 재시도·검토 의견 빼기 · 평가 리포트 상세까지 한국어 · 삭제 전 정리(실행 중단·배정 취소 후 지우기) · 마지막 답 호출 일시 오류 재시도 · 추론 모델 빈 답 낭비 줄이기 · MCP 도구를 서버의 파이썬으로 |
 | v0.5.4 | 2026-12-09 | 발표자료(HTML) 생성 옵션·테마 10종, PowerPoint로 받기에 테마 반영 · 대화 답 "확인할 점" 펼치기 · 평가 도구 Agent-Evaluator 1.4.0 — 결과물 점검·근거 대조·확인할 점 규칙을 평가 도구로 옮겨 우회 0건, 민감 정보 검사로 Gate E 측정, 한국어 평가 리포트(문제 구간 표시), 독립 채점 모델 · 에이전트 성적표·파이프라인 실행 품질 판정 화면 · 평가 기준 고급 설정 접기 · Gate G 기본 기준 0.3(재실측) · `hair eval`은 운영 DB 평가 요약 |
 | v0.5.3 | 2026-12-07 | 결재 판단 카드(그 자리에서 결정·위험 낮음 한꺼번에 승인) · 홈 "지금 내가 할 일" · 결과 품질을 판정 하나와 확인할 점으로 · 사용 경험 지표·역할별 첫날 점검표 · 평가 기준 기본값 실측(Agent-Evaluator 1.2.1) |
 | v0.5.2 | 2026-12-06 | 머리글 ⏳ 작업(진행 중 작업·AI 호출 보기·중단) · 파이프라인을 앞 단계로 되돌려 다시 진행 · 워크스페이스 "이 업무 처리하기" 탭 · 평가로 찾은 문제 수정(도구 결과 인용 차단, 한국어 근거 표지 등) |

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import re
 import threading
 from contextlib import ExitStack
 from typing import Any
@@ -24,6 +25,29 @@ CALL_TIMEOUT_SECONDS = 120.0
 
 class McpConnectionError(RuntimeError):
     pass
+
+
+_PYTHON_NAME = re.compile(r"^python(\d+(\.\d+)?)?(\.exe)?$", re.IGNORECASE)
+
+
+def stdio_command(command: str, args: list[str]) -> str:
+    """`python -m 모듈`로 도는 MCP 서버는 이 서버의 파이썬으로(2026-12-09).
+
+    기본 도구 "Gate 조치 지식 조회"는 처음 시드할 때의 `sys.executable`을 DB에 저장한다 — 그때 `.venv`로 시드했으면
+    conda 환경에서 띄운 서버도 그 도구만 `.venv`의 패키지로 돌았다(평가 도구 버전이 어긋날 수 있다). 설정된 명령이 파이썬이고
+    그 모듈을 지금 파이썬이 불러올 수 있으면 지금 파이썬을 쓴다. 이 환경에 없는 모듈(다른 환경의 MCP 서버를 일부러 지정한
+    경우)이나 파이썬이 아닌 명령은 그대로 둔다."""
+    import importlib.util
+    import os
+    import sys
+
+    if not _PYTHON_NAME.match(os.path.basename(command or "")) or len(args) < 2 or args[0] != "-m":
+        return command
+    try:
+        found = importlib.util.find_spec(args[1]) is not None
+    except (ImportError, ValueError):
+        found = False
+    return sys.executable if found and sys.executable else command
 
 
 class McpConnection:
@@ -51,7 +75,8 @@ class McpConnection:
             from mcp import StdioServerParameters
             from mcp.client.stdio import stdio_client
 
-            params = StdioServerParameters(command=cfg["command"], args=list(cfg.get("args") or []), env=cfg.get("env"))
+            args = list(cfg.get("args") or [])
+            params = StdioServerParameters(command=stdio_command(cfg["command"], args), args=args, env=cfg.get("env"))
             return stdio_client(params)
         url = cfg.get("url")
         if not url:

@@ -193,7 +193,8 @@ def _node_run_stage(state: PipelineGraphState, config) -> dict:
     agent_ids = [pr._resolve_role_agent_id(conn, a["role_name"]) for a in stage_agents]
 
     stage_instructions = (
-        stage["instructions"] + process_learning.lessons_prompt(conn, stage["id"]) + state["retry_feedback"]
+        stage["instructions"] + pr.verdict_instruction(stage)  # 검토 단계는 '## 판정' 형식(2026-12-09, H2)
+        + process_learning.lessons_prompt(conn, stage["id"]) + state["retry_feedback"]
     )
     combined_base = (
         f"{state['base_input']}\n\n{stage_instructions}"
@@ -272,13 +273,16 @@ def _node_run_stage(state: PipelineGraphState, config) -> dict:
 
     # 산출물 조립·언어 교정·채점·통과 판정 — classic 엔진과 같은 함수(2026-11-25 공통화).
     stage_output, author_agent_id = pr.assemble_stage_output(stage, result, agent_ids[-1])
+    # 근거 자료(2026-12-09, 평가 개선 H4) — 요청·앞 단계 산출물(`base_input`)·관리자가 쓴 단계 지시문·도구 결과만. 재시도
+    # 의견·검토 의견·배운 점은 시스템이 만든 글이라 뺀다 — 검토자가 "35%는 근거가 없다"고 짚은 글이 근거에 들어가면, 다시 쓴
+    # 결과물의 같은 35%가 "근거 있음"으로 통과했다.
+    evidence = "\n\n".join(filter(None, [state["base_input"], stage["instructions"], result.get("tool_evidence")]))
     stage_output = pr.repair_stage_language(
-        conn, stage_output, stage_provider, stage_model, state["actor_id"],
-        evidence="\n\n".join(filter(None, [combined_base, result.get("tool_evidence")])),
+        conn, stage_output, stage_provider, stage_model, state["actor_id"], evidence=evidence,
     )
     gate_scores, passed = pr.score_stage_output(
         conn, state["run_id"], stage, result, stage_output,
-        "\n\n".join(filter(None, [combined_base, result.get("tool_evidence")])),
+        evidence,
         attempt=state["attempt"],
     )
 

@@ -27,7 +27,9 @@ def test_gate_a_compares_with_the_real_question():
     by_request = agent_evaluation.run_and_score("대화 참여자", lambda: KB_ANSWER, request=KB_REQUEST)
     # 관련성 0 → 0.5(질문 낱말 절반이 답에 있음) — Gate A에서 0.6×½×0.5 = 0.15 오른다. 길이로 재는 완전성(150낱말
     # 기준)은 SDK 쪽 휴리스틱이라 그대로다(실측 답 109낱말은 0.62 → 0.77로 통과).
-    assert by_request["gate_scores"]["A"]["score"] >= by_role["gate_scores"]["A"]["score"] + 0.14
+    # 2026-12-09(평가 도구 1.5): 요청 없이는 역할 이름과 견주지 않는다 — A를 "측정 안 함"으로 둔다
+    assert by_role["gate_scores"]["A"].get("not_measured") is True
+    assert by_request["gate_scores"]["A"]["score"] is not None
 
 
 def test_conversation_and_agent_test_paths_pass_the_request():

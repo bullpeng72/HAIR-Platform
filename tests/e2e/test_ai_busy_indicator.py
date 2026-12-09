@@ -26,7 +26,9 @@ def test_decompose_suggest_shows_busy_state(login, live_server, monkeypatch):
     conn.commit()
 
     def slow(_conn, _brief_id):
-        time.sleep(2.5)  # 로컬 모델처럼 느린 응답
+        # 로컬 모델처럼 느린 응답 — 2.5초였을 때 단위 테스트 직후처럼 PC가 바쁘면 표시를 확인하기 전에 응답이 끝나
+        # 단추가 다시 켜져 가끔 실패했다(2026-12-09, 전체 실행 4번 중 3번) — 확인할 시간을 넉넉히 둔다
+        time.sleep(6)
         return {"tasks": [{"role_name": "자료 조사", "required_skills": []}]}
 
     monkeypatch.setattr(brief_decompose_llm, "suggest_decomposition", slow)

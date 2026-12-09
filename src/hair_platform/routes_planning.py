@@ -15,6 +15,7 @@ from fastapi import (
     FastAPI,
     HTTPException,
 )
+from fastapi.responses import JSONResponse
 
 from hair_platform import job_queue  # 백그라운드 작업 큐(2026-11-26, P1-6 2단계)
 from hair_platform import (
@@ -22,6 +23,7 @@ from hair_platform import (
     db,
     conversations,
     data_admin,
+    delete_cleanup,
     deliverables,
     jobs,
     pool,
@@ -292,6 +294,26 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             for row in rows
         ]
 
+    def _blocked(reason: str, task_ids: list[int]) -> JSONResponse:
+        """삭제를 막는 409 — `detail`(문구, 예전과 같음)에 `blockers`(정리할 목록)를 더한다(2026-12-09)."""
+        return JSONResponse(status_code=409, content={"detail": reason,
+                                                      "blockers": delete_cleanup.blockers(conn, task_ids)})
+
+    @app.post("/api/briefs/{brief_id}/stop-for-delete")
+    def stop_brief_for_delete(brief_id: int, user: sqlite3.Row = Depends(require_role(Role.ADMIN))):
+        """지우기 전에 정리(2026-12-09) — 확정 배정 취소·파이프라인 중단. `stopping_runs`가 비면 바로 지울 수 있다."""
+        task_ids = delete_cleanup.task_ids_of_brief(conn, brief_id)
+        if task_ids is None:
+            raise HTTPException(status_code=404, detail="업무 요청을 찾을 수 없습니다")
+        return delete_cleanup.stop_for_delete(conn, user["id"], task_ids)
+
+    @app.post("/api/briefs/{brief_id}/tasks/{task_id}/stop-for-delete")
+    def stop_task_for_delete(brief_id: int, task_id: int, user: sqlite3.Row = Depends(require_role(Role.ADMIN))):
+        del brief_id
+        if conn.execute("SELECT 1 FROM tasks WHERE id = ?", (task_id,)).fetchone() is None:
+            raise HTTPException(status_code=404, detail="할 일을 찾을 수 없습니다")
+        return delete_cleanup.stop_for_delete(conn, user["id"], [task_id])
+
     @app.delete("/api/briefs/{brief_id}")
     def delete_brief_endpoint(
         brief_id: int, user: sqlite3.Row = Depends(require_role(Role.ADMIN))
@@ -306,14 +328,12 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                 status_code=404, detail="업무 요청을 찾을 수 없습니다"
             ) from exc
         except PermissionError as exc:
-            # 무엇이 막는지(할 일·리소스)를 보여 준다(2026-11-25).
-            raise HTTPException(
-                status_code=409,
-                detail=getattr(exc, "detail", None)
-                or "확정된(confirmed) 배정이 있어 삭제할 수 없습니다 — 먼저 정리하세요",
-            ) from exc
+            # 무엇이 막는지(할 일·리소스)를 보여 준다(2026-11-25) + 정리할 목록(2026-12-09, `delete_cleanup`).
+            return _blocked(getattr(exc, "detail", None)
+                            or "확정된(confirmed) 배정이 있어 삭제할 수 없습니다 — 먼저 정리하세요",
+                            delete_cleanup.task_ids_of_brief(conn, brief_id) or [])
         except data_admin.DeleteBlocked as exc:
-            raise HTTPException(status_code=409, detail=exc.reason) from exc
+            return _blocked(exc.reason, delete_cleanup.task_ids_of_brief(conn, brief_id) or [])
         except sqlite3.Error as exc:
             # 예상 못 한 DB 오류도 500 빈 응답 대신 이유를 보인다(삭제는 이미 되돌려짐 — `data_admin._atomic_delete`).
             raise HTTPException(status_code=409, detail=f"삭제하지 못했습니다(변경 없음): {exc}") from exc
@@ -470,14 +490,11 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                 status_code=404, detail="할 일을 찾을 수 없습니다"
             ) from exc
         except PermissionError as exc:
-            # 무엇이 막는지(할 일·리소스)를 보여 준다(2026-11-25).
-            raise HTTPException(
-                status_code=409,
-                detail=getattr(exc, "detail", None)
-                or "확정된(confirmed) 배정이 있어 삭제할 수 없습니다 — 먼저 정리하세요",
-            ) from exc
+            # 무엇이 막는지(할 일·리소스)를 보여 준다(2026-11-25) + 정리할 목록(2026-12-09, `delete_cleanup`).
+            return _blocked(getattr(exc, "detail", None)
+                            or "확정된(confirmed) 배정이 있어 삭제할 수 없습니다 — 먼저 정리하세요", [task_id])
         except data_admin.DeleteBlocked as exc:
-            raise HTTPException(status_code=409, detail=exc.reason) from exc
+            return _blocked(exc.reason, [task_id])
         except sqlite3.Error as exc:
             # 예상 못 한 DB 오류도 500 빈 응답 대신 이유를 보인다(삭제는 이미 되돌려짐 — `data_admin._atomic_delete`).
             raise HTTPException(status_code=409, detail=f"삭제하지 못했습니다(변경 없음): {exc}") from exc

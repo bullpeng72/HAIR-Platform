@@ -208,8 +208,10 @@ def run(
     self_review: bool = False,
     eval_task_type: str = agent_evaluation.DEFAULT_EVAL_TASK_TYPE,
     label: str | None = None,
+    eval_request: str | None = None,
 ) -> dict:
-    """여러 Agent를 한 번 실행한다. `label`은 Gate 채점 기록의 이름(파이프라인 단계면 단계 이름). 반환: `agents`(참여자별 결과)·`final_output`·`gate_scores`·`tcr`·`delegations`·
+    """여러 Agent를 한 번 실행한다. `eval_request`(2026-12-09) — 채점 기준이 될 실제 요청(대화에서 물은 말 등). 없으면 파이프라인
+    단계는 업무 요청·단계 목표로, 그 밖은 "요청 모름"으로 채점한다(역할 이름과 견주지 않는다). `label`은 Gate 채점 기록의 이름(파이프라인 단계면 단계 이름). 반환: `agents`(참여자별 결과)·`final_output`·`gate_scores`·`tcr`·`delegations`·
     `tool_evidence`·`process`·`resolved_provider`/`resolved_model`·`token_usage`·`memory`(항상 None)."""
     if not agent_ids:
         raise ValueError("no_agents")
@@ -272,6 +274,7 @@ def run(
 
             score_label = label or (rows[ids[0]]["role_name"] if len(ids) == 1 else f"팀 실행(순차 {len(ids)}명)")
             scored = agent_evaluation.run_and_score(score_label, _chain, task_type=eval_task_type, long_running=True,
+                                                    request=eval_request,
                                                     interactions_fn=_interactions,
                                                     # 근거 자료 = 받은 지시(앞 단계 산출물·요청) + 이번 실행의 도구 결과 —
                                                     # 평가 도구가 숫자·인용·용어를 대조한다(1.3.2)

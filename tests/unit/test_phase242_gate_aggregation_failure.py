@@ -17,7 +17,7 @@ from hair_platform import agent_evaluation, diagnostics
 def test_sdk_aggregation_failure_is_recorded_and_all_gates_not_measured():
     diagnostics.reset()
     with patch.object(PerformanceMonitor, "_compute_harness_groups", side_effect=ZeroDivisionError("division by zero")):
-        result = agent_evaluation.run_and_score("검토자", lambda: "결과 본문", long_running=True)
+        result = agent_evaluation.run_and_score("검토자", lambda: "결과 본문", long_running=True, request="검토자")
     gates = result["gate_scores"]
     assert set(agent_evaluation.GATE_IDS) <= set(gates)  # A·G를 읽어도 깨지지 않는다
     assert all(gates[g].get("not_measured") for g in agent_evaluation.GATE_IDS)
@@ -26,5 +26,5 @@ def test_sdk_aggregation_failure_is_recorded_and_all_gates_not_measured():
 
 
 def test_normal_scoring_is_unchanged():
-    result = agent_evaluation.run_and_score("검토자", lambda: "결과 본문입니다.")
+    result = agent_evaluation.run_and_score("검토자", lambda: "결과 본문입니다.", request="검토자")
     assert not result["gate_scores"]["A"].get("not_measured")

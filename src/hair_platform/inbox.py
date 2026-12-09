@@ -233,6 +233,10 @@ def _collect(conn: sqlite3.Connection, user_id: int, role: str) -> list[dict]:
     from hair_platform import agent_changes
 
     items.extend(agent_changes.inbox_items(conn, user_id, role))
+    # 품질이 흔들린 정기 실행(2026-12-09, 평가 개선 H9 — `schedule_quality`)
+    from hair_platform import schedule_quality
+
+    items.extend(schedule_quality.inbox_items(conn, user_id, role))
     # 함께 쓰자고 요청한 내 도우미(2026-12-01, AI Native Phase N — `helpers`) — admin만
     from hair_platform import helpers
 

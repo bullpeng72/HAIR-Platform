@@ -613,6 +613,9 @@ def run_team_mention_job(
             or "대화를 시작합니다."
         ) + memory_note + _ANTI_ANCHORING_NOTE
         task_descriptions = [transcript] * len(agent_ids)
+        # 채점 기준이 될 요청(2026-12-09) — 대화에서 실제로 물은 말(짧은 후속 지시면 앞 요청과 함께)
+        team_eval_request = _eval_request(conn, conversation_id,
+                                          last_human_for_memory["content"] if last_human_for_memory else None)
         if manager_agent_id is not None:
             # 팀·크루 실행은 직접 호출 엔진(2026-12-02, #14 E2 — `team_runtime`). 예전 CrewAI 경로는 실측 28분 무응답.
             result = team_runtime.run(
@@ -624,6 +627,7 @@ def run_team_mention_job(
                 manager_agent_id=manager_agent_id,
                 provider=budget_provider,
                 model=budget_model,
+                eval_request=team_eval_request,
             )
         else:
             result = team_runtime.run(
@@ -633,6 +637,7 @@ def run_team_mention_job(
                 actor_id,
                 provider=budget_provider,
                 model=budget_model,
+                eval_request=team_eval_request,
             )
         from hair_platform import evaluation_reports  # 평가 HTML 리포트(2026-11-25) — 토큰은 빼고 메시지마다 리포트 저장
 

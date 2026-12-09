@@ -1135,6 +1135,17 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
       'style="width:100%;box-sizing:border-box">' + esc(taskDetail.notes || "") + '</textarea>' +
       '<div class="actions"><button class="small" type="submit">메모 저장</button></div>' +
       '</form>') +
+    '</section>' +
+    // 받아들일 조건(2026-12-09, 평가 개선 H5) — AI 결과물 평가가 조건마다 다뤘는지 본다(파이프라인은 1단계 요구사항도 함께)
+    '<section class="card">' +
+    '<h4>받아들일 조건</h4>' +
+    '<p class="muted">이 일이 끝났다고 볼 조건을 한 줄에 하나 적으면, AI 결과물마다 각 조건을 다뤘는지 확인할 점에 보입니다(참고 — 통과 판정은 바꾸지 않음). 파이프라인은 1단계 요구사항(SPEC-001·R1 등)도 함께 봅니다.</p>' +
+    (viewOnly
+      ? (taskDetail.acceptance_criteria ? '<pre class="u-prewrap">' + esc(taskDetail.acceptance_criteria) + '</pre>' : '<p class="muted">조건이 없습니다.</p>')
+      : '<form id="ws-criteria-form">' +
+        '<textarea id="ws-criteria-input" class="u-full" rows="3" aria-label="받아들일 조건(한 줄에 하나)" placeholder="예: 위험 조항을 표로 정리&#10;예: 전기 대비 증감률과 출처">' +
+        esc(taskDetail.acceptance_criteria || "") + '</textarea>' +
+        '<div class="actions"><button class="small" type="submit">조건 저장</button></div></form>') +
     '</section>';
 
   // 배정·결과물·댓글·Agent 실행·결재·Task 변경을 한 타임라인으로
@@ -1610,8 +1621,19 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
         '<button class="small rc-preview">미리보기</button></div>' +
         '<p class="muted">결과물의 코드 블록 중 <b>경로가 적힌 것만</b>(블록 첫 줄 <code># src/app.py</code> 또는 블록 바로 위 줄 <code>`src/app.py`</code>) 저장소에 올립니다. ' +
         (ME.role === "admin" ? "main에 바로 로컬 커밋하거나(push 없음), 새 브랜치에 올려 PR을 만들 수 있습니다." : "새 브랜치에 커밋해 push하고 PR을 만듭니다 — main은 그대로이고, 병합은 저장소에서 리뷰 후에 합니다.") + "</p>" +
-        '<div class="rc-result"></div>';
+        '<div class="rc-result"></div><div class="rc-history"></div>';
       box.hidden = false;
+      // 지난 커밋과 실제 결과(2026-12-09, 평가 개선 H6) — PR이 병합됐나·CI가 통과했나(30분마다 GitHub에서 갱신)
+      api("GET", "/api/deliverables/" + id + "/repo-commits").then(rows => {
+        if (!rows.length) return;
+        const label = { accepted: "✓ 병합·CI 통과", rejected: "✗ 받아들여지지 않음", pending: "⏳ 진행 중" };
+        box.querySelector(".rc-history").innerHTML = "<h5>지난 커밋</h5><ul>" + rows.map(r =>
+          "<li>" + esc(r.repository) + " · " + esc(r.branch) + " · <code>" + esc((r.commit_sha || "").slice(0, 7)) + "</code>" +
+          (r.pr_url ? ' · <a href="' + escAttr(r.pr_url) + '" target="_blank" rel="noopener">PR</a>' : "") +
+          (r.outcome ? " · " + esc(label[r.outcome] || r.outcome) : (r.pr_url ? ' · <span class="muted">결과 확인 전</span>' : "")) +
+          (r.ci_state && r.ci_state !== "none" ? ' <span class="muted">(CI ' + esc(r.ci_state) + ")</span>" : "") +
+          "</li>").join("") + "</ul>";
+      }).catch(() => {});
       const result = box.querySelector(".rc-result");
       box.querySelector(".rc-preview").onclick = async () => {
         const repository = box.querySelector(".rc-repo").value;
@@ -1700,6 +1722,16 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
     };
   });
 
+  const criteriaForm = document.getElementById("ws-criteria-form");
+  if (criteriaForm) criteriaForm.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    try {
+      await api("PATCH", "/api/tasks/" + taskId + "/acceptance-criteria",
+        { criteria: document.getElementById("ws-criteria-input").value });
+      showMsg("global-msg", "받아들일 조건을 저장했습니다.", "ok");
+      renderCollabWorkspace(taskId, containerId);
+    } catch (e) { showMsg("global-msg", e.message, "error"); }
+  });
   const notesForm = document.getElementById("ws-notes-form");  // 업무 요청을 낸 사람(읽기 전용)에게는 없다(2026-12-06)
   if (notesForm) notesForm.addEventListener("submit", async (ev) => {
     ev.preventDefault();

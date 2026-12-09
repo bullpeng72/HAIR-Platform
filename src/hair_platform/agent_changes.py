@@ -304,8 +304,35 @@ def weekly_trend(conn: sqlite3.Connection, agent_id: int, weeks: int = TREND_WEE
     for k in range(weeks, 0, -1):
         start, end = now - timedelta(days=7 * k), now - timedelta(days=7 * (k - 1))
         s = window_summary(conn, agent_id, _fmt(start), _fmt(end))
-        out.append({"week_start": _fmt(start)[:10], **s})
+        out.append({"week_start": _fmt(start)[:10], **s, **_chat_week(conn, agent_id, _fmt(start), _fmt(end))})
     return out
+
+
+def _chat_week(conn: sqlite3.Connection, agent_id: int, start: str, end: str) -> dict:
+    """대화 답의 품질(2026-12-09, 평가 개선 H7) — 그 주의 답 수와 "확인할 점 없음" 비율. 대화 답은 응답이 늦지 않게 LLM 채점을
+    하지 않으므로 규칙 점검(화면·결재 도우미와 같은 `quality_texts.findings`)으로 본다 — 모델·스킬을 바꾼 뒤의 변화를 본다."""
+    import json
+
+    from hair_platform import quality_texts
+
+    try:
+        rows = conn.execute(
+            "SELECT gate_scores FROM conversation_messages WHERE author_type = 'agent' AND author_id = ? "
+            "AND gate_scores IS NOT NULL AND created_at >= ? AND created_at <= ?", (agent_id, start, end)).fetchall()
+    except sqlite3.OperationalError:
+        return {"chat_answers": 0, "chat_clean_rate": None}
+    clean = 0
+    counted = 0
+    for (raw,) in rows:
+        try:
+            scores = json.loads(raw)
+        except (TypeError, ValueError):
+            continue
+        if not isinstance(scores, dict):
+            continue
+        counted += 1
+        clean += not quality_texts.findings(scores)
+    return {"chat_answers": counted, "chat_clean_rate": round(clean / counted, 4) if counted else None}
 
 
 # 인박스는 20초마다 불린다 — 변경마다 전후 지표를 다시 세지 않도록 2분 동안 재사용(기록·되돌리기 때 비움).

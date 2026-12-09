@@ -956,6 +956,57 @@ def review_verdict(output: str) -> dict:
     return {"score": 1.0, "status": "pass", "not_measured": False, "passed": True, "verdict": "승인"}
 
 
+# 검토 단계의 판정 기준(2026-12-09, 평가 개선 H2) — 되돌아갈 단계가 지정된 검토 단계는 A(요청 낱말이 결과물에 들어 있나)가
+# 아니라 요구사항 추적성과 검토자의 '## 판정'으로 통과를 정한다. 실측(실행 #21 코드 검증): 검토 결과물을 실제 요청과 견주자
+# A가 0.70 → 0.60이 돼 검토 단계가 재작업으로 돌 뻔했다 — 검토 결과(체크리스트·판정)를 낱말 수로 재는 것 자체가 맞지 않는다.
+# A는 참고로 남긴다(점수·리포트에는 그대로). 추적성도 판정도 재지 못했으면 예전처럼 A로 정한다.
+REVIEW_VERDICT_INSTRUCTION = (
+    "\n\n[판정 형식] 검토 결과 맨 앞에 '## 판정' 절을 두고 첫 줄에 '승인' 또는 '보완 요청'과 한 줄 이유를 쓰세요. "
+    "보완 요청이면 아래에 고칠 위치와 방법을 적으세요. 플랫폼이 이 판정으로 통과·되돌리기를 정합니다."
+)
+
+
+def is_review_stage(stage) -> bool:
+    """검토 단계 — 되돌아갈 단계가 지정됐거나, 지시가 판정을 요구하는 단계(최종 판정 단계 등). 단계 이름은 보지 않는다."""
+    try:
+        if stage["on_fail_return_stage_id"]:
+            return True
+        return "판정" in (stage["instructions"] or "")
+    except (KeyError, IndexError, TypeError):
+        return False
+
+
+def verdict_instruction(stage) -> str:
+    """검토 단계 지시 끝에 붙일 판정 형식 안내 — 지시에 이미 '## 판정'이 있으면 붙이지 않는다."""
+    if not is_review_stage(stage):
+        return ""
+    try:
+        text = stage["instructions"] or ""
+    except (KeyError, IndexError, TypeError):
+        text = ""
+    return "" if "## 판정" in text else REVIEW_VERDICT_INSTRUCTION
+
+
+def review_decision_gates(stage, gate_scores: dict, stage_gate_ids, verdict: dict | None):
+    """통과 비율에 셀 점검 id — 검토 단계면 A 대신 요구사항 추적성·검토 판정(잰 것만). 그 밖은 단계 설정 그대로."""
+    if not is_review_stage(stage) or not stage_gate_ids or "A" not in stage_gate_ids:
+        return stage_gate_ids
+    trace = gate_scores.get("requirements_traceability")
+    trace_measured = ("requirements_traceability" in stage_gate_ids and isinstance(trace, dict)
+                      and not trace.get("not_measured"))
+    verdict_measured = verdict is not None and not verdict.get("not_measured")
+    if not (trace_measured or verdict_measured):
+        return stage_gate_ids  # 판단할 신호가 없으면 예전처럼 A로
+    a = gate_scores.get("A")
+    if isinstance(a, dict):
+        a["advisory"] = True  # 검토 단계에서는 참고 — 확인할 점·통과 판정에 세지 않는다
+        a["note"] = "검토 단계는 요구사항 추적성·검토 판정으로 통과를 정합니다(A는 참고)"
+    ids = [g for g in stage_gate_ids if g != "A"]
+    if verdict_measured:
+        ids.append("review_verdict")
+    return ids
+
+
 def rework_feedback(conn: sqlite3.Connection, run_id: int, stage) -> str:
     """이 단계로 되돌아온 검토 의견(2026-11-22, 하드코딩·스텁 점검 4순위) — 이 단계를 되돌아갈
     곳으로 지정한 검토 단계가 이 단계의 마지막 시도 뒤에 Gate 미달로 끝났으면, 그 검토 산출물과
@@ -1461,11 +1512,12 @@ def score_stage_output(
     # 지정된 검토 단계에서는 판정을 읽어 "보완 요청"이면 미통과로 보고 작성 단계로 돌려보낸다(재시도 상한을
     # 넘으면 지금처럼 사람 검토). 판정을 찾지 못하면 측정 안 함 — 막지 않는다.
     verdict = None
-    if stage["on_fail_return_stage_id"]:
+    if is_review_stage(stage):  # 2026-12-09: 판정을 요구하는 최종 판정 단계도(되돌아갈 단계가 없으면 그 단계를 다시 하거나 사람에게)
         verdict = review_verdict(stage_output)
         gate_scores["review_verdict"] = verdict
 
-    ratio = _gate_pass_ratio(gate_scores, stage_gate_ids)
+    counted_ids = review_decision_gates(stage, gate_scores, stage_gate_ids, verdict)
+    ratio = _gate_pass_ratio(gate_scores, counted_ids)
     passed = ratio >= stage["min_gate_pass_ratio"]
     if verdict is not None and not verdict["not_measured"] and not verdict["passed"]:
         passed = False

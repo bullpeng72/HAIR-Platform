@@ -155,14 +155,7 @@ def wrap_external(text: str, source: str) -> str:
     return f"{EXTERNAL_OPEN}\n(출처: {source})\n{text}\n{EXTERNAL_CLOSE}"
 
 
-def is_tainted(ctx: dict | None = None) -> bool:
-    """이 실행(같은 파이프라인 실행·대화·작업 행)에서 외부 데이터를 이미 읽었는지 — 기록(DB)으로 판단해 단계·턴을
-    넘어서도 이어진다(앞 단계에서 읽은 메일이 산출물을 타고 다음 단계로 넘어가므로)."""
-
-    conn = run_context.CONN
-    if conn is None:
-        return False
-    cap = ctx or capture()
+def _scope_clauses(cap: dict) -> tuple[list[str], list]:
     scope, job = cap["scope"], cap["job"]
     clauses, params = [], []
     if scope.get("pipeline_run_id"):
@@ -174,6 +167,52 @@ def is_tainted(ctx: dict | None = None) -> bool:
     if job and job[0]:
         clauses.append("(job_table = ? AND job_id = ?)")
         params.extend(job)
+    return clauses, params
+
+
+def last_id() -> int:
+    """지금까지 기록된 도구 호출의 마지막 id — 평가가 "이 실행 동안"을 가를 때 쓴다(2026-12-09)."""
+    conn = run_context.CONN
+    if conn is None:
+        return 0
+    try:
+        with run_context.LOCK:
+            row = conn.execute("SELECT MAX(id) FROM tool_calls").fetchone()
+        return int(row[0] or 0)
+    except sqlite3.Error:
+        return 0
+
+
+def security_since(start_id: int) -> dict | None:
+    """`start_id` 뒤로 이 실행 문맥(파이프라인 실행·대화·작업)에서 기록된 도구 호출 — 호출 수·외부 데이터를 읽은 수·막힌 수와
+    막힌 도구 이름(평가 개선 H10 — Gate E). 문맥을 모르거나 기록이 없으면 None."""
+    conn = run_context.CONN
+    if conn is None:
+        return None
+    clauses, params = _scope_clauses(capture())
+    if not clauses:
+        return None
+    try:
+        with run_context.LOCK:
+            rows = conn.execute(
+                f"SELECT tool_label, external, blocked, ok FROM tool_calls WHERE id > ? AND ({' OR '.join(clauses)})",  # noqa: S608
+                [start_id, *params]).fetchall()
+    except sqlite3.Error:
+        return None
+    if not rows:
+        return None
+    return {"tool_calls": len(rows), "external_reads": sum(1 for r in rows if r[1] and r[3]),
+            "blocked": sum(1 for r in rows if r[2]), "notes": sorted({r[0] for r in rows if r[2]})}
+
+
+def is_tainted(ctx: dict | None = None) -> bool:
+    """이 실행(같은 파이프라인 실행·대화·작업 행)에서 외부 데이터를 이미 읽었는지 — 기록(DB)으로 판단해 단계·턴을
+    넘어서도 이어진다(앞 단계에서 읽은 메일이 산출물을 타고 다음 단계로 넘어가므로)."""
+
+    conn = run_context.CONN
+    if conn is None:
+        return False
+    clauses, params = _scope_clauses(ctx or capture())
     if not clauses:
         return False
     try:

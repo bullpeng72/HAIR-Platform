@@ -125,6 +125,22 @@ def _v9_deck_options(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE org_policy ADD COLUMN deck_defaults TEXT")
 
 
+def _v10_evaluation_record(conn: sqlite3.Connection) -> None:
+    """버전 10 — 판정 근거(2026-12-09, Agent-Evaluator 1.5 `findings.evaluation_record`). 채점에 쓴 요청·실패 사유·측정 안 한
+    Gate와 사유·실제 채점 모델·응답 시간 기준을 JSON으로 남긴다 — 예전엔 "왜 이 점수인가"를 사후에 알 수 없었다."""
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(agent_evaluations)")}
+    if cols and "record" not in cols:
+        conn.execute("ALTER TABLE agent_evaluations ADD COLUMN record TEXT")
+
+
+def _v11_task_acceptance_criteria(conn: sqlite3.Connection) -> None:
+    """버전 11 — 할 일의 받아들일 조건(2026-12-09, 평가 개선 H5). 한 줄에 하나 — 결과물 평가가 이 조건을 다뤘는지 본다
+    (Agent-Evaluator 1.5 `criteria.check_criteria`)."""
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(tasks)")}
+    if cols and "acceptance_criteria" not in cols:
+        conn.execute("ALTER TABLE tasks ADD COLUMN acceptance_criteria TEXT")
+
+
 # (버전, 이름, 적용 함수). 번호는 1부터 빠짐없이 늘어난다 — 지운 단계의 번호를 다시 쓰지 않는다.
 MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (BASELINE_VERSION, "baseline-2026-12-02", _baseline),
@@ -136,6 +152,8 @@ MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (7, "ai-assignment-approval-2026-12-07", _v7_ai_assignment_approval),
     (8, "ui-screen-views-2026-12-07", _v8_ui_screen_views),
     (9, "deck-options-2026-12-08", _v9_deck_options),
+    (10, "evaluation-record-2026-12-09", _v10_evaluation_record),
+    (11, "task-acceptance-criteria-2026-12-09", _v11_task_acceptance_criteria),
 ]
 
 

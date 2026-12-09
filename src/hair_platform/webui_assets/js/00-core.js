@@ -1892,6 +1892,7 @@ async function _apiFetch(method, path, body) {
     const err = new Error(friendlyError(raw));  // 서버 오류 코드 → 사람이 읽는 말(2026-11-30, 사용성 Phase A)
     err.code = raw;
     err.detail = detail;
+    err.body = data;  // 응답 본문 전체(2026-12-09 — 예: 삭제 409의 blockers)
     throw err;
   }
   return data;

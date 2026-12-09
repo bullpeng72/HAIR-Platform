@@ -432,9 +432,12 @@ def _build_parser() -> argparse.ArgumentParser:
         description=(
             "운영 DB에 쌓인 실제 평가로 자동 품질 점검이 얼마나 믿을 만한지 요약한다(AI 모델을 부르지 않고, DB를 바꾸지 않는다).\n"
             "  팀 평균 점수       Gate별 평균(측정된 것만) — 최신 채점 규칙으로 채점한 평가만(평가 도구 scorecard)\n"
-            "  확인할 점 정확도   사람이 결재한 결과물 기준: 승인했는데 확인할 점이 있던 비율(잘못된 경고),\n"
-            "                     반려했는데 확인할 점이 없던 비율(놓친 문제)\n"
-            "  Gate별 일치        Gate 통과·미달이 사람의 승인·반려와 맞은 비율과 권장 기준값\n"
+            "  사람 판정          결재(승인·반려)·쓸 만했나(그대로 씀·못 씀)·결재 전 크게 고침·PR 병합·CI 결과 — 한 결과물에\n"
+            "                     여럿이면 PR 결과 > 쓸 만했나 > 크게 고침 > 결재 순으로 하나만\n"
+            "  확인할 점 정확도   사람이 통과로 본 결과물에 확인할 점이 있던 비율(잘못된 경고),\n"
+            "                     미달로 본 결과물에 확인할 점이 없던 비율(놓친 문제)\n"
+            "  Gate별 일치        Gate 통과·미달이 사람 판정과 맞은 비율과 권장 기준값\n"
+            "  기준 추천          판정이 10건 이상이고 일치가 5%p 넘게 오르는 Gate만(자동으로 바꾸지 않음)\n"
             "같은 내용을 화면 설정 → 평가 기준의 \"사람 판정과 비교\"에서도 본다. 결과물 하나의 평가 리포트는 결과물 카드의\n"
             "\"평가 리포트\"로 연다."
         ),
@@ -763,7 +766,9 @@ def _cmd_eval(args: argparse.Namespace) -> int:
         print("  팀 평균  " + "  ".join(f"{g} {v:.2f}" if v is not None else f"{g} -"
                                        for g, v in team["gate_averages"].items()))
     f = cal.get("findings") or {}
-    print(f"\n사람이 결재한 결과물 {cal['samples']}건(최근 {cal['days']}일 · 승인 {cal['approved']} · 반려 {cal['rejected']})"
+    sources = " · ".join(f"{k} {v}" for k, v in (cal.get("sources") or {}).items())
+    print(f"\n사람 판정 {cal['samples']}건(최근 {cal['days']}일 · 통과 {cal['approved']} · 미달 {cal['rejected']}"
+          + (f" — {sources}" if sources else "") + ")"
           + ("" if cal["enough"] else f" — 표본이 {cal['min_samples']}건보다 적어 수치가 우연에 크게 흔들립니다"))
     if cal["samples"]:
         print(f"  확인할 점 정확도  잘못된 경고 {pct(f.get('false_warning_rate'))} · 놓친 문제 {pct(f.get('missed_problem_rate'))}")
@@ -772,6 +777,10 @@ def _cmd_eval(args: argparse.Namespace) -> int:
                 print(f"  Gate {gid:<8} 일치 {pct(r.get('agreement'))} · 놓친 반려 {pct(r.get('false_pass_rate'))}"
                       f" · 지나친 미달 {pct(r.get('false_fail_rate'))}"
                       + (f" · 권장 기준 {r['suggested_threshold']}" if r.get("suggested_threshold") is not None else ""))
+        for rec in cal.get("recommendations") or []:
+            if rec.get("action") == "change":
+                print(f"  기준 추천  Gate {rec['gate']} {rec.get('current')} → {rec['suggested']}"
+                      f" — 사람 판정과 일치 {pct(rec.get('agreement_now'))} → {pct(rec.get('agreement_at_suggested'))} ({rec['n']}건)")
     return 0
 
 

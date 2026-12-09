@@ -328,17 +328,32 @@ def _checks_summary(checks: list[dict]) -> dict:
             "fail": sum(1 for c in measured if c["status"] == "fail")}
 
 
+def _has_summary(conn: sqlite3.Connection, deliverable_id: int) -> bool:
+    try:
+        row = conn.execute(
+            "SELECT 1 FROM evaluation_reports r JOIN agent_evaluations e ON e.id = r.evaluation_id "
+            "WHERE e.deliverable_id = ? AND r.data_json IS NOT NULL LIMIT 1", (deliverable_id,)).fetchone()
+    except sqlite3.OperationalError:
+        return False
+    return row is not None
+
+
 def brief_for_approval(conn: sqlite3.Connection, approval_id: int) -> dict:
     a = conn.execute("SELECT * FROM approvals WHERE id = ?", (approval_id,)).fetchone()
     if a is None:
         raise LookupError("approval_not_found")
     if a["subject_type"] == "pipeline_run_stage":
         out = brief_for_run_stage(conn, a["subject_id"])
+        rs = conn.execute("SELECT deliverable_id FROM pipeline_run_stages WHERE id = ?", (a["subject_id"],)).fetchone()
+        out["deliverable_id"] = rs["deliverable_id"] if rs else None
     elif a["subject_type"] == "deliverable":
         out = brief_for_deliverable(conn, a["subject_id"])
+        out["deliverable_id"] = a["subject_id"]
     else:
         return {"supported": False, "kind": a["subject_type"], "approval_id": approval_id}
     out["approval_id"] = approval_id
+    # 평가 요약(2026-12-09, 평가 개선 H12) — 결재 화면 안에서 펼쳐 본다(`/api/deliverables/{id}/evaluation-summary`)
+    out["has_evaluation_summary"] = bool(out["deliverable_id"]) and _has_summary(conn, out["deliverable_id"])
     return out
 
 

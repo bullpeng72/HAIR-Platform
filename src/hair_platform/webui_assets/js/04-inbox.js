@@ -24,6 +24,7 @@ const INBOX_LABELS = {
     run_deadline_risk: "⏳ 기한 안에 못 끝날 수 있음",
     feedback_pending: "🗳 결과 평가를 기다리는 실행",
     agent_change_worse: "📉 바꾼 뒤 나빠진 에이전트",
+    schedule_quality_drift: "📉 평소보다 확인할 점이 늘어난 정기 실행",
     helper_share_request: "🤝 함께 쓰자는 도우미",
     knowledge_review_due: "📚 검토할 때가 된 지식 문서",
     knowledge_candidates: "💡 지식으로 남길 만한 결과",
@@ -169,6 +170,13 @@ async function renderInbox(content) {
         esc(item.owner_name || "") + "님" + (item.skill ? " · 스킬 " + esc(item.skill) : "") + "</span></div>" +
         '<div class="muted">' + esc(item.summary || "") + "</div>" +
         '<div class="actions"><button class="small" data-promote-helper="' + item.helper_id + '">에이전트로 만들기</button></div></div>';
+    }
+    if (item.type === "schedule_quality_drift") {  // 2026-12-09, 평가 개선 H9 — 같은 정기 실행의 지난 결과와 견준다
+      return '<div class="deliverable-card"><div><b>' + labelOf[item.type] + "</b> · " + esc(item.name) + "</div>" +
+        '<div class="muted">마지막 실행의 확인할 점 ' + item.issues + "개 — 지난 " + item.samples + "번은 보통 " + item.usual + "개. " +
+        "모델·자료·외부 시스템이 바뀌지 않았는지 보세요.</div>" +
+        (item.new_findings.length ? '<ul class="ab-list">' + item.new_findings.map(t => "<li>" + esc(t) + "</li>").join("") + "</ul>" : "") +
+        '<div class="actions"><button class="small" data-open-process="' + item.template_id + '">프로세스 자세히</button></div></div>';
     }
     if (item.type === "agent_change_worse") {  // 2026-12-01, AI Native Phase M — 설정을 바꾼 뒤 결과가 나빠졌다
       return '<div class="deliverable-card"><div><b>' + labelOf[item.type] + "</b> · " + esc(item.role_name) + " — " + esc(item.kind_label) +

@@ -35,11 +35,11 @@ def test_gate_threshold_change_applies_to_next_evaluation(client_and_conn):
     _client, conn = client_and_conn
     admin = conn.execute("SELECT id FROM users WHERE username = 'admin1'").fetchone()[0]
     text = "3분기 매출은 55억 원으로 목표 대비 105.8%이므로 달성했다."
-    before = agent_evaluation.run_and_score("분석가", lambda: text)["gate_scores"]["A"]
+    before = agent_evaluation.run_and_score("분석가", lambda: text, request="분석가")["gate_scores"]["A"]
     evaluation_config.save(conn, admin, {"gates": {"A": 1.0}})
-    strict = agent_evaluation.run_and_score("분석가", lambda: text)["gate_scores"]["A"]
+    strict = agent_evaluation.run_and_score("분석가", lambda: text, request="분석가")["gate_scores"]["A"]
     evaluation_config.save(conn, admin, {"gates": {"A": 0.0}})
-    loose = agent_evaluation.run_and_score("분석가", lambda: text)["gate_scores"]["A"]
+    loose = agent_evaluation.run_and_score("분석가", lambda: text, request="분석가")["gate_scores"]["A"]
     assert strict["score"] == before["score"] == loose["score"]  # 점수는 같고 판정만 바뀐다
     if strict["score"] is not None and strict["score"] < 1.0:
         assert strict["passed"] is False
@@ -119,8 +119,8 @@ def test_provider_override_applies_by_the_model_actually_called(client_and_conn)
         llm_usage.record("openai", "gpt", 10, 20)
         return text
 
-    assert agent_evaluation.run_and_score("분석가", local_call)["gate_scores"]["A"]["passed"] is True
-    cloud = agent_evaluation.run_and_score("분석가", cloud_call)["gate_scores"]["A"]
+    assert agent_evaluation.run_and_score("분석가", local_call, request="분석가")["gate_scores"]["A"]["passed"] is True
+    cloud = agent_evaluation.run_and_score("분석가", cloud_call, request="분석가")["gate_scores"]["A"]
     if cloud["score"] is not None and cloud["score"] < 1.0:
         assert cloud["passed"] is False  # 전역 기준(1.0) 그대로
 
@@ -140,4 +140,4 @@ def test_pipeline_override_applies_inside_that_pipeline_run(client_and_conn):
                                          "overrides": [{"pipeline_template_id": tid, "gates": {"A": 0.0}}]})
     text = "3분기 매출은 55억 원으로 목표 대비 105.8%이므로 달성했다."
     with llm_usage.scope(pipeline_run_id=run):
-        assert agent_evaluation.run_and_score("분석가", lambda: text)["gate_scores"]["A"]["passed"] is True
+        assert agent_evaluation.run_and_score("분석가", lambda: text, request="분석가")["gate_scores"]["A"]["passed"] is True

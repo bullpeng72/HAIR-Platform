@@ -28,6 +28,7 @@ from hair_platform import (
 
 from hair_platform.deliverables import (  # noqa: E402 — 결과물 쪽 공용 도우미
     _CONTENT_TYPE_INSTRUCTIONS,
+    task_criteria,
     _friendly_execution_error,
     task_participant_relationship,
 )
@@ -280,6 +281,8 @@ def _run_agent_execution_job(
                 retrieval_sink=retrieval_sink,
             ),
             task_type=agent_evaluation.eval_task_type_for(content_type),
+            request=prompt,  # 채점 기준 = 사용자가 입력한 지시(2026-12-09 — 예전엔 역할 이름과 견줬다)
+            criteria=task_criteria(conn, task_id),  # 할 일의 받아들일 조건(H5)
             # 근거 자료 = 실행 때 실제로 넣은 프롬프트(조회 결과 포함) — 평가 도구가 숫자·인용·용어를 대조한다(1.3.2)
             evidence=lambda: retrieval_sink.get("augmented_prompt") or prompt,
         )

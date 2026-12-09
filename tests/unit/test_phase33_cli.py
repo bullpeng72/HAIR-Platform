@@ -326,7 +326,7 @@ def test_gc_eval_subcommand_summarizes_the_real_evaluations(tmp_path, capsys):
     conn.close()
     assert cli.main(["eval", "--db-path", str(path)]) == 0
     out = capsys.readouterr().out
-    assert "평가 0건" in out and "사람이 결재한 결과물 0건" in out
+    assert "평가 0건" in out and "사람 판정 0건" in out
     assert cli.main(["eval", "--db-path", str(path), "--json"]) == 0
     data = _json.loads(capsys.readouterr().out)
     assert data["team"]["sample_count"] == 0 and data["calibration"]["samples"] == 0

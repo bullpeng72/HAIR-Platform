@@ -39,6 +39,7 @@ from hair_platform.models import (
     DeliverableCreate,
     TaskDependencyCreate,
     TaskHumanJudgmentUpdate,
+    TaskCriteriaUpdate,
     TaskNotesUpdate,
     TaskParticipantInvite,
     TaskPriorityUpdate,
@@ -368,6 +369,23 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                 status_code=403,
                 detail="이 업무의 협업 워크스페이스에 접근할 권한이 없습니다",
             ) from None
+
+    @app.patch("/api/tasks/{task_id}/acceptance-criteria")
+    def update_task_criteria_endpoint(
+        task_id: int,
+        payload: TaskCriteriaUpdate,
+        user: sqlite3.Row = Depends(get_current_user),
+    ):
+        """할 일의 받아들일 조건(2026-12-09, 평가 개선 H5) — 메모와 같은 권한."""
+        try:
+            return deliverables.update_task_criteria(
+                conn, task_id, user["id"], payload.criteria,
+                allow_supervisor_override=user["role"] in ("admin", "manager"),
+            )
+        except ValueError:
+            raise HTTPException(status_code=404, detail="할 일을 찾을 수 없습니다") from None
+        except PermissionError:
+            raise HTTPException(status_code=403, detail="이 업무의 협업 워크스페이스에 접근할 권한이 없습니다") from None
 
     @app.patch("/api/tasks/{task_id}/status")
     def update_task_status_endpoint(
