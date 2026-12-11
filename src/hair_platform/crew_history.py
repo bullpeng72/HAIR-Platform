@@ -50,6 +50,9 @@ def create_run(
     그대로 저장)."""
     if kind not in ("team", "adhoc"):
         raise ValueError(f"unsupported_kind:{kind}")
+    from hair_platform import brief_flow
+
+    brief_flow.mark_started(conn, task_id)  # 할 일 상태를 '진행 중'으로(2026-12-10)
     cur = conn.execute(
         "INSERT INTO crew_runs (task_id, kind, team_id, requested_by, agent_ids, "
         "process, manager_agent_id, task_descriptions) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",

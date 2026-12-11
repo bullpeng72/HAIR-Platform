@@ -769,6 +769,13 @@ def _run_team_mention_via_pipeline(
             origin_note=f"@{team_name} 호출로 자동 생성됨(파이프라인 기반 실행).",
         )
 
+        # 구성원의 실행 한도·결재 정책은 화면에서 실행할 때와 같다(2026-12-10)
+        from hair_platform import org_policy, run_limits
+
+        run_limits.check(conn, actor_id)
+        if org_policy.ai_assignment_approval() == "required":
+            raise RuntimeError("조직 정책상 파이프라인은 결재를 거쳐 실행합니다 — 업무 요청으로 올려 주세요")
+
         conn.execute(
             "INSERT INTO deliverables (task_id, author_type, author_id, content, "
             "content_type, status) VALUES (?, 'human', ?, ?, 'text', 'approved')",

@@ -15,6 +15,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 import json
 from unittest.mock import patch
 
@@ -25,6 +27,8 @@ from tests.unit.test_phase17_collab_workspace import (
     _setup_agent_requester_task,
 )
 from tests.unit.test_phase27_asana_parity_phase2 import _make_brief_and_task
+
+pytestmark = pytest.mark.usefixtures("ai_approval_required")
 
 
 def _insert_agent_evaluation(conn, agent_id, task_id, *, passed):

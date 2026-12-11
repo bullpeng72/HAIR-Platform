@@ -101,6 +101,17 @@ def _atomic_delete(fn):
     return wrapper
 
 
+def _blocking_assignment_exists(conn: sqlite3.Connection, task_ids: list[int]) -> bool:
+    """할 일 삭제를 막는 확정 배정이 있나 — 파이프라인을 실행해 저절로 확정된 배정(2026-12-10, `ensure_pipeline_assignment`)은 빼고.
+    사람이 맡기기로 정한 배정이 아니라 실행 기록이다(도는 실행은 `_refuse_running_pipelines`가 따로 막는다)."""
+    if not task_ids:
+        return False
+    return conn.execute(
+        f"SELECT 1 FROM assignments a WHERE a.task_id IN ({','.join('?' * len(task_ids))}) AND a.status = 'confirmed' "
+        "AND NOT (a.resource_type = 'pipeline' AND EXISTS (SELECT 1 FROM assignment_history h WHERE h.assignment_id = a.id "
+        "AND h.reason = 'pipeline_run')) LIMIT 1", task_ids).fetchone() is not None
+
+
 def _confirmed_detail(conn: sqlite3.Connection, *, task_ids: list[int] | None = None,
                       resource_type: str | None = None, resource_id: int | None = None) -> str:
     """확정 배정이 무엇인지(할 일·리소스) 화면에 보일 설명."""
@@ -394,7 +405,7 @@ def delete_task(conn: sqlite3.Connection, actor_id: int, task_id: int) -> None:
     task = conn.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
     if task is None:
         raise ValueError("task_not_found")
-    if confirmed_assignment_exists(conn, task_ids=[task_id]):
+    if _blocking_assignment_exists(conn, [task_id]):
         raise ConfirmedAssignmentError(_confirmed_detail(conn, task_ids=[task_id]))
     _refuse_running_pipelines(conn, [task_id])
 
@@ -434,7 +445,7 @@ def delete_brief(conn: sqlite3.Connection, actor_id: int, brief_id: int) -> None
             "SELECT id FROM tasks WHERE brief_id = ?", (brief_id,)
         ).fetchall()
     ]
-    if confirmed_assignment_exists(conn, task_ids=task_ids):
+    if _blocking_assignment_exists(conn, task_ids):
         raise ConfirmedAssignmentError(_confirmed_detail(conn, task_ids=task_ids))
     _refuse_running_pipelines(conn, task_ids)
 
@@ -585,6 +596,8 @@ _FACTORY_RESET_WIPE_TABLES: tuple[str, ...] = (
     "otel_exports",
     "agent_test_results",
     "agent_test_runs",
+    "pipeline_example_results",  # 예시 업무 비교 결과(2026-12-10) — 예시 업무 자체(pipeline_examples)는 설정이라 남긴다
+    "pipeline_example_batches",
     # 2026-11-27~28 추가 표(2026-11-28 정리 — 초기화 목록에 빠져 있었다: 사람이 지워져도 부재·숙련도가, 실행이 지워져도
     # 배운 점·예시(결과물 발췌)·추천 기록이, 사용자가 지워져도 그 이름의 외부 입력 트리거·고객 메일 본문이 남았다).
     # 조직 설정(사람 1시간 비용 `process_value_settings`, 결재 에스컬레이션 날수 `resource_settings`)은 평가 기준·AI 사용

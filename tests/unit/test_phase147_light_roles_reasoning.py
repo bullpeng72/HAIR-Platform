@@ -1,4 +1,4 @@
-"""요구사항 정리·검토 역할 기본 추론 끔(2026-11-26 사용자 결정 — 개선 계획 3-2 실측: 34분 → 8분, 품질 점검 같음)."""
+"""요구사항 정리 역할 기본 추론 끔 — 검토 역할은 2026-12-11부터 켬(test_phase288)(2026-11-26 사용자 결정 — 개선 계획 3-2 실측: 34분 → 8분, 품질 점검 같음)."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ def _tuning(conn, role):
 def test_new_install_has_reasoning_off_for_light_roles_only():
     conn = db.get_connection(":memory:")
     db.init_schema(conn)
-    for role in ROLES:
+    for role in ("업무 요구사항 분석가", "요구사항 분석가"):
         assert _tuning(conn, role)["reasoning"] is False, role
     # 본 결과물을 쓰거나 깊은 사고가 필요한 역할은 그대로
     assert "reasoning" not in _tuning(conn, "계약서 검토자")

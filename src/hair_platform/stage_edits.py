@@ -54,7 +54,7 @@ def ai_original(conn: sqlite3.Connection, stage_row_id: int) -> str | None:
     return row["content"] if row else None
 
 
-def edit_stage_output(conn: sqlite3.Connection, stage_row_id: int, user, content: str) -> dict:
+def edit_stage_output(conn: sqlite3.Connection, stage_row_id: int, user, content: str, allowed: bool = False) -> dict:
     """결재 대기 중인 단계 결과물을 사람이 고친 글로 바꾼다.
 
     Raises:
@@ -68,7 +68,7 @@ def edit_stage_output(conn: sqlite3.Connection, stage_row_id: int, user, content
     approval = pending_stage_approval(conn, stage_row_id)
     if approval is None:
         raise ValueError("not_awaiting_approval")
-    if not can_edit(user, approval):
+    if not allowed and not can_edit(user, approval):  # allowed — 부르는 쪽이 이미 확인했다(요청자의 답변)
         raise PermissionError("not_allowed")
     text = (content or "").strip()
     if not text:

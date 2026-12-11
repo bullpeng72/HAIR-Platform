@@ -1,4 +1,4 @@
-/* global api, confirmModal, esc, escAttr, helpBox, label, showMsg, table */
+/* global _aiNeedsApproval, api, confirmModal, esc, escAttr, helpBox, label, showMsg, table */
 /* exported _fetchAllTasksGroupedByBrief, _taskPickerOptionsHtml, renderMatch, renderMatchResult */
 /* ---------- 인력 매칭·배정 ---------- */
 
@@ -95,7 +95,7 @@ function _wireMatchAssignButtons(container, taskId, onAssigned) {
           (result.confirmed_by === "policy"
             ? "AI 에이전트 배정이 바로 확정됐습니다(조직 정책: AI 배정은 결재 없이 확정) — 결과물은 결재를 받습니다."
             : result.status === "confirmed"
-            ? "셀프배정이 결재 없이 바로 확정됐습니다 — 바로 협업 워크스페이스에서 작업을 시작할 수 있습니다."
+            ? "배정이 결재 없이 바로 확정됐습니다 — 협업 워크스페이스에서 작업을 시작할 수 있습니다."
             : "배정 요청을 보냈습니다 — \"결재\" 탭에서 처리하세요.") +
             // 용량·부재 경고(2026-11-27, Phase A) — 막지 않고 알려 준다.
             ((result.warnings || []).length ? " ⚠ " + result.warnings.join(" ") : ""),
@@ -187,30 +187,11 @@ function renderMatchResult(taskId, result, containerId = "match-result", onAssig
         (sc.candidate.performance_source ? '<div class="muted pm-note">적합도: ' + esc(sc.candidate.performance_source) + "</div>" : ""),
       accountCell(sc.candidate),
       '<div class="actions">' +
-      '<button class="small" data-assign-type="' + esc(sc.candidate.type) + '" data-assign-id="' + sc.candidate.id + '" data-unlinked="' + (sc.candidate.type === "human" && sc.candidate.user_id == null ? "1" : "0") + '">배정 요청</button>' +
-      // 사용자 결정(2026-10-12, "위임은 Gate A-G 그대로 타고, audit_log
-      // 에도 남겨줘") — Agent 후보에만 "위임"(결재 없이 즉시 확정)을
-      // 추가로 보여준다. 사람/팀은 Linear식 "위임" 개념의 대상이 아니다.
-      (sc.candidate.type === "agent"
-        ? '<button class="small" data-delegate-agent-id="' + sc.candidate.id + '" title="결재 없이 즉시 연결 — 바로 실행 가능">위임</button>'
-        : "") +
+      '<button class="small" data-assign-type="' + esc(sc.candidate.type) + '" data-assign-id="' + sc.candidate.id + '" data-unlinked="' + (sc.candidate.type === "human" && sc.candidate.user_id == null ? "1" : "0") + '">' + (sc.candidate.type === "agent" ? (_aiNeedsApproval() ? "배정(상사 결재)" : "배정(결재 없음)") : "배정(맡을 사람의 상사 결재)") + "</button>" +
+      // "위임" 단추는 없앴다(2026-12-10) — AI 배정이 결재 없이 확정되면서 배정과 같은 일을 하는 단추가 둘이 됐다.
       '</div>',
     ])
   );
   _wireMatchAssignButtons(box, taskId, onAssigned);
-  box.querySelectorAll("[data-delegate-agent-id]").forEach(btn => {
-    btn.onclick = async () => {
-      if (!(await confirmModal(
-        "결재 없이 이 에이전트를 바로 이 업무에 연결합니다(즉시 실행 가능) — 계속하시겠습니까?"
-      ))) return;
-      try {
-        await api("POST", "/api/tasks/" + taskId + "/delegate", {
-          agent_id: Number(btn.dataset.delegateAgentId),
-        });
-        showMsg("global-msg", "위임했습니다 — 결재 없이 바로 실행할 수 있습니다.", "ok");
-        if (onAssigned) onAssigned();
-      } catch (e) { showMsg("global-msg", e.message, "error"); }
-    };
-  });
 }
 

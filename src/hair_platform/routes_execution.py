@@ -21,15 +21,18 @@ from fastapi import (
 
 from hair_platform import deliverable_execution
 from hair_platform import job_queue  # 백그라운드 작업 큐(2026-11-26, P1-6 2단계)
-from hair_platform import llm_gate, work  # 작업 목록·중단(2026-12-06)
+from hair_platform import llm_gate, work, work_titles  # 작업 목록·중단(2026-12-06)
 from hair_platform import (
+    assignments,
     audit,
     crew_history,
     deliverables,
     documents,
     jobs,
+    org_policy,
     pipeline_runtime,
     pool_registry,
+    run_limits,
     teams,
 )
 from hair_platform.auth import (
@@ -45,6 +48,22 @@ from hair_platform.models import (
 from hair_platform.routes_common import (
     _reject_if_too_large,
 )
+
+
+def pipeline_approval_request(conn: sqlite3.Connection, task_id: int, template_id: int, user_id: int) -> dict | None:
+    """조직 정책이 "AI에게 맡길 때 결재"면 실행 대신 배정 결재를 올린다(2026-12-10 — 승인되면 저절로 실행된다). 이미 승인된 배정이
+    있거나 결재가 필요 없는 정책이면 None."""
+    if org_policy.ai_assignment_approval() != "required" or conn.execute(
+            "SELECT 1 FROM assignments WHERE task_id = ? AND resource_type = 'pipeline' AND resource_id = ? AND status = 'confirmed'",
+            (task_id, template_id)).fetchone():
+        return None
+    try:
+        result = assignments.create_assignment_request(conn, task_id, "pipeline", template_id, user_id)
+    except ValueError as exc:
+        if str(exc) != "already_assigned":
+            raise
+        raise LookupError("이 파이프라인은 이미 결재를 기다리고 있습니다 — 승인되면 저절로 시작합니다") from None
+    return {"run_id": None, "status": "approval_requested", "assignment_id": result["assignment_id"]}
 
 
 def register(app: FastAPI, conn: sqlite3.Connection) -> None:
@@ -397,20 +416,21 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         task = conn.execute("SELECT id FROM tasks WHERE id = ?", (task_id,)).fetchone()
         if task is None:
             raise HTTPException(status_code=404, detail="할 일을 찾을 수 없습니다")
-        if user["role"] not in ("admin", "manager") and (
-            deliverables.task_participant_relationship(conn, task_id, user["id"])
-            is None
-        ):
+        if not deliverables.can_run_pipeline(conn, task_id, user):
             raise HTTPException(
                 status_code=403,
                 detail="이 업무의 협업 워크스페이스에 접근할 권한이 없습니다",
             )
         # 실행 엔진은 LangGraph 하나(2026-12-01).
         try:
+            run_limits.check(conn, user["id"])  # 구성원의 실행 한도(2026-12-10)
+            waiting = pipeline_approval_request(conn, task_id, payload.pipeline_template_id, user["id"])
+            if waiting is not None:
+                return waiting
             run_id = pipeline_runtime.start_pipeline_run(
                 conn, user["id"], payload.pipeline_template_id, task_id
             )
-        except LookupError as exc:
+        except (LookupError, run_limits.RunLimitReached) as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from None
         except ValueError as exc:
             detail = {
@@ -616,10 +636,11 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
     def resume_pipeline_run_endpoint(
         run_id: int,
         background_tasks: BackgroundTasks,
-        user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER)),
+        user: sqlite3.Row = Depends(get_current_user),
     ):
         """서버 재시작으로 중단된 실행 이어서 실행(2026-11-25, P1-6) — AI를 다시 부르므로 파이프라인 실행과 같은
-        권한(admin·manager). 끝난 단계는 다시 하지 않는다(기본 엔진: 진행 중이던 단계부터, 그래프: 마지막 체크포인트부터)."""
+        권한(`can_run_pipeline`, 2026-12-10 — 시작한 구성원이 이어 갈 수는 없었다). 끝난 단계는 다시 하지 않는다(기본 엔진: 진행 중이던 단계부터, 그래프: 마지막 체크포인트부터)."""
+        _run_for_restart(run_id, user)
         try:
             engine = pipeline_runtime.resume_interrupted_run(conn, user["id"], run_id)
         except ValueError as exc:
@@ -634,9 +655,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         if run is None:
             raise HTTPException(status_code=404, detail="파이프라인 실행을 찾을 수 없습니다")
         # 권한은 파이프라인 실행과 같다(AI를 다시 부른다) — 이 할 일의 참가자 또는 admin·manager.
-        if user["role"] not in ("admin", "manager") and (
-            deliverables.task_participant_relationship(conn, run["task_id"], user["id"]) is None
-        ):
+        if not deliverables.can_run_pipeline(conn, run["task_id"], user):
             raise HTTPException(status_code=403, detail="이 업무의 협업 워크스페이스에 접근할 권한이 없습니다")
         return run
 
@@ -684,12 +703,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         ).fetchone()
         if run is None:
             raise HTTPException(status_code=404, detail="실행을 찾을 수 없습니다")
-        if user["role"] not in ("admin", "manager") and (
-            deliverables.task_participant_relationship(
-                conn, run["task_id"], user["id"]
-            )
-            is None
-        ):
+        if not deliverables.can_run_pipeline(conn, run["task_id"], user):
             raise HTTPException(
                 status_code=403,
                 detail="이 업무의 협업 워크스페이스에 접근할 권한이 없습니다",
@@ -745,6 +759,25 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         row = conn.execute(f"SELECT progress FROM {table} WHERE id = ?", (first,)).fetchone()  # noqa: S608
         return (row["progress"] if row else None), (first if table == "pipeline_runs" else None)
 
+    def _job_names(kind: str, args: list, run_id: int | None) -> dict:
+        """이 작업이 어떤 업무인지(2026-12-10, `work_titles`) — 제목·업무 요청/할 일/실행 번호·단계."""
+        if run_id is not None:
+            return work_titles.for_run(conn, run_id)
+        table = job_queue._ROW_TABLE.get(kind)  # noqa: SLF001
+        first = args[0] if args else None
+        if isinstance(first, dict):
+            first = next(iter(first.values()), None)
+        if not isinstance(first, int):
+            return {}
+        if table == "agent_execution_jobs":
+            row = conn.execute("SELECT task_id FROM agent_execution_jobs WHERE id = ?", (first,)).fetchone()
+            return work_titles.for_task(conn, row["task_id"]) if row else {}
+        if table == "conversation_jobs":
+            row = conn.execute("SELECT c.id, c.title FROM conversation_jobs j JOIN conversations c ON c.id = j.conversation_id "
+                               "WHERE j.id = ?", (first,)).fetchone()
+            return {"conversation_id": row["id"], "title": work_titles.short(row["title"])} if row else {}
+        return {}
+
     def _may_see(user, owner_id) -> bool:
         return user["role"] in ("admin", "manager") or (owner_id is not None and owner_id == user["id"])
 
@@ -761,6 +794,8 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             jobs.append({"id": r["id"], "kind": r["kind"], "label": job_queue.job_label(r["kind"], args),
                          "status": r["status"], "created_at": r["created_at"], "started_at": r["started_at"],
                          "requested_by": names.get(owner) if owner else None, "progress": progress_text,
+                         **({} if "conversation_id" in (names_of := _job_names(r["kind"], args, run_id)) and owner != user["id"]
+                            else names_of),  # 대화 제목은 본인에게만(남의 대화 내용이 드러나지 않게)
                          "pipeline_run_id": run_id, "cancel_requested": work.job_cancel_requested(r["id"])})
         calls = []
         for c in work.calls():
@@ -772,7 +807,12 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                 continue
             calls.append({**c, "user": names.get(owner) if owner else None, "user_id": owner})
         requests = [{**r, "user": names.get(r["user_id"])} for r in work.active_requests() if _may_see(user, r["user_id"])]
-        return {"jobs": jobs, "model_calls": calls, "requests": requests,
+        # 결재를 기다리며 멈춘 파이프라인(2026-12-10) — 작업 큐에는 없어 여기서 빠졌다. 어디서 멈췄는지·중단하는 곳을 찾을 수
+        # 없었다(작업 수에는 세지 않는다).
+        waiting = [{**work_titles.for_run(conn, r["id"]), "requested_by": names.get(r["actor_id"]), "since": r["progress_at"]}
+                   for r in conn.execute("SELECT id, actor_id, progress_at FROM pipeline_runs WHERE status = 'paused_for_approval' "
+                                         "ORDER BY id DESC LIMIT 20") if _may_see(user, r["actor_id"])]
+        return {"jobs": jobs, "model_calls": calls, "requests": requests, "waiting_approval": waiting,
                 "summary": {"jobs": len(jobs), "running_calls": sum(1 for c in calls if c["state"] == "running"),
                             "waiting_calls": sum(1 for c in calls if c["state"] == "waiting")}}
 

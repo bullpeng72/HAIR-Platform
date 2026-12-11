@@ -141,6 +141,117 @@ def _v11_task_acceptance_criteria(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE tasks ADD COLUMN acceptance_criteria TEXT")
 
 
+def _v12_qa_returns_to_implementation(conn: sqlite3.Connection) -> None:
+    """소프트웨어 개발 파이프라인의 QA·최종 판정이 실패하면 구현으로 되돌린다(2026-12-10, 파이프라인 #21) — 되돌아갈 단계가 없어
+    QA만 되풀이하고, 찾은 문제를 고칠 사람에게 보내지 못했다. 관리자가 이미 정한 단계는 그대로 둔다."""
+    for r in conn.execute("SELECT id, pipeline_template_id, seq_order FROM pipeline_stages WHERE name IN "
+                          "('QA 기능테스트', '품질 관리 최종 판정') AND on_fail_return_stage_id IS NULL").fetchall():
+        target = conn.execute("SELECT id FROM pipeline_stages WHERE pipeline_template_id = ? AND is_primary_deliverable = 1 "
+                              "AND output_content_type = 'code' AND seq_order < ? ORDER BY seq_order DESC LIMIT 1", (r[1], r[2])).fetchone()
+        if target is not None:
+            conn.execute("UPDATE pipeline_stages SET on_fail_return_stage_id = ? WHERE id = ?", (target[0], r[0]))
+
+
+def _v13_brief_flow(conn: sqlite3.Connection) -> None:
+    """업무 요청을 돌려보낸 사유(`brief_flow`)와, 윗선 전체의 결재를 받을 할 일 표시(`approvals.needs_full_line`)(2026-12-10)."""
+    for table, column, kind in (("briefs", "status_note", "TEXT"), ("tasks", "full_approval_line", "INTEGER NOT NULL DEFAULT 0")):
+        cols = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+        if cols and column not in cols:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
+
+
+# 사업/기획 파이프라인의 작성·다듬기(2026-12-10) — 기준 자료(`reference_pipeline_seeds`)와 이전(버전 14)이 함께 쓴다.
+WRITE_INSTRUCTIONS = (
+    "앞 단계의 조사 자료와 기획 계획으로 요청한 문서의 완성본을 작성하세요. 계획에 있는 모든 섹션을 실제 내용으로 채우세요 — "
+    "개요·점검표·완성도 현황으로 끝내지 마세요. 조사 자료의 사실·수치·출처를 근거로 쓰고, 자료에 없는 것은 합리적으로 가정해 "
+    "'(가정)'이라고 밝히세요. 사람이 꼭 확인할 것만 문서 끝에 한 번 모아 적으세요.")
+WRITE_AGENTS = [
+    ("기획서 작성자", "계획의 모든 섹션을 팀원에게 빠짐없이 나눠 맡기고, 결과를 하나의 완성된 문서로 합치세요. 배경·목표 섹션은 합칠 때 직접 쓰세요."),
+    ("사업전략 수립가", "시장 분석, 제품·서비스, 사업 모델, 시장 진입 전략 섹션을 작성하세요."),
+    ("C-level 보고서 작성자", "경영진 요약, 실행 계획·일정, 예산, 리스크와 대응 섹션을 작성하세요."),
+]
+POLISH_INSTRUCTIONS = "원고의 문체·표현·논리적 일관성을 다듬어 바로 쓸 수 있는 최종본을 내세요. 내용·섹션·수치는 빼거나 바꾸지 마세요."
+
+
+def _v14_pipeline_quality(conn: sqlite3.Connection) -> None:
+    """파이프라인 품질(2026-12-10, 사업 기획서 파이프라인 #22) — 끊긴 호출 기록, 사업/기획 '작성'을 계획 분담으로, 다듬기 결과를
+    최종본으로, 최종 판정이 작성으로 되돌리게. 관리자가 바꾼 단계는 그대로 둔다."""
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(llm_usage)")}
+    if cols and "stop_reason" not in cols:
+        conn.execute("ALTER TABLE llm_usage ADD COLUMN stop_reason TEXT")
+    for (tid, name) in conn.execute("SELECT id, name FROM pipeline_templates WHERE name IN ('사업/기획 업무 처리 파이프라인', "
+                                    "'제안서 작성 파이프라인')").fetchall():
+        write = conn.execute("SELECT id, mode FROM pipeline_stages WHERE pipeline_template_id = ? AND name = '작성' AND "
+                             "is_primary_deliverable = 1", (tid,)).fetchone()
+        if write is None:
+            continue
+        # 다듬은 글이 최종본이 된다 — 예전엔 다듬은 글이 버려지고 다듬기 전 글이 최종 결과물이었다.
+        conn.execute("UPDATE pipeline_stages SET is_primary_deliverable = 1, instructions = ? WHERE pipeline_template_id = ? AND "
+                     "name = '표현 검토' AND instructions = '작성 산출물의 문체·표현·논리적 일관성을 검토하고 다듬으세요.'",
+                     (POLISH_INSTRUCTIONS, tid))
+        conn.execute("UPDATE pipeline_stages SET on_fail_return_stage_id = ? WHERE pipeline_template_id = ? AND name = '최종 승인 판정' "
+                     "AND on_fail_return_stage_id IS NULL", (write[0], tid))
+        roles = {r[0] for r in conn.execute("SELECT role_name FROM pipeline_stage_agents WHERE stage_id = ?", (write[0],))}
+        if name.startswith("사업") and write[1] == "sequential_relay" and roles == {
+                "기획서 작성자", "사업전략 수립가", "C-level 보고서 작성자", "프레젠테이션 자료 작성자"}:
+            conn.execute("UPDATE pipeline_stages SET mode = 'plan_merge', lead_role_name = '기획서 작성자', instructions = ? WHERE id = ?",
+                         (WRITE_INSTRUCTIONS, write[0]))
+            conn.execute("DELETE FROM pipeline_stage_agents WHERE stage_id = ?", (write[0],))
+            conn.executemany("INSERT INTO pipeline_stage_agents (stage_id, role_name, seq_order, instructions) VALUES (?, ?, ?, ?)",
+                             [(write[0], role, i, text) for i, (role, text) in enumerate(WRITE_AGENTS, start=1)])
+
+
+def _v15_role_cards(conn: sqlite3.Connection) -> None:
+    """버전 15 — 기본 에이전트의 역할 카드(2026-12-10, 파이프라인 품질 2차). 내용은 `role_cards`에 있고(이 모듈은 다른 플랫폼
+    모듈을 부르지 않는다) `db.init_schema`가 이 버전이 적용됐을 때 한 번 채운다."""
+
+
+def _v16_pipeline_release(conn: sqlite3.Connection) -> None:
+    """버전 16 — 새 파이프라인의 관문(2026-12-10, `pipeline_release`): 준비 중 표시, 시운전 실행과 그때의 담당자. 이미 있는
+    파이프라인은 비어 있어(준비 중이 아님) 그대로 쓴다."""
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(pipeline_templates)")}
+    for column, kind in (("release_state", "TEXT"), ("trial_run_id", "INTEGER"), ("trial_agents", "TEXT")):
+        if cols and column not in cols:
+            conn.execute(f"ALTER TABLE pipeline_templates ADD COLUMN {column} {kind}")
+
+
+def _v17_pipeline_examples(conn: sqlite3.Connection) -> None:
+    """버전 17 — 예시 업무로 품질 비교(2026-12-10, `pipeline_examples`). 기본 파이프라인의 예시는 `db.init_schema`가 이 버전이
+    적용됐을 때 한 번 넣는다."""
+    for sql in (
+        "CREATE TABLE IF NOT EXISTS pipeline_examples (id INTEGER PRIMARY KEY AUTOINCREMENT, template_id INTEGER NOT NULL, title TEXT NOT NULL, "
+        "request TEXT NOT NULL, must_include TEXT NOT NULL DEFAULT '[]', source TEXT NOT NULL DEFAULT 'manual', created_by INTEGER, "
+        "created_at TEXT NOT NULL DEFAULT (datetime('now')))",
+        "CREATE INDEX IF NOT EXISTS idx_pipeline_examples_template ON pipeline_examples(template_id)",
+        "CREATE TABLE IF NOT EXISTS pipeline_example_batches (id INTEGER PRIMARY KEY AUTOINCREMENT, template_id INTEGER NOT NULL, "
+        "status TEXT NOT NULL DEFAULT 'running', requested_by INTEGER NOT NULL, background_job_id INTEGER, fingerprint TEXT, error TEXT, "
+        "started_at TEXT NOT NULL DEFAULT (datetime('now')), finished_at TEXT)",
+        "CREATE INDEX IF NOT EXISTS idx_pipeline_example_batches ON pipeline_example_batches(template_id, id)",
+        "CREATE TABLE IF NOT EXISTS pipeline_example_results (id INTEGER PRIMARY KEY AUTOINCREMENT, batch_id INTEGER NOT NULL, "
+        "example_id INTEGER NOT NULL, score INTEGER NOT NULL, finished INTEGER NOT NULL DEFAULT 0, minutes REAL, detail TEXT, output TEXT, "
+        "created_at TEXT NOT NULL DEFAULT (datetime('now')))",
+        "CREATE INDEX IF NOT EXISTS idx_pipeline_example_results ON pipeline_example_results(example_id, id)",
+    ):
+        conn.execute(sql)
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(pipeline_templates)")}
+    if cols and "examples_auto" not in cols:
+        conn.execute("ALTER TABLE pipeline_templates ADD COLUMN examples_auto INTEGER NOT NULL DEFAULT 0")
+
+
+def _v18_reviewers_think(conn: sqlite3.Connection) -> None:
+    """버전 18 — 검토 역할의 추론 켬(2026-12-11 실측: 생각을 끈 검토는 멀쩡한 글 9건 중 6건을 반려했고, 켜면 1건). 2026-11-26의
+    기본값(끔) 그대로인 것만 — 관리자가 바꾼 것은 그대로 둔다."""
+    import json
+
+    for (agent_id, raw) in conn.execute("SELECT id, tuning_config FROM agent_pool WHERE role_name IN ('문서 검토자', '재무 검토자')").fetchall():
+        try:
+            same = json.loads(raw or "{}") == {"temperature": 0.2, "reasoning": False}
+        except ValueError:
+            continue
+        if same:
+            conn.execute("UPDATE agent_pool SET tuning_config = ? WHERE id = ?", (json.dumps({"temperature": 0.2, "reasoning": True}), agent_id))
+
+
 # (버전, 이름, 적용 함수). 번호는 1부터 빠짐없이 늘어난다 — 지운 단계의 번호를 다시 쓰지 않는다.
 MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (BASELINE_VERSION, "baseline-2026-12-02", _baseline),
@@ -154,6 +265,13 @@ MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (9, "deck-options-2026-12-08", _v9_deck_options),
     (10, "evaluation-record-2026-12-09", _v10_evaluation_record),
     (11, "task-acceptance-criteria-2026-12-09", _v11_task_acceptance_criteria),
+    (12, "qa-returns-to-implementation-2026-12-10", _v12_qa_returns_to_implementation),
+    (13, "brief-flow-2026-12-10", _v13_brief_flow),
+    (14, "pipeline-quality-2026-12-10", _v14_pipeline_quality),
+    (15, "role-cards-2026-12-10", _v15_role_cards),
+    (16, "pipeline-release-2026-12-10", _v16_pipeline_release),
+    (17, "pipeline-examples-2026-12-10", _v17_pipeline_examples),
+    (18, "reviewers-think-2026-12-11", _v18_reviewers_think),
 ]
 
 

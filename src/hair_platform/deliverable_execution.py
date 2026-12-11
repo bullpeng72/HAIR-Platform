@@ -67,7 +67,9 @@ def execution_eligibility(
         "can_write": rel is not None,
         "view_only": viewer is not None,
         "team_crew": allow_supervisor_override or rel in ("team_leader", "team_member"),
-        "pipeline": allow_supervisor_override or rel is not None,
+        # 업무를 요청한 사람도 파이프라인을 실행·중단·이어서 실행한다(2026-12-10, `deliverables.can_run_pipeline`과 같은 규칙)
+        "pipeline": allow_supervisor_override or rel is not None or (viewer is not None and conn.execute(
+            "SELECT role FROM users WHERE id = ?", (actor_id,)).fetchone()[0] != "viewer"),
         "adhoc_crew": allow_supervisor_override or rel is not None,
     }
     # 이 일을 맡은 사람도 단일 Agent를 실행한다(2026-12-06 — 여러 에이전트·파이프라인은 되는데 가장 싼 단일 실행만 막혀 있었다).
@@ -196,6 +198,9 @@ def start_agent_execution(
         "VALUES (?, ?, 'running')",
         (task_id, actor_id),
     )
+    from hair_platform import brief_flow
+
+    brief_flow.mark_started(conn, task_id)  # 할 일 상태를 '진행 중'으로(2026-12-10)
     job_id = cur.lastrowid
     assert job_id is not None
     audit.record(

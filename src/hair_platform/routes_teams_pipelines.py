@@ -22,6 +22,7 @@ from hair_platform import job_queue  # 백그라운드 작업 큐(2026-11-26, P1
 from hair_platform import (
     crew_history,
     deliverables,
+    pipeline_release,
     pipeline_runtime,
     team_runtime,
     teams,
@@ -38,6 +39,9 @@ from hair_platform.models import (
     PipelineStageUpdate,
     PipelineTemplateActiveUpdate,
     PipelineTemplateCreate,
+    PipelineExampleCreate,
+    PipelineExamplesAuto,
+    PipelineTrialRequest,
     TeamActiveUpdate,
     TeamCreate,
     TeamDefaultsUpdate,
@@ -294,6 +298,13 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                  "stage_count": t.get("stage_count", 0), "is_active": True}
                 for t in pipeline_runtime.list_pipeline_templates(conn) if t.get("is_active")]
 
+    @app.get("/api/pipeline-templates/frames")
+    def list_pipeline_frames(user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
+        """파이프라인 틀(2026-12-10) — 문서형·코드형·분석형. `{template_id}`보다 먼저 선언."""
+        from hair_platform import pipeline_frames
+
+        return pipeline_frames.options()
+
     @app.get("/api/pipeline-templates/{template_id}")
     def get_pipeline_template_endpoint(
         template_id: int,
@@ -304,7 +315,9 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             raise HTTPException(
                 status_code=404, detail="파이프라인 템플릿을 찾을 수 없습니다"
             )
-        return template
+        from hair_platform import pipeline_examples
+
+        return {**template, "release": pipeline_release.status(conn, template_id), "examples": pipeline_examples.summary(conn, template_id)}
 
     @app.get("/api/pipeline-templates/{template_id}/export")
     def export_pipeline_template_endpoint(template_id: int, user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
@@ -328,9 +341,11 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         from hair_platform import pipeline_transfer
 
         try:
-            return pipeline_transfer.import_template(conn, user["id"], payload)
+            result = pipeline_transfer.import_template(conn, user["id"], payload)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from None
+        pipeline_release.mark_draft(conn, result["template_id"])  # 시운전에 합격해야 켠다(2026-12-10)
+        return result
 
     @app.post("/api/pipeline-templates", status_code=201)
     def create_pipeline_template_endpoint(
@@ -343,6 +358,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+        pipeline_release.mark_draft(conn, template_id)  # 시운전에 합격해야 켠다(2026-12-10)
         return {"id": template_id, "name": payload.name}
 
     # 업무 설명으로 파이프라인 초안(2026-11-27, AI Native 분석 3단계 — `pipeline_drafting`).
@@ -353,7 +369,8 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         from hair_platform import pipeline_drafting
 
         try:
-            return pipeline_drafting.draft(conn, str(payload.get("description") or ""), payload.get("example_output"))
+            return pipeline_drafting.draft(conn, str(payload.get("description") or ""), payload.get("example_output"),
+                                           frame=str(payload.get("frame") or ""))
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -364,9 +381,87 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         from hair_platform import pipeline_drafting
 
         try:
-            return {"id": pipeline_drafting.create_from_draft(conn, user["id"], payload)}
+            template_id = pipeline_drafting.create_from_draft(conn, user["id"], payload)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+        pipeline_release.mark_draft(conn, template_id)
+        return {"id": template_id}
+
+    # 예시 업무로 품질 비교(2026-12-10, `pipeline_examples`)
+    def _template_or_404(template_id: int) -> None:
+        if conn.execute("SELECT 1 FROM pipeline_templates WHERE id = ?", (template_id,)).fetchone() is None:
+            raise HTTPException(status_code=404, detail="파이프라인 템플릿을 찾을 수 없습니다")
+
+    @app.post("/api/pipeline-templates/{template_id}/examples", status_code=201)
+    def add_pipeline_example(template_id: int, payload: PipelineExampleCreate,
+                             user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
+        from hair_platform import pipeline_examples
+
+        _template_or_404(template_id)
+        try:
+            return {"id": pipeline_examples.add(conn, user["id"], template_id, payload.request, payload.must_include)}
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from None
+
+    @app.delete("/api/pipeline-examples/{example_id}")
+    def delete_pipeline_example(example_id: int, user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
+        from hair_platform import pipeline_examples
+
+        try:
+            pipeline_examples.remove(conn, user["id"], example_id)
+        except LookupError:
+            raise HTTPException(status_code=404, detail="예시 업무를 찾을 수 없습니다") from None
+        return {"id": example_id, "deleted": True}
+
+    @app.post("/api/pipeline-templates/{template_id}/examples/run", status_code=202)
+    def run_pipeline_examples(template_id: int, background_tasks: BackgroundTasks,
+                              user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
+        """예시 업무를 모두 돌린다(DB 사본에서 — 실제 업무에 섞이지 않는다). AI 비용이 들고 오래 걸린다."""
+        from hair_platform import pipeline_examples
+
+        _template_or_404(template_id)
+        try:
+            return {"batch_id": pipeline_examples.start(conn, user["id"], template_id, background_tasks)}
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from None
+
+    @app.post("/api/pipeline-templates/{template_id}/examples/stop")
+    def stop_pipeline_examples(template_id: int, user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
+        from hair_platform import pipeline_examples
+
+        return {"stopped": pipeline_examples.stop(conn, user["id"], template_id)}
+
+    @app.put("/api/pipeline-templates/{template_id}/examples/auto")
+    def set_pipeline_examples_auto(template_id: int, payload: PipelineExamplesAuto,
+                                   user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
+        """설정이 바뀌면 밤에 자동으로 비교할지."""
+        from hair_platform import pipeline_examples
+
+        _template_or_404(template_id)
+        pipeline_examples.set_auto(conn, user["id"], template_id, payload.on)
+        return {"auto": payload.on}
+
+    @app.post("/api/pipeline-templates/{template_id}/design-fix")
+    def fix_pipeline_design(template_id: int, user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
+        """설계 점검에서 고칠 수 있는 것을 고친다(2026-12-10, `pipeline_design`) — 단계 표시·되돌릴 곳·사람 승인만, 지시문은 그대로."""
+        from hair_platform import pipeline_design
+
+        if pipeline_runtime.get_pipeline_template(conn, template_id) is None:
+            raise HTTPException(status_code=404, detail="파이프라인 템플릿을 찾을 수 없습니다")
+        return {"fixed": pipeline_design.fix(conn, user["id"], template_id), "release": pipeline_release.status(conn, template_id)}
+
+    @app.post("/api/pipeline-templates/{template_id}/trial", status_code=202)
+    def start_pipeline_trial(template_id: int, payload: PipelineTrialRequest, background_tasks: BackgroundTasks,
+                             user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
+        """새 파이프라인을 예시 업무로 시운전한다(2026-12-10, `pipeline_release`) — 실제 실행과 같다(AI 비용 발생)."""
+        if pipeline_runtime.get_pipeline_template(conn, template_id) is None:
+            raise HTTPException(status_code=404, detail="파이프라인 템플릿을 찾을 수 없습니다")
+        try:
+            run_id = pipeline_release.start_trial(conn, user["id"], template_id, payload.request)
+        except pipeline_release.NotReady as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from None
+        job_queue.enqueue(conn, "pipeline.graph", run_id, user["id"], background_tasks=background_tasks)
+        return {"run_id": run_id, **pipeline_release.trial(conn, template_id)}
 
     @app.patch("/api/pipeline-templates/{template_id}/active")
     def set_pipeline_template_active_endpoint(
@@ -375,9 +470,15 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER)),
     ):
         try:
-            pipeline_runtime.set_pipeline_template_active(
-                conn, user["id"], template_id, payload.is_active
-            )
+            if payload.is_active:
+                pipeline_release.release(conn, user["id"], template_id, admin=user["role"] == Role.ADMIN.value,
+                                         exception_reason=payload.exception_reason)
+            else:
+                pipeline_runtime.set_pipeline_template_active(conn, user["id"], template_id, False)
+        except pipeline_release.NotReady as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from None
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from None
         except ValueError as exc:
             raise HTTPException(
                 status_code=404, detail="파이프라인 템플릿을 찾을 수 없습니다"

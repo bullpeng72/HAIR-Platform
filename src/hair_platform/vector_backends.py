@@ -19,12 +19,14 @@ SQLite에만 있는 id는 SQLite의 JSON 임베딩으로 다시 넣는다(임베
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import math
 import os
 import sqlite3
 import threading
+import time
 from typing import Any
 from hair_platform import diagnostics  # 삼킨 오류 기록(2026-12-02)
 
@@ -34,6 +36,91 @@ _CLIENTS: dict[str, Any] = {}
 # 1만 개에 약 9초, 한 번만). 컬렉션을 만들 때 정해지므로 바꾸려면 `hair reindex-vectors --rebuild`.
 _HNSW_PARAMS = {"hnsw:M": 48, "hnsw:construction_ef": 400, "hnsw:search_ef": 800}
 _LOCK = threading.Lock()
+
+
+class VectorStoreUnavailable(RuntimeError):
+    """벡터 저장소를 쓸 수 없다 — 부르는 쪽은 SQLite 전체 비교로 답한다."""
+
+
+# 저장소 상태(시스템 상태 화면) — 경로 → {"state": "recovered"|"unavailable", "detail", "kept"}
+_HEALTH: dict[str, dict] = {}
+_PASS_THROUGH = (KeyboardInterrupt, SystemExit, GeneratorExit)
+
+
+def _no_panic(func):
+    """ChromaDB(Rust)의 panic을 보통 오류로 바꾼다(2026-12-10). 실측(파이프라인 #22): 저장소 형식이 설치된 버전보다 새로워 여는
+    순간 panic했는데, `PanicException`은 `Exception`이 아니라 `BaseException`이라 `except Exception` 방어를 모두 지나 작업
+    스레드를 죽였다 — 실행은 기록 없이 '진행 중'으로 남았다."""
+    @functools.wraps(func)
+    def wrapper(*args, **kwargs):
+        try:
+            return func(*args, **kwargs)
+        except (Exception, *_PASS_THROUGH):
+            raise
+        except BaseException as exc:
+            raise VectorStoreUnavailable(f"{type(exc).__name__}: {exc}") from None
+    return wrapper
+
+
+def _connect(path: str):
+    import chromadb
+    from chromadb.config import Settings
+
+    # 익명 사용 통계 전송을 끈다(로컬/온프레미스 우선 — 외부로 아무것도 보내지 않는다).
+    return chromadb.PersistentClient(path=path, settings=Settings(anonymized_telemetry=False, allow_reset=True))
+
+
+def _forget_half_open() -> None:
+    """열다 만 저장소를 ChromaDB가 기억하고 있으면 다음 열기도 망가진다 — 그 기억을 비운다."""
+    try:
+        from chromadb.api.shared_system_client import SharedSystemClient
+
+        SharedSystemClient.clear_system_cache()
+    except Exception as exc:  # noqa: BLE001 — 버전에 따라 없을 수 있다
+        diagnostics.swallowed("vector_backends._forget_half_open", exc)
+
+
+def _open_or_recover(path: str):
+    """저장소를 연다. panic(형식 불일치·손상)이면 폴더 이름을 바꿔 보관하고 새로 만든다 — 원본은 SQLite라 `sync()`가 다시
+    채운다(임베딩 재호출 없음). 보통 오류(권한·디스크·잠금)는 그대로 알린다: 잠깐의 문제로 폴더를 바꾸지 않게."""
+    try:
+        return _connect(path)
+    except (Exception, *_PASS_THROUGH):
+        raise
+    except BaseException as exc:
+        reason = f"{type(exc).__name__}: {exc}"
+    _forget_half_open()
+    if path in _HEALTH or not os.path.isdir(path):  # 이 프로세스에서 이미 새로 만들었는데 또 — 되풀이하지 않는다
+        _HEALTH[path] = {"state": "unavailable", "detail": reason, "kept": None}
+        raise VectorStoreUnavailable(reason)
+    kept = f"{path}.unusable-{time.strftime('%Y%m%d-%H%M%S')}"
+    os.rename(path, kept)
+    diagnostics.log.warning("벡터 저장소를 열 수 없어 %s(으)로 이름을 바꿔 두고 새로 만듭니다: %s", kept, reason)
+    _HEALTH[path] = {"state": "recovered", "detail": reason, "kept": kept}
+    try:
+        return _connect(path)
+    except _PASS_THROUGH:
+        raise
+    except BaseException as exc:
+        _forget_half_open()
+        _HEALTH[path] = {"state": "unavailable", "detail": f"{type(exc).__name__}: {exc}", "kept": kept}
+        raise VectorStoreUnavailable(str(exc)) from None
+
+
+def health(conn: sqlite3.Connection) -> dict | None:
+    """저장소 상태 — 문제가 있었을 때만(없으면 None)."""
+    return _HEALTH.get(vector_dir(conn) or "")
+
+
+def check(conn: sqlite3.Connection) -> None:
+    """서버를 켤 때 미리 열어 본다 — 첫 검색 때가 아니라 지금 고친다. 저장소가 아직 없으면 아무것도 하지 않는다."""
+    backend = get_backend(conn)
+    if not isinstance(backend, ChromaBackend) or not os.path.isdir(backend.path):
+        return
+    try:
+        backend._client()
+    except Exception as exc:  # noqa: BLE001 — 벡터 검색 없이도 서버는 돈다
+        diagnostics.swallowed("vector_backends.check", exc)
 
 
 def _cosine(a: list[float], b: list[float]) -> float:
@@ -87,14 +174,7 @@ class ChromaBackend:
         with _LOCK:
             client = _CLIENTS.get(self.path)
             if client is None:
-                import chromadb
-                from chromadb.config import Settings
-
-                # 익명 사용 통계 전송을 끈다(로컬/온프레미스 우선 — 외부로 아무것도 보내지 않는다).
-                client = chromadb.PersistentClient(
-                    path=self.path, settings=Settings(anonymized_telemetry=False, allow_reset=True)
-                )
-                _CLIENTS[self.path] = client
+                client = _CLIENTS[self.path] = _open_or_recover(self.path)
             return client
 
     @staticmethod
@@ -108,8 +188,9 @@ class ChromaBackend:
             metadata={"hnsw:space": "cosine", "provider": provider, "model": model, **_HNSW_PARAMS},
         )
 
+    @_no_panic
     def query(self, conn, provider: str, model: str, embedding: list[float], n: int | None) -> list[tuple[int, float]]:
-        col = self._collection(provider, model)
+        col =self._collection(provider, model)
         total = col.count()
         if total == 0:
             return []
@@ -119,9 +200,11 @@ class ChromaBackend:
         # cosine 공간의 거리 = 1 − 코사인 유사도
         return [(int(i), 1.0 - float(d)) for i, d in zip(ids, dists, strict=True)]
 
+    @_no_panic
     def add(self, conn, chunk_id: int, provider: str, model: str, embedding: list[float]) -> None:
         self._collection(provider, model).upsert(ids=[str(chunk_id)], embeddings=[embedding])
 
+    @_no_panic
     def sync(self, conn, provider: str | None = None, model: str | None = None) -> dict:
         """SQLite(원본)와 맞춘다 — 개수가 같으면 바로 끝(평소). provider/model을 안 주면 전부."""
         if provider is None or model is None:
@@ -170,8 +253,9 @@ class ChromaBackend:
             col.upsert(ids=[str(r[0]) for r in rows], embeddings=[json.loads(r[1]) for r in rows])
         return {"added": len(missing), "removed": len(stale)}
 
+    @_no_panic
     def reset(self, conn) -> None:
-        client = self._client()
+        client =self._client()
         for col in client.list_collections():
             cname = col if isinstance(col, str) else col.name
             if cname.startswith("kb_"):

@@ -19,14 +19,18 @@ from fastapi.responses import JSONResponse
 
 from hair_platform import job_queue  # 백그라운드 작업 큐(2026-11-26, P1-6 2단계)
 from hair_platform import (
+    audit,
     brief_decompose_llm,
+    brief_flow,
     db,
     conversations,
     data_admin,
     delete_cleanup,
     deliverables,
     jobs,
+    pipeline_runtime,
     pool,
+    run_limits,
 )
 from hair_platform.app import (
     parse_brief_stub,
@@ -39,6 +43,7 @@ from hair_platform.auth import (
 from hair_platform.models import (
     BriefSubmission,
     GenerateRequest,
+    PipelineExecuteRequest,
     TaskDecomposition,
     WizardRequest,
 )
@@ -59,13 +64,13 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             )
         # 역할 후보(2026-11-22, 하드코딩·스텁 점검 2순위) — 요청 본문과 맞는 기존 Agent 역할을
         # 먼저 제안하고(LLM 없음·무료), 맞는 역할이 없을 때만 예전처럼 줄 단위로 나눈다.
-        from hair_platform import pool_catalog
+        from hair_platform import wizard
 
         lines = parse_brief_stub(payload.raw_text)
         # 짧은 줄 여러 개("백엔드 개발자 1명\n디자이너 1명")는 사용자가 역할을 직접 나열한 것 — 그대로 쓴다.
         explicit_role_list = len(lines) >= 2 and all(len(line) <= 20 for line in lines)
         stub_roles = lines if explicit_role_list else (
-            pool_catalog.suggest_roles(conn, payload.raw_text) or lines
+            wizard.suggest_roles(conn, payload.raw_text) or lines
         )
         source = payload.source_conversation_id
         if source is not None and not conversations.is_participant(conn, source, user["id"]):
@@ -281,9 +286,15 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                 """,
                 (user["id"], user["id"], user["id"], user["id"], user["id"]),
             ).fetchall()
+        steps = brief_flow.progress_map(conn, rows)
         return [
             {
                 "id": row["id"],
+                "progress": steps[row["id"]],
+                "status_note": row["status_note"],
+                # 접수를 기다리는 요청이면 바로 시작할 수 있는 파이프라인(2026-12-10)
+                "suggested_template": brief_flow.suggested_template(conn, row["raw_text"])
+                if steps[row["id"]] == "waiting" and i < 50 else None,
                 "raw_text": row["raw_text"],
                 "stub_roles": json.loads(row["stub_roles"]),
                 "status": row["status"],
@@ -291,7 +302,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                 "submitted_by_username": row["submitted_by_username"],
                 "task_count": row["task_count"],
             }
-            for row in rows
+            for i, row in enumerate(rows)
         ]
 
     def _blocked(reason: str, task_ids: list[int]) -> JSONResponse:
@@ -338,6 +349,81 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             # 예상 못 한 DB 오류도 500 빈 응답 대신 이유를 보인다(삭제는 이미 되돌려짐 — `data_admin._atomic_delete`).
             raise HTTPException(status_code=409, detail=f"삭제하지 못했습니다(변경 없음): {exc}") from exc
         return {"id": brief_id, "deleted": True}
+
+    # ---------- 요청한 사람과 처리하는 사람(2026-12-10, `brief_flow`)
+    def _flow(call):
+        try:
+            call()
+        except LookupError:
+            raise HTTPException(status_code=404, detail="업무 요청을 찾을 수 없습니다") from None
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from None
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from None
+        return {"ok": True}
+
+    @app.patch("/api/briefs/{brief_id}")
+    def update_brief(brief_id: int, payload: dict = Body(...), user: sqlite3.Row = Depends(get_current_user)):  # noqa: B008
+        """요청한 사람이 내용을 고친다 — 할 일로 나누기 전까지."""
+        return _flow(lambda: brief_flow.update_text(conn, user["id"], brief_id, str(payload.get("raw_text") or "")[:20000]))
+
+    @app.post("/api/briefs/{brief_id}/withdraw")
+    def withdraw_brief(brief_id: int, user: sqlite3.Row = Depends(get_current_user)):
+        """요청한 사람이 요청을 거둔다 — 할 일로 나누기 전까지."""
+        return _flow(lambda: brief_flow.withdraw(conn, user["id"], brief_id))
+
+    @app.post("/api/briefs/{brief_id}/decline")
+    def decline_brief(brief_id: int, payload: dict = Body(...),  # noqa: B008
+                      user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
+        """사유를 적어 돌려보낸다 — 요청한 사람의 인박스에 뜬다."""
+        return _flow(lambda: brief_flow.decline(conn, user["id"], brief_id, str(payload.get("reason") or "")))
+
+    @app.post("/api/briefs/{brief_id}/confirm")
+    def confirm_brief(brief_id: int, user: sqlite3.Row = Depends(get_current_user)):
+        """결과를 확인하고 업무를 닫는다."""
+        return _flow(lambda: brief_flow.confirm(conn, user["id"], brief_id, user["role"] in ("admin", "manager")))
+
+    @app.post("/api/briefs/{brief_id}/start-pipeline", status_code=202)
+    def start_brief_pipeline(brief_id: int, payload: PipelineExecuteRequest, background_tasks: BackgroundTasks,
+                             user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER, Role.MEMBER))):
+        """업무 요청을 할 일 하나로 만들어 파이프라인을 바로 시작한다(2026-12-10) — 구성원은 자기 요청만(한도 안에서).
+
+        admin·manager가 구성원의 요청을 시작하면 **요청한 사람의 이름으로** 돈다: 진행·완료·질문이 요청한 사람에게 가고, 결재는 그
+        사람의 상사가 한다."""
+        brief = conn.execute("SELECT b.*, u.is_active, u.role FROM briefs b JOIN users u ON u.id = b.submitted_by WHERE b.id = ?",
+                             (brief_id,)).fetchone()
+        if brief is None:
+            raise HTTPException(status_code=404, detail="업무 요청을 찾을 수 없습니다")
+        own = brief["submitted_by"] == user["id"]
+        if user["role"] == Role.MEMBER.value and not own:
+            raise HTTPException(status_code=403, detail="내가 올린 업무 요청만 시작할 수 있습니다")
+        if brief["status"] in brief_flow.CLOSED or conn.execute("SELECT 1 FROM tasks WHERE brief_id = ?", (brief_id,)).fetchone():
+            raise HTTPException(status_code=409, detail="이미 진행 중이거나 닫힌 업무 요청입니다")
+        template = conn.execute("SELECT t.name FROM pipeline_templates t WHERE t.id = ? AND t.is_active = 1 AND EXISTS "
+                                "(SELECT 1 FROM pipeline_stages s WHERE s.pipeline_template_id = t.id)",
+                                (payload.pipeline_template_id,)).fetchone()
+        if template is None:
+            raise HTTPException(status_code=400, detail="실행할 수 없는 파이프라인입니다(꺼져 있거나 단계가 없음)")
+        owner = brief["submitted_by"] if brief["is_active"] and brief["role"] != Role.VIEWER.value else user["id"]
+        try:
+            if own:
+                run_limits.check(conn, user["id"])
+        except run_limits.RunLimitReached as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from None
+        from hair_platform.routes_execution import pipeline_approval_request
+
+        task_id = conn.execute("INSERT INTO tasks (brief_id, role_name) VALUES (?, ?)", (brief_id, template["name"])).lastrowid
+        assert task_id is not None
+        audit.record(conn, user["id"], "brief_started", "briefs", brief_id, after={"task_id": task_id, "run_as": owner,
+                                                                                   "pipeline_template_id": payload.pipeline_template_id})
+        conn.execute("UPDATE briefs SET status = 'reviewed' WHERE id = ?", (brief_id,))
+        conn.commit()
+        waiting = pipeline_approval_request(conn, task_id, payload.pipeline_template_id, owner)
+        if waiting is not None:
+            return {**waiting, "task_id": task_id}
+        run_id = pipeline_runtime.start_pipeline_run(conn, owner, payload.pipeline_template_id, task_id)
+        job_queue.enqueue(conn, "pipeline.graph", run_id, owner, background_tasks=background_tasks)
+        return {"run_id": run_id, "status": "running", "task_id": task_id}
 
     @app.post("/api/briefs/{brief_id}/tasks", status_code=201)
     def decompose_brief_into_tasks(
@@ -438,6 +524,8 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         화면만 보고도 어떤 할 일이 최종 결과물(승인됨)까지 나왔는지
         알 수 있게 했다 — 이전엔 할 일마다 워크스페이스를 직접 열어야
         했다."""
+        if not deliverables.can_see_brief(conn, brief_id, user):  # 2026-12-10 — 예전엔 누구나 번호만 알면 봤다
+            raise HTTPException(status_code=403, detail="이 업무 요청을 볼 권한이 없습니다")
         rows = conn.execute(
             "SELECT * FROM tasks WHERE brief_id = ? ORDER BY id", (brief_id,)
         ).fetchall()

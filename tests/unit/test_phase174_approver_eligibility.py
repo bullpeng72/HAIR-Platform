@@ -36,8 +36,9 @@ def test_chain_with_no_eligible_manager_falls_back_to_anyone(client_and_conn):
     assert _chain(conn, worker) == [(1, None, "pending")]
 
 
-def test_deactivating_user_releases_their_pending_and_waiting_approvals(client_and_conn):
+def test_deactivating_user_releases_their_pending_and_waiting_approvals(client_and_conn, monkeypatch):
     client, conn = client_and_conn
+    monkeypatch.setattr("hair_platform.approvals.needs_full_line", lambda *a: True)  # 윗선 전체 결재(2026-12-10부터 기본은 한 명)
     top = create_user(conn, "top_mgr3", "top-pass-123", Role.MANAGER)
     mid = create_user(conn, "mid_mgr3", "mid-pass-123", Role.MANAGER)
     worker = create_user(conn, "worker3", "worker-pass-123", Role.MEMBER)

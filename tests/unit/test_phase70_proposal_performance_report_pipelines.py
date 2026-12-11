@@ -213,7 +213,7 @@ def test_proposal_pipeline_runs_end_to_end():
                 "agent_id": agent_ids[0],
                 "role_name": roles[0],
                 "name": None,
-                "output": f"{roles[0]} 산출물",
+                "output": f"{roles[0]} 산출물\n\n## 판정\n승인 — 기준 충족",
             }
         ]
         return {
@@ -338,7 +338,7 @@ def test_performance_report_pipeline_runs_end_to_end():
                     "agent_id": agent_ids[0],
                     "role_name": role_name,
                     "name": None,
-                    "output": f"{role_name} 산출물",
+                    "output": f"{role_name} 산출물\n\n## 판정\n승인 — 기준 충족",
                 }
             ],
             "gate_scores": {"A": {"score": 0.9, "passed": True}},

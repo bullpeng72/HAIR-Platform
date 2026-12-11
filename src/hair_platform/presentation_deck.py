@@ -328,6 +328,17 @@ def _extract_markup(text: str) -> str:
     return text.strip()
 
 
+def without_deck(text: str) -> str:
+    """덱 마크업(코드펜스째)을 걷어 낸 나머지 글. 이어 쓴 사람들의 글 사이에 마지막 사람의 덱이 섞였을 때 쓴다."""
+    for m in reversed(list(_FENCE_RE.finditer(text))):
+        if _DECK_RE.search(m.group(1)):
+            text = text[:m.start()] + text[m.end():]
+    if is_deck(text):
+        markup = _extract_markup(text)
+        text = text.replace(markup, "")
+    return re.sub(r"(?:\n\s*---\s*)?\n#{2,4} [^\n]+\n\s*$", "\n", text.rstrip() + "\n").strip()  # 비게 된 마지막 제목
+
+
 def _title_from(markup: str) -> str:
     m = _FIRST_HEADING_RE.search(markup)
     if not m:

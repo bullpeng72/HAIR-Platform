@@ -79,6 +79,7 @@ from hair_platform import (
     llm,
     llm_usage,  # 업무 맥락별 사용량(2026-11-23, P2-11)
     presentation_deck,  # 발표 조건(2026-12-08)
+    work_titles,
     )
 
 
@@ -146,6 +147,29 @@ def task_view_relationship(conn: sqlite3.Connection, task_id: int, user_id: int)
     row = conn.execute("SELECT b.submitted_by FROM tasks t JOIN briefs b ON b.id = t.brief_id WHERE t.id = ?",
                        (task_id,)).fetchone()
     return "brief_requester" if row is not None and row["submitted_by"] == user_id else None
+
+
+def can_run_pipeline(conn: sqlite3.Connection, task_id: int, user) -> bool:
+    """이 할 일의 파이프라인을 실행·중단·이어서 실행할 수 있나(2026-12-10 — 네 곳이 조금씩 달랐다): admin·manager, 참가자,
+    그리고 업무를 요청한 사람(열람 전용 계정은 빼고)."""
+    if user["role"] in ("admin", "manager"):
+        return True
+    rel = task_view_relationship(conn, task_id, user["id"])
+    return rel is not None and (rel != "brief_requester" or user["role"] != "viewer")
+
+
+def can_see_brief(conn: sqlite3.Connection, brief_id: int, user) -> bool:
+    """업무 요청의 할 일 목록을 볼 수 있나 — admin·manager, 요청한 사람, 그 할 일의 참가자·초대받은 사람."""
+    if user["role"] in ("admin", "manager"):
+        return True
+    return any(can_see_task(conn, r[0], user) for r in conn.execute("SELECT id FROM tasks WHERE brief_id = ?", (brief_id,))) or \
+        conn.execute("SELECT 1 FROM briefs WHERE id = ? AND submitted_by = ?", (brief_id, user["id"])).fetchone() is not None
+
+
+def can_see_task(conn: sqlite3.Connection, task_id: int, user) -> bool:
+    """할 일을 볼 수 있나 — 열람 자격(`task_view_relationship`)이 있거나 초대받았다."""
+    return (user["role"] in ("admin", "manager") or task_view_relationship(conn, task_id, user["id"]) is not None
+            or can_comment_on_task(conn, task_id, user["id"]))
 
 
 def can_comment_on_task(conn: sqlite3.Connection, task_id: int, actor_id: int) -> bool:
@@ -276,7 +300,7 @@ FINAL_DELIVERABLE_SQL = """(
             (SELECT prs.deliverable_id FROM pipeline_run_stages prs
                JOIN pipeline_stages ps ON ps.id = prs.stage_id
               WHERE prs.pipeline_run_id = pr.id AND ps.is_primary_deliverable = 1 AND prs.deliverable_id IS NOT NULL
-              ORDER BY prs.attempt DESC, prs.id DESC LIMIT 1),
+              ORDER BY prs.id DESC LIMIT 1),
             (SELECT prs.deliverable_id FROM pipeline_run_stages prs
               WHERE prs.pipeline_run_id = pr.id AND prs.deliverable_id IS NOT NULL
               ORDER BY prs.id DESC LIMIT 1))
@@ -351,7 +375,8 @@ def list_all_work(
     rows = conn.execute(
         """
         SELECT a.id AS assignment_id, a.task_id, a.resource_type, a.resource_id,
-               t.brief_id, t.role_name
+               t.brief_id, t.role_name,
+               (SELECT b.raw_text FROM briefs b WHERE b.id = t.brief_id) AS brief_text
         FROM assignments a
         JOIN tasks t ON t.id = a.task_id
         WHERE a.status = 'confirmed'
@@ -369,6 +394,7 @@ def list_all_work(
                 "task_id": row["task_id"],
                 "brief_id": row["brief_id"],
                 "role_name": row["role_name"],
+                "brief_title": work_titles.short(row["brief_text"]),  # 어떤 업무인지(2026-12-10)
                 "resource_type": row["resource_type"],
                 "resource_id": row["resource_id"],
                 "assignment_id": row["assignment_id"],
@@ -398,6 +424,7 @@ def list_my_work(
         """
         SELECT a.id AS assignment_id, a.task_id, a.resource_type, a.resource_id,
                t.brief_id, t.role_name, t.due_date, t.estimate_hours, t.status AS task_status,
+               (SELECT b.raw_text FROM briefs b WHERE b.id = t.brief_id) AS brief_text,
                CASE
                    WHEN a.resource_type = 'human' THEN 'assignee'
                    WHEN a.resource_type = 'agent' THEN 'requester'
@@ -439,6 +466,7 @@ def list_my_work(
                 "task_id": row["task_id"],
                 "brief_id": row["brief_id"],
                 "role_name": row["role_name"],
+                "brief_title": work_titles.short(row["brief_text"]),  # 어떤 업무인지(2026-12-10)
                 "resource_type": row["resource_type"],
                 "resource_id": row["resource_id"],
                 "assignment_id": row["assignment_id"],
@@ -1377,17 +1405,15 @@ def update_task_criteria(
 
 
 def update_task_status(
-    conn: sqlite3.Connection, task_id: int, actor_id: int, status: str
+    conn: sqlite3.Connection, task_id: int, actor_id: int, status: str, allow_supervisor_override: bool = False
 ) -> dict:
     """`PATCH /api/tasks/{task_id}/status`(Phase 4) — 할 일 보드
-    칸반 상태 이동. `update_task_notes()`와 같은 참가자 전용 판정(admin/
-    manager도 이 task의 참가자가 아니면 못 바꾼다 — 그때 정한 관례를
-    그대로 따른다, 조직도 감독 권한과 "이 업무를 직접 진행 중인지"는
-    별개 개념)."""
+    칸반 상태 이동. `update_task_notes()`와 같은 참가자 판정, admin·manager는
+    감독으로 허용(2026-12-10 — 메모·실행은 되는데 상태만 못 바꿨다)."""
     task = conn.execute("SELECT status FROM tasks WHERE id = ?", (task_id,)).fetchone()
     if task is None:
         raise ValueError("task_not_found")
-    if task_participant_relationship(conn, task_id, actor_id) is None:
+    if not allow_supervisor_override and task_participant_relationship(conn, task_id, actor_id) is None:
         raise PermissionError("not_a_participant")
     old_status = task["status"]
     conn.execute("UPDATE tasks SET status = ? WHERE id = ?", (status, task_id))
@@ -1407,7 +1433,7 @@ def update_task_status(
 
 
 def update_task_priority(
-    conn: sqlite3.Connection, task_id: int, actor_id: int, priority: str
+    conn: sqlite3.Connection, task_id: int, actor_id: int, priority: str, allow_supervisor_override: bool = False
 ) -> dict:
     """`PATCH /api/tasks/{task_id}/priority`(Phase 4) — `update_task_
     status()`와 같은 참가자 전용 판정."""
@@ -1416,7 +1442,7 @@ def update_task_priority(
     ).fetchone()
     if task is None:
         raise ValueError("task_not_found")
-    if task_participant_relationship(conn, task_id, actor_id) is None:
+    if not allow_supervisor_override and task_participant_relationship(conn, task_id, actor_id) is None:
         raise PermissionError("not_a_participant")
     old_priority = task["priority"]
     conn.execute("UPDATE tasks SET priority = ? WHERE id = ?", (priority, task_id))

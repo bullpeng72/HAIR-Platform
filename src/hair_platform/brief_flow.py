@@ -1,0 +1,163 @@
+"""업무 요청 한 건의 흐름 — 접수 → 진행 → 확인 → 완료(2026-12-10, 업무 요청 전 과정 점검).
+
+점검에서 나온 문제: 구성원이 요청을 올려도 아무에게도 알리지 않았고, 요청한 사람은 고치거나 거둘 수 없었고, 다 끝나도 요청은
+"검토됨"에 머물렀다.
+
+- `handler_of()`·`new_for()` — 새 요청은 요청자의 직속 상사(없으면 admin·manager 누구나)에게 간다.
+- `update_text()`·`withdraw()` — 할 일로 나누기 전에는 요청자가 고치고 거둔다. `decline()` — 상사가 사유를 적어 돌려보낸다.
+- `progress_map()` — 할 일·실행에서 계산한 진행 상태. `confirm()` — 요청자가 결과를 확인하고 닫는다."""
+
+from __future__ import annotations
+
+import re
+import sqlite3
+
+from hair_platform import approvals, audit, deliverables, work_titles
+
+CLOSED = ("withdrawn", "declined", "done")
+NEW_DAYS = 30
+_SUGGESTED_RE = re.compile(r"\[추천 실행 방식\]\s*(.+?)\s*$", re.MULTILINE)
+
+
+def handler_of(conn: sqlite3.Connection, user_id: int) -> int | None:
+    """이 사람의 요청을 처리할 사람 — 결정할 수 있는 가장 가까운 상사. 없으면 None(admin·manager 누구나)."""
+    return approvals.direct_boss(conn, user_id)
+
+
+def suggested_template(conn: sqlite3.Connection, text: str) -> dict | None:
+    """요청에 맞는 파이프라인 — 요청할 때 추천받은 것, 없으면 지금 글로 추천."""
+    named = _SUGGESTED_RE.search(text or "")
+    if named:
+        row = conn.execute("SELECT id, name FROM pipeline_templates WHERE name = ? AND is_active = 1", (named.group(1),)).fetchone()
+        if row is not None:
+            return {"id": row["id"], "name": row["name"]}
+    from hair_platform import wizard
+
+    best = wizard.best_template(conn, text or "")
+    return {"id": best["id"], "name": best["name"]} if best else None
+
+
+def new_for(conn: sqlite3.Connection, user_id: int) -> list[dict]:
+    """이 admin·manager가 처리할 새 요청 — 아직 할 일로 나누지 않은 구성원의 요청."""
+    from hair_platform import resource_lifecycle
+
+    mine = {None, user_id, *resource_lifecycle.delegators_for(conn, user_id)}
+    out = []
+    handlers: dict[int, int | None] = {}
+    for r in conn.execute(
+            "SELECT b.id, b.raw_text, b.submitted_by, b.created_at, u.username FROM briefs b JOIN users u ON u.id = b.submitted_by "
+            "WHERE b.status = 'submitted' AND u.role NOT IN ('admin', 'manager') AND b.created_at >= datetime('now', ?) "
+            "AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.brief_id = b.id) ORDER BY b.id LIMIT 200", (f"-{NEW_DAYS} days",)):
+        who = r["submitted_by"]
+        if who not in handlers:
+            handlers[who] = handler_of(conn, who)
+        if handlers[who] not in mine:
+            continue
+        out.append({"brief_id": r["id"], "brief_title": work_titles.short(_SUGGESTED_RE.sub("", r["raw_text"]).strip()),
+                    "brief_text": _SUGGESTED_RE.sub("", r["raw_text"]).strip()[:1500], "requested_by_username": r["username"],
+                    "created_at": r["created_at"], "suggested_template": suggested_template(conn, r["raw_text"])})
+        if len(out) >= 20:
+            break
+    return out
+
+
+def _get(conn: sqlite3.Connection, brief_id: int) -> sqlite3.Row:
+    row = conn.execute("SELECT * FROM briefs WHERE id = ?", (brief_id,)).fetchone()
+    if row is None:
+        raise LookupError("brief_not_found")
+    return row
+
+
+def _open_for_change(conn: sqlite3.Connection, brief: sqlite3.Row) -> None:
+    if brief["status"] in CLOSED:
+        raise ValueError("이미 닫힌 업무 요청입니다")
+    if conn.execute("SELECT 1 FROM tasks WHERE brief_id = ? LIMIT 1", (brief["id"],)).fetchone():
+        raise ValueError("이미 진행 중인 업무 요청입니다 — 멈추려면 진행 화면에서 실행을 중단하세요")
+
+
+def update_text(conn: sqlite3.Connection, user_id: int, brief_id: int, text: str) -> None:
+    brief = _get(conn, brief_id)
+    if brief["submitted_by"] != user_id:
+        raise PermissionError("요청한 사람만 고칠 수 있습니다")
+    _open_for_change(conn, brief)
+    if not text.strip():
+        raise ValueError("업무 요청 내용을 입력하세요")
+    conn.execute("UPDATE briefs SET raw_text = ? WHERE id = ?", (text.strip(), brief_id))
+    audit.record(conn, user_id, "brief_updated", "briefs", brief_id)
+    conn.commit()
+
+
+def _close(conn: sqlite3.Connection, user_id: int, brief_id: int, status: str, note: str | None = None) -> None:
+    conn.execute("UPDATE briefs SET status = ?, status_note = ? WHERE id = ?", (status, note, brief_id))
+    audit.record(conn, user_id, f"brief_{status}", "briefs", brief_id, after={"reason": note} if note else None)
+    conn.commit()
+
+
+def withdraw(conn: sqlite3.Connection, user_id: int, brief_id: int) -> None:
+    brief = _get(conn, brief_id)
+    if brief["submitted_by"] != user_id:
+        raise PermissionError("요청한 사람만 거둘 수 있습니다")
+    _open_for_change(conn, brief)
+    _close(conn, user_id, brief_id, "withdrawn")
+
+
+def decline(conn: sqlite3.Connection, user_id: int, brief_id: int, reason: str) -> None:
+    brief = _get(conn, brief_id)
+    _open_for_change(conn, brief)
+    if not reason.strip():
+        raise ValueError("돌려보내는 사유를 적어 주세요 — 요청한 사람에게 전달됩니다")
+    _close(conn, user_id, brief_id, "declined", reason.strip()[:1000])
+
+
+# 결과가 나온 할 일 — 승인된 최종 결과물이 있거나 파이프라인이 끝까지 갔다.
+_FINISHED_SQL = (f"(EXISTS (SELECT 1 FROM deliverables d WHERE d.task_id = t.id AND d.status = 'approved' AND {deliverables.FINAL_DELIVERABLE_SQL}) "
+                 "OR EXISTS (SELECT 1 FROM pipeline_runs r WHERE r.task_id = t.id AND r.status = 'completed'))")
+
+
+def progress_map(conn: sqlite3.Connection, briefs: list) -> dict[int, str]:
+    """업무 요청마다 진행 상태 — waiting(접수 대기)·in_progress·approval(결재 대기)·confirm(확인 필요)·done·declined·withdrawn."""
+    if not briefs:
+        return {}
+    ids = [b["id"] for b in briefs]
+    lo, hi = min(ids), max(ids)  # 목록 한 쪽의 범위만 묶어 센다(요청 수천 건이어도 쿼리 셋)
+    tasks = {r[0]: r for r in conn.execute(f"SELECT t.brief_id, COUNT(*), SUM(t.status = 'done'), SUM(t.status = 'done' OR {_FINISHED_SQL}) "
+                                           "FROM tasks t WHERE t.brief_id BETWEEN ? AND ? GROUP BY t.brief_id", (lo, hi))}
+    runs = {r[0]: r[1] for r in conn.execute(
+        "SELECT t.brief_id, MAX(CASE r.status WHEN 'paused_for_approval' THEN 2 ELSE 1 END) FROM pipeline_runs r JOIN tasks t ON t.id = r.task_id "
+        "WHERE r.status IN ('running', 'paused_for_approval') AND t.brief_id BETWEEN ? AND ? GROUP BY t.brief_id", (lo, hi))}
+    out = {}
+    for b in briefs:
+        t = tasks.get(b["id"])
+        if b["status"] in CLOSED:
+            out[b["id"]] = b["status"]
+        elif t is None:
+            out[b["id"]] = "waiting"
+        elif b["id"] in runs:
+            out[b["id"]] = "approval" if runs[b["id"]] == 2 else "in_progress"
+        elif t[2] == t[1]:
+            out[b["id"]] = "done"
+        else:
+            out[b["id"]] = "confirm" if t[3] == t[1] else "in_progress"
+    return out
+
+
+def progress(conn: sqlite3.Connection, brief_id: int) -> str:
+    return progress_map(conn, [_get(conn, brief_id)])[brief_id]
+
+
+def confirm(conn: sqlite3.Connection, user_id: int, brief_id: int, is_supervisor: bool) -> None:
+    """결과를 확인하고 닫는다 — 할 일도 모두 완료로."""
+    brief = _get(conn, brief_id)
+    if brief["submitted_by"] != user_id and not is_supervisor:
+        raise PermissionError("요청한 사람이나 admin·manager만 완료로 닫을 수 있습니다")
+    if progress(conn, brief_id) != "confirm":
+        raise ValueError("아직 모든 결과가 나오지 않았거나 이미 닫힌 업무 요청입니다")
+    conn.execute("UPDATE tasks SET status = 'done' WHERE brief_id = ?", (brief_id,))
+    _close(conn, user_id, brief_id, "done")
+
+
+def mark_started(conn: sqlite3.Connection, task_id: int) -> None:
+    """할 일에서 실행을 시작했다 — 상태를 '진행 중'으로(커밋은 호출자). 다시 시작한 완료 업무도 다시 연다."""
+    conn.execute("UPDATE tasks SET status = 'in_progress' WHERE id = ? AND status != 'in_progress'", (task_id,))
+    conn.execute("UPDATE briefs SET status = 'reviewed' WHERE status IN ('submitted', 'done') "
+                 "AND id = (SELECT brief_id FROM tasks WHERE id = ?)", (task_id,))

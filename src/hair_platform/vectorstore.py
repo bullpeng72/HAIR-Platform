@@ -32,7 +32,7 @@ import re
 import sqlite3
 
 from hair_platform import diagnostics  # 삼킨 오류 기록(2026-12-02)
-from hair_platform import audit, knowledge_access, vector_backends
+from hair_platform import audit, knowledge_access, text_search, vector_backends
 
 DEFAULT_EMBEDDING_MODELS = {
     "openai": "text-embedding-3-small",
@@ -41,7 +41,8 @@ DEFAULT_EMBEDDING_MODELS = {
     # 있고 `mxbai-embed-large:latest`가 이미 받아져 있어 그걸 기본값으로
     # 맞췄다. 아래 `_MAX_EMBED_CHARS_BY_MODEL`도 같이 봐야 한다 —
     # `nomic-embed-text`(8192토큰)와 컨텍스트 한도가 16배 다르다.
-    "ollama": "mxbai-embed-large:latest",
+    # 2026-12-11: bge-m3로 바꿨다 — 한국어 문서 검색 15문항 중 정답이 mxbai 6개, bge-m3 10개.
+    "ollama": "bge-m3:latest",
 }
 
 
@@ -137,7 +138,10 @@ def resolve_default_provider_and_model(conn: sqlite3.Connection) -> tuple[str, s
     if configured is not None:
         return configured["provider"], configured["model"]
     provider = _default_embedding_provider()
-    return provider, DEFAULT_EMBEDDING_MODELS[provider]
+    # 정한 적 없이 이미 색인한 자료가 있으면 그 모델로 — 기본값이 바뀌었다고 있던 자료를 못 찾게 되면 안 된다(2026-12-11)
+    used = conn.execute("SELECT embedding_model FROM knowledge_chunks WHERE embedding_provider = 'ollama' GROUP BY embedding_model "
+                        "ORDER BY COUNT(*) DESC LIMIT 1").fetchone() if provider == "ollama" else None
+    return provider, (used[0] if used is not None else DEFAULT_EMBEDDING_MODELS[provider])
 
 
 # 사용자 요청(2026-11-03, "RAG 검색 품질 향상을 위한 기능이 적절히
@@ -145,7 +149,7 @@ def resolve_default_provider_and_model(conn: sqlite3.Connection) -> tuple[str, s
 # 지금까지 관련성 임계값 없이 top_k만큼 무조건 반환했다(무관한 결과도
 # 그대로 섞여 나옴). `embedding_config`와 같은 `id=1` 싱글턴 패턴 —
 # admin이 top_k/min_score(코사인 유사도 하한)를 조정할 수 있게 한다.
-DEFAULT_RAG_TOP_K = 3
+DEFAULT_RAG_TOP_K = 5  # 2026-12-11: 3 → 5(실측 질문 20개 — 정답이 든 비율 75% → 85%)
 DEFAULT_RAG_MIN_SCORE = 0.2
 
 
@@ -201,6 +205,9 @@ def resolve_rag_search_config(conn: sqlite3.Connection) -> tuple[int, float]:
 _KEYWORD_TOKEN_RE = re.compile(r"\w+")
 _COSINE_WEIGHT = 0.8
 _KEYWORD_WEIGHT = 0.2
+# 벡터 순위와 낱말 순위를 합치는 값(2026-12-10 실측, 질문 20개·조각 356개 — 상위 5개 정답률: 벡터 80%, 낱말 60%, 합침 85%)
+_VECTOR_RANK_WEIGHT = 2.0
+_RANK_K = 20
 
 
 def _keyword_overlap_ratio(query: str, text: str) -> float:
@@ -234,6 +241,8 @@ def _keyword_overlap_ratio(query: str, text: str) -> float:
 INJECTION_MIN_KEYWORD_OVERLAP = 0.25
 INJECTION_MIN_MATCHED_TOKENS = 4
 INJECTION_CONFIDENT_COSINE = 0.9
+# 모델마다 코사인의 크기가 다르다 — bge-m3 실측(2026-12-10, 질문 24개): 관련 12개 중 9개가 0.55 이상, 무관 12개 중 1개.
+INJECTION_CONFIDENT_BY_MODEL = {"bge-m3": 0.55}
 
 
 def lexically_relevant_hits(query: str, hits: list[dict]) -> list[dict]:
@@ -242,7 +251,8 @@ def lexically_relevant_hits(query: str, hits: list[dict]) -> list[dict]:
         return hits
     kept = []
     for hit in hits:
-        if (hit.get("score") or 0.0) >= INJECTION_CONFIDENT_COSINE:
+        confident = INJECTION_CONFIDENT_BY_MODEL.get(str(hit.get("model") or "").split(":")[0], INJECTION_CONFIDENT_COSINE)
+        if (hit.get("score") or 0.0) >= confident:
             kept.append(hit)
             continue
         text_lower = (hit.get("text") or "").lower()
@@ -278,6 +288,9 @@ _MAX_EMBED_CHARS_BY_MODEL: dict[str, int] = {
     "text-embedding-3-small": 6000,
     "nomic-embed-text": 6000,
     "mxbai-embed-large:latest": 350,
+    # 한국어 권장 모델(2026-12-10) — 8,192토큰까지 받지만, 조각이 너무 길면 검색이 무뎌져 실험한 길이까지만 쓴다.
+    "bge-m3": 2000,
+    "bge-m3:latest": 2000,
 }
 _DEFAULT_MAX_EMBED_CHARS = 350
 
@@ -343,6 +356,9 @@ def embed_text(
             json={"model": model, "prompt": text},
             timeout=120,
         )
+        if resp.status_code == 404:
+            raise ValueError(f"임베딩 모델 '{model}'이(가) Ollama에 없습니다 — 서버 PC에서 'ollama pull {model}'로 받거나, 지식 베이스 "
+                             "화면의 '임베딩 모델 설정'에서 다른 모델(한국어 권장: bge-m3)을 고르세요")
         resp.raise_for_status()
         return provider, model, resp.json()["embedding"]
     raise ValueError(
@@ -448,7 +464,12 @@ def search(
     슬라이스. 필터를 코사인 기준으로 먼저 거는 이유: 키워드 일치
     때문에 블렌드 점수가 올라가도 실제로는 무관한 청크(코사인이 낮은
     청크)를 관련성 기준으로 통과시켜버리면 안 되기 때문이다. 반대로
-    `top_k`를 먼저 자르면 재순위화가 이미 버려진 후보를 못 살린다."""
+    `top_k`를 먼저 자르면 재순위화가 이미 버려진 후보를 못 살린다.
+
+    낱말 검색과 합친다(2026-12-10, 파이프라인 품질 3차 — `text_search`): 임베딩이 놓친 고유한 말을 낱말로 찾는다. 두 순위를
+    순위 점수(벡터 2 : 낱말 1)로 합친다. 낱말로만 찾은 조각은 낱말이 충분히 겹칠 때만 넣고 `score`는 0이다. 임베딩을 부르지
+    못하면(모델 없음 등) 낱말로만 찾고, 그것도 없으면 그 오류를 그대로 낸다. 임베딩 모델을 바꾸기 전에 등록한 조각도 낱말로는
+    찾는다."""
     if top_k is None or min_score is None:
         default_top_k, default_min_score = resolve_rag_search_config(conn)
         top_k = top_k if top_k is not None else default_top_k
@@ -457,15 +478,25 @@ def search(
         default_provider, default_model = resolve_default_provider_and_model(conn)
         provider = provider or default_provider
         model = model or default_model
-    resolved_provider, resolved_model, query_embedding = embed_text(
-        query, provider, model
-    )
-    candidates, _backend_name = _vector_candidates(
-        conn, resolved_provider, resolved_model, query_embedding, top_k
-    )
+    failure: Exception | None = None
+    candidates: list[tuple[int, float]] = []
+    try:
+        resolved_provider, resolved_model, query_embedding = embed_text(query, provider, model)
+        candidates, _backend_name = _vector_candidates(
+            conn, resolved_provider, resolved_model, query_embedding, top_k
+        )
+    except Exception as exc:  # noqa: BLE001 — 낱말로라도 찾는다(못 찾으면 아래에서 그대로 올린다)
+        failure = exc
+        diagnostics.swallowed("vectorstore.search", exc)
     cosine_by_id = {cid: score for cid, score in candidates if score >= min_score}
     rows = []
-    ids = list(cosine_by_id)
+    try:
+        word_ids = text_search.chunk_ids(conn, query)
+    except sqlite3.Error as exc:  # FTS5가 없는 SQLite — 벡터로만
+        diagnostics.swallowed("vectorstore.search.words", exc)
+        word_ids = []
+    too_low = {cid for cid, score in candidates if score < min_score}  # 관리자가 정한 하한에 못 미친다고 잰 것은 낱말로도 넣지 않는다
+    ids = list(dict.fromkeys([*cosine_by_id, *(i for i in word_ids if i not in too_low)]))
     for start in range(0, len(ids), 500):  # 텍스트·출처는 늘 원본(SQLite)에서 — 지워진 청크는 여기서 빠진다
         batch = ids[start:start + 500]
         rows += conn.execute(
@@ -476,8 +507,11 @@ def search(
     # 문서별 공개 범위(2026-11-25, P1-5 — `knowledge_access.py`): 요청한 사람이 볼 수 없는 문서의 청크는 뺀다.
     rows = knowledge_access.filter_rows(conn, rows)
     scored = []
+    word_rank = {cid: n for n, cid in enumerate(word_ids)}
     for row in rows:
-        cosine_score = cosine_by_id[row["id"]]
+        cosine_score = cosine_by_id.get(row["id"], 0.0)
+        if row["id"] not in cosine_by_id and not lexically_relevant_hits(query, [{"text": row["text"]}]):
+            continue
         keyword_score = _keyword_overlap_ratio(query, row["text"])
         blended_score = (
             _COSINE_WEIGHT * cosine_score + _KEYWORD_WEIGHT * keyword_score
@@ -490,13 +524,21 @@ def search(
                 "source_document_id": row["source_document_id"],
                 "created_at": row["created_at"],
                 "score": cosine_score,
+                "model": model,
                 "_blended_score": blended_score,
             }
         )
+    if failure is not None and not scored:
+        raise failure
     scored.sort(key=lambda s: s["_blended_score"], reverse=True)
+    by_vector = {cid: n for n, cid in enumerate(s["id"] for s in scored if s["id"] in cosine_by_id)}
+    for s in scored:
+        s["_rank"] = ((_VECTOR_RANK_WEIGHT / (_RANK_K + by_vector[s["id"]]) if s["id"] in by_vector else 0.0)
+                      + (1.0 / (_RANK_K + word_rank[s["id"]]) if s["id"] in word_rank else 0.0))
+    scored.sort(key=lambda s: s["_rank"], reverse=True)
     top = scored[:top_k]
     for item in top:
-        del item["_blended_score"]
+        del item["_blended_score"], item["_rank"]
     return top
 
 

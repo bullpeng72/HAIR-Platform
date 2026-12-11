@@ -19,7 +19,11 @@ patch한다 — TestClient는 `BackgroundTasks`를 응답 생성과 동기적으
 
 from __future__ import annotations
 
+import pytest
+
 from unittest.mock import patch
+
+pytestmark = pytest.mark.usefixtures("ai_approval_required")
 
 
 def _login(client, username, password):
@@ -259,43 +263,21 @@ def test_gc_pipeline_assignment_approval_triggers_pipeline_run_with_requester_as
     assert row["resource_name"] == "소프트웨어 개발 파이프라인"
 
 
-def test_gc_pipeline_assignment_approval_does_not_duplicate_run_if_already_running(
-    client_and_conn,
-):
+def test_gc_assigning_an_already_running_pipeline_does_not_run_it_again(client_and_conn, monkeypatch):
+    """실행하면 배정도 확정된다(2026-12-10) — 같은 파이프라인을 또 배정하지 못하고, 실행도 하나뿐이다."""
+    from hair_platform import org_policy
+
     client, conn = client_and_conn
+    monkeypatch.setitem(org_policy._STATE, "ai_assignment_approval", "skip")
     _brief_id, task_id = _make_brief_and_task(client, "중복 방지 업무")
     template_id = _pipeline_template_id(conn)
-
     _login(client, "manager1", "managerpass")
-    # 먼저 execute-pipeline으로 직접 run을 하나 띄워 'running' 상태로 만든다.
     with patch("hair_platform.team_runtime.run", side_effect=_good_run_crew()):
-        resp = client.post(
-            f"/api/tasks/{task_id}/execute-pipeline",
-            json={"pipeline_template_id": template_id},
-        )
+        resp = client.post(f"/api/tasks/{task_id}/execute-pipeline", json={"pipeline_template_id": template_id})
     assert resp.status_code == 202, resp.text
-
-    resp = client.post(
-        f"/api/tasks/{task_id}/assignments",
-        json={"resource_type": "pipeline", "resource_id": template_id},
-    )
-    approval_id = resp.json()["approval_id"]
-
-    _login(client, "admin1", "adminpass")
-    with patch("hair_platform.team_runtime.run", side_effect=_good_run_crew()):
-        resp = client.post(
-            f"/api/approvals/{approval_id}/decide", json={"approve": True}
-        )
-    assert resp.status_code == 200, resp.text
-    body = resp.json()
-    # 배정 자체는 confirmed로 남지만, 이미 실행 중이라 새 run은 안 생긴다.
-    assert body["assignment"]["status"] == "confirmed"
-    assert body["new_pipeline_run_id"] is None
-
-    runs = conn.execute(
-        "SELECT COUNT(*) AS c FROM pipeline_runs WHERE task_id = ?", (task_id,)
-    ).fetchone()
-    assert runs["c"] == 1
+    resp = client.post(f"/api/tasks/{task_id}/assignments", json={"resource_type": "pipeline", "resource_id": template_id})
+    assert resp.status_code == 400 and resp.json()["detail"] == "already_assigned"
+    assert conn.execute("SELECT COUNT(*) FROM pipeline_runs WHERE task_id = ?", (task_id,)).fetchone()[0] == 1
 
 
 def test_gc_org_chart_shows_correct_names_for_team_and_pipeline_resources(

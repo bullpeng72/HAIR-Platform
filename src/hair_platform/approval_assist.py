@@ -20,7 +20,7 @@ import sqlite3
 
 from agent_evaluator.findings import check_status
 
-from hair_platform import audit
+from hair_platform import audit, stage_checks
 
 HIGH_RISK_DOMAINS = {"legal", "hr", "finance"}
 AUTO_MIN_DECISIONS = 20
@@ -32,7 +32,7 @@ CHECK_LABELS = {
     "A": "목표 달성", "B": "행동 무결성", "C": "신뢰성", "D": "응답 시간", "E": "보안", "F": "협업", "G": "근거 제시",
     "numeric_grounding": "숫자 근거", "quote_grounding": "인용 근거", "term_consistency": "용어 일관성",
     "lexicon_check": "용어집", "code_syntax": "코드 문법", "test_execution": "테스트 실행",
-    "browser_execution": "화면 실행", "deliverable_runnable": "실행 가능", "requirements_traceability": "요구사항 추적",
+    "browser_execution": "화면 실행", "deliverable_runnable": "실행 가능", "document_check": "문서 점검", "claimed_tests": "시험 주장", "review_findings": "검토 지적", "requirements_traceability": "요구사항 추적",
     "plan_coverage": "계획 대비 누락", "review_verdict": "검토자 판정", "required_tools": "필수 도구",
     "external_data": "외부 데이터", "checker_crosscheck": "점검기 대조", "delegation_check": "위임",
 }
@@ -240,6 +240,9 @@ def brief_for_run_stage(conn: sqlite3.Connection, run_stage_id: int) -> dict:
     for c in checks:
         if c["status"] in ("fail", "warn"):
             attention.append(f"{c['label']}: " + (c["note"] or ("미달" if c["status"] == "fail" else "확인 필요")))
+    for item in (gate_scores.get("review_findings") or {}).get("items") or []:  # 남은 지적을 하나씩(2026-12-10)
+        if item.get("status") != "resolved" and item.get("severity") != "경미":
+            attention.append(f"검토 지적 {item['id']}({item['severity']}): {item['problem']}")
     verdict = gate_scores.get("review_verdict") or {}
     if isinstance(verdict, dict) and verdict.get("note") and not any(a.startswith("검토자 판정") for a in attention):
         attention.append("검토자 의견: " + str(verdict["note"])[:200])
@@ -263,6 +266,8 @@ def brief_for_run_stage(conn: sqlite3.Connection, run_stage_id: int) -> dict:
                     if prev is not None else None),
         "past_rejections": _past_rejections(conn, rs["stage_id"], rs["id"]),
         "active_lessons": _active_lessons(conn, rs["stage_id"]),
+        # 1단계에서 AI가 확인을 요청한 것(2026-12-10) — 답을 적고 승인하면 다음 단계가 그 답을 받는다
+        "open_questions": stage_checks.open_questions(rs["output"]) if stage["is_requirements_source"] or stage["seq_order"] == 1 else [],
         "action": _action_preview(conn, rs["id"]),
         # 사람 확인 도구의 실행 요청(2026-11-29) — "승인하고 실행"을 누르면 실행된다.
         "tool_requests": _tool_requests_preview(conn, rs["id"]),

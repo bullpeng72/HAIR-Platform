@@ -74,6 +74,39 @@ def _run_checker(conn: sqlite3.Connection, name: str, text: str) -> dict | None:
     return result if isinstance(result, dict) else None
 
 
+def check_text(conn: sqlite3.Connection, names: list[str], text: str) -> tuple[list[dict], list[str]]:
+    """점검기들을 결과물에 돌린 결과 — (찾은 문제, 돌린 점검기)."""
+    findings, checked = [], []
+    for name in names:
+        spec = CROSSCHECKS[name]
+        section = extract_section(text, spec["section"])
+        if section is None:
+            continue
+        result = _run_checker(conn, name, section)
+        if result is None:
+            continue
+        checked.append(name)
+        for key in spec["issue_keys"]:
+            for item in result.get(key) or []:
+                if isinstance(item, dict) and item.get("문구"):
+                    note = str(item["문구"]) + " — " + str(item.get("확인 사항", ""))
+                else:
+                    note = str(item)
+                findings.append({"checker": name, "kind": key.replace("_", " "), "text": note[:200]})
+    return findings, checked
+
+
+def stage_problems(conn: sqlite3.Connection, stage, output: str, gate_scores: dict) -> list[str]:
+    """만드는 단계의 결과물에서 점검기·인용 대조가 찾은 문제(2026-12-10) — 예전엔 검토가 끝난 뒤에야 사람에게 알렸다."""
+    found, _ = check_text(conn, [n for n in _tool_names(stage) if n in CROSSCHECKS], output)
+    out = [f"{f['checker']}가 찾은 {f['kind']}: {f['text']}" for f in found[:5]]
+    quotes = gate_scores.get("quote_grounding")
+    if isinstance(quotes, dict) and quotes.get("passed") is False and not quotes.get("not_measured"):
+        items = [str(u.get("text") if isinstance(u, dict) else u)[:60] for u in quotes.get("unsupported") or []][:3]
+        out.append("원문에 없는 문구를 인용했습니다" + ("(" + " / ".join(items) + ")" if items else "") + " — 원문 그대로 옮기거나 인용을 빼세요")
+    return out
+
+
 def crosscheck(conn: sqlite3.Connection, run_id: int, stage, verdict: dict | None) -> dict | None:
     """검토 단계의 대조 결과(참고용 Gate 항목) — 대조할 점검기·결과물이 없으면 None."""
     if not verdict or verdict.get("not_measured") or not verdict.get("passed"):
@@ -93,23 +126,7 @@ def crosscheck(conn: sqlite3.Connection, run_id: int, stage, verdict: dict | Non
     ).fetchone()
     if out_row is None or not out_row["output"]:
         return None
-    findings, checked = [], []
-    for name in names:
-        spec = CROSSCHECKS[name]
-        section = extract_section(out_row["output"], spec["section"])
-        if section is None:
-            continue
-        result = _run_checker(conn, name, section)
-        if result is None:
-            continue
-        checked.append(name)
-        for key in spec["issue_keys"]:
-            for item in result.get(key) or []:
-                if isinstance(item, dict) and item.get("문구"):
-                    text = str(item["문구"]) + " — " + str(item.get("확인 사항", ""))
-                else:
-                    text = str(item)
-                findings.append({"checker": name, "kind": key.replace("_", " "), "text": text[:200]})
+    findings, checked = check_text(conn, names, out_row["output"])
     if not checked:
         return None
     disagree = bool(findings)

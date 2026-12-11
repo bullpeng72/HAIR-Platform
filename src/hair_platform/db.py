@@ -1029,7 +1029,10 @@ from hair_platform.db_migrations import (  # noqa: E402, F401
 from hair_platform.db_seed import _seed_default_pools  # noqa: E402, F401
 
 
-def init_schema(conn: sqlite3.Connection) -> None:
+def init_schema(conn: sqlite3.Connection, load_settings: bool = True) -> None:
+    """스키마·기준 자료를 맞추고, 이 DB의 모델·조직 설정을 프로세스 전체가 쓰는 캐시에 올린다. `load_settings=False` — 비교용
+    빈 DB처럼 서버가 쓰는 DB가 아니면 캐시를 건드리지 않는다(2026-12-10 — 기본 구성 점검이 만든 빈 DB가 컨텍스트 창·기본 모델·
+    조직 정책을 빈 값으로 덮어, 관리자가 "시스템 상태"만 열어도 Ollama가 32,768로 돌아가 긴 글이 잘렸다)."""
     # 스키마 버전(2026-12-02, #5 — `schema_versions`): 더 새 DB면 아무것도 바꾸기 전에 멈춘다.
     from hair_platform import schema_versions
 
@@ -1100,12 +1103,13 @@ def init_schema(conn: sqlite3.Connection) -> None:
     id_scheme.backfill_missing_codes(conn)
     conn.commit()
     # 모델별 생성 옵션을 호출 지점(`llm.py`·CrewAI)이 쓰는 캐시로 올린다.
-    from hair_platform import model_options
+    if load_settings:
+        from hair_platform import model_options
 
-    model_options.refresh(conn)
-    from hair_platform import org_policy
+        model_options.refresh(conn)
+        from hair_platform import org_policy
 
-    org_policy.refresh(conn)
+        org_policy.refresh(conn)
     # 이름으로 보호하던 팀에 보호 표시를 한 번만 옮긴다(이후 admin이 끄면 그대로 둔다).
     _run_once(
         conn,
@@ -1116,7 +1120,17 @@ def init_schema(conn: sqlite3.Connection) -> None:
     )
     conn.commit()
     # 기준선(버전 1, 위 단계 전부) 뒤에 번호 붙은 단계를 순서대로(2026-12-02, #5 — `schema_versions`).
-    schema_versions.apply_pending(conn, transaction)
+    applied = schema_versions.apply_pending(conn, transaction)
+    if 15 in applied:
+        from hair_platform import role_cards
+
+        role_cards.fill_blank(conn)
+        conn.commit()
+    if 17 in applied:
+        from hair_platform import pipeline_examples
+
+        pipeline_examples.seed(conn)
+        conn.commit()
 
 
 def session_secret(conn: sqlite3.Connection) -> str:

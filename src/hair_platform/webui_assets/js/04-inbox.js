@@ -1,6 +1,6 @@
-/* global ME, _pmDur, _pmPct, _pmTemplateId:writable, api, apiUpload, approvalDecisionCardHtml, bindDecisionCards */
-/* global confirmModal, esc, escAttr, fmtTime, helpBox, label, openDeepLink, qs, refresh, renderCollabWorkspace */
-/* global selectTab, showMsg, table */
+/* global ME, _pmDur, _pmPct, _pmTemplateId:writable, answerCardHtml, api, apiUpload, approvalDecisionCardHtml */
+/* global bindDecisionCards, briefConfirmButton, confirmModal, esc, escAttr, fmtTime, helpBox, label */
+/* global newBriefCardHtml, openDeepLink, qs, refresh, renderCollabWorkspace, selectTab, showMsg, table */
 /* exported INBOX_LABELS, inboxItemDetail, openMyNotifyDialog, renderInbox, runFeedbackHtml */
 /* ---------- 통합 인박스(Phase 5, 사용자 요청 2026-09-28) ---------- */
 
@@ -12,6 +12,9 @@ const INBOX_LABELS = {
     low_gate_score: "품질 점검 미달 경고",
     completed: "✅ 완료됨",
     assigned_to_me: "📌 새로 맡은 일",
+    brief_new: "📥 새 업무 요청",
+    answer_needed: "❓ AI의 질문에 답하기",
+    returned: "↩ 돌아온 요청",
     pipeline_completed: "✅ 파이프라인 완료",
     pipeline_waiting: "⏸ 파이프라인 결재 대기",
     due_soon: "⏰ 기한",
@@ -32,7 +35,7 @@ const INBOX_LABELS = {
 
 // 항목 한 줄 설명(홈 "지금 내가 할 일"용) — 무엇에 관한 일인지 이름만.
 function inboxItemDetail(item) {
-  const parts = [item.task_role_name || item.role_name, item.resource_name, item.template_name, item.stage_name,
+  const parts = [item.brief_title, item.title, item.task_role_name || item.role_name, item.resource_name, item.template_name, item.stage_name,
     item.human_step && item.human_step.stage_name];
   return parts.filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).slice(0, 2).join(" · ");
 }
@@ -76,7 +79,7 @@ async function renderInbox(content) {
       // 파이프라인 실패·서버 재시작 중단(2026-11-25, P2-15·P1-6) — 중단된 실행은 업무에서 "이어서 실행"할 수 있다.
       return '<div class="deliverable-card"><div class="muted">' + (item.interrupted ? "⏸ 서버 재시작으로 중단됨" : labelOf[item.type]) +
         " · " + esc(item.template_name || "") + " · " + esc(String(item.stage_seq)) + "단계 · " + esc(item.role_name) + "</div>" +
-        (item.interrupted ? '<div class="muted">업무를 열어 "이어서 실행"을 누르면 끝난 단계는 건너뛰고 이어 갑니다(admin·manager).</div>' : "") +
+        (item.interrupted ? '<div class="muted">업무를 열어 "이어서 실행"을 누르면 끝난 단계는 건너뛰고 이어 갑니다.</div>' : "") +
         '<button class="small" data-goto-task="' + item.task_id + '">업무 열기</button></div>';
     }
     // 새로 맡은 일·기한(2026-11-28)
@@ -94,7 +97,7 @@ async function renderInbox(content) {
       return '<div class="deliverable-card"><div><span class="gate-badge ' + (item.type === "pipeline_completed" ? "gate-ok" : "gate-info") + '">' +
         labelOf[item.type] + "</span> · " + esc(item.template_name || "") + " · " + esc(item.role_name) + "</div>" + waitNote +
         (item.type === "pipeline_completed" && item.run_id ? runFeedbackHtml(item.run_id, null) : "") +  // 쓸 만했나(2026-11-30)
-        '<button class="small" data-goto-task="' + item.task_id + '">업무 열기</button></div>';
+        '<div class="actions"><button class="small" data-goto-task="' + item.task_id + '">업무 열기</button>' + briefConfirmButton(item.confirm_brief_id) + "</div></div>";
     }
     if (item.type === "human_step" || item.type === "human_step_escalated") {  // 사람 작업 단계(2026-11-29, AI Native 프로세스 혁신 Phase B)
       const escalated = item.type === "human_step_escalated";  // 기한이 지나 내게 넘어온 작업(2026-11-29) — 대신 완료하거나 다른 사람에게
@@ -192,6 +195,16 @@ async function renderInbox(content) {
         (item.lesson_candidates ? '<div class="muted">적용을 기다리는 개선 제안 ' + item.lesson_candidates + "건</div>" : "") +
         '<button class="small" data-open-process="' + item.template_id + '">프로세스 자세히</button></div>';
     }
+    if (item.type === "brief_new") return newBriefCardHtml(item);  // 구성원이 올린 새 요청(2026-12-10)
+    if (item.type === "answer_needed") {
+      return answerCardHtml({ approval_id: item.approval_id, questions: item.questions, title: (item.template_name || "") + " · " + (item.role_name || "") });
+    }
+    if (item.type === "returned") {
+      const what = { brief: "업무 요청을 돌려받았습니다", approval: "결재가 반려됐습니다", assignment: "맡은 사람이 일을 돌려줬습니다" }[item.kind] || labelOf[item.type];
+      return '<div class="deliverable-card"><div><span class="gate-badge gate-warn">↩ ' + what + "</span> · " + esc(item.title || "") + "</div>" +
+        "<p>사유: " + esc(item.reason || "(적지 않음)") + '</p><div class="muted">' + esc(fmtTime(item.at)) + "</div>" +
+        (item.task_id ? '<button class="small" data-goto-task="' + item.task_id + '">업무 열기</button>' : item.kind === "brief" ? '<button class="small" data-go-tab="briefs">내 요청 보기</button>' : "") + "</div>";
+    }
     if (item.type === "due_soon") {
       return '<div class="deliverable-card"><div><span class="gate-badge ' + (item.overdue ? "gate-warn" : "gate-info") + '">' +
         (item.overdue ? "⏰ 기한 지남" : "⏰ 기한 임박") + "</span> · " + esc(item.role_name) + " · " + esc(item.due_date) + "</div>" +
@@ -201,7 +214,8 @@ async function renderInbox(content) {
       return '<div class="deliverable-card"><div><b>' + labelOf[item.type] + "</b> · " + esc(item.role_name) +
         (item.due_date ? ' <span class="muted">기한 ' + esc(item.due_date) + "</span>" : "") + "</div>" +
         '<div class="muted">' + esc(fmtTime(item.assigned_at)) + " 배정</div>" +
-        '<button class="small" data-goto-task="' + item.task_id + '">업무 열기</button></div>';
+        '<div class="actions"><button class="small" data-goto-task="' + item.task_id + '">업무 열기</button>' +
+        (item.assignment_id ? '<button class="small" data-assignment-decline="' + item.assignment_id + '">맡기 어렵습니다</button>' : "") + "</div></div>";
     }
     if (item.type === "completed") {
       // 사용자 요청(2026-11-12) — 결재가 필요 없는 성공 완료도 요청한
@@ -210,7 +224,7 @@ async function renderInbox(content) {
       // gate-ok 배지를 쓴다(나머지는 muted 텍스트뿐).
       return '<div class="deliverable-card"><div><span class="gate-badge gate-ok">' + labelOf[item.type] + '</span> · ' + esc(item.role_name) + '</div>' +
         '<div class="muted">' + esc(fmtTime(item.completed_at)) + '</div>' +
-        '<button class="small" data-goto-task="' + item.task_id + '">업무 열기</button></div>';
+        '<div class="actions"><button class="small" data-goto-task="' + item.task_id + '">업무 열기</button>' + briefConfirmButton(item.confirm_brief_id) + "</div></div>";
     }
     return '<div class="deliverable-card"><div class="muted">' + labelOf[item.type] + " · " + esc(item.role_name) + '</div>' +
       '<button class="small" data-goto-task="' + item.task_id + '">업무 열기</button></div>';

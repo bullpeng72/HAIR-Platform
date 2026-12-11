@@ -1,6 +1,6 @@
 /* global ME, TABS, _focusScreenTitle, _queueKnowledgeButtons, _renderConversationMessage */
 /* global _renderOptimizeRecommendation, _sortTableByColumn, currentTab, openKnowledgeSubmitModal */
-/* global openMyNotifyDialog, refresh, selectTab */
+/* global openMyNotifyDialog, openTaskWorkspace, refresh, renderConversationDetail, selectTab */
 /* exported GATE_SHORT_NAMES, QUALITY_CHECK_LABELS, QUALITY_DETAIL_ROLES, QUALITY_FINDING_TEXT, ROLE_NAMES */
 /* exported _HISTORY_MODE_LABEL, _conversationContextBadge, _fmtCost, _fmtMs, _fmtTokens, _focusIsInOpenDialog */
 /* exported _hasPathedCode, _homeWizardLink, _meIsDeveloper, _meIsDeveloperCache */
@@ -9,7 +9,8 @@
 /* exported downloadDeliverable, esc, escAttr, flushPendingDeletes, fmtTime, isPendingDelete, localOnlyToggleHtml */
 /* exported openMyAccount, openWorkPanel, pickReturnStageModal, qs, qualityCheckStatus, qualityPopoverHtml */
 /* exported qualitySummaryHtml, renderContent, renderTextDiff, restoreFocusAfterDialog, scrollMotion, sectionTabs */
-/* exported setSelected, showMsg, startWorkIndicator, stripOuterFence, textInputModal, withBusy */
+/* exported setSelected, showMsg, startWorkIndicator, stripOuterFence, textInputModal, withBusy, workTitleHtml */
+/* exported workTitleText */
 "use strict";
 
 function esc(s) {
@@ -1684,6 +1685,8 @@ const ERROR_TEXT = {
   helper_already_shared: "이미 에이전트로 만들어진 도우미입니다",
   helper_not_requested: "함께 쓰자는 요청이 없는 도우미입니다",
   agent_already_running: "이미 실행 중인 작업이 있습니다 — 끝날 때까지 기다려 주세요",
+  already_assigned: "이미 이 할 일에 배정했거나 결재를 기다리는 대상입니다",
+  pipeline_already_run_for_task: "이 할 일의 파이프라인은 이미 실행해 끝났습니다 — 다시 돌리려면 할 일의 협업 워크스페이스에서 \"파이프라인 실행\"을 누르세요",
   pipeline_already_running_for_task: "이 할 일에 이미 진행 중인 파이프라인 실행이 있습니다",
   pipeline_stage_has_run_history: "이미 실행 기록이 있는 단계라 지울 수 없습니다 — 끄거나 새 파이프라인을 만드세요",
   pipeline_template_has_run_history: "실행 기록이 있는 파이프라인이라 지울 수 없습니다 — 비활성화하세요",
@@ -2202,6 +2205,14 @@ function startWorkIndicator() {
   _refreshWorkIndicator();
   _workTimer = setInterval(() => { if (ME) _refreshWorkIndicator(); else { clearInterval(_workTimer); _workTimer = null; } }, 8000);
 }
+// 업무 이름(2026-12-10) — 업무 요청 첫 줄을 굵게, 역할·파이프라인 이름은 아래 줄에. 같은 파이프라인을 여러 번 써도 구분된다.
+function workTitleHtml(title, role) {
+  return title ? "<b>" + esc(title) + "</b>" + (role ? '<div class="muted">' + esc(role) + "</div>" : "") : esc(role || "");
+}
+// 한 줄로 — 업무 요청 하나에 할 일이 여러 개일 수 있어 할 일 이름도 함께 보인다.
+function workTitleText(title, role) {
+  return title && role && title !== role ? title + " — " + role : title || role || "";
+}
 const _secs = s => (s >= 60 ? Math.floor(s / 60) + "분 " : "") + (s % 60) + "초";
 async function openWorkPanel() {
   const overlay = document.createElement("div");
@@ -2214,20 +2225,38 @@ async function openWorkPanel() {
     let w;
     try { w = await api("GET", "/api/work"); } catch (e) { overlay.querySelector(".work-body").textContent = e.message; return; }
     const rows = [];
-    w.model_calls.forEach(c => rows.push('<li><b>' + esc(c.label) + '</b> <span class="gate-badge ' + (c.state === "running" ? "gate-ok" : "gate-warn") + '">' +
-      (c.state === "running" ? "생성 중 " + _secs(c.seconds) : "모델 대기 " + c.position + "번째 · " + _secs(c.seconds)) + "</span>" +
+    // 작업을 주인공으로(2026-12-10, 사용자 보고 "어떤 작업인지 확인 불가") — 업무 제목·번호·단계를 먼저 보이고, 그 작업의 모델
+    // 호출은 같은 줄에 붙인다. 예전엔 "파이프라인 실행 #22"와 모델 호출이 따로 놓여 업무 요청 번호와 이어 볼 수 없었다.
+    const jobIds = new Set(w.jobs.map(j => j.id));
+    const openBtn = x => x.task_id ? ' <button type="button" class="small" data-work-task="' + x.task_id + '">업무 열기</button>'
+      : x.conversation_id ? ' <button type="button" class="small" data-work-conv="' + x.conversation_id + '">대화 열기</button>' : "";
+    const where = x => [x.brief_id ? "업무 요청 #" + x.brief_id : "", x.task_id ? "할 일 #" + x.task_id : "",
+      x.pipeline_run_id ? "실행 #" + x.pipeline_run_id : ""].filter(Boolean).join(" · ");
+    const step = x => x.pipeline_name ? esc(x.pipeline_name) + (x.stage_total ? " " + x.stage_seq + "/" + x.stage_total + "단계" + (x.stage_name ? "(" + esc(x.stage_name) + ")" : "") : "") : "";
+    const callState = c => c.state === "running" ? "생성 중 " + _secs(c.seconds) : "모델 대기 " + c.position + "번째 · " + _secs(c.seconds);
+    w.jobs.forEach(j => {
+      const call = w.model_calls.find(c => c.job_id === j.id);
+      const state = j.status !== "running" ? "큐 대기" : call ? callState(call) : "실행 중";
+      rows.push("<li><b>" + esc(j.title || j.label) + '</b> <span class="gate-badge ' + (j.status === "running" ? (call && call.state !== "running" ? "gate-warn" : "gate-ok") : "") + '">' + state + "</span>" +
+        '<br><span class="muted">' + [j.title ? where(j) || esc(j.label) : "", step(j)].filter(Boolean).join(" · ") +
+        (j.title || step(j) ? "<br>" : "") + (j.requested_by ? esc(j.requested_by) + " · " : "") + (j.progress ? esc(j.progress) : "시작 " + fmtTime(j.started_at || j.created_at)) + "</span><br>" + openBtn(j) +
+        (j.cancel_requested ? ' <span class="muted">— 중단 요청됨</span>' : ' <button type="button" class="small danger" data-work-job="' + j.id + '">중단</button>') + "</li>");
+    });
+    w.model_calls.filter(c => c.job_id === null || !jobIds.has(c.job_id)).forEach(c => rows.push('<li><b>' + esc(c.label) + '</b> <span class="gate-badge ' + (c.state === "running" ? "gate-ok" : "gate-warn") + '">' + callState(c) + "</span>" +
       '<br><span class="muted">' + esc(c.model) + (c.user ? " · " + esc(c.user) : "") + "</span>" +
       (c.cancel_requested ? ' <span class="muted">— 중단 요청됨</span>' : ' <button type="button" class="small danger" data-work-call="' + c.id + '">중단</button>') + "</li>"));
-    const callJobs = new Set(w.model_calls.map(c => c.job_id).filter(x => x !== null));
-    w.jobs.forEach(j => rows.push('<li><b>' + esc(j.label) + '</b> <span class="gate-badge ' + (j.status === "running" ? "gate-ok" : "") + '">' +
-      (j.status === "running" ? (callJobs.has(j.id) ? "실행 중(위 모델 호출)" : "실행 중") : "큐 대기") + "</span>" +
-      '<br><span class="muted">' + (j.requested_by ? esc(j.requested_by) + " · " : "") + (j.progress ? esc(j.progress) : "시작 " + fmtTime(j.started_at || j.created_at)) + "</span>" +
-      (j.cancel_requested ? ' <span class="muted">— 중단 요청됨</span>' : ' <button type="button" class="small danger" data-work-job="' + j.id + '">중단</button>') + "</li>"));
     (w.requests || []).forEach(r => rows.push('<li><b>' + esc(r.label) + '</b> <span class="gate-badge">화면 요청 ' + _secs(r.seconds) + "</span>" +
       (r.user ? '<br><span class="muted">' + esc(r.user) + "</span>" : "") + "</li>"));
-    overlay.querySelector(".work-body").innerHTML = rows.length
+    const paused = (w.waiting_approval || []).map(x => "<li><b>" + esc(x.title || x.pipeline_name || "") + '</b> <span class="gate-badge gate-warn">결재 대기</span>' +
+      '<br><span class="muted">' + [where(x), step(x)].filter(Boolean).join(" · ") + "</span><br>" + openBtn(x) +
+      ' <button type="button" class="small danger" data-work-run="' + x.pipeline_run_id + '">중단</button></li>');
+    overlay.querySelector(".work-body").innerHTML = (rows.length
       ? '<ul class="hlp-list">' + rows.join("") + "</ul>"
-      : '<p class="muted">지금 진행 중이거나 기다리는 작업이 없습니다.</p>';
+      : '<p class="muted">지금 진행 중이거나 기다리는 작업이 없습니다.</p>') +
+      (paused.length ? "<h4>결재를 기다리며 멈춘 파이프라인</h4>" + '<ul class="hlp-list">' + paused.join("") + "</ul>" : "");
+    overlay.querySelectorAll("[data-work-task]").forEach(b => { b.onclick = () => { close(); openTaskWorkspace(Number(b.dataset.workTask)); }; });
+    overlay.querySelectorAll("[data-work-conv]").forEach(b => { b.onclick = async () => { close(); await selectTab("conversations"); renderConversationDetail(Number(b.dataset.workConv), "conversation-detail"); }; });
+    overlay.querySelectorAll("[data-work-run]").forEach(b => { b.onclick = () => _cancelWork("/api/pipeline-runs/" + b.dataset.workRun + "/cancel", render); });
     overlay.querySelectorAll("[data-work-call]").forEach(b => { b.onclick = () => _cancelWork("/api/work/calls/" + b.dataset.workCall + "/cancel", render); });
     overlay.querySelectorAll("[data-work-job]").forEach(b => { b.onclick = () => _cancelWork("/api/work/jobs/" + b.dataset.workJob + "/cancel", render); });
     _refreshWorkIndicator();
@@ -2359,7 +2388,7 @@ function confirmModal(message, { danger = false, okText = "확인", cancelText =
 
 // 글 입력 창(2026-12-07, 접근성 P2-11) — 브라우저 기본 `prompt()`는 꾸밀 수 없고, 화면 읽기 프로그램·일부 앱 보기에서 바로
 // 닫히거나(null) 여러 줄을 받지 못했다. 이름 붙은 대화 상자 안의 여러 줄 입력. 취소하면 null.
-function textInputModal({ title, label: fieldLabel, placeholder = "", okText = "확인", cancelText = "취소", rows = 4 } = {}) {
+function textInputModal({ title, label: fieldLabel, placeholder = "", value = "", okText = "확인", cancelText = "취소", rows = 4 } = {}) {
   return new Promise((resolve) => {
     const opener = document.activeElement;
     const overlay = document.createElement("div");
@@ -2375,6 +2404,7 @@ function textInputModal({ title, label: fieldLabel, placeholder = "", okText = "
       "</div></div>";
     document.body.appendChild(overlay);
     const input = overlay.querySelector("[data-text-modal-input]");
+    input.value = value;
     const onKey = (ev) => { if (ev.key === "Escape") settle(null); };
     const settle = (value) => {
       document.removeEventListener("keydown", onKey);
@@ -2460,6 +2490,12 @@ function pickReturnStageModal(opts) {
 // 결재 결정 보내기 — 숫자 확인이 필요하면 확인 창을 거쳐 다시 보낸다(취소하면 null).
 // 파이프라인 단계를 반려하면 되돌아갈 단계를 고른다(2026-12-06) — 앞 단계가 있을 때만 창이 뜬다.
 async function decideApproval(approvalId, body) {
+  // 반려에는 사유가 있어야 한다(2026-12-10) — 안 적었으면 묻는다. 그만두면 null.
+  if (!body.approve && !(body.reason || "").trim()) {
+    const reason = await textInputModal({ title: "반려 사유", label: "무엇을 고쳐야 하는지 적어 주세요 — 요청한 사람에게 전달됩니다", okText: "반려" });
+    if (!reason) return null;
+    body = { ...body, reason };
+  }
   if (!body.approve && body.return_to_stage_id === undefined) {
     let opts = null;
     try { opts = await api("GET", "/api/approvals/" + approvalId + "/return-options"); } catch (e) { opts = null; }

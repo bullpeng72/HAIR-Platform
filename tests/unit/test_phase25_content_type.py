@@ -20,9 +20,13 @@ Tier 3로 범위 밖.
 
 from __future__ import annotations
 
+import pytest
+
 from unittest.mock import patch
 
 from tests.unit.team_engine_fake import fake_engine  # 팀·크루 = 직접 호출 엔진(2026-12-02, #14 E2)
+
+pytestmark = pytest.mark.usefixtures("ai_approval_required")
 
 
 def _login(client, username, password):

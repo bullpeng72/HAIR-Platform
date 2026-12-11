@@ -1,5 +1,5 @@
 /* global ME, agentDisplayLabel, api, confirmModal, esc, escAttr, fetchModelsByProvider, fmtTime, helpBox, refresh */
-/* global scrollMotion, showMsg */
+/* global scrollMotion, showMsg, textInputModal */
 /* exported renderPipelines */
 /* ---------- 파이프라인 빌더(사용자 요청, 2026-10-18, "BMAD-METHOD와
    하네스 방법론을 참조해... 개발 Agent 팀을 구성(기존의 개발팀 갱신)...
@@ -227,6 +227,86 @@ function pipelineAddStageFormHtml(templateId, activeAgents) {
 // 하나만 펼친다. 펼친 템플릿은 저장 뒤 새로 그려도 그대로 열려 있다.
 let _plOpenTemplateId = null;
 
+// 새 파이프라인의 관문(2026-12-10, `pipeline_release`) — 설계 점검과 시운전. 준비 중이면 펼쳐 보이고, 쓰는 중이면 문제가 있을 때만.
+function _plReleaseHtml(t, detail) {
+  const r = detail && detail.release;
+  if (!r || (!r.draft && !r.design.length)) return "";
+  const list = r.design.length
+    ? "<ul>" + r.design.map(p => "<li>" + (p.level === "block" ? "⛔ " : "⚠️ ") + (p.stage_name ? "<b>" + esc(p.stage_name) + "</b> — " : "") + esc(p.text) + "</li>").join("") + "</ul>"
+    : '<p class="muted">✅ 설계에 문제가 없습니다.</p>';
+  const fixBtn = r.design.some(p => p.auto) ? '<button type="button" class="small" data-pl-fix="' + t.id + '">고칠 수 있는 것 고치기</button> ' : "";
+  if (!r.draft) return '<details class="u-mt-05"><summary>설계 점검 — 살펴볼 점 ' + r.design.length + "건</summary>" + list + fixBtn + "</details>";
+  const blocked = r.design.some(p => p.level === "block"), tr = r.trial, busy = tr.state === "running" || tr.state === "waiting";
+  return '<div class="ab-box u-mt-05" data-pl-release="' + t.id + '"><b>🧪 준비 중인 파이프라인</b> <span class="muted">설계 점검과 시운전을 마치면 켤 수 있습니다.</span>' +
+    "<h4>1. 설계 점검</h4>" + list + fixBtn +
+    "<h4>2. 시운전</h4><p>" + esc(tr.label) + (tr.problems.length ? " — " + esc(tr.problems.join(" / ")) : "") + "</p>" +
+    (tr.task_id ? '<button type="button" class="small" data-goto-task="' + tr.task_id + '">시운전 보기</button> ' : "") +
+    '<button type="button" class="small" data-pl-trial="' + t.id + '"' + (blocked || busy ? " disabled" : "") + ">" + (tr.run_id ? "다시 시운전" : "시운전 시작") + "</button>" +
+    "<h4>3. 켜기</h4>" + '<button type="button" class="small" data-toggle-pipeline-active="' + t.id + '" data-next-active="1"' + (blocked || tr.state !== "passed" ? " disabled" : "") + ">켜기</button>" +
+    (ME.role === "admin" && stagesOf(detail) ? ' <button type="button" class="small" data-pl-exception="' + t.id + '">시운전 없이 켜기(admin)</button>' : "") + "</div>";
+}
+// 예시 업무로 품질 비교(2026-12-10, `pipeline_examples`) — 같은 업무를 다시 돌려 설정을 바꾼 뒤 나아졌는지 본다.
+const _plExOpen = new Set();  // 펼쳐 둔 예시 업무 칸 — 추가·삭제 뒤 새로 그려도 그대로
+function _plExamplesHtml(t, detail) {
+  const x = detail && detail.examples;
+  if (!x) return "";
+  const running = x.batch && x.batch.status === "running";
+  const verdict = { better: '<span class="gate-badge gate-ok">좋아짐</span>', worse: '<span class="gate-badge gate-warn">나빠짐</span>', same: '<span class="muted">비슷함</span>', varies: '<span class="gate-badge gate-info">들쭉날쭉</span>' };
+  const rows = x.examples.map(e => {
+    const l = e.last, p = e.previous;
+    const why = !l ? "" : [l.finished ? "" : "끝까지 가지 못함" + (l.stopped_at ? "(" + l.stopped_at + ")" : ""), l.reworks ? "다시 쓴 횟수 " + l.reworks : "",
+      l.missing.length ? "빠진 말: " + l.missing.join(", ") : "", l.problems.length ? "문서 점검: " + l.problems[0] : "", l.why ? "까닭: " + l.why : ""].filter(Boolean).join(" · ");
+    return "<tr><td>" + esc(e.title) + (e.must_include.length ? '<div class="muted">꼭 들어갈 말: ' + esc(e.must_include.join(", ")) + "</div>" : "") + "</td><td>" +
+      (l ? "<b>" + l.score + "점</b>" + (l.minutes ? ' <span class="muted">' + l.minutes + "분</span>" : "") + (why ? '<div class="muted">' + esc(why) + "</div>" : "") : '<span class="muted">아직 안 돌림</span>') + "</td><td>" +
+      (p ? p.score + "점 → " + verdict[p.verdict] + (p.changed.length ? '<div class="muted">바뀐 것: ' + esc(p.changed.join(", ")) + "</div>" : '<div class="muted">같은 설정</div>') : "") + "</td><td>" +
+      '<button type="button" class="small" data-pl-ex-del="' + e.id + '" aria-label="예시 업무 삭제: ' + escAttr(e.title) + '">삭제</button></td></tr>';
+  }).join("");
+  const state = running ? "돌리는 중… " + x.batch.done + "/" + x.examples.length : x.batch && x.batch.status === "failed" ? "지난번 실패: " + (x.batch.error || "") :
+    x.batch && x.batch.status === "interrupted" ? "지난번 비교가 중단됐습니다" : "";
+  return '<details class="u-mt-05" data-pl-examples="' + t.id + '"' + (running || _plExOpen.has(String(t.id)) ? " open" : "") + "><summary>예시 업무로 품질 비교" +
+    (x.changed_since.length ? ' <span class="gate-badge gate-info">바뀐 뒤 안 돌림</span>' : "") + "</summary>" +
+    '<p class="muted">같은 예시 업무를 다시 돌려 점수를 견줍니다(끝까지 감 40 · 꼭 들어갈 말 30 · 문서 점검 15 · 다시 쓰지 않음 15). 실제 업무 목록과 성과에는 섞이지 않습니다. 하나에 10~60분 걸리고 AI 비용이 듭니다.</p>' +
+    (x.changed_since.length ? "<p>마지막 비교 뒤에 바뀐 것: <b>" + esc(x.changed_since.join(", ")) + "</b></p>" : "") +
+    (rows ? '<div class="table-scroll"><table><thead><tr><th>예시 업무</th><th>최근 점수</th><th>지난번</th><th></th></tr></thead><tbody>' + rows + "</tbody></table></div>" : '<p class="muted">예시 업무가 없습니다.</p>') +
+    (state ? '<p role="status">' + esc(state) + "</p>" : "") +
+    '<div class="actions"><button type="button" class="small" data-pl-ex-add="' + t.id + '">예시 추가</button> ' +
+    (running ? '<button type="button" class="small" data-pl-ex-stop="' + t.id + '">중단</button>' : '<button type="button" class="small" data-pl-ex-run="' + t.id + '"' + (x.examples.length ? "" : " disabled") + ">모두 돌려 보기</button>") +
+    ' <label><input type="checkbox" data-pl-ex-auto="' + t.id + '"' + (x.auto ? " checked" : "") + "> 설정이 바뀌면 밤(1~5시)에 자동으로</label></div></details>";
+}
+function _plBindExamples(content) {
+  content.querySelectorAll("[data-pl-examples]").forEach(d => d.addEventListener("toggle", () => {
+    if (d.open) _plExOpen.add(d.dataset.plExamples); else if (d.isConnected) _plExOpen.delete(d.dataset.plExamples);
+  }));
+  const call = (sel, fn) => content.querySelectorAll(sel).forEach(el => {
+    el[el.type === "checkbox" ? "onchange" : "onclick"] = async () => {
+      try { if (await fn(el) !== false) refresh(); } catch (e) { showMsg("global-msg", e.message, "error"); }
+    };
+  });
+  call("[data-pl-ex-add]", async el => {
+    const request = await textInputModal({ title: "예시 업무 추가", label: "이 파이프라인에 실제로 맡길 만한 업무를 적어 주세요. 수치와 조건을 분명히 적을수록 잘 비교됩니다.", okText: "다음", rows: 6 });
+    if (!request) return false;
+    const words = await textInputModal({ title: "꼭 들어갈 말(선택)", label: "결과에 반드시 있어야 할 말을 쉼표로 나눠 적어 주세요. 없으면 취소를 누르세요.", placeholder: "예: 120억, 92.3%, 세종물류", okText: "추가", rows: 2 });
+    await api("POST", "/api/pipeline-templates/" + el.dataset.plExAdd + "/examples", { request, must_include: (words || "").split(",").map(w => w.trim()).filter(Boolean) });
+    showMsg("global-msg", "예시 업무를 추가했습니다.", "ok");
+  });
+  call("[data-pl-ex-del]", async el => {
+    if (!(await confirmModal("이 예시 업무와 지난 점수를 지웁니다. 계속할까요?"))) return false;
+    await api("DELETE", "/api/pipeline-examples/" + el.dataset.plExDel);
+  });
+  call("[data-pl-ex-run]", async el => {
+    if (!(await confirmModal("예시 업무를 모두 돌립니다. 하나에 10~60분 걸리고 AI 비용이 듭니다. 그동안 실제 업무가 느려질 수 있습니다. 시작할까요?"))) return false;
+    await api("POST", "/api/pipeline-templates/" + el.dataset.plExRun + "/examples/run");
+    showMsg("global-msg", "예시 업무를 돌리기 시작했습니다.", "ok");
+  });
+  call("[data-pl-ex-stop]", async el => { await api("POST", "/api/pipeline-templates/" + el.dataset.plExStop + "/examples/stop"); });
+  call("[data-pl-ex-auto]", async el => {
+    await api("PUT", "/api/pipeline-templates/" + el.dataset.plExAuto + "/examples/auto", { on: el.checked });
+    showMsg("global-msg", el.checked ? "설정이 바뀌면 밤에 자동으로 비교합니다." : "자동 비교를 껐습니다.", "ok");
+    return false;
+  });
+}
+function stagesOf(detail) { return ((detail && detail.stages) || []).length; }
+
 function pipelineTemplateCardHtml(t, detail, activeAgents) {
   const stages = detail ? detail.stages : [];
   const open = String(_plOpenTemplateId) === String(t.id);
@@ -235,14 +315,14 @@ function pipelineTemplateCardHtml(t, detail, activeAgents) {
   return '<section class="card pl-card' + (open ? " pl-open" : "") + '" data-pipeline-template-card="' + t.id + '">' +
     '<div class="pl-summary">' +
     '<div class="pl-title"><h3>' + esc(t.name) +
-    (t.is_active ? "" : ' <span class="gate-badge gate-warn">비활성</span>') + "</h3>" +
+    (t.is_draft ? ' <span class="gate-badge gate-info">준비 중</span>' : t.is_active ? "" : ' <span class="gate-badge gate-warn">비활성</span>') + "</h3>" +
     '<span class="muted">' + stages.length + "단계 · 사람 승인 " + approvals + "곳" + (t.domain && t.domain !== "general" ? " · " + esc(PL_DOMAIN_LABEL[t.domain] || t.domain) : "") + "</span></div>" +
     '<button class="small" data-open-guide="' + t.id + '" title="이 프로세스에서 누가 무엇을 하는지">업무 안내서</button> ' +
     '<button class="small" aria-expanded="' + open + '" data-pl-toggle="' + t.id + '">' + (open ? "닫기" : "편집") + "</button>" +
     '<button class="small" data-pl-export="' + t.id + '" title="다른 팀·다른 HAIR 설치에서 가져올 수 있는 파일로 내려받기">내보내기</button></div>' +
     (flow ? '<p class="pl-flow muted" title="' + escAttr(flow) + '">' + esc(flow) + "</p>" : "") +
     '<div class="pl-body"' + (open ? "" : " hidden") + ">" +
-    (t.description ? '<p class="muted">' + esc(t.description) + "</p>" : "") +
+    (t.description ? '<p class="muted">' + esc(t.description) + "</p>" : "") + _plReleaseHtml(t, detail) + _plExamplesHtml(t, detail) +
     // 실행마다 시작할 때 설정 고정(2026-11-30) — 진행 중인 실행이 있으면 미리 알린다
     (detail && detail.active_runs ? '<p class="ab-box pl-running-note">진행 중인 실행 <b>' + detail.active_runs + "건</b> — 이 실행들은 시작할 때의 설정으로 끝까지 돕니다. " +
       "지시문·모델 같은 설정을 지금 바꾸면 <b>다음 실행부터</b> 쓰이고, 단계 추가·순서 바꾸기는 진행 중인 실행이 끝나거나 중단된 뒤에 할 수 있습니다.</p>" : "") +
@@ -251,8 +331,8 @@ function pipelineTemplateCardHtml(t, detail, activeAgents) {
       : '<p class="muted">아직 단계가 없습니다 — 아래에서 추가하세요.</p>') +
     pipelineAddStageFormHtml(t.id, activeAgents) +
     '<div class="u-mt-05 actions">' +
-    '<button class="small" data-toggle-pipeline-active="' + t.id + '" data-next-active="' + (t.is_active ? "0" : "1") + '">' +
-    (t.is_active ? "비활성화" : "활성화") + "</button>" +
+    (t.is_draft ? "" : '<button class="small" data-toggle-pipeline-active="' + t.id + '" data-next-active="' + (t.is_active ? "0" : "1") + '">' +
+    (t.is_active ? "비활성화" : "활성화") + "</button>") +
     (ME.role === "admin" ? '<button class="small danger" data-delete-pipeline-template="' + t.id + '">템플릿 삭제</button>' : "") +
     "</div></div></section>";
 }
@@ -265,6 +345,7 @@ async function renderPipelines(content) {
   ]);
   _pipelineToolNames = (toolPool || []).filter(t => t.is_active !== false && t.is_active !== 0).map(t => t.name);
   _pipelineModels = await fetchModelsByProvider();  // 단계별 모델(2026-11-26)
+  _plFrames = await api("GET", "/api/pipeline-templates/frames").catch(() => []);
   const activeAgents = agents.filter(a => a.status === "active");
   const details = await Promise.all(
     templates.map(t => api("GET", "/api/pipeline-templates/" + t.id))
@@ -596,6 +677,40 @@ async function renderPipelines(content) {
     };
   });
 
+  _plBindExamples(content);
+  content.querySelectorAll("[data-pl-fix]").forEach(btn => {
+    btn.onclick = async () => {
+      try {
+        const r = await api("POST", "/api/pipeline-templates/" + btn.dataset.plFix + "/design-fix");
+        showMsg("global-msg", r.fixed.length ? r.fixed.join(" · ") : "고칠 것이 없습니다.", "ok");
+        refresh();
+      } catch (e) { showMsg("global-msg", e.message, "error"); }
+    };
+  });
+  content.querySelectorAll("[data-pl-trial]").forEach(btn => {
+    btn.onclick = async () => {
+      const text = await textInputModal({ title: "시운전", label: "실제로 맡길 만한 예시 업무를 적어 주세요. 실제 실행과 똑같이 돌고(AI 비용 발생), 승인 단계에서는 사람이 확인합니다.",
+        placeholder: "예: 3분기 매출 120억 원(2분기 100억 원)을 바탕으로 실적 보고서를 작성해줘", okText: "시운전 시작", rows: 5 });
+      if (!text) return;
+      try {
+        await api("POST", "/api/pipeline-templates/" + btn.dataset.plTrial + "/trial", { request: text });
+        showMsg("global-msg", "시운전을 시작했습니다 — 끝나면 이 화면에서 켤 수 있습니다.", "ok");
+        refresh();
+      } catch (e) { showMsg("global-msg", e.message, "error"); }
+    };
+  });
+  content.querySelectorAll("[data-pl-exception]").forEach(btn => {
+    btn.onclick = async () => {
+      const reason = await textInputModal({ title: "시운전 없이 켜기", label: "시운전을 거치지 않는 까닭(활동 기록에 남습니다)", okText: "켜기", rows: 3 });
+      if (!reason) return;
+      try {
+        await api("PATCH", "/api/pipeline-templates/" + btn.dataset.plException + "/active", { is_active: true, exception_reason: reason });
+        showMsg("global-msg", "파이프라인을 켰습니다.", "ok");
+        refresh();
+      } catch (e) { showMsg("global-msg", e.message, "error"); }
+    };
+  });
+
   content.querySelectorAll("[data-delete-pipeline-template]").forEach(btn => {
     btn.onclick = async () => {
       if (!(await confirmModal("이 파이프라인 템플릿을 완전히 지웁니다(실행 이력이 있으면 지울 수 없습니다). 계속할까요?"))) return;
@@ -612,6 +727,7 @@ async function renderPipelines(content) {
 // 업무를 글로 설명하면 플랫폼 기본 AI가 단계 초안을 제안하고(등록된 Agent 역할·도구만), 사람이 고친 뒤 만든다.
 // AI를 못 쓰면 기본 초안(작성 → 검토 → 최종 확인). 초안 단계에서는 아무것도 저장되지 않는다.
 let _plDraft = null;
+let _plFrames = [];  // 틀(문서형·코드형·분석형, 2026-12-10) — 고르면 AI를 부르지 않고 바로 초안이 나온다
 
 function _plDraftCardHtml() {
   return '<section class="card" id="pl-draft-card"><h2>업무 설명으로 초안 만들기</h2>' +
@@ -619,6 +735,8 @@ function _plDraftCardHtml() {
     '<label for="pl-draft-desc">업무 설명</label>' +
     '<textarea id="pl-draft-desc" rows="4" placeholder="예: 거래처에서 계약서 초안을 받으면 위험 조항(위약금·해지·책임 제한)을 찾아 표로 정리하고, 수정 제안 문구와 함께 법무 담당자에게 검토 의견서를 보낸다."></textarea>' +
     '<details><summary class="muted">예시 결과물 붙이기(선택)</summary><textarea id="pl-draft-example" rows="4" placeholder="이런 형태의 결과가 나와야 한다는 예시"></textarea></details>' +
+    '<label>틀 <select id="pl-draft-frame"><option value="">AI가 단계를 제안</option>' + _plFrames.map(f =>
+      '<option value="' + escAttr(f.id) + '">' + esc(f.label + " — " + f.hint) + "</option>").join("") + "</select></label> " +
     '<p><button class="primary" id="pl-draft-btn">초안 만들기</button> <span class="muted" id="pl-draft-msg"></span></p>' +
     '<div id="pl-draft-result"></div></section>';
 }
@@ -675,10 +793,11 @@ function _plBindDraft(content) {
     const msg = content.querySelector("#pl-draft-msg");
     if (desc.length < 10) { msg.textContent = "업무를 열 글자 이상으로 설명해 주세요."; return; }
     btn.disabled = true;
-    msg.textContent = "AI가 초안을 만드는 중입니다(모델에 따라 1~2분)…";
+    const frame = content.querySelector("#pl-draft-frame").value;
+    msg.textContent = frame ? "틀로 초안을 만드는 중입니다…" : "AI가 초안을 만드는 중입니다(모델에 따라 1~2분)…";
     try {
-      _plDraft = await api("POST", "/api/pipeline-templates/draft", { description: desc, example_output: content.querySelector("#pl-draft-example").value });
-      msg.textContent = _plDraft.source === "llm" ? "초안이 나왔습니다. 고친 뒤 만드세요." : "";
+      _plDraft = await api("POST", "/api/pipeline-templates/draft", { description: desc, frame, example_output: content.querySelector("#pl-draft-example").value });
+      msg.textContent = _plDraft.source !== "rule" ? "초안이 나왔습니다. 고친 뒤 만드세요." : "";
       content.querySelector("#pl-draft-result").innerHTML = _plDraftResultHtml(_plDraft);
       _plBindDraftCreate(content);
     } catch (e) {
@@ -708,7 +827,7 @@ function _plBindDraftCreate(content) {
       const r = await api("POST", "/api/pipeline-templates/from-draft", d);
       _plDraft = null;
       _plOpenTemplateId = String(r.id);
-      showMsg("global-msg", "파이프라인을 만들었습니다 — 아래에서 단계를 더 다듬을 수 있습니다.", "ok");
+      showMsg("global-msg", "파이프라인을 만들었습니다 — 아래에서 설계 점검과 시운전을 마치면 켤 수 있습니다.", "ok");
       refresh();
     } catch (e) { msg.textContent = "만들지 못했습니다: " + (e.message || e); }
   };

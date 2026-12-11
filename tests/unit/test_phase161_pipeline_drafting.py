@@ -17,7 +17,7 @@ from hair_platform import pipeline_drafting
 @pytest.fixture
 def env(client_and_conn):
     client, conn = client_and_conn
-    for role in ("계약 검토 전문가", "법무 검토자"):
+    for role in ("계약 검토 전문가", "법무 검토자", "계약서 검토자"):
         conn.execute("INSERT INTO agent_pool (role_name, goal, skill_tags, status) VALUES (?, '계약서 조항 검토', '[]', 'active')", (role,))
     conn.commit()
     tool = conn.execute("SELECT name FROM tool_pool WHERE is_active = 1 ORDER BY id LIMIT 1").fetchone()[0]
@@ -63,9 +63,10 @@ def test_llm_failure_falls_back_to_rule_draft_and_short_text_rejected(env):
          patch("hair_platform.llm.call_llm", side_effect=RuntimeError("down")):
         body = client.post("/api/pipeline-templates/draft", json={"description": "계약서 조항을 검토해 위험을 알려 주는 업무"}).json()
     assert body["source"] == "rule" and "기본 초안" in body["note"]
-    assert [s["name"] for s in body["draft"]["stages"]] == ["초안 작성", "검토", "최종 확인"]
-    assert body["draft"]["stages"][1]["return_to"] == 0 and body["draft"]["stages"][2]["requires_human_approval"]
-    assert body["draft"]["stages"][0]["roles"][0] in ("계약 검토 전문가", "법무 검토자")
+    assert [s["name"] for s in body["draft"]["stages"]] == ["요구사항 정리", "작성", "검토"]
+    assert body["draft"]["stages"][2]["return_to"] == 1 and body["draft"]["stages"][2]["requires_human_approval"]
+    assert body["draft"]["stages"][1]["final_output"] is True
+    assert body["draft"]["stages"][1]["roles"][0] in ("계약 검토 전문가", "법무 검토자", "계약서 검토자")
     with patch("hair_platform.llm.call_llm", return_value="JSON 아님"), \
          patch("hair_platform.llm.resolve_provider_and_model", return_value=("ollama", "m")):
         assert client.post("/api/pipeline-templates/draft", json={"description": "계약서 조항을 검토해 위험을 알려 주는 업무"}).json()["source"] == "rule"
@@ -89,7 +90,9 @@ def test_create_from_edited_draft(env):
     assert json.loads(rows[0]["required_tools"]) == [tool]
     kinds = [c["kind"] for c in client.get(f"/api/process-metrics/templates/{tid}/changes").json()]
     assert "template_created" in kinds
-    # 이제 비슷한 기존 파이프라인으로 나온다
+    # 켜면(2026-12-10 — 새 파이프라인은 준비 중으로 시작) 비슷한 기존 파이프라인으로 나온다
+    assert not any(s["template_id"] == tid for s in pipeline_drafting.similar_templates(conn, "계약서 1차 검토 위험 조항"))
+    conn.execute("UPDATE pipeline_templates SET is_active = 1, release_state = NULL WHERE id = ?", (tid,))
     assert any(s["template_id"] == tid for s in pipeline_drafting.similar_templates(conn, "계약서 1차 검토 위험 조항"))
 
 

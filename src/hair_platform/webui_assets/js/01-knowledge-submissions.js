@@ -698,8 +698,8 @@ const TABS = [
   { id: "mywork", label: "내 업무", group: "user", roles: ["admin", "manager", "member", "viewer"], render: renderMyWork },
   { id: "board", label: "할 일 보드", group: "user", roles: ["admin", "manager", "member", "viewer"], render: renderBoard },
   { id: "gallery", label: "갤러리", group: "user", roles: ["admin", "manager", "member", "viewer"], render: renderGallery },
-  { id: "briefs", label: "업무 요청", group: "user", roles: ["admin", "manager", "member", "viewer"], render: renderBriefs },
-  { id: "approvals", label: "결재", group: "user", roles: ["admin", "manager", "member", "viewer"], render: renderApprovals },
+  { id: "briefs", label: "업무 요청", group: "user", roles: ["admin", "manager", "member"], render: renderBriefs },
+  { id: "approvals", label: "결재", group: "user", roles: ["admin", "manager", "member"], render: renderApprovals },
   { id: "performance", label: "성과 리뷰", group: "user", roles: ["admin", "manager", "member"], render: renderPerformance },
   { id: "search", label: "인력 검색", group: "common", roles: ["admin", "manager", "member", "viewer"], render: renderSearch },
   { id: "orgchart", label: "조직도", group: "common", roles: ["admin", "manager", "member", "viewer"], render: renderOrgChart },
@@ -993,8 +993,9 @@ function buildNav() {
   // 구성원·열람자 메뉴(2026-11-28, 신입·일반 사용자 관점 Phase B-6) — 탭 10개+현황이 휴대폰에서 메뉴만 네 줄이었다.
   // 매일 쓰는 다섯(홈·대화·내 업무·결재·인박스)만 앞에 두고 나머지는 "더 보기"로. admin·manager 메뉴는 그대로.
   if (!["admin", "manager"].includes(ME.role)) {
-    const primaryIds = ["home", "conversations", "mywork", "approvals", "inbox"];
-    visible(primaryIds).forEach(t => mainRow.appendChild(makeButton(t)));
+    // 내가 맡긴 일도 매일 본다(2026-12-10) — "내 요청"이 더 보기 안에 숨어 있었다.
+    const primaryIds = ["home", "conversations", "briefs", "mywork", "approvals", "inbox"];
+    visible(primaryIds).forEach(t => mainRow.appendChild(makeButton(t.id === "briefs" ? { ...t, label: "내 요청" } : t)));
     const rest = [...work, ...review].filter(t => !primaryIds.includes(t.id));
     const more = [...rest, ...(rest.length && status.length ? ["__divider__"] : []), ...status];
     if (more.length) {

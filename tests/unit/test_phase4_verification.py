@@ -6,11 +6,15 @@ AgentForge agent-evaluator SDK가 vendor/import되지 않아(오픈 이슈) 이 
 
 from __future__ import annotations
 
+import pytest
+
 import sqlite3
 from unittest.mock import patch
 
 from hair_platform.jobs import default_stub_generator
 from hair_platform.sandbox import SandboxResult
+
+pytestmark = pytest.mark.usefixtures("ai_approval_required")
 
 
 def _login(client, username, password):
@@ -149,7 +153,7 @@ def test_gc39_fairness_report_computes_rejection_rate_gap(client_and_conn):
         )
         approval_id = resp.json()["approval_id"]
         _login(client, "admin1", "adminpass")
-        client.post(f"/api/approvals/{approval_id}/decide", json={"approve": approve})
+        client.post(f"/api/approvals/{approval_id}/decide", json={"approve": approve, "reason": "비용"})
         _login(client, "manager1", "managerpass")
 
     make_and_decide("역할A", 10.0, True)

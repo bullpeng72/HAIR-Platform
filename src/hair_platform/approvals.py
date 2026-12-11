@@ -39,15 +39,37 @@ def can_decide(conn: sqlite3.Connection, user_id: int) -> bool:
     return r is not None and bool(r["is_active"]) and r["role"] in ("admin", "manager")
 
 
+def direct_boss(conn: sqlite3.Connection, user_id: int) -> int | None:
+    """결재할 수 있는 가장 가까운 상사."""
+    return next((m for m in build_manager_chain(conn, user_id) if can_decide(conn, m)), None)
+
+
+def needs_full_line(conn: sqlite3.Connection, subject_type: str, subject_id: int) -> bool:
+    """이 건이 윗선 전체의 결재를 받아야 하나 — admin·manager가 그 할 일에 켠 경우만(`tasks.full_approval_line`)."""
+    task_sql = {"assignment": "SELECT task_id FROM assignments WHERE id = ?", "deliverable": "SELECT task_id FROM deliverables WHERE id = ?",
+                "pipeline_run_stage": "SELECT r.task_id FROM pipeline_run_stages s JOIN pipeline_runs r ON r.id = s.pipeline_run_id WHERE s.id = ?"}
+    if subject_type not in task_sql:
+        return False
+    row = conn.execute(f"SELECT full_approval_line FROM tasks WHERE id = ({task_sql[subject_type]})", (subject_id,)).fetchone()
+    return bool(row and row[0])
+
+
 def create_approval_chain(
-    conn: sqlite3.Connection, requested_by: int, subject_type: str, subject_id: int
+    conn: sqlite3.Connection, requested_by: int, subject_type: str, subject_id: int, line_of: int | None = None
 ) -> list[int]:
     """승인 단계 행을 생성한다. 1단계만 즉시 `pending`, 나머지는 `waiting`.
+
+    결재는 **직속 상사 한 명**이 한다(2026-12-10, 사용자 결정 — 예전엔 조직도 끝까지 모두 승인해야 해, 상사가 셋이면 결과물 하나에
+    결재가 세 번이었다). 중요한 업무만 윗선 전체를 거친다(`needs_full_line`). `line_of` — 요청자가 아니라 이 사람의 상사에게 간다
+    (사람·팀 배정은 맡을 사람의 상사가 정한다). 요청자 본인은 늘 결재선에서 빠진다.
 
     결정할 수 없는 상사는 건너뛴다(2026-11-28) — 계정이 꺼졌거나 admin·manager가 아닌 상사(`decide`는 admin·manager만)를
     지정 승인자로 넣으면 그 단계는 아무도 처리하지 못하고(admin 대리 결정 외) 멈춰 있었다. 건너뛴 사람의 상사는 그대로
     체인에 남고, 남는 사람이 없으면 다른 요청처럼 admin·manager 누구나 단계 하나가 된다."""
-    chain = [m for m in build_manager_chain(conn, requested_by) if can_decide(conn, m)]
+    chain = [m for m in build_manager_chain(conn, requested_by if line_of is None else line_of)
+             if can_decide(conn, m) and m != requested_by]
+    if not needs_full_line(conn, subject_type, subject_id):
+        chain = chain[:1]
     approver_ids: list[int | None] = list(chain) if chain else [None]
 
     approval_ids: list[int] = []
@@ -109,7 +131,28 @@ def skip_remaining_steps(
     )
 
 
-def describe_subject(
+def describe_subject(conn: sqlite3.Connection, subject_type: str, subject_id: int) -> dict:
+    """결재 대상 설명(`_describe`)에 업무 제목·번호와 "무엇을 승인하는지"를 붙인다(2026-12-10 — 1단계 계획 승인과 담당 배정
+    승인이 목록에서 똑같이 "결재"로만 보여, 무엇을 승인했는지 알 수 없었다)."""
+    from hair_platform import work_titles
+
+    out = dict(_describe(conn, subject_type, subject_id))
+    names = work_titles.for_task(conn, out.get("task_id"))
+    out["brief_title"], out["brief_id"] = names.get("title"), names.get("brief_id")
+    out["subject_label"] = _subject_label(subject_type, out)
+    return out
+
+
+def _subject_label(subject_type: str, info: dict) -> str | None:
+    if subject_type == "assignment":
+        kind = {"human": "사람", "agent": "AI 에이전트", "team": "팀", "pipeline": "파이프라인"}.get(info.get("resource_type") or "")
+        return f"담당 배정 승인({kind})" if kind else None
+    if subject_type == "pipeline_run_stage" and info.get("stage_name"):
+        return f"{info['stage_seq']}단계 결과 승인 — {info['stage_name']}"
+    return "결과물 승인" if subject_type == "deliverable" and info.get("task_id") else None
+
+
+def _describe(
     conn: sqlite3.Connection, subject_type: str, subject_id: int
 ) -> dict:
     """결재 대상을 사람이 알아볼 수 있는 정보로 풀어준다.
@@ -233,6 +276,8 @@ def describe_subject(
             "resource_type": "pipeline_run_stage",
             "resource_name": f"{row['pipeline_name']} — {row['stage_seq_order']}단계 "
             f"({row['stage_name']})",
+            "stage_seq": row["stage_seq_order"],
+            "stage_name": row["stage_name"],
             "content": row["output"],
             "content_type": "markdown",
         }

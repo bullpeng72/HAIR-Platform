@@ -192,8 +192,39 @@ def _node_run_stage(state: PipelineGraphState, config) -> dict:
     ).fetchall()
     agent_ids = [pr._resolve_role_agent_id(conn, a["role_name"]) for a in stage_agents]
 
+    # 검토 단계(2026-12-10, `stage_checks`) — 요구사항·검토할 결과물·실제로 실행해 본 결과를 함께 준다. 예전엔 바로 앞 단계의
+    # 글만 받아, 시험 단계가 검토서만 보고 정작 시험할 코드를 못 보거나 요구사항 없이 검토했다.
+    review = pr.is_review_stage(stage)
+    check_input = ""
+    if review:
+        from hair_platform import stage_checks
+
+        check_input = stage_checks.context(conn, state["run_id"], stage, state["base_input"])
+    else:  # 만드는 단계 — 앞 단계들의 자료를 함께(2026-12-10, `run_memory`)
+        from hair_platform import run_memory
+
+        check_input = run_memory.context(conn, state["run_id"], stage, state["base_input"],
+                                         run_memory.budget_chars(conn, *pr._resolve_stage_llm(conn, stage)))
+        from hair_platform import org_knowledge  # 조직 지식(2026-12-10) — 요구사항·조사·계획 단계에
+
+        known = org_knowledge.stage_context(conn, run_id, stage, state["task_id"], state["actor_id"], agent_ids,
+                                            *pr._resolve_stage_llm(conn, stage))
+        check_input = "\n\n".join(x for x in (known, check_input) if x)
+    # 여러 사람이 이어 쓰는 검토 단계는 마지막 사람만 판정을 쓴다
+    verdict_note = pr.verdict_instruction(stage)  # 검토 단계는 '## 판정' 형식(2026-12-09, H2)
+    if review:  # 지적 목록(2026-12-10) — 다시 검토할 때는 지난 지적의 해결 여부부터
+        from hair_platform import review_findings
+
+        versions = [r[0] for r in conn.execute(
+            "SELECT prs.output FROM pipeline_run_stages prs JOIN pipeline_stages ps ON ps.id = prs.stage_id WHERE prs.pipeline_run_id = ? AND "
+            "ps.is_primary_deliverable = 1 AND ps.seq_order < ? AND prs.status IN ('passed', 'approved') ORDER BY prs.id DESC LIMIT 2",
+            (state["run_id"], stage["seq_order"]))]
+        verdict_note += review_findings.instruction(review_findings.previous(conn, state["run_id"], stage["id"]),
+                                                    review_findings.changes(versions[1], versions[0]) if len(versions) == 2 else "")
+    relay = stage["mode"] == "sequential_relay"
     stage_instructions = (
-        stage["instructions"] + pr.verdict_instruction(stage)  # 검토 단계는 '## 판정' 형식(2026-12-09, H2)
+        pr.plain_document_note(conn, stage, state["task_id"])
+        + (check_input + "\n\n" if check_input else "") + stage["instructions"] + ("" if relay else verdict_note)
         + process_learning.lessons_prompt(conn, stage["id"]) + state["retry_feedback"]
     )
     combined_base = (
@@ -209,7 +240,8 @@ def _node_run_stage(state: PipelineGraphState, config) -> dict:
                 if a["instructions"]
                 else ""
             )
-            for a in stage_agents
+            + (verdict_note if i == len(stage_agents) - 1 else "")
+            for i, a in enumerate(stage_agents)
         ]
     else:  # single
         task_descriptions = [combined_base]
@@ -220,7 +252,9 @@ def _node_run_stage(state: PipelineGraphState, config) -> dict:
     # 6번과 동일한 설계). 이 엔진은 parallel_delegated를 이미 제외해
     # process가 항상 "sequential"이라, 원본의 구조적 비호환 가드가
     # 필요 없다(항상 호환).
-    use_self_review = state["attempt"] == stage["max_retry"]
+    # 검토 단계에는 붙이지 않는다(2026-12-10) — "초안을 고친 최종본만, 검토 의견은 쓰지 않는다"는 지시라, #21의 코드 검증·QA가
+    # 검토 대신 코드를 다시 써 냈다.
+    use_self_review = state["attempt"] == stage["max_retry"] and not review
     if use_self_review:
         last_try_notice = (
             "\n\n[마지막 자동 재시도] 이번이 자동 재시도의 마지막 기회입니다 — "
@@ -276,7 +310,7 @@ def _node_run_stage(state: PipelineGraphState, config) -> dict:
     # 근거 자료(2026-12-09, 평가 개선 H4) — 요청·앞 단계 산출물(`base_input`)·관리자가 쓴 단계 지시문·도구 결과만. 재시도
     # 의견·검토 의견·배운 점은 시스템이 만든 글이라 뺀다 — 검토자가 "35%는 근거가 없다"고 짚은 글이 근거에 들어가면, 다시 쓴
     # 결과물의 같은 35%가 "근거 있음"으로 통과했다.
-    evidence = "\n\n".join(filter(None, [state["base_input"], stage["instructions"], result.get("tool_evidence")]))
+    evidence = "\n\n".join(filter(None, [state["base_input"], check_input, stage["instructions"], result.get("tool_evidence")]))
     stage_output = pr.repair_stage_language(
         conn, stage_output, stage_provider, stage_model, state["actor_id"], evidence=evidence,
     )
@@ -379,9 +413,9 @@ def _node_run_stage(state: PipelineGraphState, config) -> dict:
             (
                 state["task_id"],
                 author_agent_id,
-                # HAIR 덱(2026-11-20) — `pipeline_runtime`과 동일.
+                # HAIR 덱(2026-11-20) — `pipeline_runtime`과 동일. 발표자료를 요청하지 않은 글에 덱이 섞였으면 글을 남긴다(2026-12-10).
                 *presentation_deck.finalize_with_type(
-                    stage_output, stage["output_content_type"],
+                    pr.document_body(conn, stage, state["task_id"], stage_output), stage["output_content_type"],
                     presentation_deck.options_for_task(conn, state["task_id"]),  # 발표자료 옵션(2026-12-08)
                 ),
                 deliverable_status,
@@ -488,6 +522,8 @@ def _node_prepare_retry(state: PipelineGraphState, config) -> dict:
 
     stage = run_versions.pin(conn, state["run_id"], stage)  # 되돌릴 단계도 시작할 때 설정으로(2026-11-30)
     target = pr.return_target_stage(conn, stage) if stage is not None else None
+    if target is not None and pr.review_itself_failed(state["gate_scores"] or {}):
+        target = None  # 검토가 검토를 하지 않았다 — 작성 단계가 아니라 검토를 다시 한다(2026-12-10)
     if target is not None and target["seq_order"] in state["seq_orders"]:
         # 검토 실패 → 지정한 앞 단계(작성)로 돌아가 검토 의견을 반영해 다시 쓴다(기존 엔진과 같은 동작).
         draft = conn.execute(
@@ -513,12 +549,20 @@ def _node_prepare_retry(state: PipelineGraphState, config) -> dict:
             ),
         }
     feedback = pr._gate_failure_summary(state["gate_scores"] or {})
+    # 고칠 초안을 함께(2026-12-10) — 실행해 보고 찾은 문제는 처음부터 다시 쓰는 것보다 그 코드를 고치는 편이 낫다.
+    draft = ""
+    scores = state["gate_scores"] or {}
+    if any((scores.get(k) or {}).get("status") == "fail" for k in ("deliverable_runnable", "document_check")):
+        row = conn.execute("SELECT output FROM pipeline_run_stages WHERE id = ?", (state.get("stage_row_id"),)).fetchone()
+        if row is not None and len(row["output"] or "") > 1500:
+            draft = ("\n\n[직전 시도의 결과물 — 처음부터 다시 쓰지 말고 여기서 위 문제를 고친 전체를 내세요]\n"
+                     + pr.document_body(conn, stage, state["task_id"], row["output"]))
     return {
         "attempt": state["attempt"] + 1,
         "retry_feedback": (
             f"\n\n[이전 시도({state['attempt']}차) Gate 결과] 다음 기준을 "
             f"통과하지 못했습니다: {feedback}. 이를 구체적으로 보완해 "
-            "다시 작성하세요."
+            "다시 작성하세요." + draft
         ),
     }
 

@@ -26,6 +26,7 @@ from hair_platform import (
     stage_actions,
     pipeline_runtime,
     process_learning,
+    stage_checks,
     stage_edits,
 )
 from hair_platform.auth import (
@@ -35,6 +36,7 @@ from hair_platform.auth import (
 )
 from hair_platform.models import (
     ApprovalDecision,
+    StageAnswers,
     StageOutputEdit,
 )
 
@@ -153,6 +155,51 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                    "not_awaiting_approval": "결재를 기다리는 단계만 고칠 수 있습니다"}.get(str(exc), str(exc))
             raise HTTPException(status_code=400 if str(exc) != "not_awaiting_approval" else 409, detail=msg) from None
 
+    @app.post("/api/approvals/{approval_id}/answers")
+    def answer_stage_questions(approval_id: int, payload: StageAnswers, user: sqlite3.Row = Depends(get_current_user)):
+        """AI가 확인을 요청한 것에 답한다(2026-12-10) — 답을 단계 결과물 끝에 붙여, 승인하면 다음 단계가 받는다. 권한·상태 확인은
+        단계 결과물 고치기와 같다."""
+        row = conn.execute("SELECT * FROM approvals WHERE id = ?", (approval_id,)).fetchone()
+        stage_row = conn.execute("SELECT output FROM pipeline_run_stages WHERE id = ?", (row["subject_id"],)).fetchone() \
+            if row is not None and row["subject_type"] == "pipeline_run_stage" else None
+        if stage_row is None:
+            raise HTTPException(status_code=404, detail="파이프라인 단계 결재를 찾을 수 없습니다")
+        text = stage_checks.with_answers(stage_row["output"] or "", [(a.question, a.answer) for a in payload.answers])
+        # 업무를 요청한 사람도 답한다 — 답을 아는 사람은 결재자가 아니라 요청한 사람이다.
+        task = conn.execute("SELECT r.task_id FROM pipeline_run_stages s JOIN pipeline_runs r ON r.id = s.pipeline_run_id WHERE s.id = ?",
+                            (row["subject_id"],)).fetchone()
+        if row["status"] == "pending" and user["role"] != "viewer" and \
+                deliverables.task_view_relationship(conn, task["task_id"], user["id"]) == "brief_requester":
+            return stage_edits.edit_stage_output(conn, row["subject_id"], user, text, allowed=True)
+        return edit_approval_stage_output(approval_id, StageOutputEdit(content=text), user)
+
+    @app.post("/api/approvals/{approval_id}/answer-suggestions")
+    def suggest_stage_answers(approval_id: int, user: sqlite3.Row = Depends(get_current_user)):
+        """AI가 확인을 요청한 것의 답을 지식 베이스에서 찾는다(2026-12-10, `org_knowledge`) — 보여 주기만 하고, 사람이 확인해 쓴다.
+        답할 수 있는 사람(결재할 수 있는 사람과 업무를 요청한 사람)만. AI를 한 번 부른다."""
+        row = conn.execute(
+            "SELECT a.*, s.output, r.task_id FROM approvals a JOIN pipeline_run_stages s ON s.id = a.subject_id "
+            "JOIN pipeline_runs r ON r.id = s.pipeline_run_id WHERE a.id = ? AND a.subject_type = 'pipeline_run_stage'",
+            (approval_id,)).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="파이프라인 단계 결재를 찾을 수 없습니다")
+        requester = user["role"] != "viewer" and \
+            deliverables.task_view_relationship(conn, row["task_id"], user["id"]) == "brief_requester"
+        if not (requester or stage_edits.can_edit(user, row)):
+            raise HTTPException(status_code=403, detail="이 질문에 답할 권한이 없습니다(결재할 수 있는 사람과 요청한 사람만)")
+        if row["status"] != "pending":
+            raise HTTPException(status_code=409, detail="결재가 끝난 단계입니다")
+        from hair_platform import diagnostics, org_knowledge
+
+        if not org_knowledge.has_knowledge(conn):
+            return {"items": [], "message": "지식 베이스에 등록된 자료가 없습니다 — 회사·제품 소개서를 등록하면 답을 찾아 줍니다"}
+        try:
+            items = org_knowledge.suggest_answers(conn, user["id"], stage_checks.open_questions(row["output"]))
+        except Exception as exc:  # noqa: BLE001 — 모델·검색 오류는 안내로
+            diagnostics.swallowed("routes_approvals.suggest_stage_answers", exc)
+            raise HTTPException(status_code=503, detail="지금은 답을 찾을 수 없습니다(AI 모델에 연결하지 못했습니다)") from exc
+        return {"items": items, "message": "" if items else "지식 베이스에서 답을 찾지 못했습니다"}
+
     @app.get("/api/approvals/{approval_id}/brief")
     def get_approval_brief(approval_id: int, user: sqlite3.Row = Depends(get_current_user)):
         """결재 도우미(2026-11-27, AI Native 분석 3단계) — 품질 점검 요약·이전 판과의 차이·확인할 점·과거 반려 사유·
@@ -166,46 +213,6 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             return approval_assist.brief_for_approval(conn, approval_id)
         except LookupError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
-
-    @app.post("/api/approvals", status_code=201)
-    def create_approval(
-        subject_type: str,
-        subject_id: int,
-        user: sqlite3.Row = Depends(
-            require_role(Role.ADMIN, Role.MANAGER, Role.MEMBER)
-        ),
-    ):
-        """브리프 최소 단일승인 워크플로우 전용(v0 범위).
-
-        코드 재점검(2026-09-26)에서 발견한 심각한 우회 경로 수정: 이전엔 role
-        제한이 전혀 없고(get_current_user만) `subject_type`도 검증하지 않아,
-        VIEWER를 포함한 아무 로그인 사용자가 `subject_type=assignment`로 진행 중인
-        다단계 결재라인과 무관한 rogue 승인 레코드(step=1, approver_id=NULL)를
-        만들 수 있었다 — `decide_approval`의 "지정된 승인자만" 체크는
-        approver_id가 NULL일 때 통과되므로, 체인 밖의 아무 Admin/Manager가 이
-        rogue 레코드를 승인하면 `resolve_assignment_decision`이 subject_id만 보고
-        배정을 조기 확정/반려시킬 수 있었다. 이 엔드포인트는 설계상 브리프
-        단일승인 전용이었으므로 subject_type을 그 범위로 고정해 우회로를 닫는다.
-        `assignment` 승인은 `POST /api/tasks/{task_id}/assignments`가 만드는
-        정식 체인으로만 생성되게 한다.
-        """
-        if subject_type != "brief":
-            raise HTTPException(
-                status_code=400,
-                detail="이 엔드포인트는 brief 승인 전용입니다(assignment는 배정 "
-                "요청을 통해서만 결재라인이 생성됩니다)",
-            )
-        brief = conn.execute(
-            "SELECT id FROM briefs WHERE id = ?", (subject_id,)
-        ).fetchone()
-        if brief is None:
-            raise HTTPException(status_code=404, detail="브리프를 찾을 수 없습니다")
-        cur = conn.execute(
-            "INSERT INTO approvals (requested_by, subject_type, subject_id) VALUES (?, ?, ?)",
-            (user["id"], subject_type, subject_id),
-        )
-        conn.commit()
-        return {"id": cur.lastrowid, "status": "pending"}
 
     def _run_of_stage_approval(approval):
         row = conn.execute(
@@ -287,6 +294,8 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                     status_code=400, detail="지식 등록을 반려할 때는 사유를 입력하세요"
                 )
 
+        if not payload.approve and not (payload.reason or "").strip():  # 2026-12-10 — 왜 반려됐는지 모르면 고칠 수 없다
+            raise HTTPException(status_code=400, detail="반려할 때는 사유를 적어 주세요 — 요청한 사람에게 전달됩니다")
         if payload.return_to_stage_id is not None:
             # 앞 단계로 되돌리기(2026-12-06) — 결정을 쓰기 전에 고른 단계가 맞는지 본다.
             if payload.approve or approval["subject_type"] != "pipeline_run_stage":
@@ -362,7 +371,9 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                             "FROM assignments WHERE id = ?",
                             (subject_id,),
                         ).fetchone()
-                        if arow["resource_type"] == "pipeline":
+                        if arow["resource_type"] == "pipeline" and not pipeline_runtime.already_run(
+                            conn, arow["resource_id"], arow["task_id"]
+                        ):  # 이미 실행한 할 일이면 배정만 확정한다(2026-12-10 — 끝난 실행이 한 번 더 돌았다)
                             try:
                                 new_pipeline_run_id = (
                                     pipeline_runtime.start_pipeline_run(

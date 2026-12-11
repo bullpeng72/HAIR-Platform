@@ -116,10 +116,10 @@ def test_gc10_matching_returns_score_breakdown_f14(client_and_conn):
     # 공개")로 MEMBER도 호출은 가능해졌다 — 다만 본인 human_pool 레코드가
     # 없으니(이 테스트의 "박도전"은 member1과 연결되지 않음) top이 항상
     # 빈 목록으로 필터링된다. viewer는 여전히 차단된다(RBAC 매트릭스).
+    # 2026-12-10 — 관계없는 할 일이면 구성원도 볼 수 없다.
     _login(client, "member1", "memberpass")
     resp = client.post(f"/api/tasks/{task_id}/match")
-    assert resp.status_code == 200
-    assert resp.json()["top"] == []
+    assert resp.status_code == 403
 
     _login(client, "viewer1", "viewerpass")
     resp = client.post(f"/api/tasks/{task_id}/match")

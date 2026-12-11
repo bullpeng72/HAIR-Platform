@@ -114,6 +114,11 @@ def inbox_items(conn: sqlite3.Connection, user_id: int) -> list[dict]:
     for t in owned:
         summary = by_id.get(t["id"]) or {}
         signals = [s["text"] for s in summary.get("signals") or []]
+        from hair_platform import pipeline_examples
+
+        worse = pipeline_examples.worse_count(conn, t["id"])  # 2026-12-10
+        if worse:
+            signals.append(f"예시 업무 {worse}건의 점수가 지난번보다 떨어졌습니다 — 최근에 바꾼 설정을 확인하세요")
         lessons = counts.get(t["id"], 0)
         review = review_state(conn, t["id"])
         if not signals and not lessons and not review["review_due"]:

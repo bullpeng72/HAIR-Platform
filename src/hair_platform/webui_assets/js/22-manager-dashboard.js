@@ -694,6 +694,7 @@ function _pmLessonSource(l) {
   const ev = l.evidence || {};
   if (l.source === "human_rejection") return "사람 반려 사유" + (l.hits > 1 ? " · " + l.hits + "번" : "");
   if (l.source === "human_edit") return "사람이 고친 결과에서 · " + (ev.repeats || l.hits) + "번 / 고친 결과 " + (ev.edits || "") + "건(최근 " + (ev.days || 60) + "일)";  // 2026-12-01
+  if (ev.kind === "finding_pattern") return "검토에서 되풀이된 지적 · 실행 " + (ev.runs || l.hits) + "건(최근 " + (ev.days || 60) + "일)";  // 2026-12-10
   if (l.source === "gate_pattern") return "품질 기준 '" + esc(ev.gate_name || ev.gate || "") + "' 미달 " + (ev.failures || l.hits) + "번 / 시도 " + (ev.attempts || "?") + "번(최근 " + (ev.days || 60) + "일)";
   return "직접 입력";
 }

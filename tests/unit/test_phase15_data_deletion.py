@@ -21,6 +21,8 @@ import pytest
 
 from hair_platform import data_admin, db, model_registry, pool_registry, teams, execution_graph
 
+pytestmark = pytest.mark.usefixtures("ai_approval_required")
+
 
 def _login(client, username, password):
     resp = client.post("/login", json={"username": username, "password": password})

@@ -22,6 +22,8 @@ from __future__ import annotations
 import json
 import sqlite3
 
+from hair_platform import role_cards, schema_versions
+
 SPEC_EARS_LINT_SOURCE = 'def tool_fn(query: str) -> str:\n    import json, re\n\n    ears_pattern = re.compile(\n        r"\\b(WHEN|IF|WHILE|WHERE)\\b.*\\bTHE SYSTEM SHALL\\b", re.IGNORECASE\n    )\n    lines = query.splitlines()\n    ears_lines = [ln.strip() for ln in lines if ears_pattern.search(ln)]\n    needs_clarification = [ln.strip() for ln in lines if "[NEEDS CLARIFICATION]" in ln]\n    return json.dumps(\n        {\n            "ears_requirement_count": len(ears_lines),\n            "ears_requirements": ears_lines[:20],\n            "needs_clarification_count": len(needs_clarification),\n            "needs_clarification_lines": needs_clarification[:20],\n            "blocking": len(needs_clarification) > 0,\n            "verdict": (\n                "BLOCKED: NEEDS CLARIFICATION 태그가 남아 있어 HITL 승인 불가"\n                if needs_clarification\n                else f"OK: EARS 요구사항 {len(ears_lines)}건, NEEDS CLARIFICATION 없음"\n            ),\n        },\n        ensure_ascii=False,\n    )\n'
 
 FAILURE_MODE_DERIVER_SOURCE = 'def tool_fn(query: str) -> str:\n    import json, re\n\n    pattern = re.compile(\n        r"(WHEN|IF|WHILE|WHERE)\\s+(?P<trigger>.+?)\\s+THE SYSTEM SHALL\\s+(?P<action>.+)",\n        re.IGNORECASE,\n    )\n    failure_modes = []\n    for line in query.splitlines():\n        m = pattern.search(line.strip())\n        if not m:\n            continue\n        trigger = m.group("trigger").strip().rstrip(".,")\n        action = m.group("action").strip().rstrip(".,")\n        failure_modes.append(\n            f"FM: {trigger} 상황에서 시스템이 \'{action}\'을(를) 수행하지 "\n            "못하면 어떤 영향이 있고 무엇으로 완화할 것인가? [작성 필요]"\n        )\n    if not failure_modes:\n        return (\n            "EARS 형식(WHEN/IF/WHILE ... THE SYSTEM SHALL ...) 요구사항을 "\n            "찾지 못했습니다 — Spec 문장을 EARS 표기로 먼저 작성하세요."\n        )\n    return json.dumps(\n        {\n            "derived_failure_mode_count": len(failure_modes),\n            "failure_modes": failure_modes,\n        },\n        ensure_ascii=False,\n    )\n'
@@ -670,7 +672,7 @@ AGENT_SPECS: list[tuple[str, list[str], dict]] = [
     # 요구사항 정리·검토 역할은 추론(생각) 끔(2026-11-26 사용자 결정 — 실측: 채용 공고 파이프라인 34분 → 8분, 품질 점검 같음).
     # 정해진 틀로 정리·판정하는 일이라 긴 사고 과정이 필요 없다. 기존 설치는 db._light_roles_reasoning_off가 맞춘다.
     ("업무 요구사항 분석가", ["업무요구사항정리", "문서작성"], {"reasoning": False, "temperature": 0.3}),
-    ("문서 검토자", ["문서품질검토", "커버리지체크"], {"temperature": 0.2, "reasoning": False}),
+    ("문서 검토자", ["문서품질검토", "커버리지체크"], {"temperature": 0.2, "reasoning": True}),  # 추론 켬(2026-12-11 실측)
     ("문서 교정자", ["문서교정"], {"temperature": 0.3}),
     # --- Harness Methodology 개발 파이프라인(2026-10-13) ---
     (
@@ -1061,13 +1063,17 @@ def seed(conn: sqlite3.Connection) -> None:
         ).fetchone()
         if existing is not None:
             continue
+        persona = role_cards.card(role_name) or {}  # 역할 카드(2026-12-10)
         conn.execute(
-            "INSERT INTO agent_pool (role_name, skill_tags, status, framework, tuning_config) "
-            "VALUES (?, ?, 'active', 'tools', ?)",
+            "INSERT INTO agent_pool (role_name, skill_tags, status, framework, tuning_config, goal, backstory, expected_output) "
+            "VALUES (?, ?, 'active', 'tools', ?, ?, ?, ?)",
             (
                 role_name,
                 json.dumps(skill_tags, ensure_ascii=False),
                 json.dumps(tuning_config, ensure_ascii=False),
+                persona.get("goal"),
+                persona.get("backstory"),
+                persona.get("expected_output"),
             ),
         )
 
@@ -1411,8 +1417,8 @@ def _seed_dev_pipeline(conn: sqlite3.Connection) -> None:
 BUSINESS_PIPELINE_NAME = "사업/기획 업무 처리 파이프라인"
 BUSINESS_PIPELINE_DESCRIPTION = (
     "브리프 → 요구사항 분석(계획 확정, 사람 승인 1회) → 자료 조사·분석 → "
-    "기획 계획 수립 → 작성(기획서 작성자→사업전략 수립가→C-level 보고서 "
-    "작성자→프레젠테이션 자료 작성자) → 내용 검증 → 표현 검토 → 최종 "
+    "기획 계획 수립 → 작성(기획서 작성자가 사업전략 수립가·C-level 보고서 "
+    "작성자에게 섹션을 나누고 하나로 합침) → 내용 검증 → 표현 검토 → 최종 "
     "승인 판정까지, Gate A-G 기준으로 자동 반복하며 진행하는 사업/기획 "
     "업무 파이프라인(소프트웨어 개발 파이프라인과 같은 엔진·같은 구조를 "
     "비SW 도메인에 재사용 — 계획 확정 시점에만 사람이 개입한다)."
@@ -1480,34 +1486,16 @@ BUSINESS_PIPELINE_STAGES: list[
         False,
         "text",
     ),
+    # 계획 분담(2026-12-10, #22) — 네 명이 이어 쓰면 마지막 사람의 발표자료만 남고 앞사람의 글이 사라졌고, 제품·리스크 섹션은
+    # 맡은 사람이 없었다. 기획서 작성자가 섹션을 나누고 하나의 문서로 합친다.
     (
         "작성",
-        "sequential_relay",
-        None,
-        (
-            "앞 단계의 기획 계획(요구사항-섹션 매핑)에서 당신에게 배정된 "
-            "섹션을 찾아, 그 섹션이 커버해야 할 요구사항을 전부 충족하는 "
-            "실제로 완성된 내용을 작성하세요 — 개요나 논의로 끝내지 "
-            "마세요. 이전 작성자가 이미 쓴 내용은 그대로 유지하고(다시 "
-            "쓰거나 지우지 말 것), 당신이 맡은 부분만 이어서 작성하세요. "
-            "발표용 슬라이드가 필요하면 마크다운 수평선(---)으로 슬라이드를 "
-            "구분한 개요 형태로 작성하세요(슬라이드 1장당 제목 1개 + 핵심 "
-            "요점 목록) — 이 단계의 산출물은 여러 작성자의 섹션이 합쳐진 "
-            "하나의 텍스트 문서라, 별도 인터랙티브 HTML 파일로는 렌더링되지 "
-            "않습니다."
-        ),
+        "plan_merge",
+        "기획서 작성자",
+        schema_versions.WRITE_INSTRUCTIONS,
         False,
         True,
-        [
-            ("기획서 작성자", "배경·목표·실행계획 섹션을 작성하세요."),
-            ("사업전략 수립가", "사업전략·시장진입 섹션을 작성하세요."),
-            ("C-level 보고서 작성자", "경영진 요약(Executive Summary) 섹션을 작성하세요."),
-            (
-                "프레젠테이션 자료 작성자",
-                ("지금까지 작성된 모든 섹션을 검토해 빠진 내용을 직접 채워 "
-                "넣고, 발표 가능한 하나의 완성된 문서로 통합해 제출하세요."),
-            ),
-        ],
+        schema_versions.WRITE_AGENTS,
         False,
         "text",
     ),
@@ -1526,9 +1514,9 @@ BUSINESS_PIPELINE_STAGES: list[
         "표현 검토",
         "sequential_relay",
         None,
-        "작성 산출물의 문체·표현·논리적 일관성을 검토하고 다듬으세요.",
+        schema_versions.POLISH_INSTRUCTIONS,
         False,
-        False,
+        True,  # 다듬은 글이 최종본(2026-12-10)
         [("콘텐츠 카피라이팅", "문체와 표현을 다듬으세요.")],
         False,
         "text",
@@ -1643,9 +1631,9 @@ PROPOSAL_PIPELINE_STAGES: list[
         "표현 검토",
         "sequential_relay",
         None,
-        "작성 산출물의 문체·표현·논리적 일관성을 검토하고 다듬으세요.",
+        schema_versions.POLISH_INSTRUCTIONS,
         False,
-        False,
+        True,  # 다듬은 글이 최종본(2026-12-10)
         [("콘텐츠 카피라이팅", "문체와 표현을 다듬으세요.")],
         False,
         "text",

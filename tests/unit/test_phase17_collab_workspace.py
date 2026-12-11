@@ -39,9 +39,13 @@ task의 confirmed 배정을 전부 supersede했다 — Phase 1 이전엔 "task �
 
 from __future__ import annotations
 
+import pytest
+
 from unittest.mock import MagicMock, patch
 
 from hair_platform import vectorstore
+
+pytestmark = pytest.mark.usefixtures("ai_approval_required")
 
 
 def _login(client, username, password):
@@ -442,7 +446,7 @@ def test_gc140_reject_sets_deliverable_status_rejected(client_and_conn):
 
     _login(client, "admin1", "adminpass")
     resp = client.post(
-        f"/api/approvals/{row['approval_id']}/decide", json={"approve": False}
+        f"/api/approvals/{row['approval_id']}/decide", json={"approve": False, "reason": "다시 해 주세요"}
     )
     assert resp.status_code == 200, resp.text
     assert resp.json()["deliverable"]["status"] == "rejected"
@@ -663,7 +667,7 @@ def test_gc179_rejected_deliverable_is_not_reported_as_final_result(client_and_c
     ]
 
     _login(client, "admin1", "adminpass")
-    client.post(f"/api/approvals/{approval_id}/decide", json={"approve": False})
+    client.post(f"/api/approvals/{approval_id}/decide", json={"approve": False, "reason": "다시 해 주세요"})
 
     _login(client, "member1", "memberpass")
     resp = client.get("/api/my-work")
@@ -1638,10 +1642,10 @@ def test_gc217_list_task_assignments_shows_current_and_superseded_status(
     assert by_resource[human1_id] == "superseded"
     assert by_resource[human2_id] == "confirmed"
 
-    # viewer도 읽기 전용으로 접근 가능하다(조직도와 같은 노출 수준).
+    # 이 할 일과 관계없는 사람은 볼 수 없다(2026-12-10 — 예전엔 번호만 알면 누구나 봤다).
     _login(client, "viewer1", "viewerpass")
     resp = client.get(f"/api/tasks/{task_id}/assignments")
-    assert resp.status_code == 200, resp.text
+    assert resp.status_code == 403, resp.text
 
 
 def test_gc218_list_task_assignments_404_for_unknown_task(client_and_conn):

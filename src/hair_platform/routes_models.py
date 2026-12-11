@@ -22,6 +22,7 @@ from hair_platform import (
     model_registry,
     org_policy,
     presentation_deck,
+    run_limits,
     vectorstore,
 )
 from hair_platform.auth import (
@@ -489,6 +490,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             "employee_id": org_policy.employee_id_policy(),
             "output_language": org_policy.output_language_policy(),
             "ai_assignment": org_policy.ai_assignment_policy(),
+            "run_limits": run_limits.limits(conn),
             "deck_defaults": presentation_deck.org_defaults(conn),
         }
 
@@ -513,6 +515,14 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         """AI 배정 결재 정책(2026-12-07, UX 개선 P0-3) — "required"(AI 배정도 결재) 또는 "skip"(결과물 결재 한 번)."""
         try:
             return org_policy.set_ai_assignment_approval(conn, user["id"], str(payload.get("mode") or ""))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.put("/api/org-policy/run-limits")
+    def set_run_limits_endpoint(payload: dict = Body(...), user: sqlite3.Row = Depends(require_role(Role.ADMIN))):
+        """구성원의 파이프라인 실행 한도(2026-12-10, `run_limits`) — 동시에 도는 수·하루 횟수. 0이면 한도 없음."""
+        try:
+            return run_limits.set_limits(conn, user["id"], payload)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 

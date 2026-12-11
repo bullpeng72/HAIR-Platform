@@ -120,7 +120,7 @@ function tuningFormHtml(a) {
       "도구 호출을 주고받는 최대 횟수입니다.") +
     _asRow("추론 모드", "reasoning",
       _tuneTriStateHtml("tune-reasoning-" + a.id, t.reasoning ?? null),
-      "켜면 모델의 추론(생각) 단계를 쓰고 시간 제한을 넉넉하게 늘립니다(실행 시간 제한을 따로 정하면 그 값이 우선).") +
+      "켜면 모델의 추론(생각) 단계를 쓰고 시간 제한을 넉넉하게 늘립니다(실행 시간 제한을 따로 정하면 그 값이 우선). 💡 글을 검토하는 에이전트는 켜기를 권장합니다 — 멀쩡한 글을 되돌리는 일이 크게 줄었습니다.") +
     _asRow("품질 검토(자체 개선)", "self_review",
       _tuneTriStateHtml("tune-selfreview-" + a.id, t.self_review ?? null),
       "켜면 대화 @멘션·업무 실행에서 초안을 스킬 기준과 품질 기준으로 한 번 더 점검해 고친 최종본을 냅니다. LLM 호출이 한 번 더 들어가 응답이 그만큼 늦어집니다. 보고서·제안서처럼 품질이 중요한 에이전트에 권장합니다.");

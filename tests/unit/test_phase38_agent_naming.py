@@ -13,9 +13,13 @@
 
 from __future__ import annotations
 
+import pytest
+
 from unittest.mock import patch
 
 from hair_platform import conversations
+
+pytestmark = pytest.mark.usefixtures("ai_approval_required")
 
 
 def _login(client, username, password):

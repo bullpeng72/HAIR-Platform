@@ -168,6 +168,12 @@ def create_app(db_path: str | None = None) -> FastAPI:
         from hair_platform import korean_lexicon
 
         korean_lexicon.warm_up_in_background()
+        # 벡터 저장소 점검(2026-12-10) — 형식이 안 맞으면 첫 지식 검색이 아니라 지금 고친다.
+        import threading
+
+        from hair_platform import vector_backends
+
+        threading.Thread(target=vector_backends.check, args=(conn,), name="hair-vector-check", daemon=True).start()
 
     # 라우트 묶음(2026-11-25 — create_app 분리): 각 모듈의 register(app, conn)가 그 묶음의 라우트를 등록한다.
     # 묶음끼리는 URL 앞부분이 겹치지 않아 등록 순서가 판정에 영향을 주지 않고, 묶음 안 순서는 그대로다.

@@ -127,7 +127,7 @@ def test_task_list_tells_who_can_open_the_workspace(paused):
     assert rows[0]["can_open_workspace"] is True
     assert client.get(f"/api/tasks/{ids['task']}/deliverables").status_code == 200  # 서버 판정과 같다
     perm = client.get(f"/api/tasks/{ids['task']}/execution-permission").json()
-    assert perm["view_only"] is True and perm["can_write"] is False and perm["pipeline"] is False
+    assert perm["view_only"] is True and perm["can_write"] is False and perm["pipeline"] is True  # 요청한 사람도 실행(2026-12-10)
     _login(client, "manager1", "managerpass")
     assert client.get(f"/api/briefs/{brief}/tasks").json()[0]["can_open_workspace"] is True
 

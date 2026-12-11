@@ -10,6 +10,8 @@ import pytest
 
 from hair_platform import approvals
 
+pytestmark = pytest.mark.usefixtures("ai_approval_required")
+
 
 def _login(client, username, password):
     token = client.post("/login", json={"username": username, "password": password}).json()["token"]

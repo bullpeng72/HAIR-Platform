@@ -59,6 +59,16 @@ def policy(note: str | None):
         _POLICY_NOTE.reset(token)
 
 
+# 마지막 호출이 길이 제한으로 끊겼나(2026-12-10) — 끊긴 글은 이어 쓰게 하고(`agent_runtime`), 기록에도 남긴다.
+_CUT: contextvars.ContextVar[bool] = contextvars.ContextVar("llm_usage_cut", default=False)
+_CUT_REASONS = ("length", "max_tokens")
+
+
+def last_call_cut() -> bool:
+    """이 문맥의 마지막 호출이 출력·컨텍스트 한도에 걸려 끝났나."""
+    return _CUT.get()
+
+
 @contextlib.contextmanager
 def fallback(note: str):
     token = _FALLBACK_NOTE.set(note[:300])
@@ -167,7 +177,8 @@ def _stage() -> dict:
 
 
 def record(provider: str, model: str, prompt_tokens: Any, completion_tokens: Any, source: str = "direct",
-           duration_ms: int | None = None) -> None:
+           duration_ms: int | None = None, stop_reason: str | None = None) -> None:
+    _CUT.set(stop_reason in _CUT_REASONS)
     tracked = _CALLS.get()
     if tracked is not None and provider:
         tracked.append((provider, model))
@@ -192,11 +203,14 @@ def record(provider: str, model: str, prompt_tokens: Any, completion_tokens: Any
                   # 백업 모델로 다시 부른 호출이면 원래 모델과 실패 이유(2026-11-29, Phase C)
                   "fallback_from": note,
                   # 로컬 전용 자료로 모델을 바꾼 사유·클라우드로 보내기 전에 가린 개인정보 수(2026-11-29, `data_policy`)
-                  "policy_note": _POLICY_NOTE.get(), "masked": _masked()}
+                  "policy_note": _POLICY_NOTE.get(), "masked": _masked(),
+                  "stop_reason": stop_reason}  # 왜 끝났나 — "length"면 길이 제한에 걸려 끊김(2026-12-10)
         with _LOCK:
             # 예전 스키마(마이그레이션 전 — 추적 열·user_id 열이 없음)면 있는 열만 쓴다.
             policy_cols = ("policy_note", "masked")
-            for drop in ((), policy_cols, (*policy_cols, "fallback_from"), (*policy_cols, "fallback_from", *_TRACE_KEYS),
+            cut_cols = ("stop_reason",)
+            policy_cols = (*cut_cols, *policy_cols)
+            for drop in ((), cut_cols, policy_cols, (*policy_cols, "fallback_from"), (*policy_cols, "fallback_from", *_TRACE_KEYS),
                          (*policy_cols, "fallback_from", *_TRACE_KEYS, "user_id")):
                 cols = [k for k in values if k not in drop]
                 try:
@@ -235,13 +249,21 @@ def _measured(item: dict) -> None:
 def record_anthropic(model: str, resp: Any, started: float | None = None) -> None:
     usage = getattr(resp, "usage", None)
     _measured({"input_tokens": getattr(usage, "input_tokens", None), "output_tokens": getattr(usage, "output_tokens", None)})
-    record("anthropic", model, getattr(usage, "input_tokens", 0), getattr(usage, "output_tokens", 0), duration_ms=elapsed_ms(started))
+    record("anthropic", model, getattr(usage, "input_tokens", 0), getattr(usage, "output_tokens", 0), duration_ms=elapsed_ms(started),
+           stop_reason=getattr(resp, "stop_reason", None))
+
+
+def _openai_stop(resp: Any) -> str | None:
+    choices = getattr(resp, "choices", None) or []
+    reason = getattr(choices[0], "finish_reason", None) if choices else None
+    return reason if isinstance(reason, str) else None
 
 
 def record_openai(model: str, resp: Any, started: float | None = None) -> None:
     usage = getattr(resp, "usage", None)
     _measured({"input_tokens": getattr(usage, "prompt_tokens", None), "output_tokens": getattr(usage, "completion_tokens", None)})
-    record("openai", model, getattr(usage, "prompt_tokens", 0), getattr(usage, "completion_tokens", 0), duration_ms=elapsed_ms(started))
+    record("openai", model, getattr(usage, "prompt_tokens", 0), getattr(usage, "completion_tokens", 0), duration_ms=elapsed_ms(started),
+           stop_reason=_openai_stop(resp))
 
 
 def record_ollama(model: str, data: Any) -> None:
@@ -256,7 +278,8 @@ def record_ollama(model: str, data: Any) -> None:
         })
         total = data.get("total_duration")  # 나노초 — Ollama가 직접 잰 호출 시간
         record("ollama", model, data.get("prompt_eval_count"), data.get("eval_count"),
-               duration_ms=round(total / 1e6) if isinstance(total, (int, float)) else None)
+               duration_ms=round(total / 1e6) if isinstance(total, (int, float)) else None,
+               stop_reason=data.get("done_reason") if isinstance(data.get("done_reason"), str) else None)
 
 
 

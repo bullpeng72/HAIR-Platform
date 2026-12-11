@@ -11,7 +11,7 @@ from __future__ import annotations
 # 이 플랫폼 점검의 "확인할 점" 문구 — 점검 이름이 아니라 무엇을 보면 되는지
 HOST_TITLES = {
     "code_syntax": "코드 문법 오류", "test_execution": "실패한 테스트", "browser_execution": "화면 실행 오류",
-    "deliverable_runnable": "실행할 수 없는 결과물", "requirements_traceability": "빠진 요구사항",
+    "deliverable_runnable": "실행할 수 없는 결과물", "document_check": "빠지거나 비어 있는 내용", "claimed_tests": "실행하지 않은 시험을 통과했다는 주장", "review_findings": "아직 남은 검토 지적", "requirements_traceability": "빠진 요구사항",
     "required_tools": "부르지 않은 필수 도구", "checker_crosscheck": "점검기가 찾은 문제",
     "lexicon_check": "사전에 없는 낱말(지어낸 낱말일 수 있음)", "review_verdict": "검토자가 짚은 고칠 곳",
     "plan_coverage": "일을 받지 못한 팀원", "tool_requests": "사람 확인을 기다리는 도구 실행",
@@ -20,7 +20,7 @@ HOST_TITLES = {
 # 화면 배지의 짧은 이름(Gate 이름은 `GATE_SHORT_NAMES`)
 BADGE_LABELS = {
     "code_syntax": "구문", "requirements_traceability": "추적성", "delegation_check": "위임확인",
-    "numeric_grounding": "수치근거", "deliverable_runnable": "실행가능", "test_execution": "테스트실행",
+    "numeric_grounding": "수치근거", "deliverable_runnable": "실행가능", "document_check": "문서점검", "claimed_tests": "시험주장", "review_findings": "지적", "test_execution": "테스트실행",
     "browser_execution": "화면실행", "quote_grounding": "인용근거", "term_consistency": "용어확인",
     "checker_crosscheck": "점검대조", "review_verdict": "판정", "lexicon_check": "낱말확인", "plan_coverage": "배정확인",
     "required_tools": "필수도구", "external_data": "외부데이터", "tool_requests": "실행대기",

@@ -11,6 +11,10 @@
 
 from __future__ import annotations
 
+import pytest
+
+pytestmark = pytest.mark.usefixtures("ai_approval_required")
+
 
 def _login(client, username, password):
     resp = client.post("/login", json={"username": username, "password": password})

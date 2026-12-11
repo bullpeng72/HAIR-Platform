@@ -342,6 +342,9 @@ function _inboxNotifyText(i) {
   if (i.type === "completed") return ["✅ 업무 완료", i.role_name || ""];
   if (i.type === "pipeline_completed") return ["✅ 파이프라인 완료", (i.template_name || "") + " · " + (i.role_name || "")];
   if (i.type === "pipeline_waiting") return ["⏸ 파이프라인 결재 대기", (i.template_name || "") + " · " + (i.approver ? i.approver + " 결재 차례" : "결재 대기")];
+  if (i.type === "brief_new") return ["📥 새 업무 요청", (i.requested_by_username || "") + " · " + (i.brief_title || "")];
+  if (i.type === "answer_needed") return ["❓ AI가 묻습니다", (i.template_name || "") + " — 답하면 다음 단계에 전달됩니다"];
+  if (i.type === "returned") return ["↩ 돌아온 요청", (i.title || "") + (i.reason ? " — " + i.reason : "")];
   if (i.type === "assigned_to_me") return ["📌 새로 맡은 일", (i.role_name || "") + (i.due_date ? " · 기한 " + i.due_date : "")];
   if (i.type === "due_soon") return [i.overdue ? "⏰ 기한 지남" : "⏰ 기한 임박", (i.role_name || "") + " · " + (i.due_date || "")];
   if (i.type === "experiment_ready") return ["🧪 비교 실행 판정", (i.template_name || "") + " — " + (i.verdict || "")];

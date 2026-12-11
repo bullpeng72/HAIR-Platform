@@ -566,7 +566,7 @@ def test_failed_review_returns_to_writing_stage_with_review_feedback():
         calls.append((role, task_descriptions[0]))
         review_round = sum(1 for r, _ in calls if r == "문서 검토자")
         passed = not (role == "문서 검토자" and review_round == 1)
-        output = "위험 요인 슬라이드가 중간에 끊겼다 — 보완 요청" if role == "문서 검토자" and not passed else f"{role} 산출물 {len(calls)}"
+        output = "## 판정\n보완 요청 — 위험 요인 슬라이드가 중간에 끊겼다" if role == "문서 검토자" and not passed else f"{role} 산출물 {len(calls)}" + ("\n\n## 판정\n승인" if role == "문서 검토자" else "")
         return {
             "final_output": output,
             "agents": [{"agent_id": agent_ids[0], "role_name": role, "name": None, "output": output}],
@@ -615,7 +615,7 @@ def test_graph_engine_returns_to_writing_stage_and_keeps_counting_review_attempt
         role = roles[agent_ids[0]]
         calls.append((role, task_descriptions[0]))
         passed = role != "문서 검토자"  # 검토는 계속 미달 — 무한 반복 없이 사람 검토로 끝나야 한다
-        output = "보완 요청: 결론 근거 부족" if not passed else f"{role} 초안 {len(calls)}"
+        output = "## 판정\n보완 요청: 결론 근거 부족" if not passed else f"{role} 초안 {len(calls)}"
         return {
             "final_output": output,
             "agents": [{"agent_id": agent_ids[0], "role_name": role, "name": None, "output": output}],

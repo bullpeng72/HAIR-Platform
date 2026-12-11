@@ -1193,6 +1193,9 @@ def _raise_ollama_error_with_detail(resp, exc: Exception) -> None:
             "대화를 요약해 새로 시작하거나, 첨부 자료를 줄이거나, "
             "더 넓은 컨텍스트를 지원하는 모델로 바꿔보세요."
             if "context size" in detail
+            # 2026-12-11 — exaone3.5처럼 도구를 못 쓰는 모델을 도구 쓰는 에이전트에 두면 실행이 모두 이 오류로 끝났다
+            else " — 이 모델은 도구를 쓸 수 없습니다. 에이전트 설정에서 도구를 쓸 수 있는 모델로 바꾸거나, 도구가 붙은 스킬을 빼세요."
+            if "does not support tools" in detail
             else ""
         )
         raise RuntimeError(

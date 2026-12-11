@@ -125,13 +125,16 @@ async function renderKnowledgeBase(content) {
     ) +
     '<p>' + (embeddingConfig.is_explicit ? '<b>설정됨</b>' : '<span class="muted">자동판별 중(아직 명시적으로 설정 안 함)</span>') +
     ' — provider: <b>' + esc(embeddingConfig.provider) + '</b>, 모델: <b>' + esc(embeddingConfig.model) + '</b></p>' +
+    (/^bge-m3(:|$)/.test(embeddingConfig.model) ? "" :
+      '<p>💡 <b>한국어 자료에는 bge-m3를 권장합니다</b>(로컬·무료). 서버 PC에서 <code>ollama pull bge-m3</code>로 받은 뒤, 아래에서 Ollama와 <b>bge-m3:latest</b>를 골라 저장하세요. ' +
+      '<span class="muted">모델을 바꾸면 그전에 등록한 자료는 다시 등록해야 검색됩니다.</span></p>') +
     '<form class="inline" id="embedding-config-form">' +
     '<select id="ec-provider" aria-label="임베딩 제공자">' +
     '<option value="openai"' + (embeddingConfig.provider === "openai" ? " selected" : "") + '>OpenAI</option>' +
     '<option value="ollama"' + (embeddingConfig.provider === "ollama" ? " selected" : "") + '>Ollama(로컬)</option>' +
     '</select>' +
     '<select id="ec-model-pick" class="u-minw-220"><option value="">모델 목록 불러오는 중…</option></select>' +
-    '<input id="ec-model" placeholder="모델명(예: mxbai-embed-large:latest)" value="' + escAttr(embeddingConfig.model) + '" style="flex:1;min-width:220px" required>' +
+    '<input id="ec-model" placeholder="모델명(예: bge-m3:latest)" value="' + escAttr(embeddingConfig.model) + '" style="flex:1;min-width:220px" required>' +
     '<button type="submit" class="small primary">저장</button>' +
     '<span id="ec-fetch-status" class="muted"></span>' +
     '</form>' +
@@ -142,7 +145,7 @@ async function renderKnowledgeBase(content) {
     '<section class="card"><h2>지식 검색 설정</h2>' +
     helpBox(
       '<ul class="muted help-list">' +
-      '<li><b>검색 결과 수</b>(기술 이름 top_k): 검색 1회당 가져올 결과 개수(기본 3개).</li>' +
+      '<li><b>검색 결과 수</b>(기술 이름 top_k): 검색 1회당 가져올 결과 개수(기본 5개).</li>' +
       '<li><b>관련성 하한</b>(기술 이름 min_score): 0.0~1.0의 코사인 유사도 — 이보다 낮은 결과는 무관한 것으로 보고 제외합니다(기본 0.2). 너무 높이면 관련 있는 결과도 걸러질 수 있습니다.</li>' +
       '<li>대화·단일 에이전트 실행에서 "내부지식검색" 결과를 요청 앞에 자동으로 넣을 때는 한 단계를 더 거칩니다 — 코사인이 아주 높거나(0.9 이상) 요청과 단어가 실제로 겹치는 결과만 넣습니다(임베딩 모델에 따라 무관한 자료도 코사인이 높게 나와, 요청과 상관없는 지식이 매번 끼어드는 것을 막기 위함). 걸러져 남는 게 없으면 "관련 자료를 찾지 못했다"고 알립니다.</li>' +
       '</ul>'

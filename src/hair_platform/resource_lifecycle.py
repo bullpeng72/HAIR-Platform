@@ -210,6 +210,20 @@ def set_escalation_days(conn: sqlite3.Connection, actor_id: int, days: int | Non
     return {"approval_escalation_days": days}
 
 
+def _deciding_boss(conn: sqlite3.Connection, user_id: int | None, requester: int) -> int | None:
+    """이 사람부터 조직도를 올라가며 결재할 수 있는(켜진 admin·manager, 요청자가 아닌) 첫 사람."""
+    seen: set[int] = set()
+    while user_id is not None and user_id not in seen:
+        seen.add(user_id)
+        u = conn.execute("SELECT role, is_active, manager_id FROM users WHERE id = ?", (user_id,)).fetchone()
+        if u is None:
+            return None
+        if u["is_active"] and u["role"] in ("admin", "manager") and user_id != requester:
+            return user_id
+        user_id = u["manager_id"]
+    return None
+
+
 def escalate_overdue(conn: sqlite3.Connection) -> int:
     """지정 승인자에게 N일 넘게 머문 결재를 상사(없으면 누구나)에게 넘긴다(자동화 루프). 넘긴 수."""
     days = escalation_days(conn)
@@ -223,9 +237,8 @@ def escalate_overdue(conn: sqlite3.Connection) -> int:
     for r in rows:
         target = r["manager_id"]
         if target is not None:
-            m = conn.execute("SELECT is_active FROM users WHERE id = ?", (target,)).fetchone()
-            if m is None or not m["is_active"] or target == r["requested_by"]:
-                target = None
+            # 결재할 수 있는 가장 가까운 윗사람(2026-12-10 — 예전엔 결재 권한이 없는 상사에게 넘어가 멈췄다)
+            target = _deciding_boss(conn, target, r["requested_by"])
         conn.execute("UPDATE approvals SET approver_id = ?, pending_since = datetime('now'), "
                      "escalation_count = escalation_count + 1 WHERE id = ?", (target, r["id"]))
         audit.record(conn, r["requested_by"], "approval_escalated", "approval", r["id"],

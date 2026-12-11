@@ -33,11 +33,12 @@ Phase 5 — "결재 대기·내 업무
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from datetime import UTC, datetime, timedelta
 
 from hair_platform import deliverable_execution
-from hair_platform import agent_evaluation, deliverables
+from hair_platform import agent_evaluation, brief_flow, deliverables
 from hair_platform import approvals as approvals_mod
 
 _COMPLETED_WINDOW_HOURS = 24
@@ -57,6 +58,49 @@ def _human_step_brief(conn: sqlite3.Connection, run_id: int) -> dict | None:
     who = conn.execute("SELECT username FROM users WHERE id = ?", (t["assignee_user_id"],)).fetchone()
     stage = conn.execute("SELECT name FROM pipeline_stages WHERE id = ?", (t["stage_id"],)).fetchone()
     return {"assignee": who[0] if who else None, "stage_name": stage[0] if stage else None, "due_at": t["due_at"]}
+
+
+def _requested_work(conn: sqlite3.Connection, user_id: int, known: set[int]) -> list[dict]:
+    """내가 요청했지만 내가 맡지도 실행하지도 않은 할 일(2026-12-10) — 매니저가 대신 실행하면 요청한 사람은 끝나도 몰랐다."""
+    rows = conn.execute("SELECT t.id, t.role_name, t.brief_id FROM tasks t JOIN briefs b ON b.id = t.brief_id WHERE b.submitted_by = ? "
+                        "AND b.status NOT IN ('withdrawn', 'declined', 'done') ORDER BY t.id DESC LIMIT 50", (user_id,)).fetchall()
+    return [{"task_id": r["id"], "role_name": r["role_name"], "brief_id": r["brief_id"], "my_relationship": "brief_requester",
+             **deliverables.task_completion_summary(conn, r["id"])} for r in rows if r["id"] not in known]
+
+
+def _confirmable(conn: sqlite3.Connection, brief_id: int | None, user_id: int) -> int | None:
+    """내가 낸 업무 요청이고 결과가 다 나왔으면 그 번호 — "확인했습니다" 단추를 보인다."""
+    if brief_id is None or conn.execute("SELECT 1 FROM briefs WHERE id = ? AND submitted_by = ?", (brief_id, user_id)).fetchone() is None:
+        return None
+    return brief_id if brief_flow.progress(conn, brief_id) == "confirm" else None
+
+
+def _requester_notices(conn: sqlite3.Connection, user_id: int) -> list[dict]:
+    """내 요청이 돌아온 것(2026-12-10, 최근 7일) — 업무 요청을 돌려보냄·결재 반려·맡은 사람이 돌려줌."""
+    out: list[dict] = []
+    for r in conn.execute("SELECT b.id, b.raw_text, b.status_note, l.created_at FROM briefs b JOIN audit_log l ON l.action = 'brief_declined' "
+                          "AND l.subject_type = 'briefs' AND l.subject_id = b.id WHERE b.submitted_by = ? AND b.status = 'declined' "
+                          "AND l.created_at >= datetime('now', '-7 days') ORDER BY l.id DESC LIMIT 20", (user_id,)):
+        out.append({"type": "returned", "kind": "brief", "id": f"b{r['id']}", "title": r["raw_text"][:80], "reason": r["status_note"],
+                    "at": r["created_at"]})
+    for r in conn.execute("SELECT a.id, a.subject_type, a.subject_id, l.after_value, l.created_at FROM approvals a JOIN audit_log l "
+                          "ON l.action = 'approval_rejected' AND l.subject_type = 'approval' AND l.subject_id = a.id "
+                          "WHERE a.requested_by = ? AND a.status = 'rejected' AND a.subject_type != 'knowledge_submission' "
+                          "AND l.created_at >= datetime('now', '-7 days') ORDER BY l.id DESC LIMIT 20", (user_id,)):
+        info = approvals_mod.describe_subject(conn, r["subject_type"], r["subject_id"])
+        try:
+            reason = json.loads(r["after_value"] or "{}").get("reason")
+        except ValueError:
+            reason = None
+        out.append({"type": "returned", "kind": "approval", "id": f"a{r['id']}", "task_id": info.get("task_id"), "reason": reason,
+                    "title": " — ".join(x for x in (info.get("brief_title"), info.get("subject_label")) if x), "at": r["created_at"]})
+    for r in conn.execute("SELECT h.id, h.reason, h.changed_at, a.task_id, hp.name, t.role_name FROM assignment_history h "
+                          "JOIN assignments a ON a.id = h.assignment_id JOIN human_pool hp ON hp.id = a.resource_id JOIN tasks t ON t.id = a.task_id "
+                          "WHERE a.requested_by = ? AND a.resource_type = 'human' AND h.to_status = 'cancelled' AND h.reason LIKE 'declined: %' "
+                          "AND h.changed_at >= datetime('now', '-7 days') ORDER BY h.id DESC LIMIT 20", (user_id,)):
+        out.append({"type": "returned", "kind": "assignment", "id": f"h{r['id']}", "task_id": r["task_id"],
+                    "title": f"{r['name']} — {r['role_name']}", "reason": r["reason"][len("declined: "):], "at": r["changed_at"]})
+    return out
 
 
 def _collect(conn: sqlite3.Connection, user_id: int, role: str) -> list[dict]:
@@ -83,6 +127,10 @@ def _collect(conn: sqlite3.Connection, user_id: int, role: str) -> list[dict]:
             }
         )
 
+    if role in ("admin", "manager"):  # 구성원이 올린 새 업무 요청(2026-12-10) — 예전엔 올려도 아무에게도 알리지 않았다
+        items.extend({"type": "brief_new", **b} for b in brief_flow.new_for(conn, user_id))
+    items.extend(_requester_notices(conn, user_id))
+
     completed_cutoff = (
         datetime.now(UTC) - timedelta(hours=_COMPLETED_WINDOW_HOURS)
     ).strftime("%Y-%m-%d %H:%M:%S")
@@ -107,7 +155,7 @@ def _collect(conn: sqlite3.Connection, user_id: int, role: str) -> list[dict]:
             "SELECT MAX(changed_at) FROM assignment_history WHERE assignment_id = ? AND to_status = 'confirmed'",
             (w.get("assignment_id"),)).fetchone()[0]
         if confirmed and confirmed > assigned_cutoff:
-            assigned.append({"type": "assigned_to_me", "task_id": w["task_id"], "role_name": w["role_name"],
+            assigned.append({"type": "assigned_to_me", "assignment_id": w.get("assignment_id"), "task_id": w["task_id"], "role_name": w["role_name"],
                              "assigned_at": confirmed, "due_date": w.get("due_date")})
     due.sort(key=lambda x: x["due_date"])
     execution_failed: list[dict] = []
@@ -116,8 +164,9 @@ def _collect(conn: sqlite3.Connection, user_id: int, role: str) -> list[dict]:
     pipeline_failed: list[dict] = []
     pipeline_done: list[dict] = []
     pipeline_waiting: list[dict] = []
-    for w in my_work:
+    for w in [*my_work, *_requested_work(conn, user_id, {w["task_id"] for w in my_work})]:
         task_id = w["task_id"]
+        requested_only = w.get("my_relationship") == "brief_requester"  # 내가 요청했고 남이 처리하는 일(2026-12-10)
         # 파이프라인 실행 실패·재시작 중단(2026-11-25, P2-15 — P1-6 "이어서 실행"과 함께). 그 업무의 가장 최근 실행만.
         try:
             last_run = conn.execute(
@@ -133,12 +182,19 @@ def _collect(conn: sqlite3.Connection, user_id: int, role: str) -> list[dict]:
         if last_run is not None and last_run["status"] == "completed" and (last_run["finished_at"] or "") > completed_cutoff:
             pipeline_done.append({"type": "pipeline_completed", "task_id": task_id, "role_name": w["role_name"],
                                   "run_id": last_run["id"], "template_name": last_run["template_name"],
-                                  "completed_at": last_run["finished_at"]})
+                                  "completed_at": last_run["finished_at"],
+                                  "confirm_brief_id": _confirmable(conn, w.get("brief_id"), user_id)})
         if last_run is not None and last_run["status"] == "paused_for_approval":
             waiting = conn.execute(
                 "SELECT u.username FROM pipeline_run_stages s JOIN approvals a ON a.subject_type = 'pipeline_run_stage' "
                 "AND a.subject_id = s.id AND a.status = 'pending' LEFT JOIN users u ON u.id = a.approver_id "
                 "WHERE s.pipeline_run_id = ? ORDER BY a.id DESC LIMIT 1", (last_run["id"],)).fetchone()
+            from hair_platform import stage_checks
+
+            asked = stage_checks.pending_questions(conn, last_run["id"])
+            if asked:  # 1단계에서 AI가 물은 것(2026-12-10) — 답을 아는 사람은 결재자보다 요청한 사람이다
+                items.append({"type": "answer_needed", "task_id": task_id, "role_name": w["role_name"], "run_id": last_run["id"],
+                              "template_name": last_run["template_name"], **asked})
             pipeline_waiting.append({"type": "pipeline_waiting", "task_id": task_id, "role_name": w["role_name"],
                                      "run_id": last_run["id"], "template_name": last_run["template_name"],
                                      "stage_seq": last_run["current_stage_seq"],
@@ -157,7 +213,7 @@ def _collect(conn: sqlite3.Connection, user_id: int, role: str) -> list[dict]:
                     "failed_at": last_run["finished_at"],
                 }
             )
-        jobs = deliverable_execution.list_execution_jobs(conn, task_id)
+        jobs = [] if requested_only else deliverable_execution.list_execution_jobs(conn, task_id)
         if jobs and jobs[0]["status"] == "failed":
             execution_failed.append(
                 {
@@ -168,7 +224,7 @@ def _collect(conn: sqlite3.Connection, user_id: int, role: str) -> list[dict]:
                     "error": jobs[0]["error"],
                 }
             )
-        for d in deliverables.list_deliverables(conn, task_id):
+        for d in [] if requested_only else deliverables.list_deliverables(conn, task_id):
             if (
                 d["status"] == "pending_review"
                 and d["evaluation"] is not None
@@ -199,6 +255,7 @@ def _collect(conn: sqlite3.Connection, user_id: int, role: str) -> list[dict]:
                     "task_id": task_id,
                     "role_name": w["role_name"],
                     "completed_at": w["latest_deliverable_at"],
+                    "confirm_brief_id": _confirmable(conn, w.get("brief_id"), user_id),
                 }
             )
 
@@ -261,7 +318,8 @@ def _collect(conn: sqlite3.Connection, user_id: int, role: str) -> list[dict]:
 # (예: 실행이 다시 실패, 기한 지남) 키가 바뀌어 다시 뜬다. 숨긴 항목은 개인 메일 알림에도 가지 않는다(같은 `get_inbox`).
 SECTIONS = ("act", "wait", "info")
 _ORDER = {
-    "human_step_escalated": ("act", 0), "human_step": ("act", 1), "approval_pending": ("act", 2), "experiment_ready": ("act", 3),
+    "human_step_escalated": ("act", 0), "human_step": ("act", 1), "answer_needed": ("act", 1.5), "approval_pending": ("act", 2),
+    "brief_new": ("act", 2.5), "returned": ("act", 2.7), "experiment_ready": ("act", 3),
     "run_deadline_risk": ("act", 4), "pipeline_failed": ("act", 5), "execution_failed": ("act", 6), "due_soon": ("act", 7),
     "assigned_to_me": ("act", 8), "low_gate_score": ("act", 9), "agent_change_worse": ("act", 10), "helper_share_request": ("act", 11), "knowledge_review_due": ("act", 12), "knowledge_candidates": ("act", 13),
     "pipeline_waiting": ("wait", 20),
@@ -269,7 +327,7 @@ _ORDER = {
     "process_attention": ("info", 33), "process_weekly": ("info", 34), "guide_changed": ("info", 35),
 }
 # "확인"으로 숨길 수 있는 것 — 결재·사람 작업·판정처럼 해야 할 일은 숨기지 않는다(주간 요약·안내서 바뀜은 원래 확인 버튼이 있다)
-DISMISSABLE = {"pipeline_completed", "completed", "process_attention", "low_gate_score", "run_deadline_risk", "pipeline_waiting",
+DISMISSABLE = {"returned", "pipeline_completed", "completed", "process_attention", "low_gate_score", "run_deadline_risk", "pipeline_waiting",
                "feedback_pending"}
 _DISMISS_SCHEMA = """
 CREATE TABLE IF NOT EXISTS inbox_dismissals (
@@ -334,6 +392,12 @@ def item_key(i: dict) -> str:
         return f"{t}:{i.get('task_id')}:{i.get('completed_at')}"
     if t == "agent_change_worse":
         return f"{t}:{i.get('change_id')}"
+    if t == "brief_new":
+        return f"{t}:{i.get('brief_id')}"
+    if t == "answer_needed":
+        return f"{t}:{i.get('approval_id')}"
+    if t == "returned":
+        return f"{t}:{i.get('id')}"
     if t == "helper_share_request":
         return f"{t}:{i.get('helper_id')}"
     if t == "knowledge_candidates":

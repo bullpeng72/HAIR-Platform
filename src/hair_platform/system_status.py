@@ -169,6 +169,34 @@ def _config(conn: sqlite3.Connection) -> list[dict]:
                   f"기본 구성과 다른 곳 {len(diffs)}건 — 사용자 관리에서 점검" if diffs else "기본 구성과 같음")]
 
 
+def cut_calls_item(conn: sqlite3.Connection) -> list[dict]:
+    """길이 제한으로 끊긴 AI 응답(2026-12-10, 최근 7일 — 일부러 짧게 제한한 채점 호출은 빼고) — 끊기면 이어 쓰지만, 잦으면 컨텍스트 창을 늘려야 한다."""
+    try:
+        total, cut = conn.execute("SELECT COUNT(*), COALESCE(SUM(stop_reason IN ('length', 'max_tokens') AND completion_tokens > 4096), 0) FROM llm_usage "
+                                  "WHERE created_at >= datetime('now', '-7 days')").fetchone()
+    except sqlite3.OperationalError:
+        return []
+    if not cut:
+        return []
+    return [_item("cut_calls", "끊긴 AI 응답", "warn", f"최근 7일 {total}건 중 {cut}건이 길이 제한으로 끊겼습니다 — 모델 목록에서 "
+                  "그 모델의 컨텍스트 한도를 늘리거나 요청을 나누세요")]
+
+
+def recommended_item(conn: sqlite3.Connection) -> dict:
+    """실험으로 확인한 권장 설정과 다른 곳(2026-12-11, `recommended_settings`) — 고쳐야 도는 것만 경고로 보인다."""
+    from hair_platform import recommended_settings
+
+    try:
+        found = recommended_settings.check(conn)
+    except Exception as exc:  # noqa: BLE001 — 안내가 상태 화면을 막지 않게
+        return _item("recommended", "권장 설정", "warn", f"점검하지 못함: {exc}")
+    if not found:
+        return _item("recommended", "권장 설정", "ok", "권장 설정과 같습니다")
+    fixes = [x for x in found if x["level"] == "fix"]
+    detail = " / ".join(("⛔ " if x["level"] == "fix" else "💡 ") + x["text"] + f" (설정 → {x['where']})" for x in found)
+    return _item("recommended", "권장 설정", "warn" if fixes else "ok", f"살펴볼 것 {len(found)}가지 — " + detail)
+
+
 def _swallowed_item() -> dict:
     """삼킨 오류(2026-12-02, `diagnostics.py`) — 기능을 멈추지 않으려고 넘어간 오류. 지난 1시간에 있었으면 확인."""
     from hair_platform import diagnostics
@@ -201,6 +229,21 @@ def evaluator_version_item() -> dict:
     return _item("evaluator", "평가 도구", "ok", f"Agent-Evaluator {loaded or installed or '알 수 없음'}")
 
 
+def vector_store_item(conn: sqlite3.Connection) -> list[dict]:
+    """지식 검색 저장소(2026-12-10) — 자동으로 고쳤거나 쓰지 못하는 때만 보인다."""
+    from hair_platform import vector_backends
+
+    h = vector_backends.health(conn)
+    if h is None:
+        return []
+    if h["state"] == "recovered":
+        return [_item("vector_store", "지식 검색 저장소", "warn",
+                      f"저장소를 열 수 없어 새로 만들었습니다 — 지식 자료는 그대로이고 검색도 정상입니다. 옛 저장소: {h['kept']} "
+                      f"(확인 뒤 지워도 됩니다). 원인: {h['detail'][:160]}")]
+    return [_item("vector_store", "지식 검색 저장소", "warn",
+                  f"저장소를 열 수 없어 느린 기본 방식으로 검색합니다 — ChromaDB 설치를 확인하세요. 원인: {h['detail'][:160]}")]
+
+
 def summary(conn: sqlite3.Connection) -> dict:
     from hair_platform import get_version
 
@@ -209,8 +252,8 @@ def summary(conn: sqlite3.Connection) -> dict:
                    f"HAIR {get_version()} · 켜진 지 {uptime // 3600}시간 {uptime % 3600 // 60}분 · Python "
                    f"{platform.python_version()} · {platform.system()}")
     sections = [
-        {"title": "서버·데이터", "items": [server, evaluator_version_item(), *_database(conn)]},
-        {"title": "실행", "items": [*_jobs(conn), *_models(conn)]},
+        {"title": "서버·데이터", "items": [server, evaluator_version_item(), *_database(conn), *vector_store_item(conn), *cut_calls_item(conn)]},
+        {"title": "실행", "items": [*_jobs(conn), *_models(conn), recommended_item(conn)]},
         {"title": "연결·구성", "items": [*_connections(conn), *_config(conn)]},
         {"title": "내부 오류", "items": [_swallowed_item()]},
     ]

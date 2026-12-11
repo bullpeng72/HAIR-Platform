@@ -590,6 +590,33 @@ def chunk_text(
     return chunks
 
 
+# 조각 크기(2026-12-10 실측) — 제목을 붙인 1,000자 조각이 상위 3개 정답률 75%, 예전(제목 없이 모델 한도까지) 65~70%.
+_CHUNK_CHARS = 1_000
+_HEADING_MIN_CHARS = 800  # 모델 한도가 이보다 작으면(mxbai 350자) 제목을 붙일 자리가 없다
+
+
+def document_chunks(text: str, name: str, max_chars: int) -> list[str]:
+    """지식 문서를 조각으로 — 제목이 있는 글이면 제목 단위로 나누고 조각마다 "문서 > 큰 제목 > 작은 제목"을 앞에 붙인다(조각만
+    봐도 무엇에 대한 글인지 알 수 있게)."""
+    if max_chars < _HEADING_MIN_CHARS or len(re.findall(r"(?m)^#{1,4} \S", text)) < 2:
+        return chunk_text(text, min(max_chars, _CHUNK_CHARS))
+    path: list[tuple[int, str]] = []
+    out = []
+    for section in re.split(r"(?m)^(?=#{1,4} \S)", text):
+        body = section.strip()
+        if not body:
+            continue
+        m = re.match(r"(#{1,4}) (.+)", body)
+        if m:
+            level = len(m.group(1))
+            path = [p for p in path if p[0] < level] + [(level, m.group(2).strip())]
+            if not body[m.end():].strip():
+                continue  # 제목만 있는 절 — 아래 절의 길에 들어간다
+        where = " > ".join([name, *(p[1] for p in path)])[:200]
+        out += [f"{where}\n{c}" for c in chunk_text(body, min(max_chars - len(where) - 1, _CHUNK_CHARS))]
+    return out or chunk_text(text, _CHUNK_CHARS)
+
+
 def ingest_document(
     conn: sqlite3.Connection,
     actor_id: int,
@@ -644,7 +671,7 @@ def _ingest(
         provider = provider or default_provider
         model = model or default_model
 
-    chunks = chunk_text(text, vectorstore.max_embed_chars(model))
+    chunks = document_chunks(text, filename, vectorstore.max_embed_chars(model))
 
     cur = conn.execute(
         "INSERT INTO documents (filename, uploaded_by, char_count, chunk_count, "

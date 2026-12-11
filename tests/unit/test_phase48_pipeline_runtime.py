@@ -857,6 +857,7 @@ def test_approval_resume_keeps_original_requester_not_the_approver(client_and_co
         "A": {"score": 0.1, "passed": False}
     }  # 1.0 기준을 못 넘김 → 에스컬레이션
     with patch("hair_platform.team_runtime.run", side_effect=_good_run_crew()):
+        client.patch(f"/api/pipeline-templates/{template_id}/active", json={"is_active": True, "exception_reason": "시험"})
         run_id = pr.start_pipeline_run(conn, member1_id, template_id, task_id)
         execution_graph.continue_pipeline_graph_job(conn, run_id, member1_id)
 
@@ -958,6 +959,9 @@ def test_pipeline_builder_http_endpoints_round_trip():
         detail = client.get(f"/api/pipeline-templates/{template_id}").json()
         assert detail["stages"][0]["name"] == "설계"
 
+        r = client.patch(f"/api/pipeline-templates/{template_id}/active",  # 새 파이프라인은 준비 중으로 시작한다(2026-12-10)
+                         json={"is_active": True, "exception_reason": "시험"})
+        assert r.status_code == 200, r.text
         task_id = _make_task(conn)
         with patch("hair_platform.team_runtime.run", side_effect=_good_run_crew()):
             r = client.post(

@@ -32,7 +32,7 @@ CATEGORIES: dict[str, tuple[str, tuple[str, ...]]] = {
     "approval": ("내 결재 대기", ("approval_pending",)),
     "my_runs": ("내가 맡긴 실행 — 완료·실패·사람 단계 대기·기한 위험", ("pipeline_completed", "pipeline_failed", "pipeline_waiting",
                                                             "execution_failed", "run_deadline_risk")),
-    "my_tasks": ("내 할 일 — 새로 배정·기한 다가옴", ("assigned_to_me", "due_soon")),
+    "my_tasks": ("내 할 일 — 새로 배정·기한 다가옴", ("assigned_to_me", "due_soon", "brief_new", "answer_needed", "returned")),
     "process": ("내가 맡은 프로세스 — 주의 신호·비교 판정·주간 요약·안내서 바뀜", ("process_attention", "experiment_ready", "process_weekly", "guide_changed")),
 }
 DEFAULT_CATEGORIES = ("human_step", "approval", "my_runs")

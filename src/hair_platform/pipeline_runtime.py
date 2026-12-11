@@ -219,6 +219,7 @@ def list_pipeline_templates(conn: sqlite3.Connection) -> list[dict]:
             "stage_count": r["stage_count"],
             "created_at": r["created_at"],
             "goal_id": r["goal_id"] if "goal_id" in r.keys() else None,  # 목표(2026-12-01, `goals.py`)
+            "is_draft": "release_state" in r.keys() and r["release_state"] == "draft",  # 준비 중(2026-12-10, `pipeline_release`)
         }
         for r in rows
     ]
@@ -279,6 +280,9 @@ def delete_pipeline_template(
             "DELETE FROM pipeline_stage_agents WHERE stage_id = ?", (stage_id,)
         )
     process_learning.purge_template(conn, template_id, stage_ids)
+    from hair_platform import pipeline_examples
+
+    pipeline_examples.purge_template(conn, template_id)
     conn.execute(
         "DELETE FROM pipeline_stages WHERE pipeline_template_id = ?", (template_id,)
     )
@@ -755,14 +759,15 @@ def resume_interrupted_run(conn: sqlite3.Connection, actor_id: int, run_id: int)
 
 
 def start_pipeline_run(
-    conn: sqlite3.Connection, actor_id: int, template_id: int, task_id: int
+    conn: sqlite3.Connection, actor_id: int, template_id: int, task_id: int, trial: bool = False
 ) -> int:
+    """실행을 시작하고 run id를 돌려준다. `trial` — 아직 켜지 않은 파이프라인의 시운전(`pipeline_release`)."""
     template = conn.execute(
         "SELECT * FROM pipeline_templates WHERE id = ?", (template_id,)
     ).fetchone()
     if template is None:
         raise ValueError("pipeline_template_not_found")
-    if not template["is_active"]:
+    if not template["is_active"] and not trial:
         raise ValueError("pipeline_template_inactive")
     task = conn.execute("SELECT id FROM tasks WHERE id = ?", (task_id,)).fetchone()
     if task is None:
@@ -795,8 +800,23 @@ def start_pipeline_run(
         run_id,
         after={"template_id": template_id, "task_id": task_id},
     )
+    # 실행 = 맡김(2026-12-10) — "내 업무"에 바로 보이게 담당 배정을 함께 확정한다(홈·정기 실행·트리거·대화 모두 이 함수를 지난다).
+    from hair_platform import assignments
+
+    assignments.ensure_pipeline_assignment(conn, task_id, template_id, actor_id)
+    from hair_platform import brief_flow
+
+    brief_flow.mark_started(conn, task_id)
     conn.commit()
     return run_id
+
+
+def already_run(conn: sqlite3.Connection, template_id: int, task_id: int) -> bool:
+    """이 할 일에서 이 파이프라인이 돌고 있거나 이미 끝났나 — 그렇다면 배정을 확정해도 다시 실행하지 않는다(2026-12-10).
+    실패·취소된 실행은 세지 않는다(다시 맡기는 뜻이므로 실행한다)."""
+    return conn.execute("SELECT 1 FROM pipeline_runs WHERE pipeline_template_id = ? AND task_id = ? "
+                        "AND status IN ('running', 'paused_for_approval', 'completed') LIMIT 1",
+                        (template_id, task_id)).fetchone() is not None
 
 
 def request_pipeline_run_cancel(
@@ -826,6 +846,9 @@ def request_pipeline_run_cancel(
             "WHERE id = ?",
             (run_id,),
         )
+        # 기다리던 결재도 닫는다(2026-12-10) — 남겨 두면 멈춘 실행의 결재가 결재함에 계속 떴다.
+        conn.execute("UPDATE approvals SET status = 'skipped' WHERE subject_type = 'pipeline_run_stage' AND status IN ('pending', 'waiting') "
+                     "AND subject_id IN (SELECT id FROM pipeline_run_stages WHERE pipeline_run_id = ?)", (run_id,))
         audit.record(
             conn, actor_id, "pipeline_run_cancelled", "pipeline_runs", run_id
         )
@@ -857,25 +880,13 @@ def requirements_traceability_score(
         return None
     # 기준 문서 = '요구사항 정의 단계'로 지정된 단계의 최신 통과 산출물(2026-11-22). 지정이 없으면
     # 1단계(기존 동작). 여러 단계를 지정했으면 이 단계보다 앞선 것 중 가장 뒤의 것.
-    requirements_row = conn.execute(
-        "SELECT prs.output FROM pipeline_run_stages prs "
-        "JOIN pipeline_stages ps ON ps.id = prs.stage_id "
-        "WHERE prs.pipeline_run_id = ? AND prs.status IN ('passed', 'approved') "
-        "AND ps.is_requirements_source = 1 AND ps.seq_order < ? "
-        "ORDER BY ps.seq_order DESC, prs.id DESC LIMIT 1",
-        (run_id, stage["seq_order"]),
-    ).fetchone() or conn.execute(
-        "SELECT prs.output FROM pipeline_run_stages prs "
-        "JOIN pipeline_stages ps ON ps.id = prs.stage_id "
-        "WHERE prs.pipeline_run_id = ? AND ps.seq_order = 1 "
-        "AND prs.status IN ('passed', 'approved') "
-        "ORDER BY prs.id DESC LIMIT 1",
-        (run_id,),
-    ).fetchone()
-    if requirements_row is None:
+    from hair_platform import stage_checks
+
+    requirements = stage_checks.requirements_output(conn, run_id, stage)
+    if requirements is None:
         return None
     traceability = requirements_traceability_llm.assess_traceability(
-        conn, requirements_row["output"], stage_output
+        conn, requirements, stage_output
     )
     gate_ids = json.loads(stage["gate_ids"]) if stage["gate_ids"] else []
     if "requirements_traceability" not in gate_ids:
@@ -901,7 +912,10 @@ def return_target_stage(conn: sqlite3.Connection, stage) -> sqlite3.Row | None:
 _REWORK_REVIEW_CHARS = 6000
 
 
-_VERDICT_HEADING_RE = re.compile(r"^#{1,4}\s*(?:최종\s*)?판정\s*$", re.MULTILINE)
+# '## 판정', '## 1. 최종 판정 — 승인', '**판정**: 보완 요청' — 2026-12-10부터 판정이 없으면 통과시키지 않으므로 흔한 변형도 읽는다.
+_VERDICT_HEADING_RE = re.compile(
+    r"^#{1,4}[ \t]*(?:\d+[.)][ \t]*)?\**(?:최종|종합|검토)?[ \t]*판정(?:[ \t]*결과)?\**[ \t]*(?=$|[:：—–-])"
+    r"|^[ \t]*(?:[-*>][ \t]+)?\**(?:최종|종합|검토)?[ \t]*판정(?:[ \t]*결과)?\**[ \t]*(?=[:：])", re.MULTILINE)
 _VERDICT_REWORK_WORDS = ("보완 요청", "보완요청", "반려", "재작성", "수정 요청")
 # 승인하면서 앞으로 고칠 곳을 요구하는 표현(조건부 승인) — "수정하면 완성도가 높아집니다", "고쳐야", "오타가 남아 있다".
 # 이미 고친 것을 설명하는 문장("'화미팅' 오타→'화상 미팅' 수정 … 반영되었고" — 영업 실측 2차 판정)은 걸리지 않게
@@ -923,12 +937,13 @@ def _stage_flag(stage, name: str) -> bool:
         return False
 
 
-def review_verdict(output: str) -> dict:
+def review_verdict(output: str, last: bool = False) -> dict:
     """검토 산출물의 '## 판정' 절에서 승인/보완 요청을 읽는다(2026-11-25). 절 첫 머리(400자)만 본다 —
     본문 다른 곳의 "보완 요청" 언급(예: 과거 이력 설명)으로 잘못 막지 않으려고. 절이 없거나 둘 다
-    없으면 `not_measured`."""
+    없으면 `not_measured`. `last` — 여러 사람이 이어 쓴 단계(순차 릴레이)면 마지막 사람의 판정을 읽는다."""
     text = output or ""
-    m = _VERDICT_HEADING_RE.search(text)
+    found = list(_VERDICT_HEADING_RE.finditer(text))
+    m = (found[-1] if last else found[0]) if found else None
     if not m:
         return {"score": None, "status": "not_measured", "not_measured": True, "passed": False, "verdict": None}
     head = text[m.end(): m.end() + 400]
@@ -974,6 +989,27 @@ def is_review_stage(stage) -> bool:
         return "판정" in (stage["instructions"] or "")
     except (KeyError, IndexError, TypeError):
         return False
+
+
+def requires_verdict(stage) -> bool:
+    """판정이 없으면 통과시키지 않을 단계(2026-12-10) — 되돌아갈 단계가 있거나 판정을 쓰라고 지시한 단계. #21의 코드 검증이
+    검토 대신 구현 코드를 그대로 다시 냈는데, 판정이 없어도 막지 않아 통과했다."""
+    try:
+        return bool(stage["on_fail_return_stage_id"]) or bool(re.search(r"## 판정|판정하", stage["instructions"] or ""))
+    except (KeyError, IndexError, TypeError):
+        return False
+
+
+def review_itself_failed(gate_scores: dict) -> bool:
+    """검토한 결과가 나쁜 게 아니라 검토 자체가 제대로 되지 않았나 — 그렇다면 작성 단계로 되돌리지 않고 검토를 다시 한다."""
+    trace = gate_scores.get("requirements_traceability") or {}
+    if not trace.get("not_measured") and trace.get("status") == "fail":
+        return False  # 빠진 요구사항을 짚었다 — 고칠 사람에게 보낸다
+    verdict = gate_scores.get("review_verdict") or {}
+    if verdict.get("missing"):
+        return True
+    claims = gate_scores.get("claimed_tests") or {}
+    return claims.get("status") == "fail" and bool(verdict.get("passed"))
 
 
 def verdict_instruction(stage) -> str:
@@ -1025,12 +1061,16 @@ def rework_feedback(conn: sqlite3.Connection, run_id: int, stage) -> str:
     ).fetchone()
     if row is None:
         return ""
-    summary = _gate_failure_summary(json.loads(row["gate_scores"] or "{}"))
+    from hair_platform import review_findings
+
+    scores = json.loads(row["gate_scores"] or "{}")
+    summary = _gate_failure_summary(scores)
+    to_fix = review_findings.to_fix((scores.get("review_findings") or {}).get("items") or [])
     review = (row["output"] or "")[:_REWORK_REVIEW_CHARS]
     return (
         f"\n\n[되돌아온 검토 결과 — '{row['name']}' 단계, 미통과: {summary}]\n{review}\n\n"
         "위 검토 의견을 반영해 직전 초안을 고친 완성본 전체를 다시 작성하세요. 지적되지 않은 "
-        "부분은 유지하고, 사실·수치는 근거 없이 바꾸지 마세요."
+        "부분은 유지하고, 사실·수치는 근거 없이 바꾸지 마세요." + to_fix
     )
 
 
@@ -1060,6 +1100,14 @@ def _gate_failure_summary(gate_scores: dict) -> str:
     if isinstance(verdict, dict) and verdict.get("conditional") and verdict.get("note"):
         failed.append(f"검토자가 고치라고 한 곳: {verdict['note']}")
     # 필수 도구(2026-11-26, 개선 계획 1-2) — 무엇을 다르게 해야 하는지 분명하게.
+    # 왜 안 됐는지(2026-12-10) — "deliverable_runnable(0.0)"만으로는 무엇을 고칠지 알 수 없었다.
+    runnable = gate_scores.get("deliverable_runnable")
+    if isinstance(runnable, dict) and runnable.get("status") == "fail" and runnable.get("reasons"):
+        failed.append("실제로 실행해 확인한 문제: " + " / ".join(str(r) for r in runnable["reasons"][:5]))
+    for key in ("claimed_tests", "review_verdict", "document_check"):
+        g = gate_scores.get(key)
+        if isinstance(g, dict) and not g.get("passed") and g.get("reason"):
+            failed.append(str(g["reason"]))
     tools = gate_scores.get("required_tools")
     if isinstance(tools, dict) and not tools.get("not_measured") and not tools.get("passed"):
         failed.append(
@@ -1431,6 +1479,76 @@ def assemble_stage_output(stage, result: dict, fallback_agent_id: int) -> tuple[
     return model_output.drop_revision_preface(stage_output), author_agent_id
 
 
+def _wants_deck(conn: sqlite3.Connection, task_id: int) -> bool:
+    """이 업무가 발표자료를 원하나 — 요청 글에 적었거나 발표자료 옵션을 골랐다."""
+    from hair_platform import doc_checks
+
+    row = conn.execute("SELECT b.raw_text, t.deck_options, t.role_name FROM tasks t JOIN briefs b ON b.id = t.brief_id WHERE t.id = ?",
+                       (task_id,)).fetchone()
+    return row is not None and (bool(row["deck_options"]) or doc_checks.wants_deck(f"{row['raw_text']} {row['role_name']}"))
+
+
+def plain_document_note(conn: sqlite3.Connection, stage, task_id: int) -> str:
+    """글을 만드는 단계인데 발표자료를 요청하지 않았으면 — 글로 쓰라고 알린다(2026-12-10, 기획서 대신 발표자료만 남았다)."""
+    if not stage["is_primary_deliverable"] or stage["output_content_type"] not in ("text", "markdown") or _wants_deck(conn, task_id):
+        return ""
+    return "[결과물 형식] 문서(마크다운)로 쓰세요. 발표자료(HTML 슬라이드)는 만들지 마세요.\n\n"
+
+
+def document_body(conn: sqlite3.Connection, stage, task_id: int, output: str) -> str:
+    """저장할 결과물 — 발표자료를 요청하지 않은 글에 덱(HTML)이 섞였으면 덱을 걷어 낸 글. 글이 얼마 없으면 그대로."""
+    from hair_platform import presentation_deck
+
+    if stage["output_content_type"] not in ("text", "markdown") or not presentation_deck.is_deck(output) or _wants_deck(conn, task_id):
+        return output
+    body = presentation_deck.without_deck(output)
+    return body if len(re.sub(r"\s+", "", body)) >= 1_000 else output
+
+
+def _document_check(conn: sqlite3.Connection, run_id: int, stage, stage_output: str) -> dict | None:
+    """최종 결과물 단계의 합격 기준(2026-12-10, `doc_checks`) — 문서는 빈칸·미작성·섹션·퇴보, 코드는 퇴보."""
+    from hair_platform import doc_checks, run_memory, stage_checks
+
+    if not stage["is_primary_deliverable"] or not (stage_output or "").strip():
+        return None
+    run = conn.execute("SELECT r.task_id, b.raw_text FROM pipeline_runs r JOIN tasks t ON t.id = r.task_id JOIN briefs b ON b.id = t.brief_id "
+                       "WHERE r.id = ?", (run_id,)).fetchone()
+    draft = run_memory.manuscript(conn, run_id, stage)
+    if draft is not None:
+        previous = draft["output"]  # 다듬는 단계 — 앞 원고에서 빠진 것이 없어야 한다
+    else:
+        row = conn.execute("SELECT output FROM pipeline_run_stages WHERE pipeline_run_id = ? AND stage_id = ? "
+                           "AND status IN ('passed', 'approved') ORDER BY id DESC LIMIT 1", (run_id, stage["id"])).fetchone()
+        previous = row["output"] if row else None
+    task_id = run["task_id"] if run else 0
+    plans = [r["output"] for r in run_memory._earlier(conn, run_id, stage)]
+    return doc_checks.check(
+        document_body(conn, stage, task_id, stage_output), run["raw_text"] if run else "",
+        (stage_checks.requirements_output(conn, run_id, stage), *plans),
+        document_body(conn, stage, task_id, previous) if previous else None, code=stage["output_content_type"] == "code",
+        materials=plans)
+
+
+def _merge_browser_result(gate_scores: dict) -> None:
+    """브라우저 실행에서 난 문제를 실행 가능성 판정에 합친다. 막은 외부 요청 탓일 수 있는 스크립트 오류는 막지 않는다."""
+    runnable, browser = gate_scores.get("deliverable_runnable"), gate_scores.get("browser_execution")
+    if not isinstance(runnable, dict) or not isinstance(browser, dict):
+        return
+    if browser.get("not_measured") or browser.get("passed") or (browser.get("blocked_count") and not browser.get("problems")):
+        return
+    reasons = list(browser.get("problems") or [])
+    if not reasons:
+        reasons = [str(browser.get("reason") or "브라우저에서 실행하면 오류가 납니다"), *[str(e) for e in browser.get("errors") or []][:3]]
+    runnable.update(score=0.0, status="fail", passed=False, reasons=[*(runnable.get("reasons") or []), *reasons])
+
+
+def _checks_code(conn: sqlite3.Connection, stage) -> bool:
+    """이 단계가 검토하는 결과물이 코드인가."""
+    row = conn.execute("SELECT output_content_type FROM pipeline_stages WHERE pipeline_template_id = ? AND is_primary_deliverable = 1 "
+                       "AND seq_order < ? ORDER BY seq_order DESC LIMIT 1", (stage["pipeline_template_id"], stage["seq_order"])).fetchone()
+    return row is not None and row[0] == "code"
+
+
 def score_stage_output(
     conn: sqlite3.Connection, run_id: int, stage, result: dict, stage_output: str, evidence: str,
     attempt: int | None = None,
@@ -1474,6 +1592,8 @@ def score_stage_output(
         gate_scores["deliverable_runnable"] = agent_evaluation.compute_deliverable_runnable(
             stage_output
         )
+        # 브라우저에서 실제로 돌려 본 결과도(2026-12-10) — 구문만 맞으면 만점이라, 시작도 안 되는 게임이 통과했다.
+        _merge_browser_result(gate_scores)
 
     # 실측(2026-11-06, park_member 로드러너 게임 데모) — "구현" 단계
     # 매니저가 'Delegate work to coworker'를 한 번도 호출하지 않고
@@ -1510,17 +1630,52 @@ def score_stage_output(
     # 검토 판정 반영(2026-11-25 실측 — 계약서·영업 파이프라인): 검토 단계가 '## 판정'에 "보완 요청"을 써도
     # 통과/미통과는 Gate 점수로만 정해져, 고칠 곳을 짚은 검토가 그대로 최종 결과가 됐다. 되돌아갈 단계가
     # 지정된 검토 단계에서는 판정을 읽어 "보완 요청"이면 미통과로 보고 작성 단계로 돌려보낸다(재시도 상한을
-    # 넘으면 지금처럼 사람 검토). 판정을 찾지 못하면 측정 안 함 — 막지 않는다.
+    # 넘으면 지금처럼 사람 검토). 판정이 없으면 검토를 다시 한다(2026-12-10 — 예전엔 막지 않아, 검토하지 않은 검토가 통과했다).
     verdict = None
     if is_review_stage(stage):  # 2026-12-09: 판정을 요구하는 최종 판정 단계도(되돌아갈 단계가 없으면 그 단계를 다시 하거나 사람에게)
-        verdict = review_verdict(stage_output)
+        verdict = review_verdict(stage_output, last=stage["mode"] == "sequential_relay")
         gate_scores["review_verdict"] = verdict
+        if verdict["not_measured"] and requires_verdict(stage):
+            verdict["missing"] = True
+            verdict["reason"] = ("검토 결과에 '## 판정'이 없습니다 — 결과물을 다시 쓰지 말고, 맨 앞에 '## 판정'을 두어 '승인' 또는 "
+                                 "'보완 요청'과 이유를 적으세요")
+        # 지적 목록(2026-12-10, `review_findings`) — 지난 지적을 고쳤는데 사소한 새 지적으로 다시 되돌리지 않게.
+        from hair_platform import review_findings
+        from hair_platform.stage_checks import _subject
+
+        reviewed = _subject(conn, run_id, stage)
+        found = review_findings.update(review_findings.previous(conn, run_id, stage["id"]), stage_output, attempt,
+                                       reviewed["output"] if reviewed is not None else None)
+        if found["items"]:
+            if not verdict["not_measured"]:
+                review_findings.apply_decision(verdict, found["decision"], found["items"])
+            gate_scores["review_findings"] = review_findings.gate(found["items"])
+        if _checks_code(conn, stage):
+            from hair_platform import stage_checks
+
+            claims = stage_checks.claimed_tests(stage_output, gate_scores)
+            if claims is not None:
+                gate_scores["claimed_tests"] = claims
 
     counted_ids = review_decision_gates(stage, gate_scores, stage_gate_ids, verdict)
     ratio = _gate_pass_ratio(gate_scores, counted_ids)
     passed = ratio >= stage["min_gate_pass_ratio"]
-    if verdict is not None and not verdict["not_measured"] and not verdict["passed"]:
+    if verdict is not None and (verdict.get("missing") or (not verdict["not_measured"] and not verdict["passed"])):
         passed = False
+    if "claimed_tests" in gate_scores:
+        passed = False
+    document = _document_check(conn, run_id, stage, stage_output)
+    if document is not None and attempt == 1:  # 점검기·인용 대조는 틀릴 수도 있어 첫 시도에만 다시 쓰게 한다
+        from hair_platform import checker_crosscheck
+
+        extra = checker_crosscheck.stage_problems(conn, stage, stage_output, gate_scores)
+        if extra:
+            document.update(score=0.0, status="fail", passed=False, problems=[*document["problems"], *extra],
+                            reason=" / ".join([*document["problems"], *extra]))
+    if document is not None:
+        gate_scores["document_check"] = document
+        if not document["passed"]:
+            passed = False
     # 필수 도구(2026-11-26, 개선 계획 1-2 — 인사 실측: 결과물에 "점검기 결과 0건"이라고만 적고 실제 호출은
     # 확인할 수 없었다). 단계에 지정한 도구를 이 시도에서 실제로 부르지 않았으면 미통과 — 다시 시도에서 반드시 부르게.
     # 외부 데이터(2026-11-26, 개선 계획 1-3) — 읽은 외부 데이터와 막힌 쓰기 도구를 참고 항목으로 남긴다.
@@ -1779,7 +1934,7 @@ def run_quality(stage_results) -> dict | None:
 
 def list_pipeline_runs_for_task(conn: sqlite3.Connection, task_id: int) -> list[dict]:
     """Task 협업 워크스페이스 진행상황 카드가 폴링한다."""
-    from hair_platform import tool_audit
+    from hair_platform import stage_checks, tool_audit
 
     runs = conn.execute(
         "SELECT * FROM pipeline_runs WHERE task_id = ? ORDER BY id DESC", (task_id,)
@@ -1806,6 +1961,8 @@ def list_pipeline_runs_for_task(conn: sqlite3.Connection, task_id: int) -> list[
                 "pipeline_template_id": run["pipeline_template_id"],
                 "pipeline_template_name": template["name"] if template else None,
                 "status": run["status"],
+                # 1단계에서 AI가 물은 것(2026-12-10) — 결재자뿐 아니라 요청한 사람도 진행 화면에서 답한다
+                "open_questions": stage_checks.pending_questions(conn, run["id"]) if run["status"] == "paused_for_approval" else None,
                 "current_stage_seq": run["current_stage_seq"],
                 "cancel_requested": bool(run["cancel_requested"]),
                 # 사용자 요청(2026-11-18, "다음 개선 진행해줘") — 이 run이

@@ -91,12 +91,12 @@ def test_gc4_minimal_approval_workflow_and_self_approval_block(client_and_conn):
     _login(client, "manager1", "managerpass")
     resp = client.post("/api/briefs", json={"raw_text": "QA 엔지니어 1명"})
     brief_id = resp.json()["id"]
-
-    resp = client.post(
-        "/api/approvals", params={"subject_type": "brief", "subject_id": brief_id}
-    )
+    resp = client.post(f"/api/briefs/{brief_id}/tasks", json={"tasks": [{"role_name": "QA", "required_skills": []}]})
+    task_id = resp.json()["tasks"][0]["id"]
+    resp = client.post("/api/human-pool", json={"name": "후보", "role": "QA", "skill_tags": []})
+    resp = client.post(f"/api/tasks/{task_id}/assignments", json={"resource_type": "human", "resource_id": resp.json()["id"]})
     assert resp.status_code == 201
-    approval_id = resp.json()["id"]
+    approval_id = resp.json()["approval_id"]
 
     # 요청자 본인(manager1, 승인 권한은 있음)이 자기 건을 승인하려 하면 거부된다(self-approval 방지)
     resp = client.post(f"/api/approvals/{approval_id}/decide", json={"approve": True})

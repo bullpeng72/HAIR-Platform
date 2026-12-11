@@ -42,7 +42,7 @@ READS = ["/api/tasks/{t}", "/api/tasks/{t}/deliverables", "/api/tasks/{t}/activi
          "/api/tasks/{t}/schedule", "/api/deliverables/{d}", "/api/deliverables/{d}/comments"]
 
 
-def test_brief_requester_reads_but_cannot_write_or_run(task_setup):
+def test_brief_requester_reads_and_runs_pipelines_but_cannot_write(task_setup):
     client, _conn, ids = task_setup
     _login(client, "member1", "memberpass")  # 업무 요청을 낸 사람(이 일을 맡지 않음)
     for path in READS:
@@ -50,7 +50,7 @@ def test_brief_requester_reads_but_cannot_write_or_run(task_setup):
         assert r.status_code == 200, (path, r.status_code, r.text[:120])
     perm = client.get(f"/api/tasks/{ids['task']}/execution-permission").json()
     assert perm["relationship"] == "brief_requester" and perm["view_only"] is True and perm["can_write"] is False
-    assert perm["eligible"] is False and perm["pipeline"] is False and perm["adhoc_crew"] is False
+    assert perm["eligible"] is False and perm["pipeline"] is True and perm["adhoc_crew"] is False
     # 대화는 참여한다
     assert client.post("/api/conversations", json={"title": "", "linked_task_id": ids["task"]}).status_code == 201
     # 작성·실행·메모 수정은 못 한다
@@ -58,11 +58,12 @@ def test_brief_requester_reads_but_cannot_write_or_run(task_setup):
         assert client.patch(f"/api/tasks/{ids['task']}/notes", json={"notes": "x"}).status_code == 403
         assert client.post(f"/api/tasks/{ids['task']}/deliverables", json={"content": "x"}).status_code == 403
         assert client.post(f"/api/tasks/{ids['task']}/execute-agent", json={}).status_code == 403
-        assert client.post(f"/api/tasks/{ids['task']}/execute-pipeline",
-                           json={"pipeline_template_id": ids["template"]}).status_code == 403
         assert client.post(f"/api/tasks/{ids['task']}/execute-adhoc-crew",
                            json={"agent_ids": [ids["agent"]], "task_descriptions": ["작성"]}).status_code == 403
         assert client.post(f"/api/deliverables/{ids['deliverable']}/comments", json={"content": "x"}).status_code == 403
+        # 파이프라인은 실행한다(2026-12-10, 사용자 결정) — 실행하면 참가자가 되므로 맨 나중에 본다
+        assert client.post(f"/api/tasks/{ids['task']}/execute-pipeline",
+                           json={"pipeline_template_id": ids["template"]}).status_code == 202
 
 
 def test_brief_requester_can_open_workspace_from_request_list(task_setup):

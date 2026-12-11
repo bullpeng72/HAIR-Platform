@@ -125,7 +125,7 @@ def test_gc15_rejected_assignment_never_confirms(client_and_conn):
     approval_id = resp.json()["approval_id"]
 
     _login(client, "admin1", "adminpass")
-    resp = client.post(f"/api/approvals/{approval_id}/decide", json={"approve": False})
+    resp = client.post(f"/api/approvals/{approval_id}/decide", json={"approve": False, "reason": "다시 해 주세요"})
     assert resp.status_code == 200
     assert resp.json()["assignment"]["status"] == "rejected"
 

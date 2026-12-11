@@ -67,6 +67,9 @@ def test_gc200_member_can_request_assignment_for_own_human_pool_record(
     other_human_id = resp.json()["id"]
     conn.commit()
 
+    conn.execute("INSERT INTO task_participants (task_id, participant_type, participant_id, invited_by) VALUES (?, 'human', ?, ?)",
+                 (task_id, member_id, member_id))  # 볼 수 있는 할 일에만(2026-12-10)
+    conn.commit()
     _login(client, "member1", "memberpass")
     resp = client.post(
         f"/api/tasks/{task_id}/assignments",
@@ -145,6 +148,9 @@ def test_gc201_member_sees_only_own_breakdown_in_match_results(client_and_conn):
     assert {my_human_id, other_human_id} <= ids
 
     # member는 자기 자신에 해당하는 항목만 본다.
+    conn.execute("INSERT INTO task_participants (task_id, participant_type, participant_id, invited_by) VALUES (?, 'human', ?, ?)",
+                 (task_id, member_id, member_id))  # 볼 수 있는 할 일에만(2026-12-10)
+    conn.commit()
     _login(client, "member1", "memberpass")
     resp = client.post(f"/api/tasks/{task_id}/match")
     assert resp.status_code == 200
@@ -322,7 +328,7 @@ def test_gc_embed_text_defaults_to_ollama_without_openai_api_key(monkeypatch):
         provider, model, _embedding = vectorstore.embed_text("텍스트")
 
     assert provider == "ollama"
-    assert model == "mxbai-embed-large:latest"
+    assert model == "bge-m3:latest"  # 2026-12-11부터 기본값
     post_mock.assert_called_once()
 
 
@@ -356,12 +362,12 @@ def test_gc208_embed_text_supports_ollama_via_local_http_api():
         )
 
     assert provider == "ollama"
-    assert model == "mxbai-embed-large:latest"
+    assert model == "bge-m3:latest"
     assert embedding == [0.1, 0.2, 0.3]
     url = post_mock.call_args[0][0]
     assert url == "http://localhost:11434/api/embeddings"
     assert post_mock.call_args.kwargs["json"] == {
-        "model": "mxbai-embed-large:latest",
+        "model": "bge-m3:latest",
         "prompt": "테스트 텍스트",
     }
 

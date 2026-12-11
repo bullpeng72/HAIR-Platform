@@ -23,6 +23,7 @@ from hair_platform import (
     deliverables,
     inbox,
     match_llm_judge,
+    org_policy,
     pool,
 )
 from hair_platform.assignment import match_candidates
@@ -86,6 +87,8 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         if task is None:
             raise HTTPException(status_code=404, detail="Task를 찾을 수 없습니다")
 
+        if not deliverables.can_see_task(conn, task_id, user):
+            raise HTTPException(status_code=403, detail="이 할 일을 볼 권한이 없습니다")
         required_skills = json.loads(task["required_skills"])
         candidates = pool.human_pool_candidates(conn) + pool.agent_pool_candidates(conn)
         result = match_candidates(task["role_name"], required_skills, candidates)
@@ -161,6 +164,10 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                 raise HTTPException(
                     status_code=403, detail="본인 배정 요청만 가능합니다"
                 )
+            # 볼 수 있는 할 일만(2026-12-10) — 셀프배정은 결재 없이 확정돼, 관계없는 할 일에 스스로를 배정하면 내용을 보고 AI까지
+            # 실행할 수 있었다.
+            if not deliverables.can_see_task(conn, task_id, user):
+                raise HTTPException(status_code=403, detail="내가 요청했거나 초대받은 할 일에만 스스로 배정할 수 있습니다")
         # 용량·부재 경고(2026-11-27, Resource Management Phase A) — 막지 않고 알려 주고 활동 기록에 남긴다.
         from hair_platform import resource_capacity
 
@@ -180,6 +187,8 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                 from hair_platform import job_queue, pipeline_runtime
 
                 try:
+                    if pipeline_runtime.already_run(conn, payload.resource_id, task_id):
+                        raise LookupError("pipeline_already_run_for_task")  # 끝난 실행을 또 돌리지 않는다(2026-12-10)
                     run_id = pipeline_runtime.start_pipeline_run(conn, user["id"], payload.resource_id, task_id)
                     job_queue.enqueue(conn, "pipeline.stage", run_id, user["id"], background_tasks=background_tasks)
                     result = {**result, "pipeline_run_id": run_id}
@@ -207,6 +216,8 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         행동이 지금까지 MEMBER 셀프서비스 밖이었던 것과 동일) — 결재가
         없어 더 즉각적인 만큼, 권한은 더 좁히지 않고 그대로 유지한다."""
         try:
+            if org_policy.ai_assignment_approval() == "required":  # 조직 정책이 결재면 위임도 결재를 거친다(2026-12-10)
+                return assignments.create_assignment_request(conn, task_id, "agent", payload.agent_id, user["id"])
             return assignments.create_delegation(
                 conn, task_id, payload.agent_id, user["id"]
             )
@@ -230,6 +241,8 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         task = conn.execute("SELECT id FROM tasks WHERE id = ?", (task_id,)).fetchone()
         if task is None:
             raise HTTPException(status_code=404, detail="할 일을 찾을 수 없습니다")
+        if not deliverables.can_see_task(conn, task_id, user):  # 2026-12-10 — 예전엔 누구나 번호만 알면 봤다
+            raise HTTPException(status_code=403, detail="이 할 일을 볼 권한이 없습니다")
         rows = conn.execute(
             """
             SELECT a.id, a.resource_type, a.resource_id, a.status,
@@ -397,7 +410,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         `update_task_notes_endpoint()`와 같은 참가자 전용 판정."""
         try:
             return deliverables.update_task_status(
-                conn, task_id, user["id"], payload.status
+                conn, task_id, user["id"], payload.status, allow_supervisor_override=user["role"] in ("admin", "manager")
             )
         except ValueError:
             raise HTTPException(
@@ -418,7 +431,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         """2026-10-08, Phase 4."""
         try:
             return deliverables.update_task_priority(
-                conn, task_id, user["id"], payload.priority
+                conn, task_id, user["id"], payload.priority, allow_supervisor_override=user["role"] in ("admin", "manager")
             )
         except ValueError:
             raise HTTPException(
@@ -836,6 +849,29 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             raise HTTPException(status_code=400, detail=detail) from exc
         return {"id": assignment_id, "team_leader_id": payload.team_leader_id}
 
+    @app.post("/api/assignments/{assignment_id}/decline")
+    def decline_assignment_endpoint(assignment_id: int, payload: AssignmentCancelRequest,
+                                    user: sqlite3.Row = Depends(get_current_user)):
+        """맡은 사람이 "맡기 어렵습니다"(2026-12-10) — 사유가 맡긴 사람의 인박스로 간다."""
+        try:
+            assignments.decline_assignment(conn, user["id"], assignment_id, payload.reason or "")
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from None
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from None
+        return {"assignment_id": assignment_id, "status": "cancelled"}
+
+    @app.patch("/api/tasks/{task_id}/full-approval-line")
+    def update_full_approval_line(task_id: int, payload: dict = Body(...),
+                                  user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
+        """중요한 업무 — 결재를 직속 상사 한 명이 아니라 윗선 전체가 하게(2026-12-10). 켠 뒤에 생기는 결재부터."""
+        on = bool(payload.get("enabled"))
+        if conn.execute("UPDATE tasks SET full_approval_line = ? WHERE id = ?", (int(on), task_id)).rowcount == 0:
+            raise HTTPException(status_code=404, detail="할 일을 찾을 수 없습니다")
+        audit.record(conn, user["id"], "task_full_approval_line_set", "tasks", task_id, after={"enabled": on})
+        conn.commit()
+        return {"task_id": task_id, "full_approval_line": on}
+
     @app.post("/api/assignments/{assignment_id}/cancel")
     def cancel_assignment_endpoint(
         assignment_id: int,
@@ -850,6 +886,13 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             result = assignments.cancel_assignment(
                 conn, user["id"], assignment_id, payload.reason
             )
+            # 파이프라인 배정을 취소하면 도는 실행도 멈춘다(2026-12-10 — 배정만 없어지고 AI는 계속 돌았다).
+            from hair_platform import pipeline_runtime
+
+            result["cancelled_run_ids"] = [
+                pipeline_runtime.request_pipeline_run_cancel(conn, user["id"], r[0])["id"] for r in conn.execute(
+                    "SELECT r.id FROM pipeline_runs r JOIN assignments a ON a.resource_type = 'pipeline' AND a.resource_id = r.pipeline_template_id "
+                    "AND a.task_id = r.task_id WHERE a.id = ? AND r.status IN ('running', 'paused_for_approval')", (assignment_id,)).fetchall()]
         except ValueError as exc:
             detail = {
                 "assignment_not_found": "배정을 찾을 수 없습니다",

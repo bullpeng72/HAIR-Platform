@@ -50,33 +50,10 @@ def test_gc42_generic_approval_endpoint_rejects_assignment_bypass(client_and_con
     )
     assignment_id = resp.json()["assignment_id"]
 
-    # 진행 중인 정식 결재 체인과 무관한 rogue 승인을 만들려는 시도는 400으로 막힌다.
-    resp = client.post(
-        "/api/approvals",
-        params={"subject_type": "assignment", "subject_id": assignment_id},
-    )
-    assert resp.status_code == 400
-
-    # VIEWER는 brief 승인 요청조차 만들 수 없다(role 제한 신설).
-    _login(client, "viewer1", "viewerpass")
-    resp = client.post(
-        "/api/approvals", params={"subject_type": "brief", "subject_id": 1}
-    )
-    assert resp.status_code == 403
-
-    # brief 승인은 여전히 정상 동작한다(v0 회귀 방지).
-    _login(client, "manager1", "managerpass")
-    brief_id, _ = _make_brief_with_task(client, "QA 엔지니어")
-    resp = client.post(
-        "/api/approvals", params={"subject_type": "brief", "subject_id": brief_id}
-    )
-    assert resp.status_code == 201
-
-    # 존재하지 않는 brief는 404.
-    resp = client.post(
-        "/api/approvals", params={"subject_type": "brief", "subject_id": 999999}
-    )
-    assert resp.status_code == 404
+    # 진행 중인 정식 결재 체인과 무관한 rogue 승인은 만들 수 없다 — 만드는 API 자체를 없앴다(2026-12-10).
+    for subject_type in ("assignment", "brief"):
+        resp = client.post("/api/approvals", params={"subject_type": subject_type, "subject_id": assignment_id})
+        assert resp.status_code == 405
 
 
 def test_gc43_pool_search_filters_apply_to_agents_too(client_and_conn):
@@ -106,7 +83,7 @@ def test_gc43_pool_search_filters_apply_to_agents_too(client_and_conn):
     assert agent_id in ids
 
 
-def test_gc44_org_chart_attributes_agent_assignment_to_requester(client_and_conn):
+def test_gc44_org_chart_attributes_agent_assignment_to_requester(ai_approval_required, client_and_conn):
     client, conn = client_and_conn
     _login(client, "manager1", "managerpass")
     brief_id, task_id = _make_brief_with_task(client, "디자이너")

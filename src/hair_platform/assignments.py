@@ -86,11 +86,18 @@ def create_assignment_request(
         if target["task_id"] != task_id:
             raise ValueError("replaces_assignment_task_mismatch")
 
-    approval_chain_subject = (
-        team_leader_id
-        if resource_type == "team" and team_leader_id is not None
-        else requested_by
-    )
+    _refuse_duplicate(conn, task_id, resource_type, resource_id, replaces_assignment_id)
+
+    # 누구의 상사가 결재하나 — 팀은 팀 리더, 사람은 맡을 사람의 상사(2026-12-10 — 예전엔 요청자의 상사라, 남의 부하에게 일을
+    # 맡기는데 그 부하의 상사는 몰랐다). 맡을 사람에게 상사가 없으면 요청자의 상사.
+    line_of: int | None = team_leader_id if resource_type == "team" else None
+    assigned_by_boss = False
+    if resource_type == "human":
+        who = conn.execute("SELECT user_id FROM human_pool WHERE id = ?", (resource_id,)).fetchone()
+        boss = approvals_mod.direct_boss(conn, who["user_id"]) if who is not None and who["user_id"] is not None else None
+        if boss is not None:
+            line_of = who["user_id"]
+            assigned_by_boss = boss == requested_by  # 내 부하에게 맡긴다 — 결재할 사람이 나다
 
     # 사용자 요청(2026-11-05, 로드맵 7번 "셀프배정 결재 단순화") — 요청자가
     # 곧 배정 대상 본인(resource_type='human'이고 그 human_pool 레코드의
@@ -133,7 +140,7 @@ def create_assignment_request(
         assert assignment_id is not None
         _record_history(conn, assignment_id, None, "requested", requested_by)
 
-        if is_self_assignment or confirmed_by_policy:
+        if is_self_assignment or confirmed_by_policy or assigned_by_boss:
             # 결재 체인을 만들지 않고 즉시 확정한다. `resolve_assignment_
             # decision()`을 그대로 재사용해 `replaces_assignment_id`의
             # supersede 로직·`requested→confirmed` 히스토리 기록까지
@@ -151,14 +158,15 @@ def create_assignment_request(
             audit.record(
                 conn,
                 requested_by,
-                "assignment_confirmed_by_policy" if confirmed_by_policy else "assignment_self_confirmed",
+                "assignment_confirmed_by_policy" if confirmed_by_policy
+                else "assignment_self_confirmed" if is_self_assignment else "assignment_confirmed_by_boss",
                 "assignment",
                 assignment_id,
                 after=result,
             )
         else:
             approval_ids = approvals_mod.create_approval_chain(
-                conn, approval_chain_subject, "assignment", assignment_id
+                conn, requested_by, "assignment", assignment_id, line_of=line_of
             )
             conn.execute(
                 "UPDATE assignments SET approval_id = ? WHERE id = ?",
@@ -179,6 +187,31 @@ def create_assignment_request(
                 after=result,
             )
     return result
+
+
+def _refuse_duplicate(conn: sqlite3.Connection, task_id: int, resource_type: str, resource_id: int,
+                      replaces_assignment_id: int | None = None) -> None:
+    """같은 할 일에 같은 대상을 또 배정하지 않는다(2026-12-10 — 같은 AI를 몇 번이고 배정할 수 있었다)."""
+    if conn.execute("SELECT 1 FROM assignments WHERE task_id = ? AND resource_type = ? AND resource_id = ? "
+                    "AND status IN ('requested', 'confirmed') AND id IS NOT ?",
+                    (task_id, resource_type, resource_id, replaces_assignment_id)).fetchone():
+        raise ValueError("already_assigned")
+
+
+def decline_assignment(conn: sqlite3.Connection, user_id: int, assignment_id: int, reason: str) -> None:
+    """맡은 사람이 사유를 적어 일을 돌려준다(2026-12-10) — 배정을 취소하고, 맡긴 사람의 인박스에 사유가 뜬다."""
+    row = conn.execute("SELECT a.status, hp.user_id FROM assignments a JOIN human_pool hp ON hp.id = a.resource_id "
+                       "WHERE a.id = ? AND a.resource_type = 'human'", (assignment_id,)).fetchone()
+    if row is None or row["user_id"] != user_id:
+        raise PermissionError("내가 맡은 일만 돌려줄 수 있습니다")
+    if row["status"] != "confirmed":
+        raise ValueError("이미 끝났거나 취소된 배정입니다")
+    if not reason.strip():
+        raise ValueError("맡기 어려운 사유를 적어 주세요 — 맡긴 사람에게 전달됩니다")
+    conn.execute("UPDATE assignments SET status = 'cancelled' WHERE id = ?", (assignment_id,))
+    _record_history(conn, assignment_id, "confirmed", "cancelled", user_id, reason="declined: " + reason.strip()[:1000])
+    audit.record(conn, user_id, "assignment_declined", "assignment", assignment_id, after={"reason": reason.strip()[:1000]})
+    conn.commit()
 
 
 def create_delegation(
@@ -217,6 +250,7 @@ def create_delegation(
         raise ValueError("agent_not_found")
     if agent["status"] != "active":
         raise ValueError("agent_not_active")
+    _refuse_duplicate(conn, task_id, "agent", agent_id)
 
     with db.transaction(conn):  # 함께 확정·함께 취소(2026-12-01, P0-1)
         cur = conn.execute(
@@ -240,6 +274,33 @@ def create_delegation(
             after={"task_id": task_id, "agent_id": agent_id, **result},
         )
     return result
+
+
+def ensure_pipeline_assignment(conn: sqlite3.Connection, task_id: int, template_id: int, user_id: int) -> int | None:
+    """파이프라인을 실행하면 그 할 일의 담당 배정도 확정한다(2026-12-10, 사용자 보고 — 홈에서 추천받아 실행했는데 "내 업무"에
+    없고 업무 요청에는 "배정 안 됨 · 실행 중"이라, 이미 도는 파이프라인을 다시 배정하고 결재까지 받아야 보였다).
+
+    실행이 곧 "이 파이프라인에 맡긴다"는 결정이라 결재를 더 받지 않는다(실행 권한은 부르는 쪽이 이미 확인했다). 확정된 배정이
+    있으면 그대로 두고, 결재를 기다리던 같은 배정이 있으면 그것을 확정하고 남은 결재를 닫는다(나중에 승인하면 또 실행되지 않게).
+    새로 확정한 배정 id를 돌려준다(커밋은 호출자)."""
+    rows = conn.execute("SELECT id, status FROM assignments WHERE task_id = ? AND resource_type = 'pipeline' AND resource_id = ? "
+                        "AND status IN ('confirmed', 'requested') ORDER BY id", (task_id, template_id)).fetchall()
+    if any(r["status"] == "confirmed" for r in rows):
+        return None
+    if rows:
+        assignment_id = rows[-1]["id"]
+        resolve_assignment_decision(conn, assignment_id, True, user_id)
+        conn.execute("UPDATE approvals SET status = 'skipped' WHERE subject_type = 'assignment' AND subject_id = ? "
+                     "AND status IN ('pending', 'waiting')", (assignment_id,))
+    else:
+        assignment_id = conn.execute(
+            "INSERT INTO assignments (task_id, resource_type, resource_id, requested_by, status) "
+            "VALUES (?, 'pipeline', ?, ?, 'confirmed')", (task_id, template_id, user_id)).lastrowid
+        assert assignment_id is not None
+        _record_history(conn, assignment_id, None, "confirmed", user_id, reason="pipeline_run")
+    audit.record(conn, user_id, "assignment_confirmed_by_run", "assignment", assignment_id,
+                 after={"task_id": task_id, "pipeline_template_id": template_id})
+    return assignment_id
 
 
 def resolve_assignment_decision(

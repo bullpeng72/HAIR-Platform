@@ -36,9 +36,10 @@ def _set_mode(client, mode: str):
     return r.json()
 
 
-def test_default_keeps_assignment_approval(client_and_conn):
+def test_required_mode_keeps_assignment_approval(client_and_conn):
     client, conn = client_and_conn
-    assert org_policy.ai_assignment_approval() == "required"
+    assert org_policy.ai_assignment_approval() == "skip"  # 기본은 결재 없이(2026-12-10)
+    _set_mode(client, "required")
     task_id = _task(client)
     r = client.post(f"/api/tasks/{task_id}/assignments", json={"resource_type": "agent", "resource_id": _agent_id(conn)})
     assert r.status_code == 201 and r.json()["status"] == "requested" and r.json()["approval_id"]
@@ -99,7 +100,7 @@ def test_policy_is_admin_only_and_validated(client_and_conn):
     assert client.put("/api/org-policy/ai-assignment", json={"mode": "skip"}).status_code == 403
     _login(client, "admin1", "adminpass")
     assert client.put("/api/org-policy/ai-assignment", json={"mode": "never"}).status_code == 400
-    assert client.get("/api/org-policy").json()["ai_assignment"]["mode"] == "required"
+    assert client.get("/api/org-policy").json()["ai_assignment"]["mode"] == "skip"
 
 
 @pytest.mark.parametrize("section", ["act", "wait", "info"])

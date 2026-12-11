@@ -11,6 +11,8 @@ UI/UX)에 포함할 항목을 고르세요" → "매니저 대시보드" 선택)
 
 from __future__ import annotations
 
+import pytest
+
 from unittest.mock import patch
 
 from tests.unit.test_phase17_collab_workspace import (
@@ -18,6 +20,8 @@ from tests.unit.test_phase17_collab_workspace import (
     _login,
     _setup_agent_requester_task,
 )
+
+pytestmark = pytest.mark.usefixtures("ai_approval_required")
 
 
 def test_gc161_team_gate_scores_aggregate_across_agents(client_and_conn):

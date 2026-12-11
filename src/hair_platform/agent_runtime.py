@@ -229,6 +229,12 @@ _DEEP_REASONING_LLM_TIMEOUT_SECONDS_OLLAMA = 3600.0
 # 것으로 보이면 그 자리에서 이어서 완성하도록 자동 보강한다 — 어느
 # 경로로 끊기든 결과적으로 사용자는 완성된 산출물을 받는다.
 _MAX_CONTINUATION_ATTEMPTS = 2
+_CONTINUATION_REQUEST_CHARS = 12_000
+
+
+def _headings(text: str) -> str:
+    """이미 쓴 제목들 — 이어 쓸 때 되풀이하지 않게."""
+    return " / ".join(h.strip() for h in re.findall(r"^#{1,4}\s+(.+)$", text, re.MULTILINE)[-30:]) or "(제목 없음)"
 
 
 def _looks_truncated(text: str) -> bool:
@@ -487,10 +493,12 @@ def execute_agent(
         if cleaned:
             output = cleaned
         for _ in range(_MAX_CONTINUATION_ATTEMPTS):
-            if not _looks_truncated(output):
+            cut = llm_usage.last_call_cut() and bool(output.strip())  # 길이 제한으로 끊김(2026-12-10)
+            if not cut and not _looks_truncated(output):
                 break
             progress.report("끊긴 응답 이어 쓰는 중")
-            with llm.reasoning(think):
+            # 길이 제한으로 끊겼으면 생각은 끄고(남은 길이를 글에 쓴다) 원래 요청을 함께 준다 — 무엇이 남았는지 알아야 이어 쓴다.
+            with llm.reasoning(False if cut else think):
                 continuation = llm.call_llm(
                     resolved_provider,
                     resolved_model,
@@ -499,7 +507,9 @@ def execute_agent(
                     "지금까지 작성된 내용의 마지막 부분입니다 — 처음부터 다시 쓰지 "
                     "말고, 끊긴 지점 바로 다음부터 자연스럽게 이어서 문서를 "
                     "완성하세요(펜스나 닫는 태그가 빠졌다면 그것도 포함해서 "
-                    f"마무리하세요):\n\n...(생략)...\n{output[-1500:]}",
+                    f"마무리하세요):\n\n...(생략)...\n{output[-1500:]}"
+                    + (f"\n\n[원래 요청 — 여기서 아직 쓰지 않은 부분까지 쓰세요. 이미 쓴 제목: {_headings(output)}]\n"
+                       f"{augmented_prompt[-_CONTINUATION_REQUEST_CHARS:]}" if cut else ""),
                     timeout_seconds=timeout_seconds,
                     **llm_extra,
                 )

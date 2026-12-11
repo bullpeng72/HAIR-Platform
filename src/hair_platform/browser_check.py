@@ -8,6 +8,7 @@ runnable()` — 실제 브라우저 실행은 아님). 구문은 맞아도 열�
 - 열 때 난 스크립트 오류(잡히지 않은 예외)와 콘솔 오류
 - 화면에 그려진 것이 있는지(글자·이미지·canvas·svg)
 - 보이는 버튼을 차례로 눌러 본 뒤 새로 난 오류(최대 `MAX_CLICKS`개, 입력값은 넣지 않음)
+- 게임처럼 움직이는 화면이면 실제로 조작해 본 결과(2026-12-10, `browser_play` — 시작·조작·멈춤)
 
 **격리**: AI가 만든 스크립트는 브라우저가 원래 낯선 웹 페이지를 다루는 방식으로 다룬다 — Chromium 샌드박스를
 켜고, 문서는 `about:blank`에 직접 넣어(파일·서버 주소가 아님) 로컬 파일에 접근하지 못하게 하고, 모든 네트워크
@@ -33,6 +34,7 @@ import tempfile
 from pathlib import Path
 
 TIMEOUT_SECONDS = 45
+PLAY_TIMEOUT_SECONDS = 50  # 게임이면 조작해 보는 시간을 더 준다(`browser_play`)
 MAX_CLICKS = 10
 # 결과물 평가 때 자동으로 돌릴지 — 테스트 묶음(`tests/conftest.py`)은 끈다(결과물마다 브라우저를 띄우지 않게).
 AUTO_RUN = True
@@ -42,6 +44,16 @@ _INSTALL_HINT = 'pip install "hair-platform[e2e]" 후 python -m playwright insta
 # 결과물 안의 완성 HTML 문서(2026-12-02 — 예전엔 `agent_evaluation`에 있어 두 모듈이 서로를 불렀다. 이제 이 모듈이
 # 주인이고 `agent_evaluation`이 가져다 쓴다).
 HTML_DOC_RE = re.compile(r"<!DOCTYPE html>.*?</html>|<html\b.*?</html>", re.DOTALL | re.IGNORECASE)
+
+
+_PLAY_FILE = Path(__file__).with_name("browser_play.py")
+_GAME_INPUT_RE = re.compile(r"keydown|keyup|mousemove|pointermove|touchmove")
+
+
+def looks_like_game(html: str) -> bool:
+    """캔버스를 계속 그리면서 키보드·마우스를 받는 화면인가 — 그렇다면 실제로 조작해 본다."""
+    low = (html or "").lower()
+    return "<canvas" in low and "requestanimationframe" in low and bool(_GAME_INPUT_RE.search(low))
 
 
 def find_html_document(content: str) -> str | None:
@@ -80,7 +92,10 @@ def compute_browser_execution(content: str) -> dict:
     blocked = report.get("blocked_requests", [])
     if reasons and blocked:
         reasons.append(f"외부 요청 {len(blocked)}건을 막은 상태에서 실행 — 오류가 그 때문일 수 있음")
-    passed = not (load_errors or click_errors or report.get("blank"))
+    play = report.get("play") or {}
+    problems = [str(p) for p in play.get("problems") or []]
+    reasons.extend(problems)
+    passed = not (load_errors or click_errors or report.get("blank") or problems)
     return {
         "score": 1.0 if passed else 0.0,
         "status": "pass" if passed else "fail",
@@ -93,18 +108,23 @@ def compute_browser_execution(content: str) -> dict:
         "blocked_count": len(blocked),
         "clicked": report.get("clicked", 0),
         "text_chars": report.get("text_chars", 0),
+        "played": list(play.get("checked") or []),  # 조작해 본 항목(start·controls·freeze) — 게임이 아니면 빈 목록
+        "problems": problems,
         "reason": "; ".join(reasons),
     }
 
 
 def run_in_browser(html: str, timeout: int | None = None) -> dict:
     """별도 프로세스에서 Chromium을 띄워 문서를 연다. 결과 dict — 실행 못 함은 `unavailable`, 중단은 `error`."""
-    timeout = timeout or TIMEOUT_SECONDS
+    play = looks_like_game(html)
+    timeout = timeout or TIMEOUT_SECONDS + (PLAY_TIMEOUT_SECONDS if play else 0)
     allow_unsandboxed = os.environ.get("HAIR_ALLOW_LOCAL_CODE_RUN") == "1"
     with tempfile.TemporaryDirectory(prefix="hair_browser_") as tmp:
         page_file = Path(tmp) / "page.html"
         page_file.write_text(html, encoding="utf-8")
-        args = [sys.executable, "-c", _RUNNER, str(page_file), str(MAX_CLICKS), "1" if allow_unsandboxed else "0"]
+        # 조작 점검(`browser_play.py`)은 글 그대로 앞에 붙여 실행한다 — 낯선 스크립트를 여는 프로세스에 플랫폼 코드를 올리지 않는다.
+        source = (_PLAY_FILE.read_text(encoding="utf-8") if play else "") + _RUNNER
+        args = [sys.executable, "-c", source, str(page_file), str(MAX_CLICKS), "1" if allow_unsandboxed else "0"]
         try:
             # 새 프로세스 그룹 — 시간 초과 때 Chromium 자식 프로세스까지 한꺼번에 끝낸다(남아서 CPU를 쓰지 않게).
             proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=tmp,
@@ -228,6 +248,12 @@ with sync_playwright() as p:
             page.wait_for_timeout(150)
         except PwError:
             continue  # 가려졌거나 사라진 버튼 — 오류로 치지 않는다
+    page.close()
+    if "play" in globals():  # 게임 — 앞에 붙인 `browser_play.py`의 `play()`
+        try:
+            out["play"] = play(ctx.new_page, html)
+        except Exception as exc:  # 점검기의 문제로 결과물을 불통과시키지 않는다
+            out["play"] = {"checked": [], "problems": [], "error": str(exc)[:300]}
     browser.close()
 emit()
 '''

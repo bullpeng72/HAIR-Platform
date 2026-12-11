@@ -39,6 +39,12 @@ def _link_human_pool_to_user(conn, human_id, user_id):
     conn.commit()
 
 
+def _invite(conn, task_id, user_id):
+    conn.execute("INSERT INTO task_participants (task_id, participant_type, participant_id, invited_by) VALUES (?, 'human', ?, ?)",
+                 (task_id, user_id, user_id))
+    conn.commit()
+
+
 def test_member_self_assignment_auto_confirms_without_approval_chain(
     client_and_conn,
 ):
@@ -55,6 +61,7 @@ def test_member_self_assignment_auto_confirms_without_approval_chain(
     ).fetchone()["id"]
     _link_human_pool_to_user(conn, human_id, member_id)
 
+    _invite(conn, task_id, member_id)  # 볼 수 있는 할 일에만 스스로 배정한다(2026-12-10)
     _login(client, "member1", "memberpass")
     resp = client.post(
         f"/api/tasks/{task_id}/assignments",
@@ -92,6 +99,7 @@ def test_self_assignment_unlocks_deliverable_creation_immediately(client_and_con
     ).fetchone()["id"]
     _link_human_pool_to_user(conn, human_id, member_id)
 
+    _invite(conn, task_id, member_id)  # 볼 수 있는 할 일에만 스스로 배정한다(2026-12-10)
     _login(client, "member1", "memberpass")
     resp = client.post(
         f"/api/tasks/{task_id}/assignments",
@@ -163,7 +171,7 @@ def test_manager_assigning_a_different_human_keeps_full_approval_chain(
     assert approval_count >= 1
 
 
-def test_assigning_an_agent_keeps_full_approval_chain(client_and_conn):
+def test_assigning_an_agent_needs_approval_when_the_policy_says_so(ai_approval_required, client_and_conn):
     """회귀 가드 — Agent는 "본인"이 될 수 없으므로 셀프배정 대상이 아님."""
     client, conn = client_and_conn
     _login(client, "admin1", "adminpass")

@@ -1,6 +1,6 @@
-/* global INBOX_LABELS, ME, _dueCell, _meIsDeveloper, api, approvalDecisionCardHtml, bindDecisionCards, esc */
-/* global escAttr, inboxItemDetail, qs, refresh, renderCollabWorkspace, renderConversationDetail, renderTaskList */
-/* global scrollMotion, selectTab, showMsg, statusBadge */
+/* global INBOX_LABELS, ME, _dueCell, _meIsDeveloper, api, approvalDecisionCardHtml, bindDecisionCards */
+/* global briefProgressBadge, esc, escAttr, inboxItemDetail, openTaskWorkspace, qs, refresh, renderCollabWorkspace */
+/* global renderConversationDetail, renderTaskList, scrollMotion, selectTab, showMsg, workTitleText */
 /* exported _renderAgentDirectory, renderHome */
 /* ---------- 홈(2026-11-23, P2-8) — 처리할 일 + AI에게 일을 맡기는 방법 + (admin) 관리 점검 ---------- */
 async function renderHome(content) {
@@ -128,7 +128,7 @@ async function _runWizard(content) {
   catch (e) { showMsg("global-msg", e.message, "error"); return; }
   const icon = { chat: "💬", agent: "🤖", pipeline: "🔁", schedule: "⏰", brief: "📋" };
   const actionLabel = r => r.kind === "chat" ? "대화 열기" : r.kind === "agent" ? "이 에이전트와 대화 열기" : r.kind === "brief" ? "업무 요청으로 올리기"
-    : r.kind === "schedule" ? "정기 실행 설정으로" : (["admin", "manager"].includes(ME.role) ? "업무로 만들고 바로 실행" : "업무 요청으로 올리기");
+    : r.kind === "schedule" ? "정기 실행 설정으로" : "업무로 만들고 바로 실행";
   box.innerHTML = (rec.tip ? '<p class="wizard-tip">💡 ' + esc(rec.tip) + "</p>" : "") +
     '<div class="u-mt-06 home-ways">' + rec.recommendations.map((r, i) =>
     '<div class="home-way"' + (r.recommended ? ' style="border-color:#2563eb"' : "") + ">" +
@@ -170,25 +170,22 @@ async function _startWizardPick(r, text) {
   if (r.kind === "brief") {  // 정식 업무(2026-12-07, P0-2b) — 업무 요청을 올리고 진행 보기로
     const brief = await api("POST", "/api/briefs", { raw_text: text });
     showMsg("global-msg", "업무 요청 #" + brief.id + "를 올렸습니다 — " + (["admin", "manager"].includes(ME.role)
-      ? "아래에서 할 일로 나눠 배정하세요." : "manager가 할 일로 나눠 배정합니다."), "ok");
+      ? "아래에서 할 일로 나눠 배정하세요." : "상사의 인박스에 전달됩니다."), "ok");
     await selectTab("briefs");
     renderTaskList(brief.id);
     return;
   }
-  // pipeline
-  if (["admin", "manager"].includes(ME.role)) {
-    const brief = await api("POST", "/api/briefs", { raw_text: text });
-    const tasks = await api("POST", "/api/briefs/" + brief.id + "/tasks", { tasks: [{ role_name: r.template_name, required_skills: [] }] });
-    const taskId = tasks.tasks[0].id;
-    await api("POST", "/api/tasks/" + taskId + "/execute-pipeline", { pipeline_template_id: r.template_id });
-    showMsg("global-msg", "업무 요청 #" + brief.id + " · 할 일 #" + taskId + "로 '" + r.template_name + "'을 시작했습니다 — 계획 단계 승인이 오면 결재에서 처리하세요.", "ok");
-    await selectTab("mywork");
-    return;
+  // pipeline — 구성원도 바로 실행한다(2026-12-10). 시작하지 못하면(한도 등) 업무 요청은 남아 상사에게 전달된다.
+  const brief = await api("POST", "/api/briefs", { raw_text: text });
+  try {
+    const run = await api("POST", "/api/briefs/" + brief.id + "/start-pipeline", { pipeline_template_id: r.template_id });
+    showMsg("global-msg", run.status === "approval_requested" ? "업무 요청 #" + brief.id + "의 결재를 올렸습니다 — 승인되면 저절로 시작합니다."
+      : "업무 요청 #" + brief.id + "로 '" + r.template_name + "'을 시작했습니다 — 아래 진행 화면에서 지켜보고, AI가 물으면 답해 주세요.", "ok");
+    await openTaskWorkspace(run.task_id);  // 목록이 아니라 방금 시작한 업무로(2026-12-10)
+  } catch (e) {
+    await selectTab("briefs");
+    showMsg("global-msg", "업무 요청 #" + brief.id + "는 올렸지만 바로 실행하지 못했습니다 — " + e.message, "error");
   }
-  const brief = await api("POST", "/api/briefs", { raw_text: text + "\n\n[추천 실행 방식] " + r.template_name });
-  showMsg("global-msg", "업무 요청 #" + brief.id + "를 올렸습니다(추천: " + r.template_name + ") — manager가 할 일로 나눠 실행합니다.", "ok");
-  await selectTab("briefs");
-  renderTaskList(brief.id);  // 방금 올린 업무의 진행 단계를 바로 보인다(2026-11-27, 사용성 평가 8번)
 }
 
 
@@ -264,11 +261,11 @@ function _homeTodayBlock(myWork, briefs, approvalsWaiting, myTurn) {
   const tasks = open.filter(w => !seen.has(w.task_id) && seen.add(w.task_id)).sort((a, b) =>
     (a.due_date || "9999") < (b.due_date || "9999") ? -1 : (a.due_date || "9999") > (b.due_date || "9999") ? 1 : a.task_id - b.task_id);
   const overdue = tasks.filter(w => w.due_date && w.due_date < todayStr).length;
-  const taskRows = tasks.slice(0, 6).map(w => "<li>" + esc(w.role_name) + " " + _dueCell(w.due_date, w.estimate_hours).replace(/<div[^>]*>.*<\/div>/, "") +
+  const taskRows = tasks.slice(0, 6).map(w => "<li>" + esc(workTitleText(w.brief_title, w.role_name)) + " " + _dueCell(w.due_date, w.estimate_hours).replace(/<div[^>]*>.*<\/div>/, "") +
     ' <button class="small" data-open-task="' + w.task_id + '">열기</button></li>').join("");
   const mine = (briefs || []).filter(b => b.submitted_by === ME.id).slice(0, 4);
   const briefRows = mine.map(b => "<li>" + esc((b.raw_text || "").slice(0, 40)) + ((b.raw_text || "").length > 40 ? "…" : "") +
-    " — " + statusBadge(b.status) + "</li>").join("");
+    " — " + briefProgressBadge(b.progress) + "</li>").join("");
   const parts = [];
   const turnPart = _homeMyTurnPart(myTurn || []);  // 결재·사람 작업·실패 같은 내 차례가 먼저(2026-12-07, UX P0-1)
   if (turnPart) parts.push(turnPart);

@@ -94,6 +94,23 @@ ACTION_OVERRIDES: dict[str, str] = {
     "automation_trigger_transferred": "이벤트 트리거 넘김",
     "inbound_trigger_transferred": "외부 입력 트리거 넘김",
     "task_schedule_updated": "할 일 기한·예상 시간 수정",  # schedule = 정기 실행이 아니라 할 일 일정
+    "assignment_confirmed_by_boss": "상사가 부하에게 바로 배정",
+    "assignment_declined": "맡은 사람이 배정을 돌려줌",
+    "brief_updated": "업무 요청 수정",
+    "brief_withdrawn": "업무 요청 거둠",
+    "brief_declined": "업무 요청 돌려보냄",
+    "brief_done": "업무 요청 완료 확인",
+    "brief_started": "업무 요청을 파이프라인으로 시작",
+    "task_full_approval_line_set": "윗선 전체 결재 설정",
+    "run_limits_changed": "구성원 실행 한도 변경",
+    "pipeline_trial_started": "파이프라인 시운전 시작",
+    "pipeline_example_added": "예시 업무 추가",
+    "pipeline_example_deleted": "예시 업무 삭제",
+    "pipeline_examples_started": "예시 업무로 품질 비교 시작",
+    "pipeline_examples_stopped": "예시 업무로 품질 비교 중단",
+    "pipeline_examples_auto_changed": "예시 업무 자동 비교 설정 변경",
+    "pipeline_released_by_exception": "시운전 없이 파이프라인 켬(예외)",
+    "assignment_confirmed_by_run": "파이프라인 실행으로 배정 확정",  # 2026-12-10
     "pipeline_schedule_fired": "파이프라인 정기 실행 작동",
 }
 

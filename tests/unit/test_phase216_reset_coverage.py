@@ -12,7 +12,7 @@ from hair_platform import data_admin, db
 
 # 남김 — 재기동 때 다시 채워지는 레퍼런스(Agent·도구·스킬·파이프라인)와 그 설정 이력, 조직 설정, 보호 팀(행 단위로 거름)
 KEEP = {
-    "agent_pool", "agent_changes", "agent_test_cases", "skill_pool", "skill_changes", "tool_pool",
+    "agent_pool", "agent_changes", "agent_test_cases", "pipeline_examples", "skill_pool", "skill_changes", "tool_pool",
     "pipeline_templates", "pipeline_stages", "pipeline_stage_agents",
     "org_policy", "evaluation_config", "ai_budget_config", "platform_llm_config", "auxiliary_llm_config", "fallback_llm_config",
     "rag_search_config", "process_value_settings", "resource_settings",

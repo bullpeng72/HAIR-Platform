@@ -100,7 +100,8 @@ def build(conn: sqlite3.Connection, template_id: int, viewer_id: int) -> dict | 
         if exp and exp["stage_id"] == s["id"]:
             step["experiment"] = f"비교 실행 중 — 실행의 약 {exp['share']}%는 바뀐 {process_experiments.FIELDS.get(exp['field'], exp['field'])}(으)로 돕니다."
         steps.append(step)
-    chain = [m for m in approvals.build_manager_chain(conn, viewer_id) if approvals.can_decide(conn, m)]
+    boss = approvals.direct_boss(conn, viewer_id)  # 결재는 직속 상사 한 명(2026-12-10)
+    chain = [boss] if boss is not None else []
     approvers = [_name(conn, m) or f"#{m}" for m in chain]
     starts = [r[0] for r in conn.execute("SELECT name FROM automation_triggers WHERE action_template_id = ? AND is_active = 1", (template_id,))]
     try:

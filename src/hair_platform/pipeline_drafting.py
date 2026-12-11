@@ -34,7 +34,10 @@ _SYSTEM = (
     "- 단계는 보통 3~6개(최대 8개). 각 단계는 글로 된 결과물 하나를 만들고 다음 단계가 그것을 이어받습니다.\n"
     "- AI는 메일 발송·결제·시스템 등록 같은 외부 실행을 하지 못합니다. '발송'·'전달'·'요청' 같은 단계는 만들지 말고, 마지막 결과를 사람이 승인한 뒤 실행한다고 보세요. 업무가 끝난 뒤의 일(피드백 수집 등)도 넣지 마세요.\n"
     "- 역할(roles)은 반드시 아래 '등록된 Agent 역할' 목록의 이름을 그대로 쓰세요. 맞는 역할이 없으면 가장 가까운 것을 고르세요.\n"
-    "- 작성한 결과를 다른 관점에서 점검하는 '검토' 단계를 두고, 검토에서 기준 미달이면 되돌아갈 작성 단계를 return_to(0부터 센 단계 번호)로 지정하세요.\n"
+    "- 첫 단계는 요청을 요구사항으로 정리하고 사람이 승인하는 단계로 하세요(모호한 것은 질문으로 남기게).\n"
+    "- 최종 결과물을 만드는 단계는 하나만 두고 final_output=true로 표시하세요. 그 뒤에 결과물을 다듬는 단계가 있으면 그 단계도 표시하세요.\n"
+    "- 작성한 결과를 다른 관점에서 점검하는 '검토' 단계를 두고(되도록 작성자와 다른 역할), 되돌아갈 작성 단계를 return_to(0부터 센 단계 번호)로 "
+    "지정하세요. 검토 단계는 결과물을 다시 쓰지 않고 '승인' 또는 '보완 요청'과 고칠 곳만 적습니다.\n"
     "- 사람이 판단해야 하는 곳(법적 효력·대외 발송·금액 확정·인사 결정 등)에 requires_human_approval=true를 두고 why_human에 이유를 적으세요. 마지막 단계는 사람 승인입니다.\n"
     "- 숫자 계산·데이터 조회처럼 도구가 필요한 단계에만 required_tools를 아래 '등록된 도구' 이름으로 넣으세요.\n"
     "- instructions는 그 단계가 할 일을 구체적으로(무엇을 입력으로 받아 어떤 형식으로 무엇을 내놓는지) 2~4문장으로.\n"
@@ -42,7 +45,7 @@ _SYSTEM = (
     '{"name": "...", "domain": "general|software_dev|business_planning|proposal_writing|performance_reporting|finance|sales|legal|hr", '
     '"description": "...", "stages": [{"name": "...", "mode": "single|sequential_relay", "roles": ["..."], '
     '"instructions": "...", "output_content_type": "text|markdown|html|code", "gate_ids": ["A",...], '
-    '"requires_human_approval": false, "why_human": "", "required_tools": [], "return_to": null}]}'
+    '"requires_human_approval": false, "why_human": "", "required_tools": [], "return_to": null, "final_output": false}]}'
 )
 
 
@@ -76,7 +79,9 @@ def _rule_draft(conn: sqlite3.Connection, description: str) -> dict:
     suggested = pool_catalog.suggest_roles(conn, description, limit=3)
     roles = [r["role_name"] for r in _roles(conn)]
     writer = suggested[0] if suggested else (roles[0] if roles else "")
-    reviewer = suggested[1] if len(suggested) > 1 else writer
+    # 검토는 작성과 다른 역할이 — 등록된 검토 역할이 있으면 그것을(2026-12-10)
+    reviewer = next((r for r in ("문서 검토자", "코드 검증가") if r in roles and r != writer), suggested[1] if len(suggested) > 1 else writer)
+    analyst = next((r for r in ("업무 요구사항 분석가", "요구사항 분석가") if r in roles), writer)
     first = re.split(r"[.,·\n]", description.strip())[0].strip() or "새 업무"
     title = first[:24].rstrip() + ("…" if len(first) > 24 else "")
     return {
@@ -84,20 +89,41 @@ def _rule_draft(conn: sqlite3.Connection, description: str) -> dict:
         "domain": "general",
         "description": description.strip()[:500],
         "stages": [
-            {"name": "초안 작성", "mode": "single", "roles": [writer],
-             "instructions": "업무 요청과 첨부 자료를 읽고 요구사항을 빠짐없이 반영한 초안을 작성하세요. 근거가 된 자료를 함께 적으세요.",
-             "output_content_type": "markdown", "gate_ids": GATES, "requires_human_approval": False, "why_human": "",
-             "required_tools": [], "return_to": None},
-            {"name": "검토", "mode": "single", "roles": [reviewer],
-             "instructions": "앞 단계 초안을 요청 원문과 대조해 빠진 요구사항·틀린 숫자·근거 없는 주장을 찾아 고친 최종본을 내세요. 고친 곳을 끝에 목록으로 적으세요.",
-             "output_content_type": "markdown", "gate_ids": GATES, "requires_human_approval": False, "why_human": "",
-             "required_tools": [], "return_to": 0},
-            {"name": "최종 확인", "mode": "single", "roles": [reviewer],
-             "instructions": "검토를 마친 결과를 받는 사람이 바로 쓸 수 있는 형태로 정리하세요. 결정이 필요한 부분은 맨 앞에 따로 적으세요.",
+            {"name": "요구사항 정리", "mode": "single", "roles": [analyst],
+             "instructions": "업무 요청과 첨부 자료를 번호를 붙인 요구사항으로 정리하고, 요구사항마다 완료 기준을 적으세요. 꼭 확인이 필요한 것만 "
+                             "'## 확인 필요' 아래에 질문으로 남기세요.",
              "output_content_type": "markdown", "gate_ids": GATES, "requires_human_approval": True,
-             "why_human": "최종 결과를 내보내기 전 사람이 확인합니다.", "required_tools": [], "return_to": None},
+             "why_human": "무엇을 만들지 확정하고 AI의 질문에 답합니다.", "required_tools": [], "return_to": None, "final_output": False},
+            {"name": "작성", "mode": "single", "roles": [writer],
+             "instructions": "요구사항을 빠짐없이 반영한 완성본을 작성하세요. 근거가 된 자료를 함께 적고, 자료에 없는 것은 '(가정)'이라고 밝히세요.",
+             "output_content_type": "markdown", "gate_ids": GATES, "requires_human_approval": False, "why_human": "",
+             "required_tools": [], "return_to": None, "final_output": True},
+            {"name": "검토", "mode": "single", "roles": [reviewer],
+             "instructions": "작성 결과를 요구사항과 대조해 빠진 요구사항·틀린 숫자·근거 없는 주장을 찾으세요. 결과물을 다시 쓰지 말고 고칠 곳과 "
+                             "방법만 적으세요. 최종 승인은 사람이 합니다.",
+             "output_content_type": "markdown", "gate_ids": ["A"], "requires_human_approval": True,
+             "why_human": "최종 결과를 내보내기 전 사람이 확인합니다.", "required_tools": [], "return_to": 1, "final_output": False},
         ],
     }
+
+
+def mark_final_output(stages: list[dict]) -> None:
+    """최종 결과물을 만드는 단계를 정한다(2026-12-10) — 표시가 없으면 마지막 단계의 글이 최종 결과물이 돼, 검토 의견이나 판정문이
+    결과물로 나왔다. 검토가 되돌리는 작성 단계, 없으면 마지막 '만드는' 단계. 그 뒤의 만드는(다듬는) 단계도 최종본을 고쳐 쓴다."""
+    making = [i for i, s in enumerate(stages) if not _is_review(s)]
+    marked = [s for s in stages if s.get("final_output") and not isinstance(s.get("return_to"), int)]
+    if making and not marked:
+        targets = [s["return_to"] for s in stages if isinstance(s.get("return_to"), int) and s["return_to"] in making]
+        first = targets[-1] if targets else making[-1]
+        for i in making:
+            stages[i]["final_output"] = i == first or (i > first and bool(targets))
+    for s in stages:
+        if isinstance(s.get("return_to"), int):  # 되돌리는 단계는 검토 — 결과물을 만들지 않는다
+            s["final_output"] = False
+
+
+def _is_review(s: dict) -> bool:
+    return isinstance(s.get("return_to"), int) or any(k in str(s.get("name") or "") for k in ("검토", "점검", "검증", "리뷰", "판정", "승인", "요구사항"))
 
 
 def _sanitize(conn: sqlite3.Connection, raw: dict, description: str) -> dict:
@@ -129,6 +155,7 @@ def _sanitize(conn: sqlite3.Connection, raw: dict, description: str) -> dict:
             "why_human": str(s.get("why_human") or "").strip()[:200],
             "required_tools": tools,
             "return_to": s.get("return_to") if isinstance(s.get("return_to"), int) else None,
+            "final_output": s.get("final_output") is True,
         })
     if len(stages) < MIN_STAGES:
         raise ValueError("too_few_stages")
@@ -141,6 +168,7 @@ def _sanitize(conn: sqlite3.Connection, raw: dict, description: str) -> dict:
             s["return_to"] = i - 1
         if s["requires_human_approval"] and not s["why_human"]:
             s["why_human"] = "이 단계 결과는 사람이 확인합니다."
+    mark_final_output(stages)
     if not stages[-1]["requires_human_approval"]:
         stages[-1]["requires_human_approval"] = True
         stages[-1]["why_human"] = stages[-1]["why_human"] or "최종 결과를 내보내기 전 사람이 확인합니다(기본 안전 원칙)."
@@ -152,7 +180,7 @@ def _sanitize(conn: sqlite3.Connection, raw: dict, description: str) -> dict:
     }
 
 
-def draft(conn: sqlite3.Connection, description: str, example_output: str | None = None) -> dict:
+def draft(conn: sqlite3.Connection, description: str, example_output: str | None = None, frame: str = "") -> dict:
     """{"draft", "source": "llm"|"rule", "note", "similar"} — DB에 쓰지 않는다. 설명이 너무 짧으면 ValueError."""
     description = (description or "").strip()
     if len(description) < 10:
@@ -160,6 +188,15 @@ def draft(conn: sqlite3.Connection, description: str, example_output: str | None
     similar = similar_templates(conn, description)
     roles, tools = _roles(conn), _tools(conn)
     note = ""
+    if frame:  # 틀로 시작(2026-12-10, `pipeline_frames`) — AI를 부르지 않는다
+        from hair_platform import pipeline_frames
+
+        result = pipeline_frames.draft(conn, frame, description)
+        known = {r["role_name"] for r in roles}
+        for s in result["stages"]:
+            s["missing_roles"] = [r for r in s["roles"] if r not in known]
+        return {"draft": result, "source": "frame", "note": "", "similar": similar,
+                "available_roles": [r["role_name"] for r in roles], "available_tools": [t["name"] for t in tools]}
     try:
         provider, model = llm.resolve_provider_and_model(None, None, conn=conn)
         prompt = (
@@ -177,7 +214,7 @@ def draft(conn: sqlite3.Connection, description: str, example_output: str | None
     except Exception as exc:  # noqa: BLE001 — 실패하면 규칙 초안으로(예외를 올리지 않는다)
         result = _rule_draft(conn, description)
         source = "rule"
-        note = "AI 초안을 만들지 못해 기본 초안(작성 → 검토 → 최종 확인)을 보여 드립니다" + (
+        note = "AI 초안을 만들지 못해 기본 초안(요구사항 정리 → 작성 → 검토)을 보여 드립니다" + (
             f" — {type(exc).__name__}" if not isinstance(exc, ValueError) else "") + "."
         for s in result["stages"]:
             s["missing_roles"] = [r for r in s["roles"] if r not in {x["role_name"] for x in roles}]
@@ -209,14 +246,28 @@ def create_from_draft(conn: sqlite3.Connection, actor_id: int, d: dict) -> int:
     tid = pr.create_pipeline_template(conn, actor_id, str(d.get("name") or "").strip(), str(d.get("description") or ""),
                                       str(d.get("domain")) if d.get("domain") in DOMAINS else "general")
     stage_ids: list[int] = []
-    for s in stages:
+    if not any(isinstance(s.get("final_output"), bool) and s["final_output"] for s in stages):  # 화면이 보내지 않았으면 여기서 정한다
+        mark_final_output(stages)
+    making_first = next((i for i, s in enumerate(stages) if s.get("final_output")), None)
+    for i, s in enumerate(stages):
+        review = isinstance(s.get("return_to"), int) and 0 <= s["return_to"] < i
+        # 합격 기준(2026-12-10, 4차) — 기본 파이프라인과 같게: 코드는 실제로 실행돼야, 검토는 요구사항을 모두 반영해야 통과
+        gates, ratio = [g for g in (s.get("gate_ids") or GATES) if g in GATES] or GATES, 0.5
+        if s.get("final_output") and s.get("output_content_type") == "code":
+            gates, ratio = ["deliverable_runnable"], 1.0
+        elif review and making_first != 0:
+            gates, ratio = ["A", "requirements_traceability"], 1.0
         stage_ids.append(pr.add_stage(
             conn, actor_id, tid, str(s["name"]).strip(), s.get("mode", "single"),
             [(r, "") for r in s["roles"]],
             instructions=str(s.get("instructions") or ""),
-            gate_ids=[g for g in (s.get("gate_ids") or GATES) if g in GATES] or GATES,
-            min_gate_pass_ratio=0.5,
+            gate_ids=gates,
+            min_gate_pass_ratio=ratio,
             requires_human_approval=bool(s.get("requires_human_approval")),
+            is_primary_deliverable=bool(s.get("final_output")),
+            # 첫 단계가 요구사항을 정리하면 검토가 그 기준으로 대조한다(2026-12-10)
+            is_requirements_source=i == 0 and making_first != 0,
+            checks_requirements_traceability=review and making_first != 0,
             output_content_type=str(s.get("output_content_type")) if s.get("output_content_type") in OUTPUT_TYPES else "markdown",
         ))
     for i, s in enumerate(stages):

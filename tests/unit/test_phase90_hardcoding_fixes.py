@@ -90,7 +90,8 @@ def test_embedding_limit_uses_registered_context_window(conn):
 
     admin = _admin(conn)
     # 표에 없는 긴 문맥 임베딩 모델 — 예전엔 무조건 350자로 잘렸다.
-    assert vectorstore.max_embed_chars("bge-m3:latest") == 350
+    assert vectorstore.max_embed_chars("unknown-embed:latest") == 350
+    assert vectorstore.max_embed_chars("bge-m3:latest") == vectorstore.max_embed_chars("bge-m3") == 2000  # 권장 모델
     mid = model_registry.create_model(conn, admin, "ollama", "bge-m3:latest")
     model_registry.set_context_window(conn, admin, mid, 8192)
     assert vectorstore.max_embed_chars("bge-m3:latest") == int(8192 * 0.68)

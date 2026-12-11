@@ -14,6 +14,10 @@
 
 from __future__ import annotations
 
+import pytest
+
+pytestmark = pytest.mark.usefixtures("ai_approval_required")
+
 
 def _login(client, username, password):
     resp = client.post("/login", json={"username": username, "password": password})
@@ -330,7 +334,7 @@ def test_gc_bottlenecks_detects_repeated_rejection(client_and_conn):
             "approval_id"
         ]
         _login(client, "admin1", "adminpass")
-        client.post(f"/api/approvals/{approval_id}/decide", json={"approve": False})
+        client.post(f"/api/approvals/{approval_id}/decide", json={"approve": False, "reason": "다시 해 주세요"})
 
     resp = client.get("/api/dashboard/bottlenecks")
     assert resp.status_code == 200, resp.text

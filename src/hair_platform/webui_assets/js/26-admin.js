@@ -28,11 +28,16 @@ function orgPolicyFormHtml() {
     // AI 배정 결재(2026-12-07, UX 개선 P0-3)
     (() => {
       const ai = ORG_POLICY.ai_assignment || { mode: "required", options: [] };
-      return '<h3>AI 배정 결재</h3>' +
-        '<p class="muted">정식 업무는 "배정 결재 → 결과물 결재"로 사람 결재를 두 번 거칩니다. "결과물 결재 한 번"으로 바꾸면 AI 에이전트·파이프라인 배정은 결재 없이 바로 확정되고(파이프라인은 바로 실행), 사람의 판단은 결과물 결재에서 합니다. 사람·팀 배정은 늘 결재를 거칩니다. 바꾸면 활동 기록에 남습니다.</p>' +
+      const lim = ORG_POLICY.run_limits || {};
+      return '<h3>구성원의 파이프라인 실행 한도</h3>' +
+        '<p class="muted">구성원은 매니저를 거치지 않고 파이프라인을 바로 실행할 수 있습니다. 한 사람이 AI를 독차지하지 않게 한도를 둡니다(0이면 한도 없음, admin·manager는 한도 없음).</p>' +
+        '<form class="inline" id="run-limits-form"><label>동시에 <input type="number" min="0" max="1000" class="u-px-70" id="rl-concurrent" value="' + escAttr(String(lim.member_concurrent_runs ?? "")) + '">개</label> ' +
+        '<label>하루 <input type="number" min="0" max="1000" class="u-px-70" id="rl-daily" value="' + escAttr(String(lim.member_daily_runs ?? "")) + '">번</label> <button class="primary" type="submit">저장</button></form>' +
+        '<h3>AI에게 맡길 때 결재</h3>' +
+        '<p class="muted">기본은 AI 에이전트·파이프라인에 결재 없이 바로 맡기고, 사람의 판단은 결과물 결재에서 합니다. "결재를 거친다"로 바꾸면 배정·파이프라인 실행 모두 상사의 결재를 받아야 시작합니다. 사람·팀 배정은 늘 결재를 거칩니다. 바꾸면 활동 기록에 남습니다.</p>' +
         '<form class="inline" id="ai-assignment-form"><select id="op-ai-assignment" aria-label="AI 배정 결재">' +
         (ai.options || []).map(o => '<option value="' + escAttr(o.mode) + '"' + (o.mode === ai.mode ? " selected" : "") + ">" +
-          (o.mode === "skip" ? "결과물 결재 한 번(AI 배정은 바로 확정)" : "AI 배정도 결재(지금까지와 같음)") + "</option>").join("") +
+          (o.mode === "skip" ? "결재 없이 바로(결과물 결재 한 번)" : "AI에게 맡길 때도 결재를 거친다") + "</option>").join("") +
         '</select><button class="primary" type="submit">저장</button></form>';
     })() +
     // 발표자료 기본값(2026-12-08) — 할 일에 옵션이 없을 때·대화에서 만든 발표자료에 쓴다
@@ -371,6 +376,15 @@ async function renderAdmin(content) {
   // 이 칸(config-check-section)이 아직 없어서 그냥 끝나고 "불러오는 중…"으로 멈췄다. 화면을 그린 뒤에 채운다.
   renderConfigCheckSection();
   renderDeckDefaultsForm(document.getElementById("deck-defaults-slot")).catch(e => showMsg("global-msg", e.message, "error"));
+  const limitsForm = document.getElementById("run-limits-form");
+  if (limitsForm) limitsForm.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    try {
+      ORG_POLICY.run_limits = await api("PUT", "/api/org-policy/run-limits", {
+        member_concurrent_runs: document.getElementById("rl-concurrent").value, member_daily_runs: document.getElementById("rl-daily").value });
+      showMsg("global-msg", "구성원의 실행 한도를 저장했습니다.", "ok");
+    } catch (e) { showMsg("global-msg", e.message, "error"); }
+  });
   const aiForm = document.getElementById("ai-assignment-form");
   if (aiForm) aiForm.addEventListener("submit", async (ev) => {
     ev.preventDefault();

@@ -50,13 +50,13 @@ def _good_run_crew(gate_scores=None, tcr=90.0):
         **_kwargs,
     ):
         return {
-            "final_output": "단계 산출물",
+            "final_output": "단계 산출물\n\n## 판정\n승인 — 기준 충족",
             "agents": [
                 {
                     "agent_id": aid,
                     "role_name": "role",
                     "name": None,
-                    "output": f"output-{aid}",
+                    "output": f"output-{aid}\n\n## 판정\n승인 — 기준 충족",
                 }
                 for aid in agent_ids
             ],
@@ -523,6 +523,9 @@ def test_gc_member_sees_own_conversation_triggered_deliverable_in_gallery(
     ).fetchone()
     assert seed_deliverable is not None
 
+    # 2026-12-10부터 실행하면 배정도 확정된다 — 배정을 취소한 뒤에도 보여야 하므로 그 상태로 만든다.
+    conn.execute("UPDATE assignments SET status = 'cancelled' WHERE task_id = ?", (task_id,))
+    conn.commit()
     # 이 task엔 confirmed 배정이 없음을 먼저 확인(회귀 가드 — 전제 자체가
     # 깨지면 이 테스트의 의미가 없어진다).
     assert (

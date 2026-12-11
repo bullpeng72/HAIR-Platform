@@ -48,6 +48,7 @@ KINDS: dict[str, str] = {
     "pipeline.graph": "hair_platform.execution_graph:run_pipeline_graph_job",
     "pipeline.resume_graph": "hair_platform.execution_graph:resume_interrupted_graph_job",
     "agent.test_run": "hair_platform.agent_tests:run_tests_job",  # Agent 테스트(2026-11-29, Phase D)
+    "pipeline.examples": "hair_platform.pipeline_examples:run_batch_job",  # 예시 업무로 품질 비교(2026-12-10)
 }
 
 # 실행 행을 가리키는 첫 인자 — 작업 프로세스 기동 정리가 아직 대기 중인 작업의 행을 건드리지 않게(`protected_ids`).
@@ -207,12 +208,88 @@ def _finish(conn: sqlite3.Connection, job_id: int, status: str, error: str | Non
     _commit(conn)
 
 
+# 이 프로세스가 지금 돌리고 있는 작업(2026-12-10) — DB에는 '실행 중'인데 여기 없으면 죽은 작업이다(`reconcile`).
+_ACTIVE: set[int] = set()
+_ORPHAN_GRACE_SECONDS = 300
+_DIED = "작업이 예기치 않게 끝났습니다"
+
+
+def _targets(kind: str, args_json: str | None) -> tuple[str | None, list[int]]:
+    """작업이 가리키는 실행 행 — (표, id들)."""
+    table = _ROW_TABLE.get(kind)
+    try:
+        first = (json.loads(args_json or "[]") or [None])[0]
+    except (ValueError, IndexError):
+        return table, []
+    values = first.values() if isinstance(first, dict) else [first]
+    return table, [int(v) for v in values if isinstance(v, int) or (isinstance(v, str) and v.isdigit())]
+
+
+def _rows_with_work(conn: sqlite3.Connection, table: str) -> set[int]:
+    """대기·실행 중인 작업이 맡고 있는 실행 행."""
+    out: set[int] = set()
+    for r in conn.execute("SELECT kind, args FROM background_jobs WHERE status IN ('queued', 'running')"):
+        t, ids = _targets(r["kind"], r["args"])
+        if t == table:
+            out.update(ids)
+    return out
+
+
+def _fail_targets(conn: sqlite3.Connection, table: str | None, ids: list[int], message: str) -> None:
+    """작업이 죽었는데 아직 '실행 중'인 실행 행을 실패로(2026-12-10) — 파이프라인은 "이어서 실행"할 수 있게 중단 표시까지.
+    다른 작업이 이미 이어받은 행은 건드리지 않는다(멈춤 감시가 정리한 옛 시도가 뒤늦게 끝나는 경우)."""
+    if table is None:
+        return
+    busy = _rows_with_work(conn, table)
+    for row_id in ids:
+        if row_id in busy:
+            continue
+        if table == "pipeline_runs":
+            conn.execute("UPDATE pipeline_runs SET status = 'failed', finished_at = datetime('now'), interrupted_at = datetime('now'), "
+                         "progress = ? WHERE id = ? AND status = 'running'", (f"{message} (이어서 실행 가능)", row_id))
+        elif table in ("agent_execution_jobs", "conversation_jobs"):
+            conn.execute(f"UPDATE {table} SET status = 'failed', finished_at = datetime('now'), error = ? "  # noqa: S608 — 고정 표 이름
+                         "WHERE id = ? AND status = 'running'", (message, row_id))
+    _commit(conn)
+
+
+def reconcile(conn: sqlite3.Connection) -> int:
+    """'진행 중'인데 실제로는 아무도 돌리지 않는 실행을 찾아 실패로 표시한다(2026-12-10, 파이프라인 #22 — 작업 스레드가 죽은 뒤
+    하루 가까이 '진행 중'으로 남았다). 자동화 루프가 30초마다 부른다. 고친 수를 돌려준다."""
+    fixed = 0
+    grace = f"-{_ORPHAN_GRACE_SECONDS} seconds"
+    # 1) 이 서버가 맡았다고 적혀 있지만 돌리고 있지 않은 작업
+    for r in conn.execute("SELECT id, kind, args FROM background_jobs WHERE status = 'running' AND worker = ? "
+                          "AND started_at <= datetime('now', ?)", (_server_worker_name(), grace)).fetchall():
+        if r["id"] in _ACTIVE:
+            continue
+        _finish(conn, r["id"], "failed", _DIED)
+        _fail_targets(conn, *_targets(r["kind"], r["args"]), _DIED)
+        log.warning("죽은 작업 정리 — #%s(%s)", r["id"], r["kind"])
+        fixed += 1
+    # 2) 맡은 작업이 하나도 없는데 '진행 중'인 파이프라인
+    busy = _rows_with_work(conn, "pipeline_runs")
+    for r in conn.execute("SELECT id FROM pipeline_runs WHERE status = 'running' AND "
+                          "COALESCE(progress_at, stage_started_at, created_at) <= datetime('now', ?)", (grace,)).fetchall():
+        if r["id"] not in busy:
+            _fail_targets(conn, "pipeline_runs", [r["id"]], _DIED)
+            log.warning("맡은 작업이 없는 파이프라인 실행 정리 — #%s", r["id"])
+            fixed += 1
+    return fixed
+
+
 def run_job(conn: sqlite3.Connection, job_id: int, worker: str, reraise: bool = False) -> str:
     """작업 하나를 가져가 실행한다 — 이미 다른 곳이 가져갔으면 아무것도 하지 않는다. 결과 상태를 돌려준다.
     `reraise`: 실패를 기록한 뒤 예외를 다시 올린다(embedded — 예전 `BackgroundTasks`·스레드와 같은 동작)."""
-    row = _claim(conn, job_id, worker)
-    if row is None:
-        return "skipped"
+    _ACTIVE.add(job_id)  # 가져가기 전에 — 가져간 순간과 표시 사이에 `reconcile`이 끼지 않게
+    try:
+        row = _claim(conn, job_id, worker)
+        return "skipped" if row is None else _run_claimed(conn, row, job_id, reraise)
+    finally:
+        _ACTIVE.discard(job_id)
+
+
+def _run_claimed(conn: sqlite3.Connection, row: sqlite3.Row, job_id: int, reraise: bool) -> str:
     from hair_platform import llm_gate, work
 
     try:
@@ -235,14 +312,25 @@ def run_job(conn: sqlite3.Connection, job_id: int, worker: str, reraise: bool = 
     except Exception as exc:  # noqa: BLE001 — 작업 함수가 자기 실패를 기록하지만, 큐 기록도 남긴다
         if not reraise:
             log.exception("background job %s (%s) failed", job_id, row["kind"])
-        _finish(conn, job_id, "failed", f"{type(exc).__name__}: {exc}\n{traceback.format_exc(limit=8)}")
+        _record_death(conn, row, job_id, exc)
         if reraise:
             raise
+        return "failed"
+    except (KeyboardInterrupt, SystemExit, GeneratorExit):
+        raise
+    except BaseException as exc:  # Rust panic 등 `Exception`이 아닌 오류(2026-12-10) — 새어 나가면 '실행 중'으로 영원히 남는다
+        log.error("background job %s (%s) died: %s: %s", job_id, row["kind"], type(exc).__name__, exc)
+        _record_death(conn, row, job_id, exc)
         return "failed"
     finished = "cancelled" if work.job_cancel_requested(job_id) else "done"
     _finish(conn, job_id, finished, "작업 목록에서 중단했습니다" if finished == "cancelled" else None)
     work.forget_job(job_id)
     return finished
+
+
+def _record_death(conn: sqlite3.Connection, row: sqlite3.Row, job_id: int, exc: BaseException) -> None:
+    _finish(conn, job_id, "failed", f"{type(exc).__name__}: {exc}\n{traceback.format_exc(limit=8)}")
+    _fail_targets(conn, *_targets(row["kind"], row["args"]), f"오류로 멈췄습니다 — {type(exc).__name__}: {str(exc)[:200]}")
 
 
 def job_label(kind: str, args: list | None = None) -> str:

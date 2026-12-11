@@ -162,13 +162,13 @@ def test_gc_multiple_confirmed_assignments_coexist_delegation_and_formal(
         json={"resource_type": "agent", "resource_id": agent2},
     )
     assert resp.status_code == 201
-    assert resp.json()["status"] == "requested"  # 정식 배정은 여전히 결재 대기
+    assert resp.json()["status"] == "confirmed"  # AI 배정도 결재 없이(2026-12-10부터 기본)
 
     confirmed = conn.execute(
         "SELECT resource_id FROM assignments WHERE task_id = ? AND status = 'confirmed'",
         (task_id,),
     ).fetchall()
-    assert {r["resource_id"] for r in confirmed} == {agent1}
+    assert {r["resource_id"] for r in confirmed} == {agent1, agent2}
 
 
 def test_gc_delegate_endpoint_shares_create_delegation_with_direct_call(

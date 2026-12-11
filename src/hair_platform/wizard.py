@@ -71,6 +71,23 @@ def _template_scores(conn: sqlite3.Connection, text: str) -> list[tuple[int, dic
     return out
 
 
+def suggest_roles(conn: sqlite3.Connection, text: str) -> list[str]:
+    """업무 요청에 맞는 역할 셋까지 — 개발 이야기가 없으면 개발 역할은 뺀다(2026-12-10 — 제안서 요청에 "데이터/인프라 개발자"가
+    제안되고, 여섯 개를 한 번에 할 일로 만드는 단추까지 있었다)."""
+    from hair_platform import pool_catalog
+
+    dev_names = {r[0] for r in conn.execute("SELECT name FROM skill_pool WHERE category = 'sw_dev'")}
+    dev_signal = bool(_DEV_SIGNAL_RE.search(text))
+    return [s["role_name"] for s in pool_catalog.suggest_roles_explained(conn, text, limit=6)
+            if dev_signal or not s["skills"] or sum(t in dev_names for t in s["skills"]) * 2 <= len(s["skills"])][:3]
+
+
+def best_template(conn: sqlite3.Connection, text: str) -> dict | None:
+    """글에 가장 맞는 파이프라인 템플릿 — 없으면 None."""
+    scores = _template_scores(conn, text)
+    return scores[0][1] if scores else None
+
+
 # 원하는 결과에 따른 가중치(2026-12-07, UX 개선 P0-2b) — 사람은 "어떤 방법으로"가 아니라 "무엇을 얼마나 확실하게 받고 싶은가"로
 # 생각한다. 그 답으로 방법(대화·에이전트·업무 요청·파이프라인)의 순서를 바꾼다.
 INTENT_WEIGHTS = {
@@ -110,8 +127,8 @@ def recommend(conn: sqlite3.Connection, text: str, role: str, intent: str | None
             "why": f"요청에 '{', '.join(dict.fromkeys(best['hits']))}'가 있어 이 업무 영역의 여러 단계(요구사항 정리 → 작성 "
                    "→ 검토)를 Gate 기준으로 자동 진행하는 템플릿이 맞습니다. 사람은 처음 계획만 승인합니다.",
             "template_id": best["id"], "template_name": best["name"],
-            "allowed": True,
-            "note": None if can_manage else "업무 요청으로 올리면 manager가 할 일로 나눠 이 파이프라인을 실행합니다.",
+            "allowed": role != "viewer",
+            "note": None if role != "viewer" else "열람 전용 계정은 실행할 수 없습니다 — 관리자에게 요청하세요.",
         })
 
     needs_input = _NEEDS_INPUT_RE.search(text)

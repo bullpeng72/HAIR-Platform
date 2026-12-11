@@ -232,6 +232,8 @@ def test_gc25_three_step_approval_chain_must_pass_in_order(client_and_conn):
         json={"name": "후보D", "role": "데이터 엔지니어", "skill_tags": []},
     )
     resource_id = resp.json()["id"]
+    # 2026-12-10부터 결재는 직속 상사 한 명 — 윗선 전체를 거치는 것은 이 할 일에 켰을 때만
+    client.patch(f"/api/tasks/{task_id}/full-approval-line", json={"enabled": True})
     resp = client.post(
         f"/api/tasks/{task_id}/assignments",
         json={"resource_type": "human", "resource_id": resource_id},
@@ -308,7 +310,7 @@ def test_gc26_mid_chain_rejection_skips_remaining_steps(client_and_conn):
 
     _login(client, "manager2b", "pass")
     resp = client.post(
-        f"/api/approvals/{approval_ids[0]}/decide", json={"approve": False}
+        f"/api/approvals/{approval_ids[0]}/decide", json={"approve": False, "reason": "다시 해 주세요"}
     )
     assert resp.status_code == 200
     assert resp.json()["assignment"]["status"] == "rejected"

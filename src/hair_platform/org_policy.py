@@ -37,12 +37,14 @@ DEFAULT_OUTPUT_LANGUAGE = "ko"
 _STATE["output_language"] = DEFAULT_OUTPUT_LANGUAGE
 # AI 배정 결재(2026-12-07, UX 개선 P0-3) — 정식 업무는 "배정 결재 → 결과물 결재"로 사람 결재를 두 번 거쳤다. AI 에이전트·
 # 파이프라인 배정은 결재 없이 확정하고 사람의 판단을 결과물 결재 한 번에 모을 수 있게 한다. 사람·팀 배정(다른 사람의
-# 시간을 쓰는 일)은 늘 결재를 거친다. 기본은 지금처럼 결재("required").
+# 시간을 쓰는 일)은 늘 결재를 거친다.
 AI_ASSIGNMENT_MODES = {
-    "required": "AI 배정도 결재를 거친다(지금까지와 같음)",
+    "required": "AI에게 맡기는 모든 방법(배정·위임·파이프라인 실행)이 결재를 거친다",
     "skip": "AI 에이전트·파이프라인 배정은 결재 없이 확정하고, 결과물 결재 한 번만 받는다",
 }
-DEFAULT_AI_ASSIGNMENT_MODE = "required"
+# 기본은 결재 없이(2026-12-10) — 위임·파이프라인 실행은 원래 결재가 없어, 같은 AI 실행이 어느 단추를 누르느냐에 따라 결재가
+# 0번이기도 3번이기도 했다. "required"로 바꾸면 위임·파이프라인 실행도 모두 결재를 거친다.
+DEFAULT_AI_ASSIGNMENT_MODE = "skip"
 _STATE["ai_assignment_approval"] = DEFAULT_AI_ASSIGNMENT_MODE
 
 

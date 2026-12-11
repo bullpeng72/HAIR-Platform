@@ -219,6 +219,63 @@ def refresh_gate_patterns(conn: sqlite3.Connection, template_id: int | None = No
         conn.commit()
 
 
+# ---------------------------------------------------------------- 학습: 검토에서 되풀이되는 지적(2026-12-10, 파이프라인 품질 5차)
+# 검토 단계의 지적은 그 실행에서 고치고 끝나, 다음 실행의 작성 단계가 같은 실수를 되풀이했다. 서로 다른 실행 두 건 이상에서 비슷한
+# 지적(치명·중요)이 나오면 검토가 되돌리는 작성 단계의 개선 제안으로 올린다(적용은 사람이 한다).
+FINDING_MIN_RUNS = 2
+FINDING_MAX_PER_STAGE = 5
+
+
+def refresh_finding_patterns(conn: sqlite3.Connection, template_id: int | None = None) -> None:
+    from hair_platform import text_search
+
+    where, params = "rs.created_at >= datetime('now', ?)", [f"-{PATTERN_LOOKBACK_DAYS} days"]
+    if template_id is not None:
+        where += " AND s.pipeline_template_id = ?"
+        params.append(template_id)
+    try:
+        rows = conn.execute(
+            "SELECT rs.pipeline_run_id, rs.gate_scores, s.on_fail_return_stage_id AS target FROM pipeline_run_stages rs "
+            f"JOIN pipeline_stages s ON s.id = rs.stage_id WHERE {where} AND s.on_fail_return_stage_id IS NOT NULL "  # noqa: S608 — 내부 고정
+            "AND rs.gate_scores LIKE '%review_findings%' ORDER BY rs.id", params).fetchall()
+    except sqlite3.OperationalError:
+        return
+    groups: dict[int, list[dict]] = {}
+    for r in rows:
+        try:
+            items = ((json.loads(r["gate_scores"]) or {}).get("review_findings") or {}).get("items") or []
+        except (TypeError, ValueError):
+            continue
+        for item in items:
+            if item.get("severity") == "경미" or not item.get("problem"):
+                continue
+            text = f"{item.get('where') or ''} {item['problem']}"
+            same = next((g for g in groups.setdefault(r["target"], [])
+                         if min(text_search.overlap(text, g["text"]), text_search.overlap(g["text"], text)) >= 0.5), None)
+            if same is None:
+                groups[r["target"]].append({"text": text, "problem": item["problem"], "fix": item.get("fix") or "", "runs": {r["pipeline_run_id"]}})
+            else:
+                same["runs"].add(r["pipeline_run_id"])
+    changed = False
+    for stage_id, found in groups.items():
+        repeated = sorted((g for g in found if len(g["runs"]) >= FINDING_MIN_RUNS), key=lambda g: -len(g["runs"]))[:FINDING_MAX_PER_STAGE]
+        for g in repeated:
+            key = "finding:" + _norm_text(g["problem"])[:80]
+            evidence = json.dumps({"kind": "finding_pattern", "runs": len(g["runs"]), "days": PATTERN_LOOKBACK_DAYS}, ensure_ascii=False)
+            have = conn.execute("SELECT id, status, hits FROM stage_lessons WHERE stage_id = ? AND pattern_key = ?", (stage_id, key)).fetchone()
+            if have is None:
+                text = "검토에서 자주 지적됨: " + g["problem"] + (f" → {g['fix']}" if g["fix"] else "")
+                conn.execute("INSERT INTO stage_lessons (stage_id, text, source, pattern_key, evidence, hits) VALUES (?, ?, 'gate_pattern', ?, ?, ?)",
+                             (stage_id, text[:MAX_LESSON_CHARS], key, evidence, len(g["runs"])))
+                changed = True
+            elif have["status"] == "candidate" and have["hits"] != len(g["runs"]):
+                conn.execute("UPDATE stage_lessons SET hits = ?, evidence = ?, last_seen_at = datetime('now') WHERE id = ?",
+                             (len(g["runs"]), evidence, have["id"]))
+                changed = True
+    if changed:
+        conn.commit()
+
+
 # ---------------------------------------------------------------- 학습: 사람이 고친 내용(2026-12-01, AI Native Phase O — 2번)
 # 반려 사유·품질 미달만 배웠고, 사람이 AI 결과물을 고쳐서 승인한 것(결과물 수정 이력 `deliverable_revisions`)은 배우지 않아 다음
 # 실행이 같은 손질을 또 받았다. 단계마다 AI가 처음 쓴 것(가장 오래된 수정 이력)과 사람이 고친 마지막 것(지금 내용)을 견줘, 같은
@@ -429,7 +486,9 @@ def _clean_gate(gate_scores: str | None) -> bool:
 
 def refresh_example_candidates(conn: sqlite3.Connection, template_id: int | None = None) -> None:
     try:
-        where = "rs.status = 'approved' AND rs.attempt = 1 AND rs.output IS NOT NULL AND rs.created_at >= datetime('now', ?)"
+        where = "(rs.status = 'approved' OR (rs.status = 'passed' AND s.is_primary_deliverable = 1 AND EXISTS (SELECT 1 FROM pipeline_runs r "
+        where += "WHERE r.id = rs.pipeline_run_id AND r.status = 'completed') AND EXISTS (SELECT 1 FROM pipeline_run_stages later WHERE "
+        where += "later.pipeline_run_id = rs.pipeline_run_id AND later.id > rs.id AND later.status = 'approved'))) AND rs.attempt = 1 AND rs.output IS NOT NULL AND rs.created_at >= datetime('now', ?)"
         params: list = [f"-{EXAMPLE_LOOKBACK_DAYS} days"]
         if template_id is not None:
             where += " AND s.pipeline_template_id = ?"
@@ -520,6 +579,7 @@ def examples_prompt(conn: sqlite3.Connection, stage_id: int) -> str:
 def list_lessons(conn: sqlite3.Connection, template_id: int) -> dict:
     refresh_gate_patterns(conn, template_id)
     refresh_edit_patterns(conn, template_id)
+    refresh_finding_patterns(conn, template_id)
     rows = conn.execute(
         "SELECT l.*, s.name AS stage_name, s.seq_order, u.username AS decided_by_name FROM stage_lessons l "
         "JOIN pipeline_stages s ON s.id = l.stage_id LEFT JOIN users u ON u.id = l.decided_by "
@@ -545,6 +605,7 @@ def candidate_counts(conn: sqlite3.Connection) -> dict[int, int]:
     try:
         refresh_gate_patterns(conn)
         refresh_edit_patterns(conn)
+        refresh_finding_patterns(conn)
         rows = conn.execute(
             "SELECT s.pipeline_template_id AS tid, COUNT(*) AS n FROM stage_lessons l "
             "JOIN pipeline_stages s ON s.id = l.stage_id WHERE l.status = 'candidate' GROUP BY s.pipeline_template_id"

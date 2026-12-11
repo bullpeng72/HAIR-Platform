@@ -35,8 +35,8 @@ KIND_LABELS = {
     "conversation.agent_mention": "대화 답변(@에이전트)",
     "conversation.team_mention": "대화 답변(@팀)",
     "conversation.default_ai": "대화 답변(기본 AI)",
-    "conversation.resume_graph_from_approval": "파이프라인 이어서 실행(대화)",
-    "conversation.pipeline_stage_and_notify": "파이프라인 단계(대화)",
+    "conversation.resume_graph_from_approval": "파이프라인 이어서 실행",
+    "conversation.pipeline_stage_and_notify": "파이프라인 실행",
     "knowledge.register_submission": "지식 등록",
     "deliverable.agent_execution": "AI 에이전트 실행",
     "deliverable.team_crew": "팀 에이전트 실행",
@@ -46,6 +46,7 @@ KIND_LABELS = {
     "pipeline.graph": "파이프라인 실행",
     "pipeline.resume_graph": "파이프라인 이어서 실행",
     "agent.test_run": "에이전트 테스트",
+    "pipeline.examples": "예시 업무로 품질 비교",
 }
 
 # 모델을 바로 부르는 화면 요청 → 이름. 같은 사람이 같은 요청을 겹쳐 보내면 막는다(`duplicate_key`).

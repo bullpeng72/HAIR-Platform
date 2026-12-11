@@ -104,9 +104,8 @@ def test_business_planning_pipeline_research_stage_includes_data_analyst():
     assert tuple(mode) == ("plan_merge", "PM")
 
 
-def test_business_planning_pipeline_uses_sequential_relay_for_writing_stage():
-    """"구현" 단계와 같은 이유로 — hierarchical 위임의 신뢰성 문제를
-    피하려고 "작성" 단계도 sequential_relay를 쓴다."""
+def test_business_planning_pipeline_writes_one_document():
+    """작성은 계획 분담(2026-12-10) — 기획서 작성자가 섹션을 나누고 하나의 문서로 합친다(예전 순차 릴레이는 앞사람 글이 사라졌다)."""
     conn = db.get_connection(":memory:")
     db.init_schema(conn)
     template = conn.execute(
@@ -117,7 +116,7 @@ def test_business_planning_pipeline_uses_sequential_relay_for_writing_stage():
         "WHERE pipeline_template_id = ? AND name = '작성'",
         (template["id"],),
     ).fetchone()
-    assert stage["mode"] == "sequential_relay"
+    assert stage["mode"] == "plan_merge"
     assert bool(stage["is_primary_deliverable"]) is True
 
 
@@ -202,7 +201,7 @@ def test_business_planning_pipeline_runs_end_to_end_with_requirement_coverage():
                 "agent_id": agent_ids[0],
                 "role_name": roles[0],
                 "name": None,
-                "output": f"{roles[0]} 산출물",
+                "output": f"{roles[0]} 산출물\n\n## 판정\n승인 — 기준 충족",
             }
         ]
         return {
@@ -270,9 +269,6 @@ def test_business_planning_pipeline_runs_end_to_end_with_requirement_coverage():
     ]
 
     writing_stage = stages[3]
-    assert "배경/목표 섹션" in writing_stage["output"]
-    assert "사업전략 섹션" in writing_stage["output"]
-    assert "경영진 요약" in writing_stage["output"]
     assert "통합 최종본" in writing_stage["output"]
 
     import json

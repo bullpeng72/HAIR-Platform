@@ -152,6 +152,117 @@ def test_pipeline_draft_falls_back_and_creates(login, live_server, monkeypatch):
     assert not page.errors  # type: ignore[attr-defined]
 
 
+def test_new_pipeline_is_checked_and_tried_before_use(login, live_server, monkeypatch):
+    """틀로 만들기 → 설계 점검 → 시운전 → 켜기(2026-12-10). 관리자는 까닭을 적고 시운전 없이 켠다."""
+    from hair_platform import job_queue
+
+    monkeypatch.setattr(job_queue, "enqueue", lambda *a, **k: None)
+    conn = live_server["conn"]
+    page = login("admin")
+    _tab(page, "pipelines")
+    page.fill("#pl-draft-desc", "E2E — 출장 메모로 출장 보고서를 작성하는 업무")
+    page.select_option("#pl-draft-frame", "document")
+    page.click("#pl-draft-btn")
+    page.wait_for_selector(".pl-draft-stage")
+    assert page.locator(".pl-draft-stage").count() == 5
+    page.fill("#pl-dr-name", "E2E 틀 파이프라인")
+    page.click("#pl-draft-create")
+    page.wait_for_selector("[data-pl-release]:visible")
+    tid = conn.execute("SELECT id FROM pipeline_templates WHERE name = 'E2E 틀 파이프라인'").fetchone()[0]
+    try:
+        card = page.locator(f'[data-pipeline-template-card="{tid}"]')
+        assert "준비 중" in card.inner_text() and "설계에 문제가 없습니다" in card.inner_text() and "시운전 전" in card.inner_text()
+        assert card.locator('[data-pl-release] [data-toggle-pipeline-active]').is_disabled()
+        stage = conn.execute("SELECT id FROM pipeline_stages WHERE pipeline_template_id = ? ORDER BY seq_order DESC", (tid,)).fetchone()[0]
+        conn.execute("UPDATE pipeline_stages SET requires_human_approval = 0 WHERE pipeline_template_id = ?", (tid,))
+        conn.commit()
+        _tab(page, "home")
+        _tab(page, "pipelines")
+        page.wait_for_selector("[data-pl-release]:visible")
+        assert "사람이 확인하는 단계가 없습니다" in card.inner_text() and card.locator("[data-pl-trial]").is_disabled()
+        card.locator("[data-pl-fix]").click()
+        page.wait_for_selector(f'[data-pl-release="{tid}"] >> text=설계에 문제가 없습니다')
+        assert conn.execute("SELECT requires_human_approval FROM pipeline_stages WHERE id = ?", (stage,)).fetchone()[0] == 1
+
+        card.locator("[data-pl-trial]").click()
+        page.fill("[data-text-modal-input]", "부산 출장 메모로 출장 보고서를 써 줘")
+        page.click("[data-text-ok]")
+        page.wait_for_selector(f'[data-pl-release="{tid}"] >> text=시운전 중')
+        assert card.locator("[data-pl-trial]").is_disabled()
+
+        card.locator("[data-pl-exception]").click()
+        page.fill("[data-text-modal-input]", "e2e 예외")
+        page.click("[data-text-ok]")
+        page.wait_for_selector("text=파이프라인을 켰습니다")
+        page.wait_for_selector(f'[data-pl-release="{tid}"]', state="detached")
+        assert conn.execute("SELECT is_active FROM pipeline_templates WHERE id = ?", (tid,)).fetchone()[0] == 1
+        assert not page.errors  # type: ignore[attr-defined]
+    finally:
+        conn.execute("UPDATE pipeline_runs SET status = 'cancelled' WHERE pipeline_template_id = ?", (tid,))
+        conn.execute("UPDATE pipeline_templates SET is_active = 0 WHERE id = ?", (tid,))
+        conn.commit()
+        from hair_platform import data_admin
+
+        for (b,) in conn.execute("SELECT DISTINCT t.brief_id FROM tasks t JOIN pipeline_runs r ON r.task_id = t.id WHERE "
+                                 "r.pipeline_template_id = ?", (tid,)).fetchall():
+            data_admin.delete_brief(conn, _uid(conn, "e2e_admin"), b)
+
+
+def test_examples_compare_pipeline_quality(login, live_server, monkeypatch):
+    """예시 업무로 품질 비교(2026-12-10) — 추가·돌리기·중단·점수와 바뀐 것 보기·삭제."""
+    from hair_platform import job_queue, pipeline_examples
+
+    monkeypatch.setattr(job_queue, "enqueue", lambda *a, **k: None)
+    conn = live_server["conn"]
+    tid = conn.execute("SELECT id FROM pipeline_templates WHERE name = '실적 보고 파이프라인'").fetchone()[0]
+    page = login("manager")
+    _tab(page, "pipelines")
+    page.click(f'[data-pl-toggle="{tid}"]')
+    box = page.locator(f'[data-pl-examples="{tid}"]')
+    box.locator("summary").click()
+    assert "3분기 실적 보고서" in box.inner_text() and "아직 안 돌림" in box.inner_text()
+
+    box.locator("[data-pl-ex-add]").click()
+    page.fill("[data-text-modal-input]", "4분기 실적 보고서를 e2e로 써 줘")
+    page.click("[data-text-ok]")
+    page.wait_for_selector("text=꼭 들어갈 말(선택)")
+    page.fill("[data-text-modal-input]", "4분기, 매출")
+    page.click("[data-text-ok]")
+    page.wait_for_selector("text=예시 업무를 추가했습니다")
+    row = conn.execute("SELECT * FROM pipeline_examples WHERE request LIKE '4분기%'").fetchone()
+    assert row["must_include"] == '["4분기", "매출"]'
+    try:
+        page.wait_for_selector(f'[data-pl-examples="{tid}"] >> text=4분기 실적')  # 새로 그려도 펼친 채로 있다
+        box.locator("[data-pl-ex-run]").click()
+        page.click("[data-confirm-ok]")
+        page.wait_for_selector(f'[data-pl-ex-stop="{tid}"]:visible')
+        assert "돌리는 중… 0/2" in box.inner_text()
+        box.locator("[data-pl-ex-stop]").click()
+        page.wait_for_selector(f'[data-pl-ex-run="{tid}"]', state="attached")
+
+        for points, mark in ((100, "a"), (60, "b")):  # 두 번의 비교 결과
+            b = conn.execute("INSERT INTO pipeline_example_batches (template_id, status, requested_by, fingerprint) VALUES (?, 'done', 1, ?)",
+                             (tid, '{"모델": "%s"}' % mark)).lastrowid
+            conn.execute("INSERT INTO pipeline_example_results (batch_id, example_id, score, finished, minutes, detail) VALUES (?, ?, ?, 1, 12.5, "
+                         "'{\"missing\": [\"매출\"], \"reworks\": 1}')", (b, row["id"], points))
+        conn.commit()
+        _tab(page, "home")
+        _tab(page, "pipelines")
+        page.wait_for_selector(f'[data-pl-examples="{tid}"] >> text=나빠짐')
+        text = box.locator("tr", has_text="4분기 실적").inner_text()
+        assert "60점" in text and "100점 →" in text and "나빠짐" in text and "바뀐 것: 모델" in text and "빠진 말: 매출" in text
+        assert "바뀐 뒤 안 돌림" in box.inner_text()
+        box.locator(f'[data-pl-ex-del="{row["id"]}"]').click()
+        page.click("[data-confirm-ok]")
+        page.wait_for_function("(id) => !document.querySelector(`[data-pl-ex-del=\"${id}\"]`)", arg=row["id"])
+        assert pipeline_examples.summary(conn, tid)["examples"][0]["source"] == "seed"
+        assert not page.errors  # type: ignore[attr-defined]
+    finally:
+        conn.execute("DELETE FROM pipeline_example_results")
+        conn.execute("DELETE FROM pipeline_example_batches")
+        conn.commit()
+
+
 def test_activity_log_labels_filters_detail_and_paging(login, live_server):
     """활동 기록(2026-11-28) — 한국어 이름·필터 목록·자세히(전·후)·쪽 넘기기, 휴대폰 폭에서 가로 넘침 없음."""
     from hair_platform import audit
@@ -337,11 +448,11 @@ def test_member_menu_directory_and_recommendation_reasons(login, live_server):
 
     page = login("member")
     main = page.locator("#tabs .nav-main > button[data-tab]")
-    assert [main.nth(i).get_attribute("data-tab") for i in range(main.count())] == ["home", "conversations", "mywork", "approvals", "inbox"]
+    assert [main.nth(i).get_attribute("data-tab") for i in range(main.count())] == ["home", "conversations", "briefs", "mywork", "approvals", "inbox"]
     assert page.locator('#tabs button[data-tab="gallery"]').get_attribute("title")  # 메뉴 한 줄 설명
     page.click('#tabs .nav-dropdown-trigger:has-text("더 보기")')
-    page.click('#tabs .nav-dropdown-menu button[data-tab="briefs"]')
-    page.wait_for_function("currentTab === 'briefs'")
+    page.click('#tabs .nav-dropdown-menu button[data-tab="gallery"]')
+    page.wait_for_function("currentTab === 'gallery'")
     _tab(page, "home")
     page.fill("#wizard-text", "지난 분기 매출 자료를 한 장으로 요약해 주세요")
     page.click("#wizard-go")
@@ -546,7 +657,7 @@ def test_my_requests_show_one_row_per_chain_with_next_approver(login, live_serve
     conn.execute("UPDATE users SET manager_id = ? WHERE id = ?", (manager, member))
     conn.execute("UPDATE users SET manager_id = ? WHERE id = ?", (admin, manager))
     bid = conn.execute("INSERT INTO briefs (submitted_by, raw_text) VALUES (?, 'E2E 결재 체인')", (member,)).lastrowid
-    t = conn.execute("INSERT INTO tasks (brief_id, role_name) VALUES (?, 'E2E 체인 일')", (bid,)).lastrowid
+    t = conn.execute("INSERT INTO tasks (brief_id, role_name, full_approval_line) VALUES (?, 'E2E 체인 일', 1)", (bid,)).lastrowid
     d = conn.execute("INSERT INTO deliverables (task_id, author_type, author_id, content, status) VALUES (?, 'human', ?, '초안', 'pending_review')",
                      (t, member)).lastrowid
     ids = approvals.create_approval_chain(conn, member, "deliverable", d)
@@ -585,11 +696,11 @@ def test_briefs_list_member_has_no_split_button_and_sees_next_step(login, live_s
         _tab(page, "briefs")
         row = page.locator("#content tr", has_text="E2E 나누기 전 요청").first
         assert row.locator("[data-decompose]").count() == 0
-        assert "매니저가 할 일로 나누는 중" in row.inner_text()
+        assert "상사가 확인할 차례" in row.inner_text()
         admin = login("admin")
         _tab(admin, "briefs")
         arow = admin.locator("#content tr", has_text="E2E 나누기 전 요청").first
-        assert arow.locator("[data-decompose]").count() == 1 and "아직 할 일로 나누지 않음" in arow.inner_text()
+        assert arow.locator("[data-decompose]").count() == 1 and "아직 시작하지 않음" in arow.inner_text()
         assert not page.errors and not admin.errors  # type: ignore[attr-defined]
     finally:
         conn.execute("DE" "LETE FROM briefs WHERE id = ?", (bid,))

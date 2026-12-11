@@ -754,6 +754,24 @@ class PipelineTemplateCreate(BaseModel):
 
 class PipelineTemplateActiveUpdate(BaseModel):
     is_active: bool
+    exception_reason: str | None = Field(default=None, max_length=500)  # 시운전 없이 켜는 까닭(admin, 2026-12-10)
+
+
+class PipelineExampleCreate(BaseModel):
+    """예시 업무(2026-12-10, `pipeline_examples`)."""
+
+    request: str = Field(max_length=20_000)
+    must_include: list[str] = Field(default_factory=list, max_length=20)
+
+
+class PipelineExamplesAuto(BaseModel):
+    on: bool
+
+
+class PipelineTrialRequest(BaseModel):
+    """시운전할 예시 업무(2026-12-10, `pipeline_release`)."""
+
+    request: str = Field(max_length=20_000)
 
 
 class PipelineStageAgentSpec(BaseModel):
@@ -1221,6 +1239,17 @@ class ConversationModelUpdate(BaseModel):
 
 class ConversationAutoReplyUpdate(BaseModel):
     enabled: bool
+
+
+class StageAnswer(BaseModel):
+    question: str = Field(max_length=1000)
+    answer: str = Field(max_length=4000)
+
+
+class StageAnswers(BaseModel):
+    """1단계 승인 때 AI의 질문에 적은 답(2026-12-10, `stage_checks.with_answers`)."""
+
+    answers: list[StageAnswer] = Field(max_length=20)
 
 
 class StageOutputEdit(BaseModel):

@@ -8,6 +8,8 @@ list_inbox()`/`deliverables.list_my_work()`가 이미 강제하는 접근 범위
 
 from __future__ import annotations
 
+import pytest
+
 from unittest.mock import patch
 
 from tests.unit.test_phase17_collab_workspace import (
@@ -16,6 +18,8 @@ from tests.unit.test_phase17_collab_workspace import (
     _make_brief_and_task,
     _setup_agent_requester_task,
 )
+
+pytestmark = pytest.mark.usefixtures("ai_approval_required")
 
 
 def test_gc157_admin_sees_pending_approval_in_inbox(client_and_conn):

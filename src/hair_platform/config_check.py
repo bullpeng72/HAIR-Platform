@@ -23,7 +23,7 @@ def _reference() -> sqlite3.Connection:
     from hair_platform import db
 
     ref = db.get_connection(":memory:")
-    db.init_schema(ref)
+    db.init_schema(ref, load_settings=False)  # 서버의 설정 캐시를 빈 DB로 덮지 않는다
     return ref
 
 
