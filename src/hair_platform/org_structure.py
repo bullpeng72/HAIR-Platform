@@ -116,6 +116,8 @@ def update_unit(conn: sqlite3.Connection, unit_id: int, changes: dict) -> None:
     if head != row["head_human_id"]:
         check_head(conn, head)
     conn.execute("UPDATE org_units SET name = ?, parent_id = ?, head_human_id = ? WHERE id = ?", (name, parent_id, head, unit_id))
+    if head is not None:  # 아직 부서가 없는 사람을 부서장으로 정하면 그 부서 사람이 된다 — 다른 부서 사람이면 겸임으로 둔다
+        conn.execute("UPDATE human_pool SET org_unit_id = ? WHERE id = ? AND org_unit_id IS NULL", (unit_id, head))
     refresh(conn)
 
 
@@ -235,6 +237,49 @@ def refresh(conn: sqlite3.Connection, touched: set[int] | frozenset[int] = froze
             if cur in seen:
                 break
             seen.add(cur)
+
+
+def chart(conn: sqlite3.Connection, user_id: int) -> dict:
+    """조직도 — 부서마다 사람(부서장 먼저, 직책·직급 높은 순)과 소속 에이전트. 모두가 보는 화면이라 비용·성과·스킬·사번은 넣지 않는다."""
+    level = {r["id"]: r for r in conn.execute("SELECT id, name, rank FROM job_levels")}
+    people = [r for r in conn.execute("SELECT * FROM human_pool WHERE availability != 'offboarded' ORDER BY name")]
+    account = {r["id"]: r["username"] for r in conn.execute("SELECT id, username FROM users")}
+    by_account = {r["user_id"]: r["name"] for r in people if r["user_id"] is not None}
+    also: dict[int, set[int]] = {}
+    for r in conn.execute("SELECT human_id, unit_id FROM org_concurrent"):
+        also.setdefault(r["unit_id"], set()).add(r["human_id"])
+
+    def who(uid: int | None) -> str | None:
+        return by_account.get(uid) or account.get(uid) if uid is not None else None
+
+    def rank(p: sqlite3.Row) -> tuple:
+        return tuple(-(level[p[k]]["rank"] if p[k] in level else 0) for k in ("title_id", "grade_id"))
+
+    def person(p: sqlite3.Row, head: int | None = None, extra: bool = False) -> dict:
+        return {"name": p["name"], "role": p["role"], "grade": level[p["grade_id"]]["name"] if p["grade_id"] in level else None,
+                "title": level[p["title_id"]]["name"] if p["title_id"] in level else None, "is_head": p["id"] == head, "concurrent": extra,
+                "is_me": p["user_id"] == user_id}
+
+    agents = [r for r in conn.execute("SELECT COALESCE(name, role_name) AS name, owner_user_id, org_unit_id FROM agent_pool WHERE status = 'active' ORDER BY 1")]
+
+    def bots(unit: int | None, known: set[int] | None = None) -> list[dict]:
+        return [{"name": a["name"], "owner": who(a["owner_user_id"])} for a in agents
+                if (a["org_unit_id"] == unit if known is None else a["org_unit_id"] not in known)]
+
+    rows = units(conn)
+    live = {u["id"] for u in rows}
+    out = []
+    for u in rows:
+        own = [p for p in people if p["org_unit_id"] == u["id"]]
+        # 부서장이 다른 부서 소속이면(겸임) 그 부서에도 보인다
+        guests = [p for p in people if p["org_unit_id"] != u["id"] and (p["id"] in also.get(u["id"], ()) or p["id"] == u["head_human_id"])]
+        members = [person(p, u["head_human_id"]) for p in sorted(own, key=rank)] + [person(p, u["head_human_id"], True) for p in sorted(guests, key=rank)]
+        members.sort(key=lambda m: (not m["is_head"], m["concurrent"]))  # 안정 정렬 — 나머지 순서는 그대로
+        out.append({"id": u["id"], "name": u["name"], "parent_id": u["parent_id"], "members": members, "agents": bots(u["id"])})
+    me = next((p for p in people if p["user_id"] == user_id), None)
+    return {"units": out, "unplaced": [person(p) for p in people if p["org_unit_id"] not in live], "shared_agents": bots(None, live),
+            "me": {"unit": next((u["path"] for u in rows if u["id"] == me["org_unit_id"]), None), "boss": who(me["manager_id"])} if me is not None else None,
+            "counts": {"units": len(rows), "people": len(people), "agents": len(agents)}}
 
 
 # ---------------------------------------------------------------- 인사 관리자의 한계

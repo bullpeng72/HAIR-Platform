@@ -31,7 +31,7 @@ async function renderOrgUnits(content) {
     '<select id="ou-parent" aria-label="위 부서">' + _unitOptions(units, null, "(맨 위 부서)") + '</select><button class="primary" type="submit">만들기</button></form></section>' : "") +
     '<section class="card"><h2>조직</h2>' + helpBox('<ul class="muted help-list">' +
       "<li><b>부서장</b>을 정하면 그 부서 사람의 상사가 됩니다. 결재와 새 업무 요청이 부서장에게 갑니다. 부서장 본인과 부서장이 없는 부서는 위 부서의 부서장에게 갑니다.</li>" +
-      "<li>부서장이 될 사람은 로그인 계정이 연결돼 있어야 합니다. 계정 유형이 매니저나 관리자가 아니면 결재는 그 윗사람에게 갑니다.</li>" +
+      "<li>부서장이 될 사람은 로그인 계정이 연결돼 있어야 합니다. 아직 부서가 없으면 그 부서에 자동으로 배치됩니다. 계정 유형이 매니저나 관리자가 아니면 결재는 그 윗사람에게 갑니다.</li>" +
       "<li>부서 이름을 바꾸거나 옮기면 그 부서 사람 모두에게 바로 반영됩니다.</li>" +
       "<li>사람이나 아래 부서가 있는 부서를 없애려면 옮길 부서를 고르세요(통합).</li></ul>") +
     table(["부서", "부서장", "사람", "동작"], units.map(u => [

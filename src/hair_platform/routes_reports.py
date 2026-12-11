@@ -650,8 +650,8 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             LEFT JOIN agent_pool ap ON ap.id = a.resource_id AND a.resource_type = 'agent'
             LEFT JOIN teams tm ON tm.id = a.resource_id AND a.resource_type = 'team'
             LEFT JOIN pipeline_templates pt ON pt.id = a.resource_id AND a.resource_type = 'pipeline'
-            WHERE a.status = 'confirmed'
-            """).fetchall()
+            WHERE a.status = 'confirmed' AND COALESCE(t.status, '') != 'done'
+            """).fetchall()  # 끝난 일은 빼고(2026-12-11 — '업무 배정 현황')
 
         chart: dict[int | None, dict] = {}
         for row in rows:

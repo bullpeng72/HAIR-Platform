@@ -1,6 +1,6 @@
-/* global api, esc, helpBox, label, table */
-/* exported ORG_CHART_COLOR, renderOrgChart */
-/* ---------- 조직도 ---------- */
+/* global ME, TABS, api, esc, escAttr, helpBox, label, selectTab, table */
+/* exported ORG_CHART_COLOR, renderAssignmentMap, renderOrgChart */
+/* ---------- 조직도·업무 배정 현황 ---------- */
 
 const ORG_CHART_COLOR = { human: "#4a90d9", agent: "#8e5fd9", team: "#3fa34d", pipeline: "#d9824a" };
 
@@ -49,15 +49,92 @@ function renderOrgChartTreeSvg(bucket) {
     rootSvg + childrenSvg + '</svg>';
 }
 
+// 조직도(2026-12-11) — 부서 카드를 위에서 아래로 잇는 나무. 예전 "조직도"는 확정된 배정 그림이라 부서·부서장이 없고, 맡은 일이 없는
+// 사람은 나오지 않았다. 맨 위 부서의 바로 아래는 옆으로, 그 아래는 세로로 늘어놓아 가로로 길어지지 않는다(휴대폰에서는 모두 세로).
+const _OC_SHOW = 5;  // 카드에 바로 보이는 사람 수 — 나머지는 "더 보기"
+
+function _ocPersonHtml(p) {
+  const rank = [p.title, p.grade].filter(Boolean).join(" · ");
+  const sub = [rank, p.role !== p.title ? p.role : ""].filter(Boolean).join(" · ");
+  return '<li class="oc-person' + (p.is_head ? " oc-head" : "") + (p.is_me ? " oc-me" : "") + '" data-oc-name="' + escAttr((p.name + " " + sub).toLowerCase()) + '">' +
+    '<span class="oc-avatar" aria-hidden="true">' + esc([...p.name.trim()][0] || "?") + '</span><span class="oc-who"><span class="oc-name">' + esc(p.name) +
+    (p.is_head ? ' <span class="oc-tag oc-tag-head">부서장</span>' : "") + (p.concurrent ? ' <span class="oc-tag">겸직</span>' : "") + (p.is_me ? ' <span class="oc-tag oc-tag-me">나</span>' : "") +
+    '</span><span class="oc-sub">' + esc(sub) + "</span></span></li>";
+}
+function _ocPeopleHtml(people) {
+  const rows = people.map(_ocPersonHtml);
+  if (rows.length <= _OC_SHOW + 1) return rows.length ? '<ul class="oc-people">' + rows.join("") + "</ul>" : "";
+  return '<ul class="oc-people">' + rows.slice(0, _OC_SHOW).join("") + '</ul><details class="oc-more"><summary>' + (rows.length - _OC_SHOW) + '명 더 보기</summary><ul class="oc-people">' +
+    rows.slice(_OC_SHOW).join("") + "</ul></details>";
+}
+function _ocAgentsHtml(agents, title) {
+  if (!agents.length) return "";
+  return '<details class="oc-agents"><summary><span class="oc-ai" aria-hidden="true">AI</span>' + esc(title) + " " + agents.length + '개</summary><ul class="oc-agent-list">' +
+    agents.map(a => '<li data-oc-name="' + escAttr(a.name.toLowerCase()) + '">' + esc(a.name) + (a.owner ? '<span class="oc-sub">책임자 ' + esc(a.owner) + "</span>" : "") + "</li>").join("") + "</ul></details>";
+}
+
 async function renderOrgChart(content) {
+  const d = await api("GET", "/api/org-structure");
+  const canEdit = TABS.some(t => t.id === "orgunits" && t.roles.includes(ME.role));
+  const kids = new Map();
+  d.units.forEach(u => kids.set(u.parent_id, [...(kids.get(u.parent_id) || []), u]));
+  const total = u => u.members.filter(m => !m.concurrent).length + (kids.get(u.id) || []).reduce((n, c) => n + total(c), 0);
+  const roots = kids.get(null) || [];
+  const card = (u, depth) => '<div class="oc-card oc-d' + Math.min(depth, 2) + (u.members.some(m => m.is_me) ? " oc-mine" : "") + '"><div class="oc-title"><h3>' + esc(u.name) + '</h3><span class="oc-count">' + total(u) + "명</span></div>" +
+    (u.members.some(m => m.is_head) ? "" : '<p class="oc-vacant">부서장 공석</p>') +
+    (u.members.length ? _ocPeopleHtml(u.members) : '<p class="oc-empty">배치된 사람이 없습니다</p>') + _ocAgentsHtml(u.agents, "에이전트") + "</div>";
+  const branch = (u, depth, wide) => {
+    const below = kids.get(u.id) || [];
+    return '<li class="oc-node">' + card(u, depth) + (below.length ? '<details class="oc-branch' + (wide && below.length > 1 ? "" : " oc-down") + '" open><summary>하위 부서 ' + below.length + "개</summary>" +
+      '<ul class="' + (wide && below.length > 1 ? "oc-cols" : "oc-stack") + '">' + below.map(c => branch(c, depth + 1, false)).join("") + "</ul></details>" : "") + "</li>";
+  };
+  const stat = (n, unit, name) => '<li><b>' + n + "</b>" + unit + " <span>" + name + "</span></li>";
+  // 미배치 — 고칠 수 있는 사람에게는 맨 위에, 나머지에게는 아래에
+  const unplaced = (d.unplaced.length ? '<div class="oc-unplaced"><div class="oc-title"><h3>미배치 ' + d.unplaced.length + "명</h3>" + (canEdit ? '<button class="small" data-oc-place="1">부서 정하기</button>' : "") + "</div>" + _ocPeopleHtml(d.unplaced) + "</div>" : "");
+  content.innerHTML = '<section class="card oc"><div class="oc-top"><h2>조직도</h2><ul class="oc-stats">' + stat(d.counts.units, "개", "부서") + stat(d.counts.people, "명", "사람") + stat(d.counts.agents, "개", "AI 에이전트") + "</ul>" +
+      (canEdit ? '<button class="small" data-oc-edit="1">조직 관리</button>' : "") + "</div>" +
+    (d.me ? '<p class="oc-mybar"><span>내 부서</span> <b>' + esc(d.me.unit ? d.me.unit.split("/").join(" › ") : "미배치") + "</b><span>상사</span> <b>" + esc(d.me.boss || "없음") + "</b></p>" : "") +
+    (d.counts.people || d.units.length ? '<div class="oc-tools"><input type="search" id="oc-find" placeholder="이름·직급·역할·에이전트 찾기" aria-label="조직도에서 찾기"><span id="oc-found" class="muted" role="status"></span>' +
+      (kids.size > 1 ? '<button class="small" data-oc-fold="1" aria-pressed="false">하위 부서 접기</button>' : "") + "</div>" : "") +
+    (canEdit ? unplaced : "") +
+    (roots.length ? '<ul class="oc-roots' + (roots.length === 1 ? " oc-one" : "") + '">' + roots.map(u => branch(u, 0, roots.length === 1)).join("") + "</ul>"
+      : '<div class="oc-blank"><p><b>아직 부서가 없습니다.</b></p><p class="muted">' + (canEdit ? "조직 관리에서 맨 위 부서부터 만드세요." : "관리자나 인사 관리자가 부서를 만들면 여기에 보입니다.") + "</p></div>") +
+    (canEdit ? "" : unplaced) +
+    (d.shared_agents.length ? '<div class="oc-shared">' + _ocAgentsHtml(d.shared_agents, "전사 공용 에이전트") + "</div>" : "") + "</section>";
+  content.querySelectorAll("[data-oc-edit]").forEach(b => { b.onclick = () => selectTab("orgunits"); });
+  content.querySelectorAll("[data-oc-place]").forEach(b => { b.onclick = () => selectTab("humanpool"); });
+  const fold = content.querySelector("[data-oc-fold]");
+  if (fold) fold.onclick = () => {
+    const close = fold.getAttribute("aria-pressed") !== "true";
+    content.querySelectorAll(".oc-branch").forEach(x => { x.open = !close; });
+    fold.setAttribute("aria-pressed", String(close));
+    fold.textContent = close ? "하위 부서 펼치기" : "하위 부서 접기";
+  };
+  const find = content.querySelector("#oc-find");
+  if (find) find.oninput = () => {  // 맞는 이름만 또렷하게, 접힌 곳에 있으면 펼친다
+    const q = find.value.trim().toLowerCase();
+    let hits = 0;
+    content.querySelectorAll("[data-oc-name]").forEach(el => {
+      const hit = !!q && el.dataset.ocName.includes(q);
+      el.classList.toggle("oc-hit", hit);
+      el.classList.toggle("oc-dim", !!q && !hit);
+      if (!hit) return;
+      hits += 1;
+      for (let x = el.closest("details"); x; x = x.parentElement.closest("details")) x.open = true;
+    });
+    content.querySelector("#oc-found").textContent = q ? hits + "건" : "";
+  };
+}
+
+async function renderAssignmentMap(content) {
   const chart = await api("GET", "/api/org-chart");
-  let html = '<section class="card"><h2>조직도(확정된 배정)</h2>' +
+  let html = '<section class="card"><h2>업무 배정 현황</h2>' +
     helpBox(
       '<ul class="muted help-list">' +
       '<li>여기 나오는 건 결재까지 끝나 확정된 배정뿐입니다 — "사람·AI 배정"에서 방금 요청했거나 "결재" 탭에서 아직 대기 중인 건은 승인되기 전까지 이 화면에 나타나지 않습니다.</li>' +
       '<li>묶는 기준(관리자)이 사람과 AI 에이전트가 다릅니다: 사람 배정은 그 사람의 "상사"(사람 인력 관리에서 지정)로, AI 에이전트 배정은 에이전트에게 상사가 없으므로 그 배정을 요청한 사람으로 귀속시킵니다.</li>' +
       '<li>상사가 없으면 "(지정된 관리자 없음)" 묶음에 들어갑니다.</li>' +
-      '<li>이름이 비슷해 헷갈리기 쉬운 점: 이 화면은 "조직도"라는 이름이지만 확정된 배정을 모아 보여주는 스냅샷일 뿐 생성·삭제가 되는 조직이 아닙니다 — 업무에 종속되고 생성·온보딩·해체되는 실제 조직은 "팀 관리" 탭에서 "TF팀" 배지가 붙은 팀들입니다(할 일·업무 요청 번호를 넣어 만든 팀).</li>' +
+      '<li>끝난 일은 나오지 않습니다. 부서와 사람의 소속은 <b>조직도</b> 탭에서 봅니다.</li>' +
       '</ul>'
     );
   if (chart.length) {
@@ -77,7 +154,7 @@ async function renderOrgChart(content) {
       ])) +
       '</details></div>';
   }
-  if (!chart.length) html += '<p class="muted">확정된 배정이 없습니다.</p>';
+  if (!chart.length) html += '<p class="muted">지금 진행 중인 배정이 없습니다.</p>';
   html += "</section>";
   content.innerHTML = html;
 }

@@ -54,6 +54,12 @@ def test_building_an_organisation_by_hand(login, live_server):
         _tab(page, "humanpool")
         assert "상사 e2e_manager" in page.inner_text("#content") and "대리" in page.inner_text("#content")
         _shot(page, "people")
+        _tab(page, "orgchart")
+        text = page.inner_text("#content")
+        assert "E2E본부" in text and "부서장" in text and "대리" in text
+        _shot(page, "chart")
+        page.click(".sub-tabs [data-sub-tab='assignmentmap']")
+        page.wait_for_function("currentTab === 'assignmentmap'")
         _tab(page, "joblevels")
         page.locator("[data-jl-form='title'] input").nth(1).fill("E2E실장")
         page.click("[data-jl-form='title'] button")
@@ -72,7 +78,7 @@ def test_building_an_organisation_by_hand(login, live_server):
         page.wait_for_function("document.body.innerText.includes('발령을 취소했습니다')")
         _tab(page, "admin")
         _shot(page, "admin")
-        for tab in ("orgunits", "joblevels", "humanpool", "personnelorders"):
+        for tab in ("orgunits", "joblevels", "humanpool", "personnelorders", "orgchart"):
             page.set_viewport_size({"width": 390, "height": 860})
             _tab(page, tab)
             assert page.evaluate("document.documentElement.scrollWidth - window.innerWidth") <= 1, tab
@@ -142,4 +148,67 @@ def test_agent_owners_and_settings_tabs(login, live_server):
         assert not page.errors  # type: ignore[attr-defined]
     finally:
         conn.execute("DE" "LETE FROM agent_pool WHERE id = ?", (agent,))
+        conn.commit()
+
+
+def test_the_org_chart_reads_well(login, live_server):
+    """부서가 여럿일 때 — 가로로 넘치지 않고, 이름을 찾으면 접힌 곳도 펼쳐 보여 준다."""
+    conn = live_server["conn"]
+    uid = {r["username"]: r["id"] for r in conn.execute("SELECT id, username FROM users")}
+    level = {r["name"]: r["id"] for r in conn.execute("SELECT id, name FROM job_levels")}
+    keep = [dict(r) for r in conn.execute("SELECT id, user_id FROM human_pool WHERE user_id IS NOT NULL")]
+    conn.execute("UPDATE human_pool SET user_id = NULL WHERE user_id IS NOT NULL")
+    units, people = {}, []
+
+    def unit(name, parent=None):
+        units[name] = conn.execute("INSERT INTO org_units (name, parent_id) VALUES (?, ?)", (name, units.get(parent))).lastrowid
+
+    def person(name, role, where, grade=None, title=None, user=None, head=False):
+        hid = conn.execute("INSERT INTO human_pool (name, role, skill_tags, org_unit_id, grade_id, title_id, user_id) VALUES (?, ?, '[]', ?, ?, ?, ?)",
+                           (name, role, units.get(where), level.get(grade), level.get(title), uid.get(user))).lastrowid
+        people.append(hid)
+        if head:
+            conn.execute("UPDATE org_units SET head_human_id = ? WHERE id = ?", (hid, units[where]))
+
+    for name, parent in (("차트회사", None), ("영업본부", "차트회사"), ("개발본부", "차트회사"), ("경영지원실", "차트회사"), ("영업1팀", "영업본부"), ("영업2팀", "영업본부"), ("플랫폼팀", "개발본부")):
+        unit(name, parent)
+    person("김대표", "대표이사", "차트회사", "부장", "본부장", "e2e_manager", True)
+    person("이영업", "영업 총괄", "영업본부", "부장", "본부장", None, True)
+    for n, g in (("박하나", "과장"), ("최두리", "대리"), ("정세찬", "대리"), ("강네모", "사원"), ("조다섯", "사원"), ("윤여섯", "사원"), ("장일곱", "사원")):
+        person(n, "영업 담당", "영업1팀", g, "팀장" if n == "박하나" else "팀원", "e2e_member" if n == "최두리" else None, n == "박하나")
+    person("한개발", "개발 총괄", "개발본부", "차장", "본부장", None, True)
+    person("오픈소", "백엔드 개발자", "플랫폼팀", "대리", None)
+    person("새사람", "인턴", None)
+    conn.execute("UPDATE agent_pool SET org_unit_id = ? WHERE role_name IN ('영업 분석가', '영업 제안 작성자')", (units["영업본부"],))
+    conn.commit()
+    try:
+        page = login("member")
+        _tab(page, "orgchart")
+        page.wait_for_selector(".oc-card")
+        _shot(page, "chart_wide")
+        assert page.locator(".oc-card").count() == 7
+        assert page.locator(".oc-me .oc-name").inner_text().startswith("최두리")
+        assert not page.locator(".oc-name", has_text="장일곱").is_visible()  # 더 보기 안
+        page.fill("#oc-find", "장일곱")
+        assert page.locator(".oc-hit", has_text="장일곱").is_visible() and page.inner_text("#oc-found") == "1건"
+        page.fill("#oc-find", "")
+        assert page.locator(".oc-hit, .oc-dim").count() == 0
+        page.click("[data-oc-fold]")
+        assert not page.locator(".oc-title h3", has_text="영업1팀").is_visible()
+        page.click("[data-oc-fold]")
+        for width in (1000, 390):
+            page.set_viewport_size({"width": width, "height": 860})
+            assert page.evaluate("document.documentElement.scrollWidth - window.innerWidth") <= 1, width
+            # 카드가 서로 겹치지 않는다
+            assert page.evaluate("""() => { const r = [...document.querySelectorAll('.oc-card')].map(e => e.getBoundingClientRect());
+                return r.every((a, i) => r.every((b, k) => i === k || a.right <= b.left + 1 || b.right <= a.left + 1 || a.bottom <= b.top + 1 || b.bottom <= a.top + 1)); }"""), width
+            _shot(page, f"chart_{width}")
+        assert not page.errors  # type: ignore[attr-defined]
+    finally:
+        conn.execute("UPDATE agent_pool SET org_unit_id = NULL")
+        for hid in people:
+            conn.execute("DE" "LETE FROM human_pool WHERE id = ?", (hid,))
+        for k in keep:
+            conn.execute("UPDATE human_pool SET user_id = ? WHERE id = ?", (k["user_id"], k["id"]))
+        conn.execute(f"UPDATE org_units SET is_active = 0 WHERE id IN ({','.join('?' * len(units))})", list(units.values()))
         conn.commit()

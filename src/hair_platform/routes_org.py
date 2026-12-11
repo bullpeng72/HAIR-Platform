@@ -9,7 +9,7 @@ from collections.abc import Iterator
 from fastapi import Body, Depends, FastAPI, HTTPException
 
 from hair_platform import audit, db, org_structure, personnel_orders
-from hair_platform.auth import require_hr, require_people
+from hair_platform.auth import get_current_user, require_hr, require_people
 
 
 def _int_or_none(payload: dict, key: str) -> int | None:
@@ -34,6 +34,11 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.get("/api/org-structure")
+    def get_org_structure(user: sqlite3.Row = Depends(get_current_user)):
+        """조직도(모두) — 부서·사람·소속 에이전트."""
+        return org_structure.chart(conn, user["id"])
 
     @app.get("/api/org-units")
     def list_org_units(user: sqlite3.Row = Depends(require_people)):

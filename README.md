@@ -10,7 +10,7 @@ HAIR(Human-AI Resource Management)는 사람과 AI 에이전트를 하나의 조
 |---|---|
 | **형태** | Python 패키지 하나(`hair-platform`) — 웹 화면·API·CLI(`hair`)가 함께 들어 있고, 데이터는 SQLite 파일 하나 |
 | **AI 모델** | Anthropic·OpenAI(클라우드) 또는 Ollama(로컬, 무료) — 에이전트마다 다르게 고를 수 있음 |
-| **규모(지금 기준)** | 화면 41개 · API 463개 · 기본 에이전트 39개 · 스킬 85개 · 도구 24개 · 파이프라인 템플릿 8개 · 테스트 2,550건 이상 |
+| **규모(지금 기준)** | 화면 42개 · API 464개 · 기본 에이전트 39개 · 스킬 85개 · 도구 24개 · 파이프라인 템플릿 8개 · 테스트 2,550건 이상 |
 | **버전** | 0.5.5(`pyproject.toml`) — 변경 이력은 맨 아래 |
 | **라이선스** | MIT |
 
@@ -481,7 +481,7 @@ hair eval --db-path /srv/hair/hair.db --days 90 --json
 
 ```
 src/hair_platform/          # 모듈 209개 — 각 파일 맨 위에 하는 일과 배경 설명
-  app.py, routes_*.py       # FastAPI 앱 조립(create_app) + 영역별 API 18개 모듈(엔드포인트 463개 — 업무·리소스는 도메인별로 나눔)
+  app.py, routes_*.py       # FastAPI 앱 조립(create_app) + 영역별 API 18개 모듈(엔드포인트 464개 — 업무·리소스는 도메인별로 나눔)
   webui.py, webui_assets/   # 단일 페이지 화면(36개) — index.html·app.css·js/31개·manual/(이용 가이드, 절마다 한 파일)
   cli.py, env_setup.py      # hair 명령 10개, .env 정의·점검
   db.py, db_migrations.py, db_seed.py, reference_pipeline_seeds.py, domain_packs.py   # 스키마·마이그레이션·기본 데이터

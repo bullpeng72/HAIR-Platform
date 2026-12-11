@@ -1,14 +1,15 @@
 /* global MENU_HINTS, ROLE_NAMES, _focusIsInOpenDialog, _openConversationFromNotification, _stopConversationPolling */
 /* global api, confirmLeaveUnsaved, confirmModal, esc, escAttr, flushPendingDeletes, openMyAccount, qs */
 /* global rememberRecentTab, renderAdmin, renderAgentApprovals, renderAgentOptimization, renderAgentOwners */
-/* global renderAgentPool, renderAiAdoption, renderApprovals, renderAudit, renderBoard, renderBriefs */
-/* global renderCollabWorkspace, renderContent, renderConversations, renderCost, renderCrewBuilder, renderDashboard */
-/* global renderEvaluationConfig, renderFairness, renderGallery, renderGoals, renderHome, renderHumanPool */
-/* global renderInbox, renderIntegrations, renderJobLevels, renderJobs, renderKnowledgeBase, renderManual */
-/* global renderMatch, renderModelRegistry, renderMyWork, renderOrgChart, renderOrgUnits, renderPerformance */
-/* global renderPersonnelOrders, renderPipelines, renderPoolRegistry, renderProcessMetrics, renderResourceInsights */
-/* global renderResourcePlanning, renderSearch, renderSystemStatus, renderTaskList, renderTeams, scrollMotion */
-/* global showMsg, startMentionNotificationPolling, startWorkIndicator, stopMentionNotificationPolling, withBusy */
+/* global renderAgentPool, renderAiAdoption, renderApprovals, renderAssignmentMap, renderAudit, renderBoard */
+/* global renderBriefs, renderCollabWorkspace, renderContent, renderConversations, renderCost, renderCrewBuilder */
+/* global renderDashboard, renderEvaluationConfig, renderFairness, renderGallery, renderGoals, renderHome */
+/* global renderHumanPool, renderInbox, renderIntegrations, renderJobLevels, renderJobs, renderKnowledgeBase */
+/* global renderManual, renderMatch, renderModelRegistry, renderMyWork, renderOrgChart, renderOrgUnits */
+/* global renderPerformance, renderPersonnelOrders, renderPipelines, renderPoolRegistry, renderProcessMetrics */
+/* global renderResourceInsights, renderResourcePlanning, renderSearch, renderSystemStatus, renderTaskList */
+/* global renderTeams, scrollMotion, showMsg, startMentionNotificationPolling, startWorkIndicator */
+/* global stopMentionNotificationPolling, withBusy */
 /* exported LABELS, ME, ORG_POLICY, STATUS_GROUPS, TABS, _focusScreenTitle, _queueKnowledgeButtons */
 /* exported _sortTableByColumn, boot, contentTypeSelectHtml, currentTab, empIdHint, empIdInputAttrs */
 /* exported fetchModelsByProvider, helpBox, initSkillPicker, knowledgeSubmitButton, label, modelSelectHtml */
@@ -703,6 +704,7 @@ const TABS = [
   { id: "performance", label: "성과 리뷰", group: "user", roles: ["admin", "manager", "member"], render: renderPerformance },
   { id: "search", label: "인력 검색", group: "common", roles: ["admin", "manager", "member", "viewer"], render: renderSearch },
   { id: "orgchart", label: "조직도", group: "common", roles: ["admin", "manager", "member", "viewer"], render: renderOrgChart },
+  { id: "assignmentmap", label: "업무 배정 현황", group: "common", roles: ["admin", "manager", "member", "viewer"], render: renderAssignmentMap },
   { id: "manual", label: "이용 가이드", group: "common", roles: ["admin", "manager", "member", "viewer"], render: renderManual },
   // 연동 설정(2026-11-23, P1-5) — 개인 API 키(전원), 정기 실행(admin/manager), 외부 알림 웹훅(admin).
   // "common" 그룹은 역할과 무관한 순수 조회 화면만 둔다(test_phase11) — 역할마다 보이는 구역이
@@ -817,6 +819,7 @@ const SUB_TABS = [
   { tabs: [["humanpool", "사람 인력 관리"], ["orgunits", "조직 관리"], ["joblevels", "직급 체계"], ["personnelorders", "인사 발령"]] },  // 조직·직급(2026-12-11)
   { tabs: [["agentpool", "AI 에이전트 관리"], ["jobs", "새 AI 에이전트 만들기"], ["agentapprovals", "에이전트 승인 대기"], ["agentowners", "에이전트 소속·책임자"]] },
   { tabs: [["teams", "팀 관리"], ["crew", "임시 팀 실행"]] },  // 탭 이름 = 화면 이름(2026-11-30 — 도움말·가이드가 한 이름을 쓰게)
+  { tabs: [["orgchart", "조직도"], ["assignmentmap", "업무 배정 현황"]] },  // 조직도는 조직을, 배정 그림은 따로(2026-12-11)
   // 현황을 질문 셋으로(2026-12-07, UX 개선 P1-5) — 열두 개 화면이 한 메뉴에 나란히 있어 무엇을 보러 어디로 갈지 몰랐다.
   // 메뉴에는 질문 셋만 두고, 같은 질문에 답하는 화면은 그 화면 위 탭으로 묶는다(`NAV_STATUS_GROUPS`).
   { tabs: [["dashboard", "대시보드"], ["processmetrics", "프로세스 성과"], ["goals", "목표별 성과"]] },
