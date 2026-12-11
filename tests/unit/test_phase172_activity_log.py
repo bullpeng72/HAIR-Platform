@@ -49,7 +49,7 @@ def test_audit_log_filters_total_and_labels(client_and_conn):
     r = client.get("/api/audit-log", params={"action": "human_capacity_set"}).json()
     assert r["total"] == 2 and len(r["items"]) == 2  # 전체 건수가 필터를 따른다
     it = r["items"][-1]
-    assert it["action_label"] == "사람 처리 용량 설정" and it["subject_label"] == "사람"
+    assert it["action_label"] == "사람 업무 한도 설정" and it["subject_label"] == "사람"
     assert '"max": 2' in it["before_value"] or '"max":2' in it["before_value"]
     old = client.get("/api/audit-log", params={"since": "2020-01-05", "until": "2020-01-05"}).json()
     assert [i["action"] for i in old["items"]] == ["team_created"]
@@ -57,7 +57,7 @@ def test_audit_log_filters_total_and_labels(client_and_conn):
     page2 = client.get("/api/audit-log", params={"limit": 1, "offset": 1, "subject_type": "human_pool"}).json()
     assert page2["total"] == 2 and len(page2["items"]) == 1
     f = client.get("/api/audit-log/facets").json()
-    assert {"value": "human_capacity_set", "label": "사람 처리 용량 설정", "count": 2} in f["actions"]
+    assert {"value": "human_capacity_set", "label": "사람 업무 한도 설정", "count": 2} in f["actions"]
     assert any(s["value"] == "briefs" and s["label"] == "업무 요청" for s in f["subject_types"])
     client.post("/login", json={"username": "member1", "password": "memberpass"})
     assert client.get("/api/audit-log/facets").status_code == 403
@@ -85,7 +85,7 @@ def test_audit_log_csv_export_filters_labels_and_is_itself_logged(client_and_con
     rows = list(csv.reader(io.StringIO(text.lstrip("﻿"))))
     assert rows[0][:5] == ["번호", "시각(UTC)", "처리자", "한 일", "동작 코드"]
     assert len(rows) == 2
-    assert rows[1][2:7] == ["admin1", "사람 처리 용량 설정", "human_capacity_set", "사람", "7"]
+    assert rows[1][2:7] == ["admin1", "사람 업무 한도 설정", "human_capacity_set", "사람", "7"]
     assert rows[1][7] == "'=cmd|calc"  # 엑셀이 수식으로 실행하지 않게
     exported = conn.execute("SELECT after_value FROM audit_log WHERE action = 'audit_log_exported'").fetchone()[0]
     assert '"rows": 1' in exported and '"action": "human_capacity_set"' in exported

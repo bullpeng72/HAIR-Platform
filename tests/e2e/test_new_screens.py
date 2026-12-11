@@ -278,7 +278,7 @@ def test_activity_log_labels_filters_detail_and_paging(login, live_server):
     _tab(page, "audit")
     page.wait_for_selector("#audit-result table")
     assert page.locator("#audit-result").get_by_text("업무 요청 예산 설정").first.is_visible()
-    assert page.locator('#a-action option[value="human_capacity_set"]').inner_text().startswith("사람 처리 용량 설정")
+    assert page.locator('#a-action option[value="human_capacity_set"]').inner_text().startswith("사람 업무 한도 설정")
     page.select_option("#a-action", "human_capacity_set")
     page.click("#audit-form button[type=submit]")
     page.wait_for_function("document.querySelector('#audit-result p').textContent.startsWith('1건')")
@@ -293,7 +293,7 @@ def test_activity_log_labels_filters_detail_and_paging(login, live_server):
     with page.expect_download() as dl:  # CSV 내보내기 — 고른 필터 그대로
         page.click("#a-export")
     text = Path(dl.value.path()).read_text(encoding="utf-8-sig")
-    assert text.count("업무 요청 예산 설정") == 55 and "사람 처리 용량 설정" not in text
+    assert text.count("업무 요청 예산 설정") == 55 and "사람 업무 한도 설정" not in text
     page.set_viewport_size({"width": 390, "height": 800})
     assert _overflow(page) <= 1
 

@@ -1764,7 +1764,7 @@ const _ERR_NOUN = {
   dependency: "선행 작업", source: "출처", resource: "자원", job: "작업", item: "항목", key: "키", name: "이름", text: "글", content: "내용",
   output: "결과", prompt: "지시문", value: "값", role: "역할", email: "메일 주소", emails: "메일 주소", mode: "방식", status: "상태", token: "토큰",
   interval: "간격", time: "시각", sort: "정렬", pattern: "패턴", field: "칸", share: "비율", verdict: "답", direction: "방향", owner: "책임자",
-  hours: "시간", minutes: "분", days: "일수", budget: "예산", capacity: "용량", rate: "단가", cost: "비용", price: "가격", score: "점수",
+  hours: "시간", minutes: "분", days: "일수", budget: "예산", capacity: "업무 한도", rate: "단가", cost: "비용", price: "가격", score: "점수",
   date: "날짜", period: "기간", level: "단계", counts: "개수", url: "주소", webhook: "웹훅", provider: "제공자", tier: "단계", option: "옵션",
   category: "분류", kind: "종류", extension: "확장자", language: "언어", process: "프로세스", files: "파일", cases: "사례", keys: "키",
   baseline: "기준 시간", target: "목표 시간", escalation: "넘기기 시간", weekly: "주당", estimate: "예상", concurrent: "동시 처리 수",

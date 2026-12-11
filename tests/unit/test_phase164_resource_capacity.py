@@ -124,7 +124,7 @@ def test_assignment_request_warns_but_succeeds(people):
     conn.commit()
     client.post("/login", json={"username": "manager1", "password": "managerpass"})
     r = client.post(f"/api/tasks/{t}/assignments", json={"resource_type": "human", "resource_id": kim})
-    assert r.status_code == 201 and any("동시 용량 3건" in w for w in r.json()["warnings"])
+    assert r.status_code == 201 and any("업무 한도 3건" in w for w in r.json()["warnings"])
     assert conn.execute("SELECT COUNT(*) FROM audit_log WHERE action = 'assignment_requested_with_warning'").fetchone()[0] == 1
 
 

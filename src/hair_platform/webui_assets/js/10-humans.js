@@ -206,7 +206,7 @@ async function renderHumanPool(content) {
       try {
         const h = await api("GET", "/api/human-pool/" + btn.dataset.offboard + "/handover");
         if (h.open_count) note = " 아직 남은 일이 " + h.open_count + "건 있습니다(진행 중 배정 " + h.work.length + " · 팀 " + h.teams.length +
-          " · 대기 결재 " + h.approvals.length + " · 보고 대상 " + h.reports.length + " · 자동화 " + h.automations.length + "). 아래 '용량·부하·부재'의 \"인계 점검\"으로 먼저 넘기는 것을 권합니다.";
+          " · 대기 결재 " + h.approvals.length + " · 보고 대상 " + h.reports.length + " · 자동화 " + h.automations.length + "). 아래 '업무량·부재'의 \"인계 점검\"으로 먼저 넘기는 것을 권합니다.";
       } catch (_) { /* 점검 실패해도 오프보딩 확인은 띄운다 */ }
       if (!(await confirmModal("정말 오프보딩하시겠습니까?" + note))) return;
       try {
@@ -237,15 +237,15 @@ async function _renderResourceLoad(slot) {
   const bar = r => {
     const u = r.utilization || 0;
     const cls = u >= 1 ? "rm-over" : u >= 0.67 ? "rm-high" : "";
-    // 막대는 꾸밈 — 같은 값을 옆의 "진행 중/용량" 글자로 읽는다(색만으로 알리지 않게, WCAG 1.4.1)
+    // 막대는 꾸밈 — 같은 값을 옆의 "진행 중/업무 한도" 글자로 읽는다(색만으로 알리지 않게, WCAG 1.4.1)
     return '<span class="pm-share rm-bar ' + cls + '" aria-hidden="true"><span style="width:' + Math.min(100, Math.round(u * 100)) + '%"></span></span> ' +
       (r.active_tasks || 0) + "/" + r.capacity;
   };
   const hRows = humans.map(r => [
-    esc(r.name || r.role), esc(r.role), bar(r) + (r.over_capacity ? ' <span class="gate-badge gate-warn">' + ((r.active_tasks || 0) > r.capacity ? "용량 초과" : "꽉 참") + "</span>" : ""),
+    esc(r.name || r.role), esc(r.role), bar(r) + (r.over_capacity ? ' <span class="gate-badge gate-warn">' + ((r.active_tasks || 0) > r.capacity ? "한도 초과" : "꽉 참") + "</span>" : ""),
     r.absent_until ? '<span class="gate-badge gate-warn">부재 ~' + esc(r.absent_until) + "</span>" : (r.absent_from ? esc(r.absent_from) + "부터 부재" : '<span class="muted">-</span>'),
-    '<span class="pair"><input class="u-w-45" type="number" min="1" max="50" id="rm-cap-' + r.id + '" placeholder="' + load.default_capacity + '" value="' + (r.capacity !== load.default_capacity ? r.capacity : "") + '" aria-label="동시 용량">' +
-      '<button class="small" data-rm-cap="' + r.id + '">용량 저장</button></span> ' +
+    '<span class="pair"><input class="u-w-45" type="number" min="1" max="50" id="rm-cap-' + r.id + '" placeholder="' + load.default_capacity + '" value="' + (r.capacity !== load.default_capacity ? r.capacity : "") + '" aria-label="업무 한도(동시에 맡는 일 수)">' +
+      '<button class="small" data-rm-cap="' + r.id + '">업무 한도 저장</button></span> ' +
       '<span class="pair"><input class="u-w-45" type="number" min="1" max="80" id="rm-wh-' + r.id + '" placeholder="40" aria-label="주당 시간">' +
       '<button class="small" data-rm-wh="' + r.id + '">주당 시간</button></span> ' +
       (ME.role === "admin" ? '<span class="pair"><input class="u-w-45" type="number" min="0" step="1" id="rm-rate-' + r.id + '" placeholder="$/h" aria-label="시간당 단가(USD)">' +
@@ -263,14 +263,14 @@ async function _renderResourceLoad(slot) {
   ]);
   const absRows = absences.map(a => [esc(a.human_name), esc(a.starts_on) + " ~ " + esc(a.ends_on), esc(a.reason || ""),
     '<button class="small danger" data-rm-del="' + a.id + '">지우기</button>']);
-  slot.innerHTML = '<section class="card"><h2>용량·부하·부재</h2>' +
+  slot.innerHTML = '<section class="card"><h2>업무량·부재</h2>' +
     helpBox('<ul class="muted help-list">' +
-      "<li><b>진행 중/용량</b> = 확정 배정 중 아직 끝나지 않은 할 일 수 / 동시에 맡을 수 있는 할 일 수(비우면 기본 " + load.default_capacity + "). 매칭은 남은 용량이 많을수록 가용성 점수를 높게 주고, 꽉 찬 사람은 후보 뒤로 보내며 '용량 초과'로 표시합니다.</li>" +
+      "<li><b>진행 중/업무 한도</b> = 확정 배정 중 아직 끝나지 않은 할 일 수 / 동시에 맡을 수 있는 할 일 수(비우면 기본 " + load.default_capacity + "). 매칭은 한도까지 남은 일이 많을수록 가용성 점수를 높게 주고, 꽉 찬 사람은 후보 뒤로 보내며 '업무 한도 초과'로 표시합니다.</li>" +
       "<li><b>부재</b>(휴가·출장·교육 등)를 적어 두면 그 기간에는 매칭에서 '불가'가 되고, 2주 안에 시작하는 부재는 후보 옆에 미리 알려 줍니다. 구성원은 \"내 업무\"에서 자기 부재를 직접 적을 수 있습니다.</li>" +
-      "<li>배정 요청은 막지 않습니다 — 용량을 넘기거나 부재 중인 사람에게 요청하면 경고가 뜨고 활동 기록(<code>assignment_requested_with_warning</code>)에 남습니다.</li>" +
+      "<li>배정 요청은 막지 않습니다 — 업무 한도를 넘기거나 부재 중인 사람에게 요청하면 경고가 뜨고 활동 기록(<code>assignment_requested_with_warning</code>)에 남습니다.</li>" +
       "<li><b>에이전트</b>는 맡은 할 일 수와, 로컬 모델(Ollama)을 쓰면 지금 맡길 때 예상 대기가 매칭에 반영됩니다. 적합도는 관리자 입력이 없으면 목표 달성 평균과 사람이 그 에이전트 결과물을 승인한 비율로 자동 계산합니다(근거가 모자라면 비움).</li>" +
       "</ul>") +
-    "<h3>사람</h3>" + '<div class="pm-wide">' + table(["이름", "역할", "진행 중/용량", "부재", "설정"], hRows, { empty: "등록된 사람이 없습니다." }) + "</div>" +
+    "<h3>사람</h3>" + '<div class="pm-wide">' + table(["이름", "역할", "진행 중/업무 한도", "부재", "설정"], hRows, { empty: "등록된 사람이 없습니다." }) + "</div>" +
     "<h3>예정된 부재</h3>" + table(["이름", "기간", "사유", ""], absRows, { empty: "예정된 부재가 없습니다." }) +
     '<details class="rm-agents"><summary><h3 style="display:inline">에이전트 ' + agents.length + "개</h3> " +
       '<span class="muted">맡은 할 일 ' + agents.reduce((a, r) => a + (r.active_tasks || 0), 0) + "건 · 자동 적합도 근거 있음 " +
@@ -319,7 +319,7 @@ async function renderResourcePlanning(content) {
     if (c.ratio === null) return '<td class="rp-cell muted">—</td>';
     const r = c.ratio;
     const cls = r > 1 ? "rp-over" : r >= u.thresholds.high ? "rp-high" : r >= u.thresholds.bench ? "rp-mid" : "rp-low";
-    return '<td class="rp-cell ' + cls + '" title="배분 ' + c.allocated_hours + "시간 / 용량 " + c.capacity_hours + "시간 · 할 일 " + c.tasks + "건" +
+    return '<td class="rp-cell ' + cls + '" title="배분 ' + c.allocated_hours + "시간 / 가용 " + c.capacity_hours + "시간 · 할 일 " + c.tasks + "건" +
       (c.absent_days ? " · 부재 " + c.absent_days + "일" : "") + '">' + Math.round(r * 100) + "%" +
       '<div class="rp-sub">' + c.allocated_hours + "/" + c.capacity_hours + "h" + (c.absent_days ? " · 부재" + c.absent_days : "") + "</div></td>";
   };
@@ -335,14 +335,14 @@ async function renderResourcePlanning(content) {
     { empty: overdue ? "기한이 지난 할 일이 없습니다." : "7일 안에 기한인 할 일이 없습니다." });
   content.innerHTML = '<section class="card"><h2>자원 운용</h2>' +
     helpBox('<ul class="muted help-list">' +
-      "<li><b>활용도</b> = 앞으로 4주, 사람마다 주별로 배분된 시간 ÷ 그 주 용량. 끝나지 않은 할 일의 <b>예상 시간</b>을 배정된 사람 수로 나눠 오늘부터 <b>기한</b>까지 평일에 고르게 놓습니다. 기한이 지난 일은 이번 주에 모읍니다. 용량은 <b>주당 시간</b>(사람 인력 관리, 기본 40)에서 부재일만큼 뺍니다.</li>" +
+      "<li><b>활용도</b> = 앞으로 4주, 사람마다 주별로 배분된 시간 ÷ 그 주 가용 시간. 끝나지 않은 할 일의 <b>예상 시간</b>을 배정된 사람 수로 나눠 오늘부터 <b>기한</b>까지 평일에 고르게 놓습니다. 기한이 지난 일은 이번 주에 모읍니다. 가용 시간은 <b>주당 시간</b>(사람 인력 관리, 기본 40)에서 부재일만큼 뺍니다.</li>" +
       "<li>기한이나 예상 시간이 없는 할 일은 달력에 놓지 않고 <b>기한·추정 없음</b>으로 따로 셉니다 — 협업 워크스페이스에서 기한·예상 시간을 넣으면 반영됩니다.</li>" +
       "<li>색: 초록 30% 미만(여유) · 파랑 30~85% · 주황 85% 이상 · 빨강 100% 초과. 칸에 마우스를 올리면 시간·할 일 수가 보입니다.</li>" +
       "<li><b>역할별 수요</b>의 '최근 4주 시작'은 처음 배정 요청·파이프라인 실행이 4주 안인 할 일 수(할 일에는 만든 시각이 없어 시작 기준), '정기 실행 예정'은 앞으로 4주 정기 실행이 만들 할 일 수입니다.</li>" +
       "</ul>") +
     '<div class="pm-tiles">' +
       _rpTile("평균 활용도(4주)", pct(s.avg_utilization), "사람 " + s.people + "명") +
-      _rpTile("용량 초과", String(s.over_allocated_cells), "사람·주 칸 수(100% 초과)") +
+      _rpTile("가용 시간 초과", String(s.over_allocated_cells), "사람·주 칸 수(100% 초과)") +
       _rpTile("지연", String(d.deadlines.overdue.length), "기한 지난 할 일") +
       _rpTile("7일 안 기한", String(d.deadlines.due_soon.length), "임박한 할 일") +
       _rpTile("인원 부족", String(d.headcount_gaps.length), "필요 인원보다 배정이 적은 할 일") +
@@ -478,7 +478,7 @@ async function renderResourceInsights(content) {
       "<li><b>사람 vs AI</b>: 같은 역할을 사람에게 맡겼을 때와 에이전트에게 맡겼을 때, <b>사람이 결재한 결과물만</b>(자동 승인 제외) 비교합니다 — 승인율, 처음 결정된 결과물이 승인된 비율(한 번에), 배정 확정부터 첫 승인까지 시간, 할 일당 비용(사람은 추정 인건비, 에이전트는 실제 AI 금액). 양쪽 모두 결재 " + hv.min_decisions + "건 이상일 때만 추천합니다.</li>" +
       "<li><b>채워지지 않은 수요</b>: 최근 30일 매칭이 맞는 후보를 하나도 못 찾은 역할(같은 할 일은 하루 한 번만 셈).</li>" +
       "<li><b>스킬 수요·공급</b>: 끝나지 않은 할 일의 필요 스킬 ↔ 가용 사람·활성 에이전트가 가진 스킬. 공급 없음·얇음(1곳뿐인데 할 일 3건 이상)을 먼저.</li>" +
-      "<li><b>팀</b>: 사람 구성원의 부하 합(끝나지 않은 할 일/용량), 다른 팀과 겹치는 사람(3팀 이상이면 경고), 팀에 배정된 열린 할 일, 팀 실행 결과.</li>" +
+      "<li><b>팀</b>: 사람 구성원의 부하 합(끝나지 않은 할 일/업무 한도), 다른 팀과 겹치는 사람(3팀 이상이면 경고), 팀에 배정된 열린 할 일, 팀 실행 결과.</li>" +
       "<li><b>업무 분배</b>: 같은 역할의 사람 2명 이상일 때, 끝나지 않은 할 일이 고르게 나뉘는지(지니 계수 0 = 고름, 1에 가까울수록 한쪽에 몰림)와 긴급·높음 일의 집중. 성과 점수는 쓰지 않습니다.</li>" +
       "</ul>") +
     "<h3>역할별 사람 vs AI</h3>" + '<div class="pm-wide">' + table(["역할", "사람", "에이전트", "추천"], hv.roles.map(r => [
@@ -512,7 +512,7 @@ function _renderWhatIf(slot, roles) {
   if (!slot) return;
   const uniq = [...new Set(roles.filter(Boolean))];
   slot.innerHTML = "<h3>만약에</h3>" +
-    '<p class="muted">사람을 더 두거나 모델 동시 처리를 늘리면 어떻게 되는지 지금 기록으로 계산합니다 — 그 역할의 앞으로 4주 활용도(배분 시간 합 ÷ 용량 합)와 용량을 넘는 주 수, 파이프라인 시작까지 대기. 새 사람이 넘친 일을 나눠 맡는다고 가정한 추정치입니다.</p>' +
+    '<p class="muted">사람을 더 두거나 모델 동시 처리를 늘리면 어떻게 되는지 지금 기록으로 계산합니다 — 그 역할의 앞으로 4주 활용도(배분 시간 합 ÷ 가용 시간 합)와 가용 시간을 넘는 주 수, 파이프라인 시작까지 대기. 새 사람이 넘친 일을 나눠 맡는다고 가정한 추정치입니다.</p>' +
     '<div class="u-wrap inline"><label>역할 <input id="wi-role" list="wi-roles" placeholder="예: 백엔드 개발자"></label><datalist id="wi-roles">' +
     uniq.map(r => '<option value="' + escAttr(r) + '">').join("") + "</datalist>" +
     '<label>사람 <input class="u-w-4" type="number" id="wi-count" min="1" max="100" value="1">명</label>' +
@@ -531,7 +531,7 @@ function _renderWhatIf(slot, roles) {
       slot.querySelector("#wi-msg").textContent = "";
       let html = "";
       if (r.roles.length) {
-        html += table(["역할", "사람", "4주 평균 활용도", "용량 넘는 주", "가장 바쁜 주", "주별(전 → 후)"], r.roles.map(x => [
+        html += table(["역할", "사람", "4주 평균 활용도", "가용 시간 넘는 주", "가장 바쁜 주", "주별(전 → 후)"], r.roles.map(x => [
           esc(x.role) + (x.new_role ? ' <span class="muted">(지금 이 역할의 사람 없음)</span>' : ""),
           x.people_before + " → " + (x.people_before + x.added),
           pct(x.before.avg_utilization) + " → <b>" + pct(x.after.avg_utilization) + "</b>",

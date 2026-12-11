@@ -208,7 +208,7 @@ def availability_factor(c) -> tuple[float, list[str], bool]:
         remaining = max(0, c.capacity - active)
         factor = remaining / c.capacity
         over = active >= c.capacity
-        notes.append(f"진행 중 {active}/{c.capacity}" + (" — 용량 초과" if active > c.capacity else (" — 꽉 참" if over else "")))
+        notes.append(f"진행 중 {active}/{c.capacity}" + (" — 업무 한도 초과" if active > c.capacity else (" — 꽉 참" if over else "")))
     elif c.type == "agent":
         if c.active_tasks:
             notes.append(f"맡은 할 일 {c.active_tasks}건")
@@ -230,7 +230,7 @@ def assignment_warnings(conn: sqlite3.Connection, resource_type: str, resource_i
     cap = human_capacity(row)
     active = active_tasks(conn).get(("human", resource_id), 0)
     if active >= cap:
-        out.append(f"{row['name']}님은 이미 끝나지 않은 할 일 {active}건을 맡고 있습니다(동시 용량 {cap}건) — 확정되면 용량을 넘깁니다.")
+        out.append(f"{row['name']}님은 이미 끝나지 않은 할 일 {active}건을 맡고 있습니다(업무 한도 {cap}건) — 확정되면 한도를 넘깁니다.")
     st = absence_status(conn).get(resource_id)
     if st and st["absent_until"]:
         out.append(f"{row['name']}님은 {st['absent_until']}까지 부재입니다" + (f"({st['reason']})" if st["reason"] else "") + ".")

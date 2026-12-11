@@ -175,7 +175,7 @@ function renderMatchResult(taskId, result, containerId = "match-result", onAssig
       i + 1, esc(label(sc.candidate.type)), esc(sc.candidate.code || ("#" + sc.candidate.id)), esc(sc.candidate.name || sc.candidate.role), esc(sc.candidate.role),
       // 부하·부재·모델 대기(2026-11-27, Resource Management Phase A)
       (sc.candidate.is_available ? "가능" : "불가") +
-        (sc.over_capacity ? ' <span class="gate-badge gate-warn">용량 초과</span>' : "") +
+        (sc.over_capacity ? ' <span class="gate-badge gate-warn">업무 한도 초과</span>' : "") +
         ((sc.notes || []).length ? '<div class="muted pm-note">' + sc.notes.map(esc).join(" · ") + "</div>" : ""),
       sc.candidate.cost,
       sc.score.toFixed(3) + (sc.exact_match ? " (역할 일치)" : (sc.rationale ? " (AI 추천)" : "")),
