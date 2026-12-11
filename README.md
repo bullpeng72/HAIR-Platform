@@ -480,7 +480,7 @@ hair eval --db-path /srv/hair/hair.db --days 90 --json
 ## 9. 구조
 
 ```
-src/hair_platform/          # 모듈 203개 — 각 파일 맨 위에 하는 일과 배경 설명
+src/hair_platform/          # 모듈 204개 — 각 파일 맨 위에 하는 일과 배경 설명
   app.py, routes_*.py       # FastAPI 앱 조립(create_app) + 영역별 API 17개 모듈(엔드포인트 442개 — 업무·리소스는 도메인별로 나눔)
   webui.py, webui_assets/   # 단일 페이지 화면(36개) — index.html·app.css·js/31개·manual/(이용 가이드, 절마다 한 파일)
   cli.py, env_setup.py      # hair 명령 10개, .env 정의·점검

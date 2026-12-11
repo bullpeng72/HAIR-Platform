@@ -1669,6 +1669,12 @@ def score_stage_output(
         from hair_platform import checker_crosscheck
 
         extra = checker_crosscheck.stage_problems(conn, stage, stage_output, gate_scores)
+        if stage["output_content_type"] in ("text", "markdown"):  # 지어낸 기한·담당·출처(2026-12-11)
+            from hair_platform import invention_checks
+
+            invented = invention_checks.problem(stage_output, evidence)
+            if invented:
+                extra.append(invented)
         if extra:
             document.update(score=0.0, status="fail", passed=False, problems=[*document["problems"], *extra],
                             reason=" / ".join([*document["problems"], *extra]))

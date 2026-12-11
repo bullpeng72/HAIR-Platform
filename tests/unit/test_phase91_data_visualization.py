@@ -167,7 +167,10 @@ def test_presentation_rules_forbid_invented_meta_and_classes():
 def test_quality_bar_forbids_invented_meta():
     from hair_platform import skill_prompting
 
-    assert "연도·날짜·출처·표본 수·담당 부서·목표치를 만들어 넣지 않는다" in skill_prompting.QUALITY_BAR
+    # 2026-12-11 — 사실은 자료에 있는 것만, 앞으로의 계획은 "(제안)"이라고 밝혀서(test_phase291)
+    bar = skill_prompting.QUALITY_BAR
+    assert "사실(수치·날짜·출처·표본 수·이름·담당 부서)은 주어진 자료·조회 결과·대화에 있는 것만 쓴다" in bar
+    assert "앞으로의 계획(기한·담당·목표치)은 자료에 없으면 '(제안)'이라고 밝힌다" in bar
 
 
 def test_hair_prefixed_defined_classes_are_normalized_everywhere():
