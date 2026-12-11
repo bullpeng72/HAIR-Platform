@@ -152,6 +152,8 @@ ENV_VARS: tuple[EnvVar, ...] = (
            "0이면 결과물 퍼센트 수치 근거 검사('수치근거')를 끔(기본 1)", default="1"),
     EnvVar("HAIR_OLLAMA_MAX_OUTPUT_TOKENS", GROUP_ADVANCED,
            "Ollama 모델의 최대 출력 토큰 재정의(비우면 모델 목록 설정값)"),
+    EnvVar("HAIR_THINKING_LIMIT", GROUP_ADVANCED,
+           "로컬 모델이 생각에 쓸 수 있는 토큰 수(기본 12000, 0=한도 없음). 넘거나 같은 말을 되풀이하면 멈추고 생각 없이 다시 부른다"),
     EnvVar("HAIR_OLLAMA_MAX_CONCURRENT", GROUP_ADVANCED,
            "Ollama 모델에 한 번에 보내는 호출 수 기본값(기본 1 — Ollama는 하나씩 처리. OLLAMA_NUM_PARALLEL을 올렸다면 "
            "그 값, 0이면 상한 없음). 넘는 호출은 기다리고 대화 응답이 파이프라인보다 먼저 들어간다. 모델별 값은 모델 "

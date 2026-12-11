@@ -274,6 +274,7 @@ hair check --db-path hair.db     # + 연동 비밀값이 채워졌는지, 작업
 | `HAIR_OTEL_ENDPOINT` | (비움 — 끔) | 실행 추적을 보낼 OpenTelemetry OTLP/HTTP 주소(예: `http://collector:4318/v1/traces`). 끝난 파이프라인 실행마다 실행 → 단계·시도 → 모델·도구 호출 span. **요청·결과물 본문은 보내지 않음.** 상태는 `GET /api/admin/otel-status` |
 | `HAIR_OTEL_HEADERS` | (비움) | 수집기 인증 헤더 — `이름=값`을 쉼표로(예: `x-api-key=...`) |
 | `HAIR_OLLAMA_MAX_OUTPUT_TOKENS` | 모델 목록 설정값 | Ollama 모델의 최대 출력 토큰 재정의 |
+| `HAIR_THINKING_LIMIT` | `12000` | 로컬 모델이 생각에 쓸 수 있는 토큰 수. 넘거나 같은 말을 되풀이하면 멈추고 생각 없이 다시 부름(실측: 32,768토큰을 생각에 다 쓰고 버린 24분짜리 호출이 있었음). `0`이면 한도 없음 |
 | `HAIR_OLLAMA_MAX_CONCURRENT` | `1` | Ollama 모델에 한 번에 보내는 호출 수 기본값. 넘는 호출은 플랫폼에서 기다리며 대화 응답이 먼저 자리를 받음(실측: 대화 응답 107–121초 → 39–42초). `0`이면 상한 없음. 모델별 값은 모델 목록 "동시 실행 상한" |
 | `HAIR_BACKUP_DIR` | (비움 = DB 옆 `backups/`) | 백업 저장 폴더 — 다른 디스크·NAS 권장 |
 | `HAIR_BACKUP_KEEP` | `7` | 자동 백업 보관 개수. `0`이면 자동 백업 끔(수동 `hair backup`은 그대로) |
@@ -479,7 +480,7 @@ hair eval --db-path /srv/hair/hair.db --days 90 --json
 ## 9. 구조
 
 ```
-src/hair_platform/          # 모듈 202개 — 각 파일 맨 위에 하는 일과 배경 설명
+src/hair_platform/          # 모듈 203개 — 각 파일 맨 위에 하는 일과 배경 설명
   app.py, routes_*.py       # FastAPI 앱 조립(create_app) + 영역별 API 17개 모듈(엔드포인트 442개 — 업무·리소스는 도메인별로 나눔)
   webui.py, webui_assets/   # 단일 페이지 화면(36개) — index.html·app.css·js/31개·manual/(이용 가이드, 절마다 한 파일)
   cli.py, env_setup.py      # hair 명령 10개, .env 정의·점검

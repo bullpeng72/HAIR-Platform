@@ -182,7 +182,7 @@ API 키·메일 서버·작업 방식처럼 **화면이 아니라 서버 PC에�
 | | `HAIR_TIMEZONE` | 캘린더 일정 시간대(예: `Asia/Seoul`). 비우면 서버 PC 시간대입니다. |
 | | `HAIR_TLS_CA_FILE` | 메일 수신함·메일 알림은 서버 인증서를 검증합니다. 사내 메일 서버가 사내 인증서를 써서 "서버 인증서를 확인할 수 없습니다"가 나올 때만, 그 인증서 파일 경로를 지정합니다. |
 | 백업 | `HAIR_BACKUP_DIR`·`HAIR_BACKUP_KEEP` | 백업 저장 폴더(다른 디스크·NAS 권장)·자동 백업 보관 개수(0이면 끔). 위 "백업과 복원"을 보세요. |
-| 고급 옵션 | `HAIR_STAGE_STALL_SECONDS`·`HAIR_VECTOR_BACKEND`·`HAIR_VECTOR_DIR`·`HAIR_EVAL_HTML_REPORT`·`HAIR_LANGUAGE_QA`·`HAIR_LEXICON_CHECK`·`HAIR_NUMERIC_CHECK`·`HAIR_CLOUD_PII_MASKING`·`HAIR_OTEL_ENDPOINT`·`HAIR_OTEL_HEADERS`·`HAIR_OLLAMA_MAX_OUTPUT_TOKENS`·`HAIR_OLLAMA_MAX_CONCURRENT`·`HAIR_TOOL_SANDBOX`·`HAIR_ALLOW_LOCAL_CODE_RUN` | 보통은 기본값 그대로 둡니다. 단계 멈춤 감시·검색 엔진·자동 검사 끄기·실행 추적 내보내기·로컬 모델 호출·도구 격리 등입니다. 설명은 README "환경변수"에 있습니다. `hair init`은 위 보안 행의 로그인 세션 값도 이 "고급 옵션"에서 묻습니다. |
+| 고급 옵션 | `HAIR_STAGE_STALL_SECONDS`·`HAIR_VECTOR_BACKEND`·`HAIR_VECTOR_DIR`·`HAIR_EVAL_HTML_REPORT`·`HAIR_LANGUAGE_QA`·`HAIR_LEXICON_CHECK`·`HAIR_NUMERIC_CHECK`·`HAIR_CLOUD_PII_MASKING`·`HAIR_OTEL_ENDPOINT`·`HAIR_OTEL_HEADERS`·`HAIR_OLLAMA_MAX_OUTPUT_TOKENS`·`HAIR_THINKING_LIMIT`·`HAIR_OLLAMA_MAX_CONCURRENT`·`HAIR_TOOL_SANDBOX`·`HAIR_ALLOW_LOCAL_CODE_RUN` | 보통은 기본값 그대로 둡니다. 단계 멈춤 감시·검색 엔진·자동 검사 끄기·실행 추적 내보내기·로컬 모델 호출·도구 격리 등입니다. 설명은 README "환경변수"에 있습니다. `hair init`은 위 보안 행의 로그인 세션 값도 이 "고급 옵션"에서 묻습니다. |
 
 **연동 비밀값 — 이름은 연동 설정 화면에서 정합니다**
 

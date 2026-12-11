@@ -825,9 +825,6 @@ def _call_ollama_with_tools(
     모델이 함수 호출을 지원해야 함 — 지원 안 하면 `tool_calls` 없이
     그냥 일반 답변만 오므로, 아래 로직이 자연스럽게 1턴 응답으로
     끝난다 — 별도 감지 코드가 필요 없다)."""
-    import httpx
-
-    base_url = os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434")
     # SDK의 tools 인자는 provider별 TypedDict(`ToolUnionParam` 등)로 선언돼 있어, 우리가 만드는
     # 일반 dict 목록은 타입 검사에서 안 맞는다 — 아래 `messages`처럼 `list`로 둔다(2026-11-23).
     tool_schemas: list = [tool_calling.tool_schema_openai(t) for t in tools]
@@ -838,23 +835,16 @@ def _call_ollama_with_tools(
     ]
     interim: list[str] = []  # 도구 호출 턴의 본문(`tool_calling.merge_interim_text()`)
     for _ in range(max_iterations):
-        resp = httpx.post(
-            f"{base_url}/api/chat",
-            json={
+        data = _ollama_chat(
+            {
                 "model": model,
                 "messages": messages,
                 "tools": tool_schemas,
                 "stream": False,
                 **_think_field(), "options": model_options.request_options("ollama", model, temperature),
             },
-            timeout=timeout_seconds or OLLAMA_LLM_TIMEOUT_SECONDS,
+            timeout_seconds or OLLAMA_LLM_TIMEOUT_SECONDS,
         )
-        try:
-            resp.raise_for_status()
-        except httpx.HTTPStatusError as exc:
-            _raise_ollama_error_with_detail(resp, exc)
-        data = resp.json()
-        llm_usage.record_ollama(model, data)
         msg = data["message"]
         tool_calls = msg.get("tool_calls")
         if not tool_calls:
@@ -883,19 +873,15 @@ def _call_ollama_with_tools(
     messages.append({"role": "user", "content": _FINAL_ANSWER_INSTRUCTION})
 
     def _final() -> str:
-        resp = httpx.post(
-            f"{base_url}/api/chat",
-            json={
+        final_data = _ollama_chat(
+            {
                 "model": model,
                 "messages": messages,
                 "stream": False,
                 **_think_field(), "options": model_options.request_options("ollama", model, temperature),
             },
-            timeout=timeout_seconds or OLLAMA_LLM_TIMEOUT_SECONDS,
+            timeout_seconds or OLLAMA_LLM_TIMEOUT_SECONDS,
         )
-        resp.raise_for_status()
-        final_data = resp.json()
-        llm_usage.record_ollama(model, final_data)
         return (final_data.get("message") or {}).get("content", "")
 
     final = _final_answer(_final, "llm._call_ollama_with_tools")
@@ -999,12 +985,8 @@ def _call_ollama(
     temperature: float | None = None,
     max_output_tokens: int | None = None,
 ) -> str:
-    import httpx  # 지연 import — 이 경로를 안 쓰면 의존성 설치가 필요 없다.
-
-    base_url = os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434")
-    resp = httpx.post(
-        f"{base_url}/api/chat",
-        json={
+    data = _ollama_chat(
+        {
             "model": model,
             "messages": [
                 {"role": "system", "content": system},
@@ -1031,15 +1013,109 @@ def _call_ollama(
         # `OLLAMA_LLM_TIMEOUT_SECONDS`(1800초)로 다시 올렸다 — 프런트
         # 폴링 포기 시한도 그보다 여유 있게 길게 유지한다(`webui.py`의
         # `pollConversationJob()`/`pollExecutionJob()` 참고).
-        timeout=timeout_seconds or OLLAMA_LLM_TIMEOUT_SECONDS,
+        timeout_seconds or OLLAMA_LLM_TIMEOUT_SECONDS,
     )
-    try:
-        resp.raise_for_status()
-    except httpx.HTTPStatusError as exc:
-        _raise_ollama_error_with_detail(resp, exc)
-    data = resp.json()
-    llm_usage.record_ollama(model, data)
     return data["message"]["content"]
+
+
+# ---------- 생각 한도(2026-12-11) ----------
+# 실측(예시 업무 실적 보고): 최종 판정 한 번이 23분 50초 걸렸는데, 그 호출은 출력 한도 32,768토큰을 생각에 다 쓰고 답을 한 글자도
+# 못 낸 뒤 버려졌다(생각 없이 다시 부르자 44초에 답이 나왔다). 같은 실행을 두 번 해도 두 번 다 그랬다. 그래서 생각을 받아 보다가
+# 한도를 넘거나 같은 말을 되풀이하면 멈추고 곧바로 생각 없이 다시 부른다. 제대로 끝난 생각은 길어야 1만 1천 토큰쯤이었다.
+THINKING_LIMIT_TOKENS = 12_000
+_LOOP_CHECK_EVERY = 100        # 토큰
+_LOOP_MIN_CHARS = 4_000
+_LOOP_TAIL_CHARS = 200
+_LOOP_REPEATS = 4
+
+
+def _thinking_limit() -> int:
+    """생각에 쓸 수 있는 토큰 수(0이면 한도 없음)."""
+    try:
+        return int(os.environ.get("HAIR_THINKING_LIMIT") or THINKING_LIMIT_TOKENS) if os.environ.get("HAIR_THINKING_LIMIT") != "0" else 0
+    except ValueError:
+        return THINKING_LIMIT_TOKENS
+
+
+class _ThinkingWatch:
+    """생각이 끝나지 않나 — 한도를 넘었거나 같은 말을 되풀이한다."""
+
+    def __init__(self, limit: int):
+        self.limit, self.tokens, self._text = limit, 0, ""
+
+    def runaway(self, piece: str) -> str | None:
+        self.tokens += 1  # Ollama는 한 조각에 토큰 하나씩 보낸다
+        self._text += piece
+        if self.limit and self.tokens > self.limit:
+            return f"생각이 {self.limit:,}토큰을 넘어"
+        if self.limit and self.tokens % _LOOP_CHECK_EVERY == 0 and len(self._text) > _LOOP_MIN_CHARS \
+                and self._text.count(self._text[-_LOOP_TAIL_CHARS:]) >= _LOOP_REPEATS:
+            return "같은 생각을 되풀이해"
+        return None
+
+
+def _note_runaway(model: str, why: str, tokens: int, started: float) -> None:
+    from hair_platform import diagnostics, progress
+
+    _THINKING_EXHAUSTED[model] = time.time()
+    diagnostics.log.warning("%s 멈추고 생각 없이 다시 부른다: %s", why, model)
+    progress.report(f"{why} 생각을 끄고 다시 쓰는 중")
+    llm_usage.record("ollama", model, 0, tokens, duration_ms=round((time.monotonic() - started) * 1000), stop_reason="thinking_limit")
+
+
+def _ollama_chat(body: dict, timeout: float) -> dict:
+    """Ollama 대화 한 번 → 응답(dict). 사용량을 적고, 생각이 끝나지 않으면 멈추고 생각 없이 한 번 더 부른다."""
+    import httpx
+
+    url = os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434") + "/api/chat"
+    limit = _thinking_limit()
+    if not limit or body.get("think") is False:
+        resp = httpx.post(url, json=body, timeout=timeout)
+        try:
+            resp.raise_for_status()
+        except httpx.HTTPStatusError as exc:
+            _raise_ollama_error_with_detail(resp, exc)
+        data = resp.json()
+        llm_usage.record_ollama(body["model"], data)
+        return data
+    started, watch, why = time.monotonic(), _ThinkingWatch(limit), None
+    content, thinking, tool_calls, last = [], [], [], {}
+    with httpx.stream("POST", url, json={**body, "stream": True}, timeout=timeout) as resp:
+        if resp.status_code >= 400:
+            resp.read()
+            try:
+                resp.raise_for_status()
+            except httpx.HTTPStatusError as exc:
+                _raise_ollama_error_with_detail(resp, exc)
+        for line in resp.iter_lines():
+            if not line.strip():
+                continue
+            last = json.loads(line)
+            if last.get("error"):
+                raise RuntimeError(f"Ollama 오류: {last['error']}")
+            msg = last.get("message") or {}
+            if msg.get("thinking"):
+                thinking.append(msg["thinking"])
+                if not content and not tool_calls:
+                    why = watch.runaway(msg["thinking"])
+                    if why:
+                        break  # 연결을 닫으면 Ollama가 생성을 멈춘다
+            if msg.get("content"):
+                content.append(msg["content"])
+            tool_calls.extend(msg.get("tool_calls") or [])
+            if time.monotonic() - started > timeout:
+                raise httpx.ReadTimeout("timed out")
+    if why:
+        _note_runaway(body["model"], why, watch.tokens, started)
+        return _ollama_chat({**body, "think": False}, timeout)
+    message = {"role": "assistant", "content": "".join(content)}
+    if thinking:
+        message["thinking"] = "".join(thinking)
+    if tool_calls:
+        message["tool_calls"] = tool_calls  # type: ignore[assignment]
+    data = {**last, "message": message}
+    llm_usage.record_ollama(body["model"], data)
+    return data
 
 
 # ---------- 스트리밍 호출(2026-11-24, P0-2) ----------
@@ -1114,6 +1190,8 @@ def _stream_ollama(model, system, prompt, timeout_seconds, on_partial, temperatu
     text = ""
     thinking_chars = 0
     last_thinking_report = 0.0
+    started, why = _time.monotonic(), None
+    watch = _ThinkingWatch(0 if _THINK.get() is False else _thinking_limit())
     with httpx.stream(
         "POST",
         f"{base_url}/api/chat",
@@ -1142,6 +1220,9 @@ def _stream_ollama(model, system, prompt, timeout_seconds, on_partial, temperatu
             thinking = (data.get("message") or {}).get("thinking") or ""
             if thinking and not text:
                 thinking_chars += len(thinking)
+                why = watch.runaway(thinking)
+                if why:
+                    break
                 now = _time.monotonic()
                 if now - last_thinking_report >= 3:
                     last_thinking_report = now
@@ -1154,6 +1235,10 @@ def _stream_ollama(model, system, prompt, timeout_seconds, on_partial, temperatu
                 on_partial(text)
             if data.get("done"):
                 llm_usage.record_ollama(model, data)
+    if why:
+        _note_runaway(model, why, watch.tokens, started)
+        with reasoning(False):
+            return _stream_ollama(model, system, prompt, timeout_seconds, on_partial, temperature)
     return text
 
 

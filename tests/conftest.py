@@ -50,6 +50,9 @@ os.environ["OPENAI_API_KEY"] = "sk-test-hermetic-not-a-real-key"
 os.environ["TAVILY_API_KEY"] = "tvly-test-hermetic-not-a-real-key"
 # 파이프라인 단계·팀·크루 실행은 모두 직접 호출 엔진(`team_runtime`, 2026-12-02 #14 E3) — 실행 방식 선택 변수는 없어졌다.
 os.environ.pop("HAIR_STAGE_RUNTIME", None)
+# 생각 한도(2026-12-11) — 켜져 있으면 Ollama를 흘려 받기로 부른다. 대부분의 테스트는 한 번에 받는 응답을 가짜로 주므로 끄고,
+# 한도 자체는 test_phase289가 켜서 본다.
+os.environ["HAIR_THINKING_LIMIT"] = "0"
 
 
 # CrewAI·LiteLLM은 더 이상 의존성이 아니다(2026-12-02, #14 E3). 개발 PC의 공유 환경에는 남아 있을 수 있어, 테스트가 그것에
