@@ -217,12 +217,12 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                     waiting = agent_start.hold(conn, task_id, "pipeline", payload.resource_id)  # 앞선 할 일이 끝나면 시작(2026-12-11)
                     if waiting:
                         result = {**result, "waiting_for": waiting}
-                        raise LookupError("waiting_for_predecessor")
-                    if pipeline_runtime.already_run(conn, payload.resource_id, task_id):
+                    elif pipeline_runtime.already_run(conn, payload.resource_id, task_id):
                         raise LookupError("pipeline_already_run_for_task")  # 끝난 실행을 또 돌리지 않는다(2026-12-10)
-                    run_id = pipeline_runtime.start_pipeline_run(conn, user["id"], payload.resource_id, task_id)
-                    job_queue.enqueue(conn, "pipeline.stage", run_id, user["id"], background_tasks=background_tasks)
-                    result = {**result, "pipeline_run_id": run_id}
+                    else:
+                        run_id = pipeline_runtime.start_pipeline_run(conn, user["id"], payload.resource_id, task_id)
+                        job_queue.enqueue(conn, "pipeline.stage", run_id, user["id"], background_tasks=background_tasks)
+                        result = {**result, "pipeline_run_id": run_id}
                 except (LookupError, ValueError):
                     pass  # 이미 실행 중이거나 템플릿이 그 사이 꺼짐 — 배정만 확정(결재 승인 때와 같다)
             if payload.start and payload.resource_type == "agent" and isinstance(result, dict):
