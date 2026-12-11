@@ -100,7 +100,7 @@ jobs:
         run: pip check
       # tiktoken 인코딩 표 미리 받기 — 테스트는 외부 네트워크를 막는다(tests/conftest.py).
       - name: Warm tiktoken cache
-        run: python -c "import tiktoken; tiktoken.get_encoding('cl100k_base')"
+        run: python -c "from hair_platform import tokenizer; tokenizer.encoding()"
       # 도구 격리 실행 이미지 미리 받기(2026-12-08) — 러너에 Docker가 있어 커스텀 도구가 `python:3.11-slim` 컨테이너에서 돈다
       # (`sandbox.py`). 묶음의 첫 도구 실행이 이미지를 받느라 도구 제한 시간(10초)을 넘겨 실패하던 일(2회)을 막는다.
       - name: Pull tool sandbox image
@@ -143,7 +143,7 @@ jobs:
           uv pip install --system --refresh-package agent-evaluator -e ".[dev,all]" -c constraints.txt \
             || (sleep 60 && uv pip install --system --refresh-package agent-evaluator -e ".[dev,all]" -c constraints.txt)
       - name: Warm tiktoken cache
-        run: python -c "import tiktoken; tiktoken.get_encoding('cl100k_base')"
+        run: python -c "from hair_platform import tokenizer; tokenizer.encoding()"
       # 도구 격리 실행 이미지 미리 받기(2026-12-08) — 러너에 Docker가 있어 커스텀 도구가 `python:3.11-slim` 컨테이너에서 돈다
       # (`sandbox.py`). 묶음의 첫 도구 실행이 이미지를 받느라 도구 제한 시간(10초)을 넘겨 실패하던 일(2회)을 막는다.
       - name: Pull tool sandbox image

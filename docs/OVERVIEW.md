@@ -311,7 +311,7 @@ flowchart LR
   MCP 도구 연결, 문서 업로드·Word/Excel/PowerPoint 내보내기(2026-12-02부터 기본 — 예전 `llm`·`mcp`·`documents` extra).
 - **선택 설치(extras)** — 무겁거나 일부 환경에만 필요한 것만: `korean`(낱말 분석기)·`vectordb`(ChromaDB)·`dbconnect`(PostgreSQL·MySQL)·
   `e2e`(Playwright).
-- **코드**: `src/hair_platform/` 아래 모듈 202개. 각 파일 맨 위에 하는 일과 만든 배경이 적혀 있습니다. 영역별 목록은 README 9절.
+- **코드**: `src/hair_platform/` 아래 모듈 203개. 각 파일 맨 위에 하는 일과 만든 배경이 적혀 있습니다. 영역별 목록은 README 9절.
 
 ### 에이전트를 "만든다"는 것
 

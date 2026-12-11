@@ -161,9 +161,10 @@ def test_token_budget_works_without_tiktoken_encoding(monkeypatch):
     """2026-11-25 — 인코딩 표를 못 받는 폐쇄망에서도 서버가 뜨고(지연 로드), 글자 수로 보수적으로 센다."""
     import sys
 
-    from hair_platform import token_budget
+    from hair_platform import token_budget, tokenizer
 
     token_budget._encoding.cache_clear()
+    tokenizer.encoding.cache_clear()
     monkeypatch.setitem(sys.modules, "tiktoken", None)  # import tiktoken → ImportError
     try:
         text = "가" * 100
@@ -172,3 +173,4 @@ def test_token_budget_works_without_tiktoken_encoding(monkeypatch):
         assert len(cut) < 1000 and cut.endswith(token_budget._OMISSION_MARKER)
     finally:
         token_budget._encoding.cache_clear()
+        tokenizer.encoding.cache_clear()

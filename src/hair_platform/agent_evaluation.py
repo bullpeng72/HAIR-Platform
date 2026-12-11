@@ -71,6 +71,9 @@ from agent_evaluator.task_transforms import (  # SDK 1.2.2 공식 확장 지점 
 from hair_platform import diagnostics  # 삼킨 오류 기록
 from hair_platform import evaluation_config as _evaluation_config  # Gate G 표지 정본(2026-12-06)
 from hair_platform import browser_check  # HTML 문서 찾기(2026-12-02 — 순환 제거, 표준 라이브러리만 쓰는 모듈)
+from hair_platform import tokenizer  # 인터넷이 막혀도 채점되게(2026-12-11)
+
+tokenizer.install()
 
 GATE_IDS = ["A", "B", "C", "D", "E", "F", "G"]
 DEFAULT_GATE_THRESHOLD = 0.7

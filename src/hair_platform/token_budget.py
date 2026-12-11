@@ -20,7 +20,6 @@ from __future__ import annotations
 import functools
 import sqlite3
 from typing import Any
-from hair_platform import diagnostics  # 삼킨 오류 기록(2026-12-02)
 
 
 class _CharEncoding:
@@ -39,13 +38,9 @@ def _encoding() -> Any:
     """cl100k_base — 처음 쓸 때 불러온다(2026-11-25). 예전에는 import 시점에 불러와, 인코딩 표가 캐시에 없고
     인터넷이 막힌 서버(사내 폐쇄망)에서는 tiktoken이 표를 내려받지 못해 **서버 시작(import) 자체가 실패**했다
     (CI에서 외부 네트워크를 막자 드러남). 못 불러오면 `_CharEncoding`으로 대신한다."""
-    try:
-        import tiktoken
+    from hair_platform import tokenizer
 
-        return tiktoken.get_encoding("cl100k_base")
-    except Exception as _exc:  # noqa: BLE001 — 네트워크·캐시 문제로 토큰 예산 기능이 서버를 막지 않게
-        diagnostics.swallowed("token_budget._encoding", _exc)
-        return _CharEncoding()
+    return tokenizer.encoding() or _CharEncoding()
 
 # 실측 보정(2026-11-18) — 대화 #14 전체(101,409자, 한글 위주 혼합 콘텐츠)
 # 기준 cl100k_base 추정치는 63,899토큰(비율 0.630)이었다. 반면 같은
