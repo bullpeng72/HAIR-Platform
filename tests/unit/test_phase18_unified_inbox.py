@@ -141,7 +141,7 @@ def test_gc161_completed_appears_for_requester_after_approval(client_and_conn):
     resp = client.get("/api/inbox")
     assert resp.status_code == 200
     matches = [
-        i for i in resp.json() if i["type"] == "completed" and i["task_id"] == task_id
+        i for i in resp.json() if i["type"] == "result_confirm" and i["task_id"] == task_id
     ]
     assert len(matches) == 1
 

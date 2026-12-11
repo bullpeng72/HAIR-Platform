@@ -1378,7 +1378,7 @@ document.addEventListener("click", async (ev) => {
     saveDeliverableBtn.disabled = true;
     api("POST", "/api/conversations/" + convId + "/messages/" + msgId + "/save-as-deliverable")
       .then(() => {
-        showMsg("global-msg", "갤러리로 보냈습니다 — '갤러리' 탭에서 확인할 수 있습니다.", "ok");
+        showMsg("global-msg", "결과물로 보냈습니다 — '결과물' 메뉴에서 확인할 수 있습니다.", "ok");
         saveDeliverableBtn.textContent = "보냄";
       })
       .catch((e) => {

@@ -65,6 +65,7 @@ def test_intent_choice_and_one_click_split(login, live_server):
     conn.commit()
     _tab(page, "briefs")
     page.click(f'[data-decompose="{brief_id}"]')
+    page.click(".assign-split > summary")  # 나누기는 접혀 있다(2026-12-11)
     page.click("#decompose-all-stub")
     page.wait_for_function("document.getElementById('global-msg').innerText.includes('할 일 2개')")
     assert conn.execute("SELECT COUNT(*) FROM tasks WHERE brief_id = ?", (brief_id,)).fetchone()[0] == 2

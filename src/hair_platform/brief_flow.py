@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import sqlite3
 
@@ -109,9 +110,11 @@ def decline(conn: sqlite3.Connection, user_id: int, brief_id: int, reason: str) 
     _close(conn, user_id, brief_id, "declined", reason.strip()[:1000])
 
 
-# 결과가 나온 할 일 — 승인된 최종 결과물이 있거나 파이프라인이 끝까지 갔다.
-_FINISHED_SQL = (f"(EXISTS (SELECT 1 FROM deliverables d WHERE d.task_id = t.id AND d.status = 'approved' AND {deliverables.FINAL_DELIVERABLE_SQL}) "
-                 "OR EXISTS (SELECT 1 FROM pipeline_runs r WHERE r.task_id = t.id AND r.status = 'completed'))")
+# 결과가 나온 할 일 — 승인된 최종 결과물이 있거나 파이프라인이 끝까지 갔다. 고쳐 달라고 했으면 그 뒤에 나온 것만(2026-12-11).
+_FINISHED_SQL = (f"(EXISTS (SELECT 1 FROM deliverables d WHERE d.task_id = t.id AND d.status = 'approved' AND {deliverables.FINAL_DELIVERABLE_SQL} "
+                 "AND d.created_at > COALESCE(t.change_requested_at, '')) "
+                 "OR EXISTS (SELECT 1 FROM pipeline_runs r WHERE r.task_id = t.id AND r.status = 'completed' "
+                 "AND COALESCE(r.finished_at, '9') > COALESCE(t.change_requested_at, '')))")
 
 
 def progress_map(conn: sqlite3.Connection, briefs: list) -> dict[int, str]:
@@ -154,6 +157,127 @@ def confirm(conn: sqlite3.Connection, user_id: int, brief_id: int, is_supervisor
         raise ValueError("아직 모든 결과가 나오지 않았거나 이미 닫힌 업무 요청입니다")
     conn.execute("UPDATE tasks SET status = 'done' WHERE brief_id = ?", (brief_id,))
     _close(conn, user_id, brief_id, "done")
+
+
+def finished(conn: sqlite3.Connection, task_id: int) -> bool:
+    return conn.execute(f"SELECT 1 FROM tasks t WHERE t.id = ? AND {_FINISHED_SQL}", (task_id,)).fetchone() is not None
+
+
+def request_changes(conn: sqlite3.Connection, user_id: int, task_id: int, reason: str, is_supervisor: bool) -> None:
+    """나온 결과를 고쳐 달라고 한다(2026-12-11) — 맡은 쪽의 인박스에 사유가 가고, 새 결과가 나올 때까지 '진행 중'이다."""
+    task = conn.execute("SELECT brief_id FROM tasks WHERE id = ?", (task_id,)).fetchone()
+    if task is None:
+        raise LookupError("task_not_found")
+    brief = _get(conn, task["brief_id"])
+    if brief["submitted_by"] != user_id and not is_supervisor:
+        raise PermissionError("요청한 사람이나 admin·manager만 고쳐 달라고 할 수 있습니다")
+    if not reason.strip():
+        raise ValueError("무엇을 고칠지 적어 주세요 — 맡은 쪽에 전달됩니다")
+    if not finished(conn, task_id):
+        raise ValueError("아직 결과가 나오지 않았거나 이미 고쳐 달라고 했습니다")
+    conn.execute("UPDATE tasks SET change_request = ?, change_requested_at = datetime('now'), status = 'in_progress' WHERE id = ?",
+                 (reason.strip()[:1000], task_id))
+    conn.execute("UPDATE briefs SET status = 'reviewed' WHERE id = ? AND status = 'done'", (task["brief_id"],))
+    audit.record(conn, user_id, "task_changes_requested", "task", task_id, after={"reason": reason.strip()[:1000]})
+    conn.commit()
+
+
+def open_change_request(conn: sqlite3.Connection, task_id: int) -> str | None:
+    """아직 새 결과가 나오지 않은 '고쳐 주세요'의 사유."""
+    row = conn.execute("SELECT change_request, change_requested_at FROM tasks WHERE id = ?", (task_id,)).fetchone()
+    return row["change_request"] if row is not None and row["change_requested_at"] and not finished(conn, task_id) else None
+
+
+def work_request(conn: sqlite3.Connection, task_id: int) -> list[str]:
+    """AI에게 줄 일의 내용 — 업무 요청 원문과 고쳐 달라는 점(2026-12-11). 예전엔 에이전트·팀이 역할 이름만 받고 무엇을 해 달라는
+    건지 몰랐고(파이프라인만 원문을 받았다), '고쳐 주세요'의 사유도 사람의 인박스에만 갔다."""
+    row = conn.execute("SELECT t.role_name, b.raw_text, (SELECT COUNT(*) FROM tasks x WHERE x.brief_id = t.brief_id) AS n FROM tasks t "
+                       "JOIN briefs b ON b.id = t.brief_id WHERE t.id = ?", (task_id,)).fetchone()
+    parts = []
+    text = _SUGGESTED_RE.sub("", row["raw_text"] or "").strip() if row is not None else ""
+    if text:
+        scope = f" — 여럿이 나눠 합니다. 당신이 맡은 일은 '{row['role_name']}'입니다" if row["n"] > 1 else ""
+        parts.append(f"업무 요청 원문{scope}:\n{text}")
+    return parts + predecessor_results(conn, task_id) + change_note(conn, task_id)
+
+
+def change_note(conn: sqlite3.Connection, task_id: int) -> list[str]:
+    """다시 할 때 반영할 것 — 요청한 사람의 '고쳐 주세요'와 결재에서 반려된 사유."""
+    out = []
+    reason = open_change_request(conn, task_id)
+    if reason:
+        out.append(f"[요청한 사람이 고쳐 달라고 한 점 — 반드시 반영하세요]\n{reason}")
+    rejected = rejected_reason(conn, task_id)
+    if rejected is not None:
+        out.append(f"[직전 결과물이 결재에서 반려됐습니다 — 사유를 반드시 반영하세요]\n{rejected or '(사유 없음 — 내용을 다시 점검하세요)'}")
+    return out
+
+
+def rejected_reason(conn: sqlite3.Connection, task_id: int) -> str | None:
+    """가장 최근 결과물이 반려됐으면 그 사유(없으면 빈 글), 아니면 None."""
+    last = conn.execute(f"SELECT d.id, d.status FROM deliverables d WHERE d.task_id = ? AND {deliverables.FINAL_DELIVERABLE_SQL} "
+                        "ORDER BY d.id DESC LIMIT 1", (task_id,)).fetchone()
+    if last is None or last["status"] != "rejected":
+        return None
+    row = conn.execute("SELECT l.after_value FROM approvals a JOIN audit_log l ON l.action = 'approval_rejected' AND l.subject_type = 'approval' "
+                       "AND l.subject_id = a.id WHERE a.subject_type = 'deliverable' AND a.subject_id = ? AND a.status = 'rejected' "
+                       "ORDER BY l.id DESC LIMIT 1", (last["id"],)).fetchone()
+    try:
+        return str(json.loads(row["after_value"] or "{}").get("reason") or "") if row is not None else ""
+    except ValueError:
+        return ""
+
+
+def unfinished_predecessors(conn: sqlite3.Connection, task_id: int) -> list[str]:
+    """먼저 끝나야 하는데 아직 안 끝난 할 일의 이름."""
+    return [r["role_name"] for r in conn.execute(
+        "SELECT t.role_name FROM task_dependencies td JOIN tasks t ON t.id = td.depends_on_task_id "
+        f"WHERE td.task_id = ? AND t.status != 'done' AND NOT {_FINISHED_SQL} ORDER BY t.id", (task_id,))]
+
+
+def predecessor_results(conn: sqlite3.Connection, task_id: int) -> list[str]:
+    """앞선 할 일의 결과 — 나눠서 한 일의 다음 사람(AI)이 이어받는다(2026-12-11). 예전엔 선행 관계가 그림으로만 보였다."""
+    out = []
+    for r in conn.execute("SELECT t.id, t.role_name FROM task_dependencies td JOIN tasks t ON t.id = td.depends_on_task_id "
+                          "WHERE td.task_id = ? ORDER BY t.id", (task_id,)).fetchall():
+        d = conn.execute("SELECT d.content FROM deliverables d WHERE d.task_id = ? AND d.status = 'approved' "
+                         f"AND {deliverables.FINAL_DELIVERABLE_SQL} ORDER BY d.id DESC LIMIT 1", (r["id"],)).fetchone()
+        if d is not None:
+            out.append(f"[앞선 할 일 '{r['role_name']}'의 결과 — 이어서 쓰세요]\n{d['content'][:8000]}")
+    return out
+
+
+def redo_draft(conn: sqlite3.Connection, task_id: int) -> str:
+    """고쳐 달라고 했을 때 함께 줄 직전 결과물. 채점·근거 대조에는 넣지 않는다(틀린 숫자가 '근거 있음'이 된다)."""
+    if not change_note(conn, task_id):
+        return ""
+    row = conn.execute(f"SELECT d.content FROM deliverables d WHERE d.task_id = ? AND d.author_type = 'agent' AND {deliverables.FINAL_DELIVERABLE_SQL} "
+                       "ORDER BY d.id DESC LIMIT 1", (task_id,)).fetchone()
+    return f"\n\n[직전 결과물 — 처음부터 새로 쓰지 말고 이것을 고쳐 완성하세요]\n{row['content'][:12000]}" if row is not None else ""
+
+
+def to_confirm(conn: sqlite3.Connection, user_id: int) -> list[dict]:
+    """내가 요청했고 결과가 다 나와 확인만 남은 것."""
+    briefs = conn.execute("SELECT id, raw_text, status FROM briefs WHERE submitted_by = ? AND status NOT IN ('withdrawn', 'declined', 'done') "
+                          "ORDER BY id DESC LIMIT 100", (user_id,)).fetchall()
+    out = []
+    for b in briefs:
+        if len(out) < 20 and progress(conn, b["id"]) == "confirm":
+            t = conn.execute("SELECT id FROM tasks WHERE brief_id = ? ORDER BY id DESC LIMIT 1", (b["id"],)).fetchone()
+            run = conn.execute("SELECT r.id FROM pipeline_runs r JOIN tasks t ON t.id = r.task_id WHERE t.brief_id = ? AND r.status = 'completed' "
+                               "ORDER BY r.id DESC LIMIT 1", (b["id"],)).fetchone()
+            out.append({"brief_id": b["id"], "task_id": t["id"], "run_id": run["id"] if run else None,
+                        "brief_title": work_titles.short(_SUGGESTED_RE.sub("", b["raw_text"]).strip())})
+    return out
+
+
+def to_redo(conn: sqlite3.Connection, user_id: int) -> list[dict]:
+    """고쳐 달라는 요청을 받은 일 — 맡은 사람, AI·팀 배정이면 맡긴 사람."""
+    rows = conn.execute(
+        "SELECT DISTINCT t.id, t.role_name, t.change_request FROM tasks t JOIN assignments a ON a.task_id = t.id AND a.status = 'confirmed' "
+        "LEFT JOIN human_pool h ON a.resource_type = 'human' AND h.id = a.resource_id WHERE t.change_requested_at IS NOT NULL AND t.status != 'done' "
+        "AND COALESCE(h.user_id, a.requested_by) = ? ORDER BY t.id DESC LIMIT 20", (user_id,)).fetchall()
+    return [{"task_id": r["id"], "role_name": r["role_name"], "reason": r["change_request"]} for r in rows if not finished(conn, r["id"])]
 
 
 def mark_started(conn: sqlite3.Connection, task_id: int) -> None:

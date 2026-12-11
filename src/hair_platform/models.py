@@ -342,6 +342,7 @@ class AssignmentRequest(BaseModel):
     resource_id: int
     team_leader_id: int | None = None
     replaces_assignment_id: int | None = None
+    start: bool = False  # 에이전트 배정이 확정되면 바로 일을 시작한다(2026-12-11)
 
 
 class DelegateAgentRequest(BaseModel):

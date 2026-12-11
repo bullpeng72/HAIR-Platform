@@ -50,7 +50,7 @@ WORDS: dict[str, str] = {
     "proposed": "제안", "offboarded": "퇴사 처리", "occurred": "발생", "migrated": "전환", "locked": "잠김",
     "left": "나감", "ingested": "등록", "indexed": "색인", "delegated": "위임", "deduplicated": "중복 제거",
     "confirmed": "확정", "committed": "커밋", "applied": "적용", "activated": "켜기", "accepted": "수락",
-    "autonomy": "자율 등급", "personnel": "인사", "order": "발령", "unit": "부서", "closed": "없앰", "placement": "배치", "role": "계정 유형", "hr": "인사 관리자 권한",  # 조직(2026-12-11)
+    "changes": "고칠 점", "autonomy": "자율 등급", "personnel": "인사", "order": "발령", "unit": "부서", "closed": "없앰", "placement": "배치", "role": "계정 유형", "hr": "인사 관리자 권한",  # 조직(2026-12-11)
     "dismissed": "무시", "retired": "끄기", "sent": "보냄", "skipped": "건너뜀", "pending": "대기",
 }
 
@@ -103,7 +103,8 @@ ACTION_OVERRIDES: dict[str, str] = {
     "brief_declined": "업무 요청 돌려보냄",
     "brief_done": "업무 요청 완료 확인",
     "brief_started": "업무 요청을 파이프라인으로 시작",
-    "task_full_approval_line_set": "윗선 전체 결재 설정",
+    "task_full_approval_line_set": "중요한 업무 설정",
+    "agent_start_failed": "맡긴 에이전트를 시작하지 못함",
     "run_limits_changed": "구성원 실행 한도 변경",
     "pipeline_trial_started": "파이프라인 시운전 시작",
     "pipeline_example_added": "예시 업무 추가",

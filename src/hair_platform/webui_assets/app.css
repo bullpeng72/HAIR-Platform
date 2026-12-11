@@ -73,13 +73,9 @@
   nav { background: var(--color-surface); border-bottom: 1px solid #ddd; }
   .nav-group { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem; padding: 0.4rem 0.5rem; }
   .nav-group + .nav-group { border-top: 1px dashed var(--color-border); }
-  .nav-group.admin-group { background: var(--color-admin-bg); }
   .nav-label { font-size: 0.72rem; font-weight: 600; color: var(--color-muted); margin-right: 0.4rem; min-width: 72px; }
-  .nav-group.admin-group .nav-label { color: var(--color-admin); }
   nav button { background: none; border: 1px solid var(--color-border-strong); padding: 0.35rem 0.7rem; border-radius: 4px; cursor: pointer; font-size: 0.85rem; }
   nav button.active { background: var(--color-primary); color: #fff; border-color: var(--color-primary); }
-  .nav-group.admin-group button { border-color: var(--color-admin-border); }
-  .nav-group.admin-group button.active { background: var(--color-admin); border-color: var(--color-admin); }
   .badge-adminonly { font-size: 0.65rem; background: var(--color-admin); color: #fff; border-radius: 3px; padding: 0 0.3rem; margin-left: 0.3rem; }
   .badge-inbox-count { font-size: 0.7rem; font-weight: 700; background: var(--status-danger-fg); color: #fff; border-radius: 10px; padding: 0.05rem 0.4rem; margin-left: 0.3rem; }
   /* 사용자 요청(2026-11-02, "설정 메뉴 배치를... 4개 그룹으로 조정") —
@@ -104,7 +100,6 @@
      인력 관리 | (AI 에이전트 생성·관리/Crew 빌더) | 팀 관리 4묶음으로
      나눈다 — CSS는 안 바뀌고 `buildNav()`가 그대로 반복 렌더링한다. */
   .nav-divider { align-self: stretch; width: 0; border-left: 2px solid var(--color-border); margin: 0 0.3rem; }
-  .nav-group.admin-group .nav-divider { border-left-color: var(--color-admin-border); }
   /* 사용자 요청(2026-11-02, "그라운딩 관리, 모델관리, 운영관리 3메뉴
      영역은 숨겨져 있다가 펼쳐 보는 방식으로") — `.nav-group`은 이미
      `display: flex`라 네이티브 `<details>`에 그대로 얹어도 펼친 상태의
@@ -118,7 +113,7 @@
   .wizard-actions .muted { font-size: 0.85em; }
   /* 설정 메뉴 한 줄 + 그룹 드롭다운(2026-11-25) */
   .nav-dropdown { position: relative; display: inline-block; }
-  .nav-dropdown-trigger.active { background: var(--color-admin); color: #fff; border-color: var(--color-admin); }
+  .nav-dropdown-trigger.active { background: var(--color-primary); color: #fff; border-color: var(--color-primary); }  /* 두 줄 같은 모양(2026-12-11) */
   .nav-dropdown-menu { position: absolute; top: calc(100% + 4px); left: 0; z-index: 60; display: flex; flex-wrap: wrap;
     align-items: center; gap: 0.25rem; width: max-content; max-width: calc(100vw - 1.5rem); padding: 0.5rem;
     background: var(--color-surface); border: 1px solid var(--color-admin-border, var(--color-border));
@@ -994,6 +989,41 @@ details[open] > .help-summary .help-preview { display: none; }
   .oc-cols > li:last-child::before { bottom: auto; height: 1.7rem; }
   .oc-cols > li::after { left: 0.3rem; top: 1.25rem; width: 1rem; height: 0; border-left: 0; border-top: 2px solid var(--oc-line); }
 }
+.work-now-act { display: inline-flex; flex-wrap: wrap; gap: 0.4rem; margin-left: 0.5rem; }
+/* 업무 하나만 보는 화면(2026-12-11) */
+.ws-parent > :not(.ws-path) { display: none !important; }
+.ws-top { display: grid; grid-template-columns: auto 1fr; gap: 0.2rem 0.8rem; align-items: center; }
+.ws-top h3 { margin: 0; font-size: 1.2rem; overflow-wrap: anywhere; }
+.ws-top p { grid-column: 1 / -1; margin: 0; }
+.ws-steps { display: flex; list-style: none; margin: 0.9rem 0 0.6rem; padding: 0; }
+.ws-steps li { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 0.25rem; position: relative; font-size: var(--font-sm); color: var(--color-muted); }
+.ws-steps li + li::before { content: ""; position: absolute; top: 0.85rem; right: 50%; width: 100%; border-top: 2px solid var(--color-border-strong); }
+.ws-steps span { position: relative; z-index: 1; width: 1.7rem; height: 1.7rem; border-radius: 50%; display: grid; place-items: center; background: var(--status-muted-bg); color: #374151; font-weight: 700; }
+.ws-steps .ws-step-done span { background: var(--status-success-fg); color: #fff; }
+.ws-steps .ws-step-done + li::before { border-color: var(--status-success-fg); }
+.ws-steps .ws-step-now { color: var(--color-text); font-weight: 700; }
+.ws-steps .ws-step-now span { background: var(--color-primary); color: #fff; box-shadow: 0 0 0 3px var(--color-accent); }
+.ws-path .work-now { font-size: 1.02rem; }
+.ws-path .card { padding: 0.8rem 1rem; }
+.ws-path .card > h4:first-child { margin-top: 0; }
+.ws-more, .ws-redo { margin: 0.8rem 0; padding: 0.5rem 0.8rem; border: 1px solid var(--color-border); border-radius: var(--radius-lg); }
+.ws-more > summary, .ws-redo > summary { cursor: pointer; min-height: 24px; font-weight: 600; }
+.ws-more[open] > summary, .ws-redo[open] > summary { margin-bottom: 0.6rem; }
+/* 누구에게 맡길까(2026-12-11) */
+.pick-bar { display: flex; flex-wrap: wrap; gap: 0.5rem; justify-content: space-between; align-items: center; margin-bottom: 0.5rem; }
+.pick-kinds { display: flex; flex-wrap: wrap; gap: 0.3rem; }
+.pick-kinds button.active { background: var(--color-primary); color: #fff; border-color: var(--color-primary); }
+.pick-bar input { flex: 0 1 16rem; min-width: 0; }
+.pick-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--color-border); border-radius: var(--radius-lg); overflow: hidden; }
+.pick-list > li { padding: 0.55rem 0.8rem; }
+.pick-row { display: grid; grid-template-columns: 6rem minmax(0, 1fr) auto; gap: 0.2rem 0.8rem; align-items: center; }
+.pick-list > li + li { border-top: 1px solid var(--color-border); }
+.pick-rec { background: var(--pm-info-bg); }
+.pick-rec .muted { color: #374151; }
+.pick-kind { font-size: var(--font-sm); color: #374151; }
+.pick-main { overflow-wrap: anywhere; }
+.pick-more { margin: 0.5rem 0; }
+@media (max-width: 640px) { .pick-row { grid-template-columns: 1fr; } }
 /* 내 계정(2026-11-30) */
 .acct-box { max-width: 440px; }
 .acct-info { display: grid; grid-template-columns: auto 1fr; gap: 0.25rem 0.8rem; margin: 0 0 0.8rem; }

@@ -92,8 +92,7 @@ def test_gc73_html_shell_has_two_nav_groups_and_admin_badge_markup():
     # "그라운딩 관리"는 뜻이 전해지지 않아 "지식·데이터"로 바꿨다. `TABS`의 `group` 값(RBAC 분류)은 그대로다.
     for marker in [
         "NAV_WORK",
-        "\"일하기\"",
-        "\"검토·결재\"",
+        "\"업무\"",  # 일하기·검토·결재 구분은 홈·업무 위 탭으로(2026-12-11)
         "\"현황\"",
         "리소스 관리",
         "지식·데이터",

@@ -35,6 +35,7 @@ def test_decompose_suggest_shows_busy_state(login, live_server, monkeypatch):
     page = login("admin")
     _tab(page, "briefs")
     page.click(f'button[data-decompose="{bid}"]')
+    page.click(".assign-split > summary")  # 나누기는 접혀 있다(2026-12-11)
     page.wait_for_selector("#decompose-suggest-btn")
     page.click("#decompose-suggest-btn")
     page.wait_for_selector("#ai-busy-bar", timeout=5000)

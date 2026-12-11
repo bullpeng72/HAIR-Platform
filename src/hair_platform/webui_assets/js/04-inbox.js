@@ -2,6 +2,7 @@
 /* global approvalDecisionCardHtml, bindAgentChangeButtons, bindDecisionCards, bindPersonnelButtons */
 /* global briefConfirmButton, confirmModal, esc, escAttr, fmtTime, helpBox, label, newBriefCardHtml, openDeepLink */
 /* global personnelConfirmButtonsHtml, qs, refresh, renderCollabWorkspace, selectTab, showMsg, table */
+/* global taskChangesButton */
 /* exported INBOX_LABELS, inboxItemDetail, openMyNotifyDialog, renderInbox, runFeedbackHtml */
 /* ---------- 통합 인박스(Phase 5, 사용자 요청 2026-09-28) ---------- */
 
@@ -36,6 +37,8 @@ const INBOX_LABELS = {
     head_without_role: "🪪 결재 권한이 없는 부서장",
     retired_account: "🔒 퇴사했는데 켜져 있는 계정",
     agent_without_owner: "🤖 책임자가 없어진 에이전트",
+    result_confirm: "✅ 결과가 나왔습니다 — 확인해 주세요",
+    change_requested: "↩ 고쳐 달라는 요청",
     knowledge_review_due: "📚 검토할 때가 된 지식 문서",
     knowledge_candidates: "💡 지식으로 남길 만한 결과",
 };
@@ -184,6 +187,15 @@ async function renderInbox(content) {
       return '<div class="deliverable-card"><div><b>' + labelOf[item.type] + "</b> · " + esc(item.person) + ' <span class="muted">' + esc(item.unit) + "</span></div>" +
         '<div class="muted">부서장이지만 계정 유형이 매니저가 아니어서 결재가 윗사람에게 갑니다.</div><div class="actions"><button class="small" data-make-manager="' + item.target_user_id + '">매니저로 바꾸기</button></div></div>';
     }
+    if (item.type === "result_confirm") {  // 결과 확인(2026-12-11)
+      return '<div class="deliverable-card"><div><b>' + labelOf[item.type] + "</b> · " + esc(item.brief_title) + "</div>" +
+        '<div class="actions"><button class="small" data-goto-task="' + item.task_id + '">결과 보기</button>' + briefConfirmButton(item.brief_id) + taskChangesButton(item.task_id) + "</div>" +
+        (item.run_id ? runFeedbackHtml(item.run_id, null) : "") + "</div>";
+    }
+    if (item.type === "change_requested") {
+      return '<div class="deliverable-card"><div><b>' + labelOf[item.type] + "</b> · " + esc(item.role_name) + '</div><p class="u-prewrap">' + esc(item.reason || "") + "</p>" +
+        '<div class="actions"><button class="small" data-goto-task="' + item.task_id + '">업무 열기</button></div></div>';
+    }
     if (item.type === "agent_without_owner") {
       return '<div class="deliverable-card"><div><b>' + labelOf[item.type] + "</b> · " + esc(item.agents.slice(0, 5).join(", ")) + (item.agents.length > 5 ? " 외 " + (item.agents.length - 5) + "개" : "") + "</div>" +
         '<div class="actions"><button class="small" data-goto-owners="1">책임자 정하기</button></div></div>';
@@ -281,7 +293,7 @@ async function renderInbox(content) {
     helpBox(
       '<ul class="muted help-list">' +
       '<li>내가 확인하거나 처리할 일을 세 구역으로 모읍니다: <b>지금 내가 할 일</b> · <b>기다리는 중</b> · <b>알림·요약</b>. 위의 걸러 보기로 한 구역만 볼 수 있습니다.</li>' +
-      '<li>지금 내가 할 일: 결재 대기, 내가 할 사람 작업, 새로 맡은 일(최근 3일), 기한이 지났거나 다가온 내 일, 실패한 AI 실행·파이프라인, 품질 점검 미달 결과물.</li>' +
+      '<li>지금 내가 할 일: 결재 대기, 새 업무 요청, <b>내가 맡긴 일의 결과 확인</b>, <b>고쳐 달라는 요청</b>, 내가 할 사람 작업, 새로 맡은 일(최근 3일), 기한이 지났거나 다가온 내 일, 실패한 AI 실행·파이프라인, 품질 점검 미달 결과물.</li>' +
       '<li>운영자(admin·manager)에게는 검토할 때가 된 지식 문서, 지식으로 남길 만한 결과, 함께 쓰자는 도우미, 바꾼 뒤 나빠진 에이전트 설정도 뜹니다.</li>' +
       '<li>기다리는 중: 사람 결재·사람 작업에서 멈춘 내 실행(⏸, 누구 차례인지). 알림·요약: 끝난 실행(✅, 최근 24시간)·결과 평가 대기·주간 요약 등. 알림성 카드는 "확인 · 숨기기"로 숨깁니다.</li>' +
       '<li>브라우저 알림을 허용하면 다른 탭에 있어도 새 항목을 데스크톱 알림으로 받습니다(약 20초마다 확인).</li>' +
@@ -289,7 +301,7 @@ async function renderInbox(content) {
       '</ul>'
     ) +
     chips +
-    (items.length ? cards : '<p class="muted">지금 조치가 필요한 항목이 없습니다 — 아직 업무를 만들어본 적이 없다면 "이용 가이드" 탭에서 가장 빠른 시작 방법을 확인하세요.</p>') +
+    (items.length ? cards : '<p class="muted">지금 조치가 필요한 항목이 없습니다 — 아직 업무를 만들어본 적이 없다면 헤더의 "❓ 도움말"에서 가장 빠른 시작 방법을 확인하세요.</p>') +
     '</section>';
 
   content.querySelectorAll("[data-goto-approvals]").forEach(btn => {

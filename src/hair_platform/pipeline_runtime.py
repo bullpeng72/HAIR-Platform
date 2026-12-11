@@ -723,6 +723,11 @@ def restart_from_stage(conn: sqlite3.Connection, actor_id: int, run_id: int, sta
     target = return_target(conn, run, stage_id)
     from_stage = conn.execute("SELECT * FROM pipeline_stages WHERE pipeline_template_id = ? AND seq_order = ?",
                               (run["pipeline_template_id"], run["current_stage_seq"])).fetchone()
+    from hair_platform import brief_flow
+
+    asked = brief_flow.open_change_request(conn, run["task_id"])  # 요청한 사람의 '고쳐 주세요' — 다시 적지 않아도 전달한다(2026-12-11)
+    if asked and asked not in (reason or ""):
+        reason = f"{reason.strip()}\n요청한 사람: {asked}" if reason and reason.strip() else asked
     note = return_note(conn, run_id, from_stage, target, reason)
     conn.execute(
         "UPDATE pipeline_runs SET status = 'running', current_stage_seq = ?, finished_at = NULL, cancel_requested = 0, "
@@ -1152,6 +1157,9 @@ def _stage_initial_input(conn: sqlite3.Connection, task_id: int) -> str:
     ).fetchone()
     if latest_human is not None:
         parts.append(f"참고할 사람 작성 자료:\n{latest_human['content']}")
+    from hair_platform import brief_flow
+
+    parts += brief_flow.predecessor_results(conn, task_id) + brief_flow.change_note(conn, task_id)  # 앞선 할 일의 결과·고칠 점(2026-12-11)
     return "\n\n".join(parts)
 
 

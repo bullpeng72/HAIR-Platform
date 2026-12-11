@@ -179,9 +179,10 @@ def _node_run_stage(state: PipelineGraphState, config) -> dict:
         if done["status"] != "done":
             raise RuntimeError(f"human_step_not_done:{task['id']}")
         row_id = human_steps.record_stage_row(conn, done)
+        final = human_steps.ask_final_approval(conn, done, row_id)
         conn.execute("UPDATE pipeline_runs SET status = 'running' WHERE id = ?", (state["run_id"],))
         conn.commit()
-        return {"stage_output": done["output"], "gate_scores": {}, "passed": True, "needs_human": False,
+        return {"stage_output": done["output"], "gate_scores": {}, "passed": True, "needs_human": final,
                 "attempt": state["attempt"], "retry_feedback": "", "stage_row_id": row_id,
                 "stage_max_retry": stage["max_retry"], "stage_name": stage["name"], "cancelled": False,
                 "budget_exceeded": False}  # type: ignore[return-value]
@@ -325,19 +326,22 @@ def _node_run_stage(state: PipelineGraphState, config) -> dict:
     )
 
     task_row = conn.execute(
-        "SELECT max_retry_budget, requires_human_judgment FROM tasks WHERE id = ?",
+        "SELECT max_retry_budget, requires_human_judgment, full_approval_line FROM tasks WHERE id = ?",
         (state["task_id"],),
     ).fetchone()
+    # 중요한 업무는 최종본(마지막 단계)도 결재한다(2026-12-11) — 보통 업무의 최종본은 요청한 사람의 확인으로 끝난다
+    important_final = bool(task_row is not None and task_row["full_approval_line"] and state["seq_index"] == len(state["seq_orders"]) - 1)
+    always_human = important_final or bool(task_row is not None and task_row["requires_human_judgment"])
     needs_human_on_pass = bool(
         stage["requires_human_approval"]
-        or (task_row is not None and task_row["requires_human_judgment"])
+        or always_human
         or pr.needs_human_for_gates(gate_scores)  # 막힌 쓰기 도구·점검기와 검토 판정 불일치
     )
     # 낮은 위험 자동 승인(2026-11-27, 3단계 — `pipeline_runtime`과 같은 판정).
     auto_risk = None
     if passed and needs_human_on_pass:
         auto_risk = approval_assist.auto_approval_check(
-            conn, stage, bool(task_row is not None and task_row["requires_human_judgment"]), gate_scores,
+            conn, stage, always_human, gate_scores,
             pr.needs_human_for_gates(gate_scores),
         )
         if auto_risk is not None and not auto_risk.get("sample"):

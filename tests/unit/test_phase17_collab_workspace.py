@@ -1337,7 +1337,7 @@ def _fake_openai_embeddings(vectors: dict[str, list[float]]):
     # 벡터와 같은 차원(2)의 0벡터를 기본값으로 써서 "매칭 안 됨"을
     # 안전하게 표현한다(코사인 유사도 0, 크래시 없음).
     def _create(model, input):
-        vec = vectors.get(input, [0.0, 0.0])
+        vec = vectors.get(input) or next((v for k, v in vectors.items() if input.startswith(k)), [0.0, 0.0])
         item = MagicMock()
         item.embedding = vec
         resp = MagicMock()

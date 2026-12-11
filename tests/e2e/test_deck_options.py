@@ -104,6 +104,7 @@ def test_workspace_deck_options_then_restyle(login, live_server):
     page = login("member")
     _tab(page, "mywork")
     page.evaluate("t => renderCollabWorkspace(t, 'mywork-detail')", tid)
+    page.click(".ws-redo > summary")  # 결과가 나와 접혀 있다(2026-12-11)
     page.click('[data-ws-tab="agent"]')
     page.select_option("#ws-execute-content-type", "deck")
     page.wait_for_selector("#ws-execute-content-type-deck .deck-theme-chip")

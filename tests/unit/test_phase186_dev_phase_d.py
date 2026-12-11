@@ -32,6 +32,8 @@ def test_pipeline_completed_and_waiting_show_in_inbox(client_and_conn):
     wait, rs = _task_with_run(conn, member, h, "paused_for_approval")
     approvals.create_approval_chain(conn, member, "pipeline_run_stage", rs)
     conn.commit()
+    conn.execute("UPDATE briefs SET submitted_by = ?", (manager,))  # 요청한 사람에게는 "결과 확인"으로 간다(test_phase297)
+    conn.commit()
     items = inbox.get_inbox(conn, member, "member")
     done_items = [i for i in items if i["type"] == "pipeline_completed"]
     assert [i["task_id"] for i in done_items] == [done] and done_items[0]["template_name"] == "소프트웨어 개발 파이프라인"

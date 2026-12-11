@@ -311,6 +311,15 @@ def _v21_agent_ownership(conn: sqlite3.Connection) -> None:
             conn.execute(f"ALTER TABLE agent_pool ADD COLUMN {column} {kind}")
 
 
+def _v22_finish_the_loop(conn: sqlite3.Connection) -> None:
+    """버전 22 — 고쳐 달라는 요청(할 일)과 배정이 확정되면 바로 시작(배정, 2026-12-11)."""
+    for table, column, kind in (("tasks", "change_request", "TEXT"), ("tasks", "change_requested_at", "TEXT"),
+                                ("assignments", "start_on_confirm", "INTEGER NOT NULL DEFAULT 0")):
+        cols = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+        if cols and column not in cols:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
+
+
 # (버전, 이름, 적용 함수). 번호는 1부터 빠짐없이 늘어난다 — 지운 단계의 번호를 다시 쓰지 않는다.
 MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (BASELINE_VERSION, "baseline-2026-12-02", _baseline),
@@ -334,6 +343,7 @@ MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (19, "org-structure-2026-12-11", _v19_org_structure),
     (20, "personnel-orders-2026-12-11", _v20_personnel_orders),
     (21, "agent-ownership-2026-12-11", _v21_agent_ownership),
+    (22, "finish-the-loop-2026-12-11", _v22_finish_the_loop),
 ]
 
 

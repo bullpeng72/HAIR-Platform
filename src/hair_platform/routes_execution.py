@@ -309,6 +309,11 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                 status_code=400,
                 detail="자기 검토(self_review)는 process='sequential'이고 parallel_agent_ids가 비어 있을 때만 사용할 수 있습니다",
             )
+        from hair_platform import brief_flow
+
+        # 적은 지시에 업무 요청 원문·앞선 결과·고칠 점을 붙인다(2026-12-11) — 적은 글만 받아 무엇에 대한 일인지 몰랐다
+        shared = "\n\n".join(brief_flow.work_request(conn, task_id)) + brief_flow.redo_draft(conn, task_id)
+        descriptions = [f"{d}\n\n{shared}" if shared else d for d in payload.task_descriptions]
         try:
             job = deliverable_execution.start_adhoc_crew_execution(
                 conn,
@@ -343,7 +348,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             task_id,
             user["id"],
             payload.agent_ids,
-            payload.task_descriptions,
+            descriptions,
             payload.process,
             payload.provider,
             payload.model,

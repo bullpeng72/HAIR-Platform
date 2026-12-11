@@ -1,15 +1,15 @@
-/* global MENU_HINTS, ROLE_NAMES, _focusIsInOpenDialog, _openConversationFromNotification, _stopConversationPolling */
-/* global api, confirmLeaveUnsaved, confirmModal, esc, escAttr, flushPendingDeletes, openMyAccount, qs */
-/* global rememberRecentTab, renderAdmin, renderAgentApprovals, renderAgentOptimization, renderAgentOwners */
-/* global renderAgentPool, renderAiAdoption, renderApprovals, renderAssignmentMap, renderAudit, renderBoard */
-/* global renderBriefs, renderCollabWorkspace, renderContent, renderConversations, renderCost, renderCrewBuilder */
-/* global renderDashboard, renderEvaluationConfig, renderFairness, renderGallery, renderGoals, renderHome */
-/* global renderHumanPool, renderInbox, renderIntegrations, renderJobLevels, renderJobs, renderKnowledgeBase */
-/* global renderManual, renderMatch, renderModelRegistry, renderMyWork, renderOrgChart, renderOrgUnits */
-/* global renderPerformance, renderPersonnelOrders, renderPipelines, renderPoolRegistry, renderProcessMetrics */
-/* global renderResourceInsights, renderResourcePlanning, renderSearch, renderSystemStatus, renderTaskList */
-/* global renderTeams, scrollMotion, showMsg, startMentionNotificationPolling, startWorkIndicator */
-/* global stopMentionNotificationPolling, withBusy */
+/* global MENU_HINTS, ROLE_NAMES, _focusIsInOpenDialog, _openConversationFromNotification, _showInboxCount */
+/* global _stopConversationPolling, _wsUnfocus, api, confirmLeaveUnsaved, confirmModal, esc, escAttr */
+/* global flushPendingDeletes, openMyAccount, qs, rememberRecentTab, renderAdmin, renderAgentApprovals */
+/* global renderAgentOptimization, renderAgentOwners, renderAgentPool, renderAiAdoption, renderApprovals */
+/* global renderAssignmentMap, renderAudit, renderBoard, renderBriefs, renderCollabWorkspace, renderContent */
+/* global renderConversations, renderCost, renderCrewBuilder, renderDashboard, renderEvaluationConfig */
+/* global renderFairness, renderGallery, renderGoals, renderHome, renderHumanPool, renderInbox, renderIntegrations */
+/* global renderJobLevels, renderJobs, renderKnowledgeBase, renderManual, renderMatch, renderModelRegistry */
+/* global renderMyWork, renderOrgChart, renderOrgUnits, renderPerformance, renderPersonnelOrders, renderPipelines */
+/* global renderPoolRegistry, renderProcessMetrics, renderResourceInsights, renderResourcePlanning, renderSearch */
+/* global renderSystemStatus, renderTaskList, renderTeams, scrollMotion, showMsg, startMentionNotificationPolling */
+/* global startWorkIndicator, stopMentionNotificationPolling, withBusy */
 /* exported LABELS, ME, ORG_POLICY, STATUS_GROUPS, TABS, _focusScreenTitle, _queueKnowledgeButtons */
 /* exported _sortTableByColumn, boot, contentTypeSelectHtml, currentTab, empIdHint, empIdInputAttrs */
 /* exported fetchModelsByProvider, helpBox, initSkillPicker, knowledgeSubmitButton, label, modelSelectHtml */
@@ -698,7 +698,7 @@ const TABS = [
   { id: "inbox", label: "인박스", group: "user", roles: ["admin", "manager", "member", "viewer"], render: renderInbox },
   { id: "mywork", label: "내 업무", group: "user", roles: ["admin", "manager", "member", "viewer"], render: renderMyWork },
   { id: "board", label: "할 일 보드", group: "user", roles: ["admin", "manager", "member", "viewer"], render: renderBoard },
-  { id: "gallery", label: "갤러리", group: "user", roles: ["admin", "manager", "member", "viewer"], render: renderGallery },
+  { id: "gallery", label: "결과물", group: "user", roles: ["admin", "manager", "member", "viewer"], render: renderGallery },
   { id: "briefs", label: "업무 요청", group: "user", roles: ["admin", "manager", "member"], render: renderBriefs },
   { id: "approvals", label: "결재", group: "user", roles: ["admin", "manager", "member"], render: renderApprovals },
   { id: "performance", label: "성과 리뷰", group: "user", roles: ["admin", "manager", "member"], render: renderPerformance },
@@ -816,6 +816,9 @@ async function boot() {
 // 화면 안의 탭(2026-11-30, 사용성 — 겹치는 화면 줄이기) — "AI 에이전트 만들기·관리", "팀·Crew"가 메뉴에 따로 있어 무엇이 다른지
 // 헷갈렸다. 메뉴에는 하나만 두고 그 화면 위에 탭으로 나란히 보인다. 화면 id는 그대로라 메뉴 찾기·링크는 그대로 열린다.
 const SUB_TABS = [
+  // 여덟 개였던 일하기·검토 메뉴를 넷으로(2026-12-11) — 홈(할 일·알림·결재), 대화, 업무(맡은 일·맡긴 일·보드·배정), 결과물
+  { tabs: [["home", "홈"], ["inbox", "인박스"], ["approvals", "결재"]] },
+  { nav: "업무", navHint: "내가 맡은 일·맡긴 일과 그 진행", tabs: [["mywork", "내 업무"], ["briefs", "업무 요청"], ["board", "할 일 보드"], ["match", "사람·AI 배정"]] },
   { tabs: [["humanpool", "사람 인력 관리"], ["orgunits", "조직 관리"], ["joblevels", "직급 체계"], ["personnelorders", "인사 발령"]] },  // 조직·직급(2026-12-11)
   { tabs: [["agentpool", "AI 에이전트 관리"], ["jobs", "새 AI 에이전트 만들기"], ["agentapprovals", "에이전트 승인 대기"], ["agentowners", "에이전트 소속·책임자"]] },
   { tabs: [["teams", "팀 관리"], ["crew", "임시 팀 실행"]] },  // 탭 이름 = 화면 이름(2026-11-30 — 도움말·가이드가 한 이름을 쓰게)
@@ -839,14 +842,14 @@ function _subTabsHtml(id) {
   const allowed = g.tabs.filter(([t]) => TABS.some(x => x.id === t && x.roles.includes(ME.role)));
   if (allowed.length < 2) return "";
   return '<div class="sub-tabs" role="tablist">' + allowed.map(([t, l]) => '<button type="button" role="tab" class="small' + (t === id ? " active" : "") +
-    '" aria-selected="' + (t === id) + '" data-sub-tab="' + t + '">' + esc(l) + "</button>").join("") + "</div>";
+    '" aria-selected="' + (t === id) + '" data-sub-tab="' + t + '">' + esc(t === "briefs" && ME.role === "member" ? "내 요청" : l) +
+    (t === "inbox" ? '<span class="badge-inbox-count" hidden></span>' : "") + "</button>").join("") + "</div>";
 }
 
 const SETTINGS_GROUPS = [
   {
     label: "리소스 관리",
     entries: [
-      "match", "__divider__",
       "humanpool", "__divider__",
       "agentpool", "__divider__",  // AI 에이전트 만들기는 이 화면 안의 탭(2026-11-30, SUB_TABS)
       "teams",  // Crew 빌더도 팀 관리 안의 탭
@@ -875,7 +878,7 @@ const SETTINGS_GROUPS = [
 // 메뉴에 마우스를 올리면 보이는 한 줄 설명(2026-11-28, 신입·일반 사용자 관점) — 인박스·갤러리·업무 요청 같은 이름만으로는
 // 무엇을 하는 곳인지 알기 어려웠다.
 const NAV_HINTS = {
-  home: "오늘 내 일과 AI에게 일 맡기기",
+  home: "오늘 내 일과 AI에게 일 맡기기, 인박스·결재",
   conversations: "AI·동료에게 묻고 초안을 받는 곳 — @이름으로 에이전트를 부릅니다",
   briefs: "정식으로 맡긴 일(업무 요청)의 목록과 진행",
   mywork: "내가 맡은 일·맡긴 일, 기한, 부재·스킬",
@@ -884,8 +887,7 @@ const NAV_HINTS = {
   approvals: "내가 결정할 결재와 내가 요청한 결재",
   gallery: "AI·사람이 만든 결과물(보고서·문서) 모아 보기",
 };
-const NAV_WORK = ["home", "conversations", "briefs", "mywork", "board"];
-const NAV_REVIEW = ["inbox", "approvals", "gallery"];
+const NAV_WORK = ["home", "conversations", "mywork", "gallery"];  // 나머지 일하는 화면은 그 화면 위 탭(SUB_TABS)
 const NAV_STATUS = ["dashboard", "processmetrics", "aiadoption", "goals", "resourceplanning", "resourceinsights", "performance", "cost", "fairness", "audit", "orgchart", "search"];
 // 현황 메뉴 — 질문 셋 + 찾기·기록(2026-12-07, UX 개선 P1-5). 묶음의 나머지 화면은 그 화면 위 탭(SUB_TABS).
 const NAV_STATUS_GROUPS = [
@@ -914,8 +916,8 @@ function buildNav() {
       btn.title = "관리자 전용";
       btn.appendChild(badge);
     }
-    // 인박스 탭 버튼에 미읽은 건수(2026-11-12) — 폴링(`_pollInboxBadge()`)이 갱신한다.
-    if (t.id === "inbox") {
+    // 홈 버튼에 지금 할 일 건수(2026-11-12 인박스 → 2026-12-11 홈) — 폴링(`_pollInboxBadge()`)이 갱신한다.
+    if (t.id === "home") {
       const badge = document.createElement("span");
       badge.className = "badge-inbox-count";
       badge.id = "inbox-badge-count";
@@ -926,13 +928,6 @@ function buildNav() {
     if (!btn.title && (t.navHint || NAV_HINTS[t.id])) btn.title = t.navHint || NAV_HINTS[t.id];
     btn.onclick = () => selectTab(t.id);
     return btn;
-  };
-
-  const label = (text) => {
-    const tag = document.createElement("span");
-    tag.className = "nav-label";
-    tag.textContent = text;
-    return tag;
   };
 
   // 누르면 아래에 작은 메뉴가 뜨는 그룹 버튼(바깥을 누르거나 Esc로 닫힘, 한 번에 하나만 열림). 지금 화면이 속한 그룹
@@ -992,7 +987,10 @@ function buildNav() {
 
   const mainRow = document.createElement("div");
   mainRow.className = "nav-group nav-main";
-  const work = visible(NAV_WORK), review = visible(NAV_REVIEW);
+  const work = visible(NAV_WORK).map(t => {
+    const g = _subTabGroup(t.id);
+    return g && g.nav ? { ...t, label: g.nav, navHint: g.navHint } : t;
+  });
   // 현황 — 질문마다 한 항목(그 역할이 열 수 있는 첫 화면), 그 아래 찾기·기록(2026-12-07, UX 개선 P1-5)
   const statusGroups = NAV_STATUS_GROUPS.map(g => {
     const allowed = visible(g.tabs);
@@ -1001,31 +999,13 @@ function buildNav() {
   }).filter(Boolean);
   const statusFind = visible(NAV_STATUS.filter(id => NAV_STATUS_FIND.includes(id)));  // NAV_STATUS = 현황 화면 전체 목록(메뉴 도달 검사 기준)
   const status = [...statusGroups, ...(statusGroups.length && statusFind.length ? ["__divider__"] : []), ...statusFind];
-  // 구성원·열람자 메뉴(2026-11-28, 신입·일반 사용자 관점 Phase B-6) — 탭 10개+현황이 휴대폰에서 메뉴만 네 줄이었다.
-  // 매일 쓰는 다섯(홈·대화·내 업무·결재·인박스)만 앞에 두고 나머지는 "더 보기"로. admin·manager 메뉴는 그대로.
-  if (!["admin", "manager"].includes(ME.role)) {
-    // 내가 맡긴 일도 매일 본다(2026-12-10) — "내 요청"이 더 보기 안에 숨어 있었다.
-    const primaryIds = ["home", "conversations", "briefs", "mywork", "approvals", "inbox"];
-    visible(primaryIds).forEach(t => mainRow.appendChild(makeButton(t.id === "briefs" ? { ...t, label: "내 요청" } : t)));
-    const rest = [...work, ...review].filter(t => !primaryIds.includes(t.id));
-    const more = [...rest, ...(rest.length && status.length ? ["__divider__"] : []), ...status];
-    if (more.length) {
-      const sep = document.createElement("span"); sep.className = "nav-divider"; mainRow.appendChild(sep);
-      mainRow.appendChild(makeDropdown("더 보기", more));
-    }
-    nav.appendChild(mainRow);
-  } else {
-    if (work.length) { mainRow.appendChild(label("일하기")); work.forEach(t => mainRow.appendChild(makeButton(t))); }
-    if (review.length) {
-      const sep = document.createElement("span"); sep.className = "nav-divider"; mainRow.appendChild(sep);
-      mainRow.appendChild(label("검토·결재")); review.forEach(t => mainRow.appendChild(makeButton(t)));
-    }
-    if (status.length) {
-      const sep = document.createElement("span"); sep.className = "nav-divider"; mainRow.appendChild(sep);
-      mainRow.appendChild(makeDropdown("현황", status));
-    }
-    nav.appendChild(mainRow);
+  // 모든 역할이 같은 네 개 + 현황(2026-12-11) — 예전엔 구성원은 여섯 + "더 보기", admin·manager는 여덟이 나란히 있었다.
+  work.forEach(t => mainRow.appendChild(makeButton(t)));
+  if (status.length) {
+    const sep = document.createElement("span"); sep.className = "nav-divider"; mainRow.appendChild(sep);
+    mainRow.appendChild(makeDropdown("현황", status));
   }
+  nav.appendChild(mainRow);
 
   // 헤더 "내 설정"(연동 설정 — 개인 API 키·정기 실행·외부 알림). 볼 수 없는 역할(viewer)에는 숨긴다.
   const mySettings = document.getElementById("my-settings-btn");
@@ -1060,7 +1040,14 @@ function buildNav() {
     const wrap = makeDropdown(group.label, items);
     settingsRow.appendChild(wrap);
   }
-  if (settingsRow.querySelector(".nav-dropdown")) nav.appendChild(settingsRow);
+  if (settingsRow.querySelector(".nav-dropdown")) {
+    // 두 줄이면 윗줄에도 영역 이름을 — 아랫줄에만 "설정"이 있어 단추 시작 위치가 어긋났다(2026-12-11)
+    const workTag = document.createElement("span");
+    workTag.className = "nav-label";
+    workTag.textContent = "일하기";
+    mainRow.prepend(workTag);
+    nav.appendChild(settingsRow);
+  }
   _syncNavDropdowns();
 }
 
@@ -1152,6 +1139,7 @@ async function selectTab(id, opts) {
   if (isTabSwitch) showMsg("global-msg", "", "ok");
   const tab = TABS.find(t => t.id === id);
   let content = document.getElementById("content");
+  _wsUnfocus();  // 업무 하나만 보던 것을 푼다(2026-12-11)
   if (isTabSwitch) {
     // 화면을 옮길 때는 본문 상자를 새것으로 바꾼다(2026-11-27). 화면 그리기는 서버 응답을 기다리는 비동기라, 앞 화면의
     // 응답이 늦게 오면 이미 옮겨 간 새 화면을 앞 화면 내용으로 덮어썼다(첫 화면을 홈으로 바꾼 뒤 화면 테스트에서 드러남 —
@@ -1169,6 +1157,7 @@ async function selectTab(id, opts) {
     const sub = _subTabsHtml(id);
     if (sub && content.isConnected) {
       content.insertAdjacentHTML("afterbegin", sub);
+      _showInboxCount();
       content.querySelectorAll("[data-sub-tab]").forEach(b => b.onclick = () => { if (b.dataset.subTab !== id) selectTab(b.dataset.subTab); });
     }
   } catch (e) {

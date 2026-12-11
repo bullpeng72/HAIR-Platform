@@ -78,7 +78,7 @@ def test_every_tab_is_reachable_from_the_workflow_menu():
         body = re.search(r"const " + const + r" = \[([^\]]*)\]", html).group(1)  # pyright: ignore[reportOptionalMemberAccess]
         return re.findall(r'"([a-z_]+)"', body)
 
-    work, review, status = ids("NAV_WORK"), ids("NAV_REVIEW"), ids("NAV_STATUS")
+    work, status = ids("NAV_WORK"), ids("NAV_STATUS")  # 검토·결재는 홈 위 탭으로(2026-12-11)
     settings = set(re.findall(r'"([a-z_]+)"', html[html.index("const SETTINGS_GROUPS"):html.index("const NAV_WORK")])) - {"__divider__"}
     header = {"manual", "integrations"}  # ❓ 도움말·🔍 메뉴 찾기 / ⚙ 내 설정
     # 화면 안의 탭(2026-11-30) — 묶음의 첫 화면이 메뉴에 있으면 나머지는 그 화면 위 탭으로 닿는다
@@ -86,13 +86,13 @@ def test_every_tab_is_reachable_from_the_workflow_menu():
     sub = set()
     for group in re.findall(r"tabs: \[(.*?)\] \}", sub_body):
         ids_in = re.findall(r'\["([a-z_]+)", ', group)
-        if ids_in and (ids_in[0] in settings or ids_in[0] in set(work) | set(review) | set(status)):
+        if ids_in and (ids_in[0] in settings or ids_in[0] in set(work) | set(status)):
             sub |= set(ids_in)
     assert {"jobs", "crew"} <= sub
-    reachable = set(work) | set(review) | set(status) | settings | header | sub
+    reachable = set(work) | set(status) | settings | header | sub
     assert tab_ids <= reachable, tab_ids - reachable
-    assert work[0] == "home" and "inbox" in review and "approvals" in review
-    assert not ({"manual", "integrations"} & (set(work) | set(review) | set(status)))
+    assert work == ["home", "conversations", "mywork", "gallery"] and {"inbox", "approvals", "briefs", "board", "match"} <= sub
+    assert not ({"manual", "integrations"} & (set(work) | set(status)))
     assert 'id="my-settings-btn"' in html and "ESSENTIAL_TABS" not in html
     assert 'id="wizard-text"' in html and "_runWizard" in html
 

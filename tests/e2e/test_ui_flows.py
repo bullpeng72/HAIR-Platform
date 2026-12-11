@@ -458,9 +458,9 @@ def test_brief_progress_shows_steps_and_next_action(login, live_server):
     steps = " ".join(stepper.inner_text().split())
     assert "배정 1/2" in steps and "결재 0/2" in steps
     rows = page.locator("#brief-detail table tbody tr")
-    assert "작업 시작(실행)" in rows.nth(0).inner_text() and "배정하기" in rows.nth(1).inner_text()
+    assert "작업 화면 열기" in rows.nth(0).inner_text() and "배정하기" in rows.nth(1).inner_text()
     rows.nth(0).locator("[data-task-workspace]").click()
-    page.locator("#task-detail").get_by_text("협업 워크스페이스").first.wait_for()
+    page.locator("#task-detail .ws-top h3").wait_for()
     assert not page.errors  # type: ignore[attr-defined]
 
 

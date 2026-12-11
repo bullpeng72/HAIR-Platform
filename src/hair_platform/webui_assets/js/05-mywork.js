@@ -1,14 +1,15 @@
 /* global ATTACH_ACCEPT, GATE_SHORT_NAMES, ME, QUALITY_CHECK_LABELS, QUALITY_DETAIL_ROLES, STATUS_GROUPS, _fmtCost */
 /* global _fmtMs, _fmtTokens, _hasPathedCode, _hasTable, _homeWizardLink, _loadTaskConversation */
 /* global _renderAdhocCrewForm, _renderMarkdown, _showPartialOutput, answerCardHtml, api, apiUpload */
-/* global approvalDecisionCardHtml, bindDecisionCards, confirmModal, contentTypeForRun, contentTypeSelectHtml */
-/* global crewAdvancedOptionsHtml, crewAdvancedOptionsPayload, decideApproval, deckActionsHtml, downloadDeliverable */
-/* global esc, escAttr, fetchModelsByProvider, fmtTime, helpBox, knowledgeSubmitButton, label, modelSelectHtml */
-/* global modelSelectValue, pickReturnStageModal, qs, qualityCheckStatus, qualitySummaryHtml, renderContent */
-/* global renderTextDiff, runFeedbackHtml, scrollMotion, selectTab, showMsg, statusBadge, table */
-/* global wireCrewAdvancedOptions, wireDeckOptions, wireProviderModelSelect, withBusy, workTitleHtml */
-/* exported _dueCell, _renderSkillLevels, openTaskWorkspace, pollExecutionJob, renderBoard, renderCollabWorkspace */
-/* exported renderGallery, renderMyWork, setupMentionAutocomplete */
+/* global approvalDecisionCardHtml, bindDecisionCards, briefConfirmButton, confirmLeaveUnsaved, confirmModal */
+/* global contentTypeForRun, contentTypeSelectHtml, crewAdvancedOptionsHtml, crewAdvancedOptionsPayload, currentTab */
+/* global decideApproval, deckActionsHtml, downloadDeliverable, esc, escAttr, fetchModelsByProvider, fmtTime */
+/* global helpBox, knowledgeSubmitButton, label, modelSelectHtml, modelSelectValue, pickReturnStageModal, qs */
+/* global qualityCheckStatus, qualitySummaryHtml, renderContent, renderTaskList, renderTextDiff, runFeedbackHtml */
+/* global scrollMotion, selectTab, showMsg, statusBadge, table, taskChangesButton, wireCrewAdvancedOptions */
+/* global wireDeckOptions, wireProviderModelSelect, withBusy, workTitleHtml */
+/* exported _dueCell, _renderSkillLevels, _wsBack, _wsFocus, _wsUnfocus, openTaskWorkspace, pollExecutionJob */
+/* exported renderBoard, renderCollabWorkspace, renderGallery, renderMyWork, setupMentionAutocomplete */
 /* ---------- 내 업무(협업 워크스페이스, 사용자 요청 2026-09-28) ---------- */
 
 async function renderMyWork(content) {
@@ -18,7 +19,7 @@ async function renderMyWork(content) {
     helpBox(
       '<ul class="muted help-list">' +
       '<li>확정된 배정 중 내가 직접 할 일(사람 배정 당사자)이거나 내가 AI에게 맡긴 일(AI 에이전트·파이프라인 배정을 요청한 사람)이거나, 내가 속한 팀이 배정된 일(팀 리더/팀원)만 보입니다.</li>' +
-      '<li>"열기"를 누르면 그 업무의 협업 워크스페이스(결과물 타임라인)가 아래에 펼쳐집니다.</li>' +
+      '<li>"열기"를 누르면 그 업무의 협업 워크스페이스(지금 할 일·결과물)가 열립니다. "← 목록으로"를 누르면 돌아옵니다.</li>' +
       '</ul>'
     ) +
     // 사용자 요청(2026-09-29, "각 업무의 결과물을 어떻게 확인하는지...
@@ -48,7 +49,7 @@ async function renderMyWork(content) {
       r.active_job === "running" ? '<span class="gate-badge gate-warn">⏳ 실행 중</span>'
         : r.active_job === "paused_for_approval" ? '<span class="gate-badge gate-warn">🕐 승인 대기 중</span>'
         : r.latest_status ? statusBadge(r.latest_status) : '<span class="muted">아직 없음</span>',
-      r.has_final_result ? '<span class="gate-badge gate-ok">✓ 승인됨</span>' : '<span class="muted">-</span>',
+      r.task_status === "done" ? '<span class="gate-badge gate-ok">✓ 완료</span>' : r.has_final_result ? '<span class="gate-badge gate-ok">결과 나옴</span>' : '<span class="muted">-</span>',
       r.deliverable_count,
       r.latest_deliverable_at ? esc(fmtTime(r.latest_deliverable_at)) : "-",
       '<button class="small" data-open-workspace="' + r.task_id + '">열기</button>',
@@ -114,7 +115,7 @@ async function _renderGalleryFiltered(content, filters) {
   const pageEnd = Math.min(_galleryOffset + _GALLERY_LIMIT, page.total);
 
   content.innerHTML =
-    '<section class="card"><h2>갤러리</h2>' +
+    '<section class="card"><h2>결과물</h2>' +
     helpBox(
       '<ul class="muted help-list">' +
       '<li>' + (canSeeAll ? "조직 전체" : "내가 참가한 업무") + '의 결과물을 모아 보여줍니다.</li>' +
@@ -272,8 +273,8 @@ async function _renderBoardScope(content, scope, canSeeAll) {
       (scope === "all"
         ? '<li>조직 전체의 확정된 업무를 보여줍니다(admin/manager 전용 범위).</li>'
         : '<li>"내 업무"에 뜨는, 내가 참가 중인 업무만 보여줍니다' +
-          (canSeeAll ? '(위 범위를 "전체 조직"으로 바꾸면 조직 전체를 봅니다).</li>' : '(조직 전체 업무는 "업무 요청" 탭에서 브리프별로 확인하세요).</li>')) +
-      '<li>카드의 "열기"로 워크스페이스를 펼쳐 상태/우선순위를 바꾸면 이 보드에도 반영됩니다(새로고침 필요).</li>' +
+          (canSeeAll ? '(위 범위를 "전체 조직"으로 바꾸면 조직 전체를 봅니다).</li>' : '(내가 맡긴 일은 화면 위 "내 요청" 탭에서 봅니다).</li>')) +
+      '<li>카드의 "열기"로 협업 워크스페이스를 엽니다. 거기 "더 보기"에서 상태·우선순위를 바꾸면 이 보드에도 반영됩니다.</li>' +
       '</ul>'
     ) +
     // 보드가 통째로 비면 칸마다 "없음"만 보였다(2026-11-30, Phase G) — 왜 비었는지와 다음 할 일을 한 줄로
@@ -487,8 +488,20 @@ function _workNowHtml(c) {
   const items = c.items || [];
   const today = new Date().toISOString().slice(0, 10);
   const late = t.due_date && t.due_date < today && t.status !== "done" ? " · 기한 지남(" + t.due_date + ")" : (t.due_date ? " · 기한 " + t.due_date : "");
-  let g, text;
-  if (t.status === "done" || (c.finalResult && c.finalResult.status === "approved" && (!run || run.status === "completed"))) {
+  const ready = t.result_ready && !t.change_request && !(run && ["running", "paused_for_approval"].includes(run.status)) && !(job && job.status === "running");
+  const mineDraft = items.find(d => d.author_type === "human" && d.status === "draft");
+  let g, text, act = "";
+  if (t.status !== "done" && t.brief_progress === "confirm" && ready) {  // 결과가 나왔다 — 요청한 사람의 확인이 마지막(2026-12-11)
+    g = "review";
+    text = t.is_requester ? "확인할 차례 — 결과를 보고, 괜찮으면 확인하고 아니면 고쳐 달라고 하세요" : "결과가 나왔습니다 — 요청한 " + (t.requested_by_name || "사람") + "님의 확인을 기다립니다";
+    if (t.can_confirm) act = briefConfirmButton(t.brief_id) + taskChangesButton(t.id);
+  } else if (t.status !== "done" && ready) {
+    g = "done"; text = "이 할 일의 결과가 나왔습니다 — 같은 요청의 다른 할 일이 끝나면 요청한 사람이 확인합니다";
+    if (t.can_confirm) act = taskChangesButton(t.id);
+  } else if (t.change_request && !(run && run.status === "running") && !(job && job.status === "running") && !items.some(d => d.status === "pending_review")) {
+    g = "blocked"; text = "고쳐 달라는 요청 — " + t.change_request;
+    if (mineDraft && mineDraft.author_id === ME.id) act = '<button class="small" data-submit-deliverable="' + mineDraft.id + '">검토 요청</button>';
+  } else if (t.status === "done" || (c.finalResult && c.finalResult.status === "approved" && (!run || run.status === "completed"))) {
     g = "done"; text = "완료 — 최종 결과물이 승인됐습니다";
   } else if (run && run.status === "paused_for_approval" && run.human_step) {
     g = "review"; text = (run.human_step.assignee || "맡은 사람") + "님 차례 — '" + (run.human_step.stage_name || "") + "' 결과를 인박스에서 적으면 이어집니다" +
@@ -507,14 +520,20 @@ function _workNowHtml(c) {
     g = "review"; text = "검토 대기 — 결과물이 결재를 기다립니다";
   } else if (items.some(d => d.status === "rejected") && !items.some(d => d.status === "approved")) {
     g = "blocked"; text = "막힘 — 결과물이 반려됐습니다. 사유를 보고 다시 작성·실행하세요";
+  } else if (mineDraft) {  // 초안만 있다 — 결재로 넘기는 단추가 접힌 이력 안에 있어 막다른 길이었다(2026-12-11)
+    const own = mineDraft.author_id === ME.id;
+    g = "active"; text = own ? "초안이 있습니다 — 다 됐으면 검토를 요청하세요" : "진행 중 — 맡은 사람이 초안을 쓰고 있습니다";
+    if (own) act = '<button class="small" data-submit-deliverable="' + mineDraft.id + '">검토 요청</button>';
   } else if ((c.assignments || []).some(a => a.status === "requested") && !(c.assignments || []).some(a => a.status === "confirmed")) {
     g = "wait"; text = "대기 — 배정 결재를 기다립니다";
   } else if (!(c.assignments || []).some(a => a.status === "confirmed")) {
     g = "wait"; text = "대기 — 아직 맡은 사람·AI가 없습니다(업무 요청의 '배정하기')";
+  } else if ((t.waiting_for || []).length) {
+    g = "wait"; text = "대기 — 앞선 할 일(" + t.waiting_for.join(", ") + ")이 끝나면 저절로 시작합니다";
   } else {
     g = "wait"; text = "대기 — 아래 '이 업무 처리하기'에서 방법을 골라 시작하세요";
   }
-  return '<p class="work-now state-' + g + '" role="status"><b>' + STATUS_GROUPS[g].icon + " 지금</b> " + esc(text + late) + "</p>";
+  return '<p class="work-now state-' + g + '" role="status"><b>' + STATUS_GROUPS[g].icon + " 지금</b> " + esc(text + late) + (act ? ' <span class="work-now-act">' + act + "</span>" : "") + "</p>";
 }
 
 // 실행 전체 품질 판정 한 줄(2026-12-09) — 서버 `pipeline_runtime.run_quality`(평가 도구 `evaluate_run`). 다시 한 단계가 있거나
@@ -556,6 +575,40 @@ async function _loadStageDecision(taskId, containerId, questions) {
   slot.innerHTML = mine.map(a => approvalDecisionCardHtml(a)).join("");
   bindDecisionCards(slot, mine, () => renderCollabWorkspace(taskId, containerId), { autoBriefs: 1 });
 }
+
+// 업무 하나만 보는 화면(2026-12-11) — 예전엔 목록 아래에 붙어, 요청 목록 → 진행 → 할 일 상세 → 작업 화면이 한 쪽에 네 겹으로
+// 쌓였다. 열면 나머지를 감추고 "목록으로"로 돌아간다.
+function _wsUnfocus() {
+  document.querySelectorAll(".ws-parent, .ws-path").forEach(el => el.classList.remove("ws-parent", "ws-path"));
+}
+function _wsFocus(detail) {
+  const opened = !detail.classList.contains("ws-path");
+  _wsUnfocus();
+  for (let el = detail; el && el.id !== "content"; el = el.parentElement) {
+    el.classList.add("ws-path");
+    if (el.parentElement) el.parentElement.classList.add("ws-parent");
+  }
+  if (opened) window.scrollTo(0, 0);
+}
+async function _wsBack(briefId) {
+  if (!(await confirmLeaveUnsaved())) return;
+  _wsUnfocus();
+  const onBriefs = currentTab === "briefs";
+  await selectTab(currentTab, { preserveScroll: true, force: true });
+  if (onBriefs && briefId && document.getElementById("brief-detail")) renderTaskList(briefId);
+}
+// 어디쯤 왔나 — 요청 → 담당 → 작업 → 검토 → 완료
+function _wsStepsHtml(t, assigned, worked, reviewing) {
+  const ready = t.result_ready && !t.change_request;
+  const done = [true, assigned || worked, worked || ready, ready, t.status === "done"];
+  let now = done.findIndex(x => !x);
+  if (reviewing && !ready) now = 3;
+  return '<ol class="ws-steps" aria-label="진행 단계">' + ["요청", "담당", "작업", "검토", "완료"].map((name, i) => {
+    const state = i === now ? "now" : done[i] ? "done" : "todo";
+    return '<li class="ws-step-' + state + '"' + (state === "now" ? ' aria-current="step"' : "") + '><span aria-hidden="true">' + (state === "done" ? "✓" : i + 1) + "</span>" + name + "</li>";
+  }).join("") + "</ol>";
+}
+const _wsMoreOpen = new Set();  // "더 보기"를 펼쳐 둔 할 일
 
 async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
   const detail = document.getElementById(containerId);
@@ -822,8 +875,8 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
   const finalResultLabel = draftRun && draftRun.status !== "completed"
     ? "📝 초안 — " + (draftRun.status === "running" ? "아직 진행 중입니다" : draftRun.status === "paused_for_approval" ? "결재를 기다립니다(검증이 끝나지 않음)" : "검증을 통과하지 못했습니다")
     : finalResult === primaryDeliverable
-    ? "✓ 최종 결과물(파이프라인 핵심 산출물)"
-    : "✓ 최종 결과물(승인됨)";
+    ? "✓ 최종 결과물(파이프라인)" + (taskDetail.status === "done" ? "" : taskDetail.change_request ? " — 고치기 전" : " — 요청한 사람의 확인 전")
+    : "✓ 최종 결과물(승인됨)" + (taskDetail.change_request ? " — 고치기 전" : "");
   const finalResultEditTarget = finalResult && (
     isSupervisor ||
     (finalResult.author_type === "human" && finalResult.status === "draft" && finalResult.author_id === ME.id)
@@ -1228,9 +1281,6 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
     PRIORITY_OPTIONS.map(p => '<option value="' + p + '"' +
       (p === taskDetail.priority ? " selected" : "") + '>' + esc(label(p)) + '</option>').join("") +
     '</select></label>' +
-    // 최종 결과가 승인됐는데 상태가 완료가 아니면(2026-11-28) — 상태는 자동으로 바뀌지 않아 끝난 일이 기한 지남으로 남았다
-    (finalResult && taskDetail.status !== "done" && ME.role !== "viewer" && !viewOnly
-      ? ' <span class="muted">최종 결과가 승인됐습니다 —</span> <button class="small" id="ws-mark-done">완료로 바꾸기</button>' : "") +
     '</div>';
 
   // 사용자 요청(2026-11-05, 로드맵 9번 "Task 레벨 비용/재시도 예산
@@ -1272,7 +1322,7 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
       '커뮤니케이션 등 AI가 대신 판단해선 안 되는 업무용)</label>' +
       // 중요한 업무(2026-12-10) — 결재는 직속 상사 한 명이 기본
       '<label class="u-block u-mt-05"><input type="checkbox" id="ws-full-line-toggle"' + (taskDetail.full_approval_line ? " checked" : "") +
-      '> 윗선 전체 결재 — 켜면 이 할 일의 결재가 직속 상사 한 명이 아니라 상사 모두를 차례로 거칩니다(앞으로 생기는 결재부터)</label>' +
+      '> 중요한 업무 — 켜면 파이프라인의 <b>최종본도 결재</b>하고, 이 할 일의 결재를 직속 상사 한 명이 아니라 상사 모두가 차례로 합니다(앞으로 생기는 결재부터)</label>' +
       '</div>'
     : "";
 
@@ -1348,10 +1398,11 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
   const workTabs = [
     { key: "write", label: "직접 작성", html: canWrite
       ? '<form id="ws-submit-form">' +
-        '<textarea class="u-full" id="ws-content" rows="3" placeholder="결과물 내용을 입력하세요"></textarea>' +
+        '<textarea class="u-full" id="ws-content" rows="10" placeholder="결과물 내용을 입력하세요"></textarea>' +
         '<div class="u-mt-05 inline">' + contentTypeSelectHtml("ws-content-type") +
         '<button class="small" type="button" id="ws-assist-btn">LLM으로 도와줘(비용 발생)</button>' +
-        '<button class="primary" type="submit">결과물 제출</button></div></form>'
+        '<button class="small" type="submit" data-draft-only="1">초안으로 저장</button>' +
+        '<button class="primary" type="submit">제출하고 검토 요청</button></div></form>'
       : wsNotice("결과물 작성은 이 일을 맡은 사람만 합니다(대리 작성 금지) — 담당자에게 대화로 요청하거나, 다른 탭에서 AI로 처리하세요.") },
     { key: "agent", label: "AI 에이전트", html: (isSupervisor || permission.eligible || hasRunningJob)
       ? contentTypeSelectHtml("ws-execute-content-type") + " " + executeBtnHtml
@@ -1390,46 +1441,47 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
       workTabs.map(t => '<div role="tabpanel" class="ws-tab-panel" data-ws-panel="' + t.key + '"' + (t.key === activeTab ? "" : " hidden") + ">" +
         (WS_TAB_WHEN[t.key] ? '<p class="muted ws-when">언제: ' + esc(WS_TAB_WHEN[t.key]) + "</p>" : "") + t.html + "</div>").join("") +
       "</section>";
+  const resultReady = taskDetail.result_ready && !taskDetail.change_request;
+  const title = (briefText.split("\n")[0] || taskDetail.role_name || "").slice(0, 80);
+  const confirmedNames = assignmentsAll.filter(a => a.status === "confirmed").map(a => a.resource_name).filter(Boolean);
+  const steps = _wsStepsHtml(taskDetail, confirmedNames.length > 0, items.length > 0 || !!latestPipelineRun,
+    items.some(d => d.status === "pending_review") || !!(latestPipelineRun && latestPipelineRun.status === "paused_for_approval" && latestPipelineRun.current_stage_seq > 1));
+  // 순서(2026-12-11): 어디쯤 왔나 → 지금 할 일 → 무엇을 → 결과 → 하는 곳 → 이야기 → 나머지는 더 보기. 예전엔 일하는 칸이 기한·
+  // 시간 기록·메모·조건·대화를 지나 두 화면 아래에 있었다.
   detail.innerHTML =
-    '<h3>협업 워크스페이스 — 할 일 #' + esc(taskId) + ' · ' + esc(taskDetail.role_name || "") + '</h3>' +
-    requestCard +
+    '<div class="ws-top"><button type="button" class="small" data-ws-back="1">← 목록으로</button>' +
+    '<h3>' + esc(title) + '</h3><p class="muted">할 일 #' + esc(taskId) + " · " + esc(taskDetail.role_name || "") +
+      (confirmedNames.length ? " · 맡은 쪽 " + esc(confirmedNames.join(", ")) : "") + "</p></div>" +
+    steps +
     workNowLine +
     (pipelineRunActive && latestPipelineRun.status === "paused_for_approval" && !latestPipelineRun.human_step && ME.role !== "viewer"
       ? '<div id="ws-decision-slot"></div>' : "") +
-    statusPriorityBar +
-    '<div id="ws-schedule-slot"></div>' +
-    budgetCardHtml +
-    humanJudgmentCardHtml +
-    finalResultCard +
-    notesCard +
-    // 2026-10-08 — 이
-    // Task 전용 대화(`conversations.linked_task_id`)를 여기에
-    // 임베드한다. 결과물 유무와 무관하게 항상 노출(그때 발견한
-    // "결과물 0건이면 대화 자체가 불가능했던" 구조적 한계를 여기서
-    // 해소 — 대화는 더 이상 deliverable에 종속되지 않는다).
-    '<div id="ws-conversation-' + taskId + '"><p class="muted">대화를 불러오는 중…</p></div>' +
-    dependencySection +
-    // 사용자 요청(2026-10-19, "각각이 모두 필요하며 동작하는 기능인지
-    // 확인하고... 합리적인 방식으로 순서를 조정... 진행이력, 활동
-    // 타임라인이 중간에 보이는 것이 맞는지") — 실측 점검 결과 10개
-    // 섹션 전부 실제로 동작하는 기능이었다(미사용/죽은 코드 없음).
-    // 다만 순서가 "상태·메모·대화·의존관계(맥락 파악) → 진행
-    // 이력/활동 타임라인(과거 기록) → 결과물 작성/AI 실행/파이프라인
-    // 실행(할 일)"이라, 지금 업무를 "하러" 들어온 사람이 액션 버튼에
-    // 닿기 전에 길어질 수 있는 과거 이력 목록부터 지나가야 했다.
-    // "맥락 파악 → 지금 할 일(액션) → (필요하면 펼쳐보는) 과거 기록"
-    // 순서로 바꾼다 — 진행 이력·활동 타임라인은 둘 다 "기록 열람"
-    // 범주라 맨 끝으로, 액션 3종(결과물 작성/AI 에이전트 실행/파이프라인
-    // 실행)은 의존관계 바로 다음으로 옮긴다.
-    workCardHtml +
+    requestCard +
+    (finalResult ? finalResultCard : "") +
+    // 결과가 나왔으면 "처리하기"는 접어 둔다 — 실수로 다시 돌리지 않게
+    (resultReady && !viewOnly ? '<details class="ws-redo"><summary>다시 하거나 다른 방법으로 하기</summary>' + workCardHtml + "</details>" : resultReady ? "" : workCardHtml) +
     pipelineSectionHtml +
     '<details class="workspace-timeline-section"' + (_wsTimelineOpen.has(taskId) ? " open" : "") + '>' +
     '<summary class="u-pointer muted">진행 이력(중간 과정 포함)</summary>' +
     '<div id="workspace-timeline">' + timeline + '</div>' +
     '</details>' +
+    // 이 Task 전용 대화(`conversations.linked_task_id`) — 결과물이 없어도 늘 할 수 있다
+    '<div id="ws-conversation-' + taskId + '"><p class="muted">대화를 불러오는 중…</p></div>' +
+    '<details class="ws-more"' + (_wsMoreOpen.has(taskId) ? " open" : "") + '><summary>기한·상태·작업 시간·메모·조건' + (isSupervisor ? "·운영 설정" : "") + "·기록 더 보기</summary>" +
+    statusPriorityBar +
+    '<div id="ws-schedule-slot"></div>' +
+    notesCard +
+    dependencySection +
+    budgetCardHtml +
+    humanJudgmentCardHtml +
     activitySection +
+    "</details>" +
     '<div id="ws-result"></div>';
 
+  _wsFocus(detail);
+  detail.querySelector("[data-ws-back]").onclick = () => _wsBack(taskDetail.brief_id);
+  const moreSection = detail.querySelector(".ws-more");
+  moreSection.addEventListener("toggle", () => { if (moreSection.open) _wsMoreOpen.add(taskId); else _wsMoreOpen.delete(taskId); });
   const timelineSection = document.querySelector("#" + containerId + " .workspace-timeline-section");
   if (timelineSection) timelineSection.addEventListener("toggle", () => {
     if (timelineSection.open) _wsTimelineOpen.add(taskId); else _wsTimelineOpen.delete(taskId);
@@ -1482,6 +1534,7 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
           title: "어느 단계부터 다시 진행할까요?",
           intro: "고른 단계부터 고쳐 쓰고 이어서 진행합니다 — 앞 단계 결과는 그대로 씁니다.",
           stages: opts.stages, defaultStageId: last.id, withReason: true, okLabel: "이 단계부터 다시 진행",
+          reason: taskDetail.change_request || "",  // 요청한 사람이 고쳐 달라고 한 점
         });
         if (!pick) return;
         restartPipelineRunBtn.disabled = true;
@@ -1795,12 +1848,6 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
   // ws-invite-input 검색-초대 배선을 제거했다(위 participants fetch
   // 제거 지점 주석 참고).
 
-  const markDoneBtn = document.getElementById("ws-mark-done");
-  if (markDoneBtn) markDoneBtn.onclick = () => {
-    const sel = document.getElementById("ws-status-select");
-    sel.value = "done";
-    sel.dispatchEvent(new Event("change"));
-  };
   document.getElementById("ws-status-select").addEventListener("change", async (ev) => {
     try {
       await api("PATCH", "/api/tasks/" + taskId + "/status", { status: ev.target.value });
@@ -1834,7 +1881,7 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
   if (fullLineToggle) fullLineToggle.addEventListener("change", async () => {
     try {
       await api("PATCH", "/api/tasks/" + taskId + "/full-approval-line", { enabled: fullLineToggle.checked });
-      showMsg("global-msg", fullLineToggle.checked ? "이제 이 할 일의 결재는 상사 모두를 거칩니다." : "이제 이 할 일의 결재는 직속 상사 한 명이 합니다.", "ok");
+      showMsg("global-msg", fullLineToggle.checked ? "중요한 업무로 정했습니다 — 최종본도 결재하고, 결재는 상사 모두를 거칩니다." : "이제 이 할 일의 결재는 직속 상사 한 명이 합니다.", "ok");
     } catch (e) { fullLineToggle.checked = !fullLineToggle.checked; showMsg("global-msg", e.message, "error"); }
   });
   const humanJudgmentToggle = document.getElementById("ws-human-judgment-toggle");
@@ -1888,12 +1935,15 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
     ev.preventDefault();
     const contentVal = document.getElementById("ws-content").value.trim();
     if (!contentVal) { showMsg("global-msg", "내용을 입력해야 합니다.", "error"); return; }
+    const draftOnly = !!(ev.submitter && ev.submitter.dataset.draftOnly);
     try {
-      await api("POST", "/api/tasks/" + taskId + "/deliverables", {
+      const made = await api("POST", "/api/tasks/" + taskId + "/deliverables", {
         content: contentVal,
         content_type: document.getElementById("ws-content-type").value,
       });
-      showMsg("global-msg", "결과물을 제출했습니다.", "ok");
+      if (!draftOnly) await api("POST", "/api/deliverables/" + made.id + "/submit", {});  // 한 번에(2026-12-11)
+      showMsg("global-msg", draftOnly ? "초안을 저장했습니다 — 다 되면 검토를 요청하세요." : "결과물을 내고 검토를 요청했습니다 — 결재가 끝나면 알려 드립니다.", "ok");
+      _wsTimelineOpen.add(taskId);  // 방금 낸 것이 보이게
       renderCollabWorkspace(taskId, containerId);
     } catch (e) { showMsg("global-msg", e.message, "error"); }
   });

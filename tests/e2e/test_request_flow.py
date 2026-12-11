@@ -54,7 +54,7 @@ def test_from_request_to_confirmation(login, live_server, people, monkeypatch):
     card = boss.locator(".inbox-item", has_text="e2e 분기 보고서")
     assert "새 업무 요청" in card.inner_text() and "추천 실행 방식" not in card.inner_text()
     card.locator(f'[data-brief-start="{b}"]').click()
-    boss.wait_for_selector("#mywork-detail h3:has-text(\"협업 워크스페이스\")")
+    boss.wait_for_selector("#mywork-detail .ws-top h3")
     run = conn.execute("SELECT r.* FROM pipeline_runs r JOIN tasks t ON t.id = r.task_id WHERE t.brief_id = ?", (b,)).fetchone()
     assert run["actor_id"] == people["ids"]["e2e_member"]  # 요청한 사람의 이름으로
 
@@ -85,7 +85,7 @@ def test_from_request_to_confirmation(login, live_server, people, monkeypatch):
     assert "영업부" in conn.execute("SELECT output FROM pipeline_run_stages WHERE id = ?", (rs,)).fetchone()[0]
 
     _tab(me, "briefs")
-    assert "내 요청" in me.inner_text("#tabs") and "결재 대기" in me.locator("#content tr", has_text="e2e 분기 보고서").inner_text()
+    assert "내 요청" in me.inner_text(".sub-tabs") and "결재 대기" in me.locator("#content tr", has_text="e2e 분기 보고서").inner_text()
     conn.execute("UPDATE pipeline_runs SET status = 'completed', finished_at = datetime('now') WHERE id = ?", (run["id"],))
     conn.commit()
     _tab(me, "inbox")
@@ -109,7 +109,7 @@ def test_requester_edits_and_runs_and_boss_sends_back(login, live_server, people
     me.wait_for_selector("text=업무 요청을 고쳤습니다")
     me.wait_for_selector(f'[data-brief-start="{b}"]')
     me.click(f'[data-brief-start="{b}"]')  # 구성원이 바로 실행
-    me.wait_for_selector("#mywork-detail h3:has-text(\"협업 워크스페이스\")")
+    me.wait_for_selector("#mywork-detail .ws-top h3")
 
     boss = login("manager")
     _tab(boss, "briefs")

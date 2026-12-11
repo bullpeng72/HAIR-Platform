@@ -98,6 +98,17 @@ INTENT_WEIGHTS = {
 INTENT_LABELS = {"quick": "빠른 답·초안", "reviewed": "검토받을 결과", "process": "정해진 절차대로"}
 
 
+def close_roles(conn: sqlite3.Connection, text: str) -> list[dict]:
+    """요청과 정말 가까운 에이전트 역할 — 낱말 하나가 우연히 겹친 것은 뺀다(2026-12-11 — "보안 교육 안내문"에 '메일' 하나로
+    고객지원 상담원이 걸렸다). 짧은 요청("회의록 정리해 줘")은 낱말 하나로도 뜻이 분명하다."""
+    from hair_platform import pool_catalog
+
+    close = pool_catalog.suggest_roles_explained(conn, text, limit=3)
+    words = len(pool_catalog._stems(text)) or 1
+    return [s for s in close if s["score"] * 2 >= close[0]["score"]
+            and (s["score"] >= 4 or len(s["role_hits"]) + len(s["skill_hits"]) >= words * 0.3)]
+
+
 def recommend(conn: sqlite3.Connection, text: str, role: str, intent: str | None = None) -> dict:
     from hair_platform import pool_catalog
 
@@ -169,7 +180,7 @@ def recommend(conn: sqlite3.Connection, text: str, role: str, intent: str | None
         })
         if len(seen_roles) >= 2:
             break
-    for i, s in enumerate(pool_catalog.suggest_roles_explained(conn, text, limit=3)):
+    for i, s in enumerate(close_roles(conn, text)):
         role_name = s["role_name"]
         if role_name in seen_roles:  # 개발 의도로 이미 추천한 Agent
             continue

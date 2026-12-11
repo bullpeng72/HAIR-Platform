@@ -96,7 +96,7 @@ async function renderJobs(content) {
           (t.required_skills.length ? " (" + esc(t.required_skills.join(", ")) + ")" : "") +
           "</label>"
         ).join("")
-      : '<span class="muted">이 업무 요청엔 할 일이 없습니다 — "업무 요청" 탭의 "할 일로 나누기"에서 먼저 만드세요.</span>';
+      : '<span class="muted">이 업무 요청엔 할 일이 없습니다 — "업무 요청" 탭의 "담당 정하기"에서 먼저 만드세요.</span>';
   };
 
   const briefSelect = document.getElementById("job-brief-id");
@@ -202,7 +202,7 @@ function renderJobResult(result) {
     ? '<form id="bundle-team-form" class="u-mt-075 inline">' +
       '<input id="bundle-team-name" placeholder="팀 이름" required>' +
       '<button class="small" type="submit">체크한 에이전트를 팀으로 묶기</button></form>' +
-      '<p class="muted">역할별로 같이 만든 에이전트를 팀으로 등록해두면, 나중에 "업무 요청"의 할 일 상세에서 팀 전체를 배정하고 "팀 에이전트 실행"으로 함께 일하게 할 수 있습니다 — "팀 관리" 탭에서 멤버를 더 추가/제외할 수도 있습니다.</p>'
+      '<p class="muted">역할별로 같이 만든 에이전트를 팀으로 등록해두면, 나중에 업무 요청의 "담당 정하기"에서 팀 전체에 맡기고 "팀 에이전트 실행"으로 함께 일하게 할 수 있습니다 — "팀 관리" 탭에서 멤버를 더 추가/제외할 수도 있습니다.</p>'
     : "";
 
   box.innerHTML = banner +

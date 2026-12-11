@@ -313,6 +313,7 @@ def test_task_workspace_time_logging_updates_total(login, live_server):
         page = login("member")
         _tab(page, "mywork")
         page.evaluate("id => renderCollabWorkspace(id)", task)
+        page.click(".ws-more > summary")  # 더 보기 안(2026-12-11)
         page.wait_for_selector(".ws-time summary")
         assert "기록 0시간 / 예상 8시간" in page.inner_text(".ws-time summary")
         page.fill("#wt-hours", "2.5")
@@ -400,6 +401,7 @@ def test_newhire_home_today_and_simple_chat(login, live_server):
         assert "E2E 신입 요청" in today.inner_text()  # 내가 낸 업무 요청
         items.nth(0).locator("[data-open-task]").click()
         page.wait_for_function("currentTab === 'mywork'")
+        page.click(".ws-more > summary")  # 더 보기 안(2026-12-11)
         page.wait_for_selector("#ws-due")
         assert page.input_value("#ws-due") == late
         _tab(page, "mywork")
@@ -448,11 +450,15 @@ def test_member_menu_directory_and_recommendation_reasons(login, live_server):
 
     page = login("member")
     main = page.locator("#tabs .nav-main > button[data-tab]")
-    assert [main.nth(i).get_attribute("data-tab") for i in range(main.count())] == ["home", "conversations", "briefs", "mywork", "approvals", "inbox"]
+    assert [main.nth(i).get_attribute("data-tab") for i in range(main.count())] == ["home", "conversations", "mywork", "gallery"]  # 넷(2026-12-11)
     assert page.locator('#tabs button[data-tab="gallery"]').get_attribute("title")  # 메뉴 한 줄 설명
-    page.click('#tabs .nav-dropdown-trigger:has-text("더 보기")')
-    page.click('#tabs .nav-dropdown-menu button[data-tab="gallery"]')
-    page.wait_for_function("currentTab === 'gallery'")
+    page.click('#tabs .nav-main > button[data-tab="mywork"]')
+    page.wait_for_function("currentTab === 'mywork'")
+    page.wait_for_selector("[data-sub-tab]")
+    assert page.locator("[data-sub-tab]").all_inner_texts() == ["내 업무", "내 요청", "할 일 보드"]  # 배정은 admin·manager만
+    page.click('[data-sub-tab="briefs"]')
+    page.wait_for_function("currentTab === 'briefs'")
+    assert page.locator('#tabs button.active[data-tab="mywork"]').count() == 1  # 메뉴에는 "업무"가 켜져 있다
     _tab(page, "home")
     page.fill("#wizard-text", "지난 분기 매출 자료를 한 장으로 요약해 주세요")
     page.click("#wizard-go")
@@ -612,6 +618,8 @@ def test_task_workspace_shows_request_and_hides_operator_parts_for_member(login,
         body = page.inner_text("#mywork-detail")
         for gone in ("총 재시도", "Crew 즉석 실행에서 구성하기", "AI 에이전트 실행", "의존관계", "매니저·관리자만 선택"):
             assert gone not in body, gone
+        assert not page.locator("#ws-submit-form").is_visible()  # 결과가 나왔으면 접어 둔다(2026-12-11)
+        page.click(".ws-redo > summary")
         assert page.locator("#ws-submit-form").is_visible()  # 결과물 작성은 그대로
         # 참가자는 파이프라인을 고를 수 있고(2026-11-28 — 예전엔 "등록된 파이프라인이 없습니다"), 읽을 수 있는 저장소가 보인다
         assert "소프트웨어 개발 파이프라인" in page.inner_text("#ws-pipeline-template-picker")
@@ -631,10 +639,11 @@ def test_task_workspace_shows_request_and_hides_operator_parts_for_member(login,
         _tab(admin, "mywork")
         admin.evaluate("id => renderCollabWorkspace(id)", t)
         admin.wait_for_selector(".ws-request")
+        admin.click(".ws-redo > summary")
+        admin.click(".ws-more > summary")
         abody = admin.inner_text("#mywork-detail")
-        page.click("#ws-mark-done")  # 승인됐는데 상태가 완료가 아니면 한 번에(2026-11-28)
-        page.wait_for_selector("#ws-mark-done", state="detached")  # 저장 후 다시 그려지면 사라진다
-        assert page.locator("#ws-status-select").input_value() == "done"
+        assert "확인을 기다립니다" in page.inner_text(".work-now")  # 끝내는 것은 요청한 사람의 확인(2026-12-11)
+        assert page.locator("[data-brief-confirm]").count() == 0 and admin.locator("[data-brief-confirm]").count() == 1
         assert "총 재시도" in abody and "임시 팀" in abody  # 처리하기 카드의 탭(2026-12-07 이름 — 예전 "여러 에이전트")
         assert not page.errors and not admin.errors  # type: ignore[attr-defined]
     finally:
@@ -1709,7 +1718,7 @@ def test_menu_descriptions_columns_and_row_edit(login, live_server):
     trigger.click()
     menu = trigger.locator("xpath=following-sibling::div[contains(@class,'nav-dropdown-menu')]")
     text = menu.inner_text()
-    assert "사람·AI 배정" in text and "AI 에이전트 관리" in text and "팀 관리" in text  # 만들기·Crew는 그 화면 위 탭(2026-11-30)
+    assert "사람·AI 배정" not in text and "AI 에이전트 관리" in text and "팀 관리" in text  # 만들기·Crew는 그 화면 위 탭(2026-11-30)
     assert "AI 에이전트 만들기" not in text and "Crew 빌더" not in text
     page.keyboard.press("Escape")
     _tab(page, "processmetrics")

@@ -184,6 +184,9 @@ def start_agent_execution(
             f"(필요 스킬: {', '.join(required_skills) if required_skills else '없음'})."
         )
     ]
+    from hair_platform import brief_flow
+
+    prompt_parts += brief_flow.work_request(conn, task_id)
     if latest_human is not None:
         prompt_parts.append(f"참고할 사람 작성 자료:\n{latest_human['content']}")
     if attachment_text:
@@ -191,15 +194,13 @@ def start_agent_execution(
     instruction = presentation_deck.format_instruction(conn, task_id, content_type, _CONTENT_TYPE_INSTRUCTIONS)
     if instruction:
         prompt_parts.append(instruction)
-    prompt = "\n\n".join(prompt_parts)
+    prompt = "\n\n".join(prompt_parts) + brief_flow.redo_draft(conn, task_id)
 
     cur = conn.execute(
         "INSERT INTO agent_execution_jobs (task_id, requested_by, status) "
         "VALUES (?, ?, 'running')",
         (task_id, actor_id),
     )
-    from hair_platform import brief_flow
-
     brief_flow.mark_started(conn, task_id)  # 할 일 상태를 '진행 중'으로(2026-12-10)
     job_id = cur.lastrowid
     assert job_id is not None
@@ -271,6 +272,15 @@ def _run_agent_execution_job(
     # JSON으로 저장한다(성공/실패 둘 다 — 실패도 "무엇을 시도했는지"는
     # 남겨야 사후 재현·디버깅이 된다).
     retrieval_sink: dict = {}
+    from hair_platform import brief_flow
+
+    draft = brief_flow.redo_draft(conn, task_id)
+
+    def without_draft(text: str) -> str:  # 고칠 직전 결과물은 지시가 아니고 근거도 아니다
+        return text.replace(draft, "") if draft else text
+
+    # 앞선 할 일의 결과는 근거이지 지시가 아니다 — 채점·지식 검색의 기준에서는 뺀다
+    asked = without_draft(prompt).replace("\n\n".join(brief_flow.predecessor_results(conn, task_id)) or "\0", "")
     try:
         # Phase 3 — 실제 LLM 호출을 agent_evaluation.run_and_score()로
         # 감싸 Gate A-G를 그 자리에서 측정한다.
@@ -284,12 +294,13 @@ def _run_agent_execution_job(
                 provider,
                 model,
                 retrieval_sink=retrieval_sink,
+                retrieval_query=asked,
             ),
             task_type=agent_evaluation.eval_task_type_for(content_type),
-            request=prompt,  # 채점 기준 = 사용자가 입력한 지시(2026-12-09 — 예전엔 역할 이름과 견줬다)
+            request=asked,  # 채점 기준 = 사용자가 입력한 지시(2026-12-09 — 예전엔 역할 이름과 견줬다)
             criteria=task_criteria(conn, task_id),  # 할 일의 받아들일 조건(H5)
             # 근거 자료 = 실행 때 실제로 넣은 프롬프트(조회 결과 포함) — 평가 도구가 숫자·인용·용어를 대조한다(1.3.2)
-            evidence=lambda: retrieval_sink.get("augmented_prompt") or prompt,
+            evidence=lambda: without_draft(retrieval_sink.get("augmented_prompt") or prompt),
         )
         # 언어 품질 검사 + 자동 교정 1회(2026-11-20, `language_qa.py`).
         output = language_qa.repair_output(
@@ -311,7 +322,7 @@ def _run_agent_execution_job(
         assert deliverable_id is not None
         # 수치 근거·테스트 실제 실행(2026-11-23, P0-1·P0-3). 근거 = 실행 때 실제로 넣은 프롬프트.
         agent_evaluation.attach_quality_checks(
-            eval_result["gate_scores"], output, retrieval_sink.get("augmented_prompt") or prompt
+            eval_result["gate_scores"], output, without_draft(retrieval_sink.get("augmented_prompt") or prompt)
         )
         agent_evaluation.record_evaluation(
             conn, deliverable_id, eval_result["gate_scores"], eval_result["tcr"], eval_result.get("meta")
@@ -1014,12 +1025,10 @@ def start_crew_run_retry(
         # 팀 실행은 전원이 같은 description을 받으므로 따로 저장하지
         # 않는다(`run_team_crew_job()` 참고) — role_name 기반 공통
         # 문구로 대신 복원한다.
-        task = conn.execute(
-            "SELECT role_name FROM tasks WHERE id = ?", (run["task_id"],)
-        ).fetchone()
-        description_by_agent_id = {
-            a: f"'{task['role_name']}' 업무를 수행하세요." for a in run["agent_ids"]
-        }
+        from hair_platform import team_runtime
+
+        description = team_runtime.describe_for_team_task(conn, run["task_id"], "text", {})
+        description_by_agent_id = {a: description for a in run["agent_ids"]}
     else:
         description_by_agent_id = dict(zip(run["agent_ids"], original_descriptions, strict=False))
 

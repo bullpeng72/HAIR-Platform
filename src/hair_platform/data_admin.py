@@ -709,7 +709,8 @@ def reset_to_factory_state(conn: sqlite3.Connection) -> dict[str, int]:
         conn.execute(
             "UPDATE agent_pool SET source_job_item_id = NULL, "
             "llm_provider = NULL, llm_model = NULL, last_output = NULL, "
-            "cost_estimate = 0.0, performance_score = NULL"
+            "cost_estimate = 0.0, performance_score = NULL, "
+            "owner_user_id = NULL, org_unit_id = NULL"  # 지워지는 사람·부서를 가리키던 값(2026-12-11)
         )
         # 상태(2026-11-25 수정) — 예전엔 모든 Agent를 'active'로 바꿔, 온보딩 승인 전("온보딩 대기")인
         # 관리자 생성 Agent가 승인 없이 활성이 되고 관리자가 꺼 둔 Agent도 다시 켜졌다(온보딩 절차 우회).

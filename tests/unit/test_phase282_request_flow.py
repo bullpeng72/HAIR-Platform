@@ -177,8 +177,8 @@ def test_requester_hears_back_when_someone_else_runs_the_work(w):
     assert {"answer_needed", "pipeline_waiting"} <= set(w.types("mem"))
     w.ok("mem", "POST", f"/api/approvals/{ids[0]}/answers", {"answers": [{"question": "대상 부서가 어디인가요?", "answer": "영업"}]})
     w.finish(run)
-    done = next(i for i in w.inbox("mem") if i["type"] == "pipeline_completed")
-    assert done["confirm_brief_id"] is not None
+    done = [i for i in w.inbox("mem") if i["type"] in ("result_confirm", "pipeline_completed", "completed")]
+    assert [(i["type"], i["section"]) for i in done] == [("result_confirm", "act")]  # 확인은 할 일이고, 한 번만 알린다(2026-12-11)
 
 
 def test_rejections_need_a_reason_and_reach_the_requester(w):

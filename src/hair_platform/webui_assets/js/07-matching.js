@@ -1,5 +1,5 @@
-/* global _aiNeedsApproval, api, confirmModal, esc, escAttr, helpBox, label, showMsg, table */
-/* exported _fetchAllTasksGroupedByBrief, _taskPickerOptionsHtml, renderMatch, renderMatchResult */
+/* global _aiNeedsApproval, api, confirmModal, esc, escAttr, label, scrollMotion, selectTab, showMsg, table */
+/* exported _fetchAllTasksGroupedByBrief, _taskPickerOptionsHtml, renderAssignPicker, renderMatch */
 /* ---------- 인력 매칭·배정 ---------- */
 
 // 사용자 보고(2026-10-13, "할일 ID의 경우 의미없는 숫자로 할일을 찾아야
@@ -27,41 +27,24 @@ function _taskPickerOptionsHtml(groups) {
   }).join("");
 }
 
+// 배정할 일(2026-12-11) — 예전엔 모든 할 일이 든 긴 목록에서 하나를 골라 "찾기"를 눌렀다. 아직 담당이 없는 것만 보여 준다.
 async function renderMatch(content) {
-  // 2026-10-14 — _renderBoardScope()와 같은 이유로 조기 블랭크를
-  // 제거한다(아래에서 데이터를 다 가져온 뒤 한 번에 교체).
-  const groups = await _fetchAllTasksGroupedByBrief();
-  const hasTasks = groups.some(g => g.tasks.length);
-  content.innerHTML =
-    '<section class="card"><h2>할 일에 맞는 리소스 찾기</h2>' +
-    helpBox(
-      '<ul class="muted help-list">' +
-      '<li>아래 목록은 "업무 요청" 탭에서 "할 일로 나누기"로 만든 할 일 전체입니다(브리프별로 묶음).</li>' +
-      '<li>후보는 역할명이 서로 포함 관계(부분일치 — 예: "프론트엔드 개발" ↔ "프론트엔드 개발자")이거나, 역할명은 달라도 필요 스킬(2개 이상)을 전부 가진 사람·에이전트입니다(예: "Backend Engineer" ↔ "백엔드 개발자"). 역할명이 맞고 필요 스킬까지 다 가진 후보가 있으면 그것부터 보여주고, 없으면 가용성40%·적합도35%·비용25% 가중치로 점수를 매겨 상위 3명을 제시합니다(적합도 점수가 없는 후보는 적합도를 빼고 가용성60%·비용40%로, 같은 점수면 필요 스킬을 더 많이 가진 후보가 앞). 에이전트의 적합도는 관리자가 입력한 성과점수, 없으면 그 에이전트 결과물의 Gate A 평균(평가 3건 이상)입니다.</li>' +
-      '<li>위 기준으로 후보가 하나도 없으면(예: "콘텐츠 카피라이팅" ↔ "광고 문안 담당"처럼 이름도 스킬도 겹치지 않는 경우), "AI로 추천 받기"로 AI가 전체 인력에서 의미상 맞는 후보를 찾아줍니다(비용 발생 가능, 명시적으로 눌러야만 호출됨).</li>' +
-      '<li>"배정 요청"을 누르면 즉시 확정되는 게 아니라 "결재" 탭에서 승인 절차를 거쳐야 확정됩니다(단, 본인 셀프배정은 결재 없이 즉시 확정됩니다).</li>' +
-      '</ul>'
-    ) +
-    (hasTasks
-      ? '<form class="inline" id="match-form" data-no-dirty>' +
-        '<select id="match-task-id" required class="u-minw-280"><option value="">— 할 일 선택 —</option>' +
-        _taskPickerOptionsHtml(groups) + '</select>' +
-        '<button class="primary" type="submit">찾기</button></form>' +
-        '<div id="match-result"></div>'
-      : '<p class="msg error">아직 할 일이 없습니다 — "업무 요청" 탭에서 먼저 "할 일로 나누기"를 해주세요.</p>') +
-    "</section>";
-  const form = document.getElementById("match-form");
-  if (!form) return;
-  form.addEventListener("submit", async (ev) => {
-    ev.preventDefault();
-    const taskId = Number(document.getElementById("match-task-id").value);
-    if (!Number.isInteger(taskId) || taskId < 1) {
-      showMsg("global-msg", "할 일을 선택하세요.", "error"); return;
-    }
-    try {
-      const result = await api("POST", "/api/tasks/" + taskId + "/match");
-      renderMatchResult(taskId, result);
-    } catch (e) { showMsg("global-msg", e.message, "error"); }
+  const briefs = (await api("GET", "/api/briefs")).filter(b => !["done", "declined", "withdrawn"].includes(b.progress));
+  const lists = await Promise.all(briefs.map(b => b.task_count ? api("GET", "/api/briefs/" + b.id + "/tasks").catch(() => []) : []));
+  const short = t => { const s = String(t || "").replace(/\s*\[추천 실행 방식\].*$/s, ""); return s.length > 60 ? s.slice(0, 60) + "…" : s; };
+  const rows = briefs.flatMap((b, i) => b.task_count
+    ? lists[i].filter(t => t.status !== "done" && !t.assigned_count && !t.assignment_pending_count).map(t => ({ taskId: t.id, name: t.role_name, brief: b }))
+    : [{ briefId: b.id, name: "(요청 전체)", brief: b }]);
+  content.innerHTML = '<section class="card"><h2>사람·AI 배정</h2><p class="muted">아직 담당이 없는 업무입니다. 한 건씩 골라 사람·AI 에이전트·파이프라인·팀에 맡기세요.</p>' +
+    table(["할 일", "업무 요청", "요청한 사람", "동작"], rows.map((r, i) => ["<b>" + esc(r.name) + "</b>", "#" + r.brief.id + " " + esc(short(r.brief.raw_text)),
+      esc(r.brief.submitted_by_username || ""), '<button type="button" class="small" data-match-row="' + i + '">담당 정하기</button>']),
+    { empty: "담당이 없는 업무가 없습니다 — 모두 배정됐습니다." }) + '<div id="match-result"></div></section>';
+  content.querySelectorAll("[data-match-row]").forEach(btn => btn.onclick = () => {
+    const r = rows[Number(btn.dataset.matchRow)];
+    const box = document.getElementById("match-result");
+    box.innerHTML = "<h3>" + esc(r.taskId ? r.name : short(r.brief.raw_text)) + " — 누구에게 맡길까요?</h3><div></div>";
+    renderAssignPicker(box.lastElementChild, { taskId: r.taskId, briefId: r.briefId, onDone: () => selectTab("match", { preserveScroll: true }) });
+    box.scrollIntoView({ block: "start", behavior: scrollMotion() });
   });
 }
 
@@ -79,6 +62,103 @@ async function renderMatch(content) {
 // 수동 검색 결과 테이블에도 똑같이 필요해져 중복을 피하려고 분리했다
 // (동작은 그대로 — 계정 미연결 경고 confirm, 배정 요청 POST, 성공 시
 // onAssigned 콜백).
+// 맡긴 뒤 무슨 일이 일어났는지 한 문장으로. 용량·부재 경고(2026-11-27, Phase A)는 막지 않고 알려 준다.
+function _assignDoneMsg(result) {
+  const warnings = [...(result.warnings || []), ...(result.start_error ? [result.start_error + " — 작업 화면에서 실행하세요."] : [])];
+  showMsg("global-msg",
+    (result.start_error ? "AI 에이전트에 맡겼습니다."
+      : (result.waiting_for || []).length ? "맡겼습니다 — 앞선 할 일(" + result.waiting_for.join(", ") + ")이 끝나면 저절로 시작합니다."
+      : result.job_id ? "AI 에이전트가 일을 시작했습니다 — 결과가 나오면 결재를 거쳐 알려 드립니다."
+      : result.pipeline_run_id || result.run_id ? "파이프라인을 시작했습니다 — 계획이 나오면 결재를 거칩니다."
+      : result.confirmed_by === "policy" ? "AI 에이전트 배정이 바로 확정됐습니다(조직 정책: AI 배정은 결재 없이 확정) — 결과물은 결재를 받습니다."
+      : result.status === "confirmed" ? "배정이 결재 없이 바로 확정됐습니다 — 맡은 사람의 인박스에 전달됩니다."
+      : "배정 요청을 보냈습니다 — 결재가 끝나면 시작합니다.") + (warnings.length ? " ⚠ " + warnings.join(" ") : ""),
+    warnings.length ? "error" : "ok");
+}
+
+// 누구에게 맡길까 — 사람·AI 에이전트·파이프라인·팀을 한 목록에서(2026-12-11). 업무 요청을 통째로 맡기면(briefId) 할 일을 하나 만들어
+// 배정까지 한 번에 하고, 할 일(taskId)이면 그 할 일에 배정한다. onDone(result)은 맡긴 뒤 부른다.
+const _PICK_KINDS = { human: "사람", agent: "AI 에이전트", pipeline: "파이프라인", team: "팀" };
+const _PICK_SHOW = 8;
+async function renderAssignPicker(box, opts) {
+  if (!box) return;
+  box.innerHTML = '<p class="muted">맡길 곳을 찾는 중…</p>';
+  let data;
+  try {
+    data = await api("GET", (opts.taskId ? "/api/tasks/" + opts.taskId : "/api/briefs/" + opts.briefId) + "/assign-options");
+  } catch (e) { box.innerHTML = '<p class="msg error">' + esc(e.message) + "</p>"; return; }
+  if (!box.isConnected) return;
+  const items = data.items;
+  let kind = "", query = "", all = false;
+  const count = k => items.filter(i => i.type === k).length;
+  box.innerHTML = '<div class="pick"><div class="pick-bar"><span class="pick-kinds" role="group" aria-label="종류">' +
+    '<button type="button" class="small active" data-pick-kind="" aria-pressed="true">전체</button>' +
+    Object.entries(_PICK_KINDS).filter(([k]) => count(k)).map(([k, l]) => '<button type="button" class="small" data-pick-kind="' + k + '" aria-pressed="false">' + l + " " + count(k) + "</button>").join("") +
+    '</span><label><input type="checkbox" data-pick-important' + (data.important ? " checked" : "") + '> 중요한 업무 — 최종본도 상사들이 결재</label>' +
+    '<input type="search" data-pick-q placeholder="이름·역할로 찾기" aria-label="이름·역할로 찾기"></div><ul class="pick-list"></ul><div class="pick-more"></div>' +
+    (opts.taskId ? '<p class="muted">맞는 곳이 없나요? <button type="button" class="small" data-pick-llm>AI로 추천 받기(비용 발생)</button> ' : '<p class="muted">맞는 곳이 없나요? ') +
+    '<button type="button" class="small" data-pick-new>새 AI 에이전트 만들기</button></p><div id="pick-llm-result"></div></div>';
+  const list = box.querySelector(".pick-list"), more = box.querySelector(".pick-more");
+  const draw = () => {
+    const q = query.trim().toLowerCase();
+    const found = items.filter(i => (!kind || i.type === kind) && (!q || (i.name + " " + i.detail + " " + (i.role || "")).toLowerCase().includes(q)));
+    const shown = all || q ? found : found.slice(0, _PICK_SHOW);
+    list.innerHTML = shown.map(i => {
+      const btn = (text, start) => '<button type="button" class="small" data-pick="' + i.type + ":" + i.id + '" data-start="' + (start ? 1 : 0) + '" aria-label="' + escAttr(i.name + " — " + text) + '">' + esc(text) + "</button>";
+      const actions = i.state ? '<span class="gate-badge ' + (i.state === "confirmed" ? 'gate-ok">배정됨' : 'gate-warn">결재 대기') + "</span>"
+        : btn("맡기기 — " + i.effect + (i.cloud ? " · 비용 발생" : ""), true) + (i.type === "agent" && opts.taskId ? btn("배정만", false) : "");
+      return '<li class="pick-row' + (i.recommended ? " pick-rec" : "") + '"><span class="pick-kind">' + _PICK_KINDS[i.type] + '</span><div class="pick-main"><b>' + esc(i.name) + "</b>" +
+        (i.recommended ? ' <span class="gate-badge gate-ok">추천</span>' : "") + (i.over_capacity ? ' <span class="gate-badge gate-warn">업무 한도 초과</span>' : "") +
+        (i.unlinked ? ' <span class="gate-badge gate-warn">계정 없음</span>' : "") + (i.detail ? '<div class="muted">' + esc(i.detail) + "</div>" : "") +
+        '</div><div class="actions">' + actions + "</div></li>";
+    }).join("") || '<li class="muted">맞는 것이 없습니다.</li>';
+    more.innerHTML = found.length > shown.length ? '<button type="button" class="small">나머지 ' + (found.length - shown.length) + "개 보기</button>" : "";
+    const moreBtn = more.querySelector("button");
+    if (moreBtn) moreBtn.onclick = () => { all = true; draw(); };
+    list.querySelectorAll("[data-pick]").forEach(b => b.onclick = () => assign(b));
+  };
+  const assign = async (btn) => {
+    const [type, rawId] = btn.dataset.pick.split(":");
+    const id = Number(rawId), item = items.find(i => i.type === type && i.id === id);
+    if (item.unlinked && !(await confirmModal("이 사람은 로그인 계정이 연결돼 있지 않습니다 — 맡겨도 본인이 볼 방법이 없습니다(\"사람 인력 관리\"에서 계정을 먼저 연결하세요). 그래도 맡길까요?"))) return;
+    box.querySelectorAll("[data-pick]").forEach(b => { b.disabled = true; });  // 두 번 눌러 할 일이 둘 생기지 않게
+    const important = box.querySelector("[data-pick-important]").checked;
+    const markImportant = async taskId => { if (important !== !!data.important) await api("PATCH", "/api/tasks/" + taskId + "/full-approval-line", { enabled: important }); };
+    try {
+      let result;
+      if (!opts.taskId && type === "pipeline") {  // 요청한 사람의 이름으로 돈다
+        result = await api("POST", "/api/briefs/" + opts.briefId + "/start-pipeline", { pipeline_template_id: id });
+        await markImportant(result.task_id);
+      } else {
+        let taskId = opts.taskId;
+        if (!taskId) taskId = opts.taskId = (await api("POST", "/api/briefs/" + opts.briefId + "/tasks", { tasks: [{ role_name: item.role || data.title }] })).tasks[0].id;
+        await markImportant(taskId);
+        result = await api("POST", "/api/tasks/" + taskId + "/assignments", { resource_type: type, resource_id: id, start: btn.dataset.start === "1" });
+      }
+      _assignDoneMsg(result);
+      if (opts.onDone) await opts.onDone(result);
+    } catch (e) {
+      showMsg("global-msg", e.message, "error");
+      box.querySelectorAll("[data-pick]").forEach(b => { b.disabled = false; });
+    }
+  };
+  box.querySelectorAll("[data-pick-kind]").forEach(b => b.onclick = () => {
+    kind = b.dataset.pickKind; all = false;
+    box.querySelectorAll("[data-pick-kind]").forEach(x => { x.classList.toggle("active", x === b); x.setAttribute("aria-pressed", String(x === b)); });
+    draw();
+  });
+  box.querySelector("[data-pick-q]").oninput = (e) => { query = e.target.value; draw(); };
+  box.querySelector("[data-pick-new]").onclick = () => selectTab("jobs");
+  const llm = box.querySelector("[data-pick-llm]");
+  if (llm) llm.onclick = async () => {
+    llm.disabled = true;
+    try { renderMatchResult(opts.taskId, await api("POST", "/api/tasks/" + opts.taskId + "/match?use_llm_judge=true"), "pick-llm-result", opts.onDone); }
+    catch (e) { showMsg("global-msg", e.message, "error"); }
+    llm.disabled = false;
+  };
+  draw();
+}
+
 function _wireMatchAssignButtons(container, taskId, onAssigned) {
   container.querySelectorAll("[data-assign-id]").forEach(btn => {
     btn.onclick = async () => {
@@ -87,19 +167,9 @@ function _wireMatchAssignButtons(container, taskId, onAssigned) {
       ))) return;
       try {
         const result = await api("POST", "/api/tasks/" + taskId + "/assignments", {
-          resource_type: btn.dataset.assignType, resource_id: Number(btn.dataset.assignId),
+          resource_type: btn.dataset.assignType, resource_id: Number(btn.dataset.assignId), start: btn.dataset.assignStart === "1",
         });
-        // 사용자 요청(2026-11-05, 로드맵 7번 "셀프배정 결재 단순화") —
-        // 본인 셀프배정은 결재 없이 즉시 confirmed로 돌아온다.
-        showMsg("global-msg",
-          (result.confirmed_by === "policy"
-            ? "AI 에이전트 배정이 바로 확정됐습니다(조직 정책: AI 배정은 결재 없이 확정) — 결과물은 결재를 받습니다."
-            : result.status === "confirmed"
-            ? "배정이 결재 없이 바로 확정됐습니다 — 협업 워크스페이스에서 작업을 시작할 수 있습니다."
-            : "배정 요청을 보냈습니다 — \"결재\" 탭에서 처리하세요.") +
-            // 용량·부재 경고(2026-11-27, Phase A) — 막지 않고 알려 준다.
-            ((result.warnings || []).length ? " ⚠ " + result.warnings.join(" ") : ""),
-          (result.warnings || []).length ? "error" : "ok");
+        _assignDoneMsg(result);
         // 사용자 요청(2026-11-12, "업무를 요청하고, 협업공간에서
         // 진행과정과 결과물 확인이 어려워") — 결과(특히 셀프배정
         // 즉시확정 여부)를 콜백에 넘겨, 호출부가 "방금 확정됐으면
@@ -108,6 +178,23 @@ function _wireMatchAssignButtons(container, taskId, onAssigned) {
       } catch (e) { showMsg("global-msg", e.message, "error"); }
     };
   });
+}
+
+// 점수의 까닭을 사람이 읽는 말로(2026-12-11 — {"availability":0.6,"cost":0.4}가 그대로 보였다)
+const _MATCH_PARTS = { availability: "가용성", performance: "적합도", cost: "비용", skill_level: "스킬 수준", skill: "스킬" };
+function _matchWhy(sc) {
+  return Object.entries(sc.breakdown || {}).filter(([, v]) => typeof v === "number").map(([k, v]) => (_MATCH_PARTS[k] || k) + " " + Math.round(v * 100) + "점").join(" · ") || "-";
+}
+// 누르면 실제로 일어날 일을 단추에 적는다(2026-12-11 — "상사 결재"라고 적힌 단추가 바로 확정되기도 했다)
+function _assignButtonsHtml(sc) {
+  const c = sc.candidate;
+  const btn = (text, start) => '<button class="small" data-assign-type="' + esc(c.type) + '" data-assign-id="' + c.id + '"' + (start ? ' data-assign-start="1"' : "") +
+    ' data-unlinked="' + (c.type === "human" && c.user_id == null ? "1" : "0") + '">' + text + "</button>";
+  if (c.type === "human") return btn(sc.direct ? "배정(바로 확정)" : "배정 요청(맡을 사람의 상사 결재)");
+  if (c.type !== "agent") return btn("배정");
+  const cost = sc.cloud ? " · 비용 발생" : "";
+  const text = _aiNeedsApproval() ? "맡기기(결재 뒤 시작" + cost + ")" : "맡기고 바로 시작" + (sc.cloud ? "(비용 발생)" : "");
+  return btn(text, true) + btn("배정만");
 }
 
 function renderMatchResult(taskId, result, containerId = "match-result", onAssigned) {
@@ -128,7 +215,7 @@ function renderMatchResult(taskId, result, containerId = "match-result", onAssig
       (triedLlm
         ? ""
         : '<button class="small" id="' + containerId + '-llm-judge-btn">AI로 추천 받기(LLM 호출, 비용 발생 가능)</button>') +
-      '<p class="muted">또는 "새 AI 에이전트 만들기" 탭(AI 에이전트 관리 화면 위)에서 새 에이전트를 만들거나, "사람 인력 관리" 탭에서 이 역할의 사람을 등록해보세요.</p>';
+      '<p class="muted">위 목록에서 직접 고르거나, 설정 → 리소스 관리에서 새 에이전트·사람을 등록하세요.</p>';
     const llmBtn = document.getElementById(containerId + "-llm-judge-btn");
     if (llmBtn) {
       llmBtn.onclick = async () => {
@@ -183,11 +270,11 @@ function renderMatchResult(taskId, result, containerId = "match-result", onAssig
       // LLM이 근거(rationale)를 줬으면 그걸 사람이 읽는 문장으로
       // 보여주고, 기존 결정론적 매칭(rationale 없음)은 그대로 점수
       // breakdown JSON을 보여준다.
-      esc(sc.rationale || JSON.stringify(sc.breakdown)) +
+      esc(sc.rationale || _matchWhy(sc)) +
         (sc.candidate.performance_source ? '<div class="muted pm-note">적합도: ' + esc(sc.candidate.performance_source) + "</div>" : ""),
       accountCell(sc.candidate),
       '<div class="actions">' +
-      '<button class="small" data-assign-type="' + esc(sc.candidate.type) + '" data-assign-id="' + sc.candidate.id + '" data-unlinked="' + (sc.candidate.type === "human" && sc.candidate.user_id == null ? "1" : "0") + '">' + (sc.candidate.type === "agent" ? (_aiNeedsApproval() ? "배정(상사 결재)" : "배정(결재 없음)") : "배정(맡을 사람의 상사 결재)") + "</button>" +
+      _assignButtonsHtml(sc) +
       // "위임" 단추는 없앴다(2026-12-10) — AI 배정이 결재 없이 확정되면서 배정과 같은 일을 하는 단추가 둘이 됐다.
       '</div>',
     ])

@@ -5,7 +5,7 @@
 /* global modelSelectValue, qs, qualityPopoverHtml, refresh, renderContent, selectTab, setupMentionAutocomplete */
 /* global showMsg, stripOuterFence, table, wireProviderModelSelect */
 /* exported ATTACH_ACCEPT, _hasTable, _loadTaskConversation, _looksLikeFullHtmlDocument */
-/* exported _openConversationFromNotification, _renderConversationMessage, _showPartialOutput */
+/* exported _openConversationFromNotification, _renderConversationMessage, _showInboxCount, _showPartialOutput */
 /* exported _stopConversationPolling, renderConversationDetail, renderConversations */
 /* exported startMentionNotificationPolling, stopMentionNotificationPolling */
 // 첨부할 수 있는 형식(2026-11-30) — 문서 + 소스 코드 + 압축(.zip). 폴더는 따로("📁 폴더" — 안의 코드·글·문서만 묶어 올림).
@@ -371,9 +371,17 @@ function _notifyNewInboxItems(items) {
   if (fresh.length > 3) new Notification("HAIR — 새 항목 " + fresh.length + "건", { body: "인박스에서 확인하세요.", tag: "hair-inbox-many" });
 }
 
+// 지금 내가 할 일 건수 — 홈 메뉴와 인박스 탭에 같이 보인다(2026-12-11)
+let _inboxCount = 0;
+function _showInboxCount() {
+  document.querySelectorAll(".badge-inbox-count").forEach(badge => {
+    badge.textContent = _inboxCount > 99 ? "99+" : String(_inboxCount);
+    badge.title = "지금 내가 할 일 " + _inboxCount + "건";
+    badge.hidden = !_inboxCount;
+  });
+}
 async function _pollInboxBadge() {
-  const badge = document.getElementById("inbox-badge-count");
-  if (!badge) return; // 아직 로그인 전/로그아웃 뒤 — nav가 없음
+  if (!document.getElementById("inbox-badge-count")) return; // 아직 로그인 전/로그아웃 뒤 — nav가 없음
   let items;
   try {
     items = await api("GET", "/api/inbox");
@@ -382,14 +390,8 @@ async function _pollInboxBadge() {
   }
   _notifyNewInboxItems(items);
   // 배지는 "지금 내가 할 일"만 센다(2026-12-07, UX P0-1) — 알림·요약까지 세면 숫자가 늘 떠 있어 내 차례를 알려 주지 못했다.
-  const mine = items.filter(i => (i.section || "act") === "act").length;
-  if (mine) {
-    badge.textContent = mine > 99 ? "99+" : String(mine);
-    badge.title = "지금 내가 할 일 " + mine + "건";
-    badge.hidden = false;
-  } else {
-    badge.hidden = true;
-  }
+  _inboxCount = items.filter(i => (i.section || "act") === "act").length;
+  _showInboxCount();
 }
 
 function startMentionNotificationPolling() {
@@ -418,7 +420,7 @@ async function renderConversations(content) {
     helpBox(
       '<ul class="muted help-list">' +
       '<li>로그인하면 바로 쓸 수 있는 대화 공간입니다 — 사람·AI 에이전트·에이전트 팀을 불러 대화하듯 업무를 처리하세요.</li>' +
-      '<li>결재·품질 점검 기록이 필요한 정식 업무로 넘기려면 대화 상단의 "📋 업무 요청으로 전환"을 쓰세요 — 대화 내용으로 업무 요청 초안을 만들고(AI 정리는 선택), 다듬어 제출하면 "업무 요청" 탭에 올라갑니다.</li>' +
+      '<li>결재·품질 점검 기록이 필요한 정식 업무로 넘기려면 대화 상단의 "📋 업무 요청으로 전환"을 쓰세요 — 대화 내용으로 업무 요청 초안을 만들고(AI 정리는 선택), 다듬어 제출하면 업무 → 업무 요청(구성원은 "내 요청")에 올라갑니다.</li>' +
       '</ul>'
     ) +
     '<form class="inline" id="new-conversation-form" data-no-dirty>' +
@@ -771,7 +773,7 @@ function _renderConversationMessage(m, participants, conv) {
   // "지식베이스로 보내기"로 맞춘다).
   const saveBtn = conv && ME
     ? ' <button type="button" class="small" data-save-deliverable="' +
-      m.conversation_id + ':' + m.id + '">갤러리로 보내기</button>'
+      m.conversation_id + ':' + m.id + '">결과물로 보내기</button>'
     : '';
   // 사용자 요청(2026-11-20, 지식베이스 등록 체계 개편) — 이전엔 admin/
   // manager가 누르면 즉시 색인했다(결재 없음). 이제 참여자 누구나(열람
@@ -820,7 +822,7 @@ function _renderConversationMessage(m, participants, conv) {
     // 삭제는 밖에 둔다(2026-11-30 — "⋯" 안에 넣었더니 삭제가 사라진 줄 알았다는 보고).
     deleteBtn +
     (saveBtn || knowledgeBtn
-      ? ' <details class="msg-more"><summary aria-label="더 보기 — 갤러리·지식베이스로 보내기">⋯ 더 보기</summary><span class="msg-more-menu">' +
+      ? ' <details class="msg-more"><summary aria-label="더 보기 — 결과물·지식베이스로 보내기">⋯ 더 보기</summary><span class="msg-more-menu">' +
         saveBtn + knowledgeBtn + '</span></details>'
       : '') + '</div>' +
     '<div>' + renderContent(bodyContent, contentType, editTarget, m.content) + '</div>' +
@@ -929,7 +931,7 @@ async function renderConversationDetail(conversationId, containerId) {
     // 대화 → 업무 요청 전환(2026-11-23, P1-4) — 대화에서 정한 일을 결재·Gate가 붙는 정식 업무로
     // 넘길 때 내용을 직접 복사하지 않게 한다. 초안은 저장하지 않고, 다듬어 제출해야 만들어진다.
     '<details class="conv-to-brief" id="conv-to-brief"><summary>📋 업무 요청으로 전환</summary>' +
-    '<p class="muted">이 대화 내용으로 업무 요청 초안을 만듭니다. 다듬어 제출하면 "업무 요청" 탭에서 할 일로 나누고 배정·결재를 거칩니다.</p>' +
+    '<p class="muted">이 대화 내용으로 업무 요청 초안을 만듭니다. 다듬어 제출하면 업무 → 업무 요청에 올라가고, 담당을 정해 진행합니다.</p>' +
     '<div class="u-wrap inline">' +
     '<label class="muted"><input type="checkbox" id="conv-brief-use-llm"> AI로 목표·요구사항·완료 기준 정리(비용 발생)</label>' +
     '<button type="button" class="small" id="conv-brief-draft-btn">초안 만들기</button>' +
@@ -1112,7 +1114,7 @@ async function renderConversationDetail(conversationId, containerId) {
     briefSubmitBtn.disabled = true;
     try {
       const created = await api("POST", "/api/briefs", { raw_text: briefText.value, source_conversation_id: conversationId });
-      showMsg("global-msg", "업무 요청 #" + created.id + "로 전환했습니다 — 「업무 요청」 탭에서 할 일로 나누고 배정하세요.", "ok");
+      showMsg("global-msg", "업무 요청 #" + created.id + "로 전환했습니다 — 업무 → 업무 요청에서 진행을 봅니다.", "ok");
       briefText.value = "";
       briefText.hidden = true;
       briefSubmitBtn.hidden = true;

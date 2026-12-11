@@ -10,7 +10,7 @@ async function renderApprovals(content) {
   if (isDecider) {
     html += helpBox(
       '<ul class="muted help-list">' +
-      '<li>결재는 <b>직속 상사 한 명</b>이 합니다(조직도 "상사" 지정). 사람·팀 배정은 맡을 사람·팀 리더의 상사가 결재합니다. 중요한 업무는 협업 워크스페이스에서 "윗선 전체 결재"를 켜면 상사 모두를 차례로 거칩니다.</li>' +
+      '<li>결재는 <b>직속 상사 한 명</b>이 합니다(조직도 "상사" 지정). 사람·팀 배정은 맡을 사람·팀 리더의 상사가 결재합니다. <b>중요한 업무</b>로 정한 일은 파이프라인 최종본까지 상사 모두가 차례로 결재합니다.</li>' +
       '<li>상사가 지정 안 돼 있으면(예: 관리자 본인 요청) 특정 승인자 없이 1단계만 만들어져 admin/manager 누구나 처리할 수 있습니다.</li>' +
       '<li>본인이 요청한 건은 본인이 승인할 수 없습니다(자기 승인 방지) — "내 승인 대기함"에는 애초에 안 뜹니다. 단, 그 결재를 결정할 수 있는 다른 admin·manager가 한 명도 없으면(예: admin 한 명뿐인 설치) 멈추지 않도록 본인 대기함에 "결정할 다른 결재권자가 없음"으로 뜨고 직접 결정합니다(활동 기록에 따로 남음).</li>' +
       '</ul>'
@@ -35,12 +35,12 @@ async function renderApprovals(content) {
   html += '<section class="card"><h2>내가 요청한 건</h2>' +
     helpBox(
       '<ul class="muted help-list">' +
-      '<li><b>승인</b>하면 배정이 확정되어 조직도·비용·성과 리뷰에 실제로 반영됩니다.</li>' +
+      '<li><b>승인</b>하면 배정이 확정되어 업무 배정 현황·비용·성과 리뷰에 반영됩니다. "맡기고 바로 시작"으로 올라온 AI 에이전트·파이프라인은 승인하는 순간 시작합니다.</li>' +
       '<li>내 차례인 결재는 <b>결재 판단 카드</b>로 오래 기다린 순서대로 놓입니다 — 무엇·누가·얼마나 기다렸는지 → 결재 도우미 → "결과물 보기" → 사유(자주 쓰는 반려 사유는 눌러서) → 승인·반려. 인박스·홈의 "결정하기"에서도 같은 카드로 결정합니다.</li>' +
       '<li>결재 도우미가 <b>위험 낮음</b>으로 본 결과물·단계가 둘 이상이면 위에 "위험 낮음 N건 한꺼번에 승인"이 나옵니다(숫자 확인·승인 뒤 실행 동작이 있는 건은 빠짐).</li>' +
       '<li>결재를 기다리는 <b>파이프라인 단계</b>는 카드의 "결과물 보기" → <b>✏️ 직접 고치기</b>로 결과물 일부를 고친 뒤 승인할 수 있습니다 — 다음 단계가 고친 글을 받고, AI 원문은 비교용으로 보관됩니다.</li>' +
       '<li>결과물·파이프라인 단계 결재에 <b>근거로 계산되지 않은 숫자</b>가 있으면, 승인할 때 숫자마다 "맞음"·"틀림(고침)"을 표시하는 창이 뜹니다. 모두 표시해야 승인됩니다.</li>' +
-      '<li><b>반려</b>하면 그 배정 요청은 거기서 끝나고(재사용 불가), 다시 배정하려면 "사람·AI 배정"에서 새로 요청해야 합니다.</li>' +
+      '<li><b>반려</b>하면 그 배정 요청은 거기서 끝나고(재사용 불가), 다시 맡기려면 업무 요청의 "담당 정하기"에서 새로 고릅니다.</li>' +
       '<li><b>파이프라인 단계를 반려</b>하면 <b>어느 단계부터 고칠지</b> 고릅니다 — 지금 단계만 다시, 또는 앞 단계(예: 코드 리뷰 → 구현)로 되돌려 고친 뒤 뒤 단계를 이어서 진행합니다.</li>' +
       '</ul>'
     ) +
@@ -683,7 +683,8 @@ function bindDecisionCards(root, rows, onDone, opts) {
         if (btn.dataset.approve === "1" && !(await _sendOpenAnswers(card, id))) { btn.disabled = false; return; }
         const done = await decideApproval(id, { approve: btn.dataset.approve === "1", reason: reason || null });
         if (done === null) { btn.disabled = false; return; }  // 숫자 확인·되돌릴 단계 고르기에서 취소
-        showMsg("global-msg", btn.dataset.approve === "1" ? "승인했습니다." : "반려했습니다 — 사유가 작성자에게 전달됩니다.", "ok");
+        if (done.start_error) showMsg("global-msg", "승인했습니다. ⚠ " + done.start_error + " — 작업 화면에서 실행하세요.", "error");
+        else showMsg("global-msg", btn.dataset.approve === "1" ? "승인했습니다." : "반려했습니다 — 사유가 작성자에게 전달됩니다.", "ok");
         if (card) card.remove();
         if (onDone) onDone(id);
       } catch (e) { btn.disabled = false; showMsg("global-msg", e.message, "error"); }

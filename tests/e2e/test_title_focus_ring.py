@@ -32,9 +32,9 @@ def test_auto_focused_title_has_no_ring_but_skip_link_does(browser, live_server)
         assert auto["outline"] == "none", auto  # 화면 읽기용 초점 — 선택된 것처럼 보이면 안 된다
 
         # 키보드로 메뉴를 골라 화면을 바꿔도 제목에는 테두리가 없다
-        page.locator("#tabs button", has_text="결재").first.focus()
+        page.locator("#tabs button", has_text="결과물").first.focus()  # 결재는 홈 위 탭으로 옮겼다(2026-12-11)
         page.keyboard.press("Enter")
-        page.wait_for_function("document.querySelector('#content h2') && document.querySelector('#content h2').textContent.includes('승인 대기함')")
+        page.wait_for_function("document.querySelector('#content h2') && document.querySelector('#content h2').textContent.trim() === '결과물'")
         page.locator("#tabs button", has_text="홈").first.focus()
         page.keyboard.press("Enter")
         page.wait_for_function("document.querySelector('#content h2') && document.querySelector('#content h2').textContent.trim() === '홈'")

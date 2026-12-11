@@ -352,9 +352,12 @@ def describe_for_team_task(conn: sqlite3.Connection, task_id: int, content_type:
     ).fetchone()
     required = json.loads(task["required_skills"]) if task["required_skills"] else []
     parts = [f"'{task['role_name']}' 업무를 수행하세요(필요 스킬: {', '.join(required) if required else '없음'})."]
+    from hair_platform import brief_flow
+
+    parts += brief_flow.work_request(conn, task_id)
     if latest_human is not None:
         parts.append(f"참고할 사람 작성 자료:\n{latest_human['content']}")
     instruction = presentation_deck.format_instruction(conn, task_id, content_type, instructions)  # 발표 조건(2026-12-08)
     if instruction:
         parts.append(instruction)
-    return "\n\n".join(parts)
+    return "\n\n".join(parts) + brief_flow.redo_draft(conn, task_id)

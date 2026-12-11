@@ -220,9 +220,26 @@ def record_stage_row(conn: sqlite3.Connection, task: dict) -> int:
     return int(cur.lastrowid or 0)
 
 
+def ask_final_approval(conn: sqlite3.Connection, task: dict, stage_row_id: int) -> bool:
+    """중요한 업무의 마지막 단계면 사람이 쓴 최종본도 결재에 올린다(2026-12-11). 올렸으면 True."""
+    from hair_platform import approvals, audit
+
+    last = conn.execute("SELECT MAX(seq_order) FROM pipeline_stages WHERE pipeline_template_id = ?", (task["template_id"],)).fetchone()[0]
+    important = conn.execute("SELECT full_approval_line FROM tasks WHERE id = ?", (task["task_id"],)).fetchone()
+    if task["seq_order"] != last or important is None or not important[0]:
+        return False
+    conn.execute("UPDATE deliverables SET status = 'pending_review' WHERE id = (SELECT deliverable_id FROM pipeline_run_stages WHERE id = ?)",
+                 (stage_row_id,))
+    approvals.create_approval_chain(conn, task["actor_id"], "pipeline_run_stage", stage_row_id)
+    audit.record(conn, task["actor_id"], "pipeline_stage_awaiting_approval", "pipeline_run_stage", stage_row_id, after={"human_step": task["id"]})
+    return True
+
+
 def continue_legacy(conn: sqlite3.Connection, task: dict) -> None:
     """기존 엔진 — 단계 기록을 남기고 다음 단계로(없으면 완료). 다음 단계 실행은 호출자가 작업 큐에 넣는다."""
-    record_stage_row(conn, task)
+    if ask_final_approval(conn, task, record_stage_row(conn, task)):
+        conn.commit()
+        return  # 실행은 승인 대기(paused_for_approval) 그대로
     run = conn.execute("SELECT pipeline_template_id, current_stage_seq FROM pipeline_runs WHERE id = ?",
                        (task["pipeline_run_id"],)).fetchone()
     nxt = conn.execute("SELECT MIN(seq_order) FROM pipeline_stages WHERE pipeline_template_id = ? AND seq_order > ?",

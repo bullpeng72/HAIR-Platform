@@ -110,6 +110,10 @@ def item_line(i: dict) -> str:
         return f"⚠️ 적용하지 못한 인사 발령: {i.get('kind_label') or ''} — {i.get('target') or ''}"
     if t == "head_without_role":
         return f"🪪 결재 권한이 없는 부서장: {i.get('person') or ''}({i.get('unit') or ''})"
+    if t == "result_confirm":
+        return f"✅ 결과가 나왔습니다 — 확인해 주세요: {i.get('brief_title') or ''}"
+    if t == "change_requested":
+        return f"↩ 고쳐 달라는 요청: {role} — {i.get('reason') or ''}"
     if t == "agent_without_owner":
         return "🤖 책임자가 없어진 에이전트: " + ", ".join((i.get("agents") or [])[:3])
     if t == "retired_account":

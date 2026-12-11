@@ -1,8 +1,8 @@
-/* global ME, ORG_POLICY, _homeWizardLink, api, confirmModal, esc, escAttr, fmtTime, helpBox, initSkillPicker */
-/* global label, openTaskWorkspace, refresh, renderCollabWorkspace, renderMatchResult, scrollMotion, selectTab */
-/* global showMsg, skillDatalistHtml, skillPickerHtml, statusBadge, table, textInputModal */
+/* global ME, ORG_POLICY, _homeWizardLink, _wsBack, _wsFocus, api, confirmModal, currentTab, esc, escAttr, fmtTime */
+/* global helpBox, initSkillPicker, label, openTaskWorkspace, refresh, renderAssignPicker, renderCollabWorkspace */
+/* global scrollMotion, selectTab, showMsg, skillDatalistHtml, skillPickerHtml, statusBadge, table, textInputModal */
 /* exported _aiNeedsApproval, briefConfirmButton, briefProgressBadge, newBriefCardHtml, renderBriefs */
-/* exported renderTaskList */
+/* exported renderTaskList, taskChangesButton */
 /* ---------- 업무 요청/할 일 ---------- */
 
 // 업무 요청의 진행(2026-12-10, 서버 `brief_flow.progress_map`) — [이름, 배지 색]
@@ -16,6 +16,9 @@ function _briefPlainText(t) { return String(t || "").replace(/\s*\[추천 실행
 function briefConfirmButton(briefId) {
   return briefId ? '<button type="button" class="small" data-brief-confirm="' + briefId + '">확인했습니다 — 완료</button>' : "";
 }
+function taskChangesButton(taskId) {
+  return taskId ? '<button type="button" class="small" data-task-changes="' + taskId + '">고쳐 주세요</button>' : "";
+}
 function _briefStartButton(briefId, tpl) {
   return tpl ? '<button type="button" class="small" data-brief-start="' + briefId + '" data-template="' + tpl.id + '">추천대로 바로 실행 — ' + esc(tpl.name) + "</button>" : "";
 }
@@ -24,12 +27,12 @@ function newBriefCardHtml(item) {
   return '<div class="deliverable-card"><div><b>📥 새 업무 요청</b> · ' + esc(item.requested_by_username || "") + ' <span class="muted">' + esc(fmtTime(item.created_at)) + "</span></div>" +
     '<p class="u-prewrap">' + esc(item.brief_text || "") + "</p>" +
     '<div class="actions">' + _briefStartButton(item.brief_id, item.suggested_template) +
-    '<button type="button" class="small" data-brief-split="' + item.brief_id + '">할 일로 나누기</button>' +
+    '<button type="button" class="small" data-brief-split="' + item.brief_id + '">담당 정하기</button>' +
     '<button type="button" class="small" data-brief-decline="' + item.brief_id + '">돌려보내기</button></div></div>';
 }
 // 업무 요청 단추들 — 인박스·업무 요청 화면이 같이 쓴다(문서 하나에 한 번만 단다).
 document.addEventListener("click", async (ev) => {
-  const btn = ev.target.closest && ev.target.closest("[data-brief-start],[data-brief-split],[data-brief-decline],[data-brief-withdraw],[data-brief-edit],[data-brief-confirm],[data-assignment-decline]");
+  const btn = ev.target.closest && ev.target.closest("[data-brief-start],[data-brief-split],[data-brief-decline],[data-brief-withdraw],[data-brief-edit],[data-brief-confirm],[data-assignment-decline],[data-task-changes]");
   if (!btn) return;
   const d = btn.dataset;
   const post = async (path, body, done) => {
@@ -65,6 +68,9 @@ document.addEventListener("click", async (ev) => {
       }
     } else if (d.briefConfirm) {
       await post("/api/briefs/" + d.briefConfirm + "/confirm", null, "업무를 완료로 닫았습니다.");
+    } else if (d.taskChanges) {
+      const reason = await textInputModal({ title: "고쳐 주세요", label: "무엇을 어떻게 고칠까요? — 맡은 쪽에 전달됩니다", okText: "보내기", rows: 4 });
+      if (reason) await post("/api/tasks/" + d.taskChanges + "/request-changes", { reason }, "고칠 점을 보냈습니다 — 새 결과가 나오면 다시 알려 드립니다.");
     } else if (d.assignmentDecline) {
       const reason = await textInputModal({ title: "맡기 어렵습니다", label: "사유 — 맡긴 사람에게 전달됩니다", okText: "돌려주기" });
       if (reason) await post("/api/assignments/" + d.assignmentDecline + "/decline", { reason }, "맡긴 사람에게 돌려줬습니다.");
@@ -98,7 +104,7 @@ async function renderBriefs(content) {
     html += helpBox(
       '<ul class="muted help-list">' +
       '<li>여기서 하는 일은 "제안된 역할" 칸을 채우는 것뿐입니다 — 짧은 줄로 역할을 나열하면 그 줄들이 그대로, 문장으로 업무를 적으면 업무 내용과 역할·스킬이 맞는 기존 에이전트 역할이 제안됩니다(AI를 쓰지 않는 규칙 기반이라 비용이 없고 즉시 끝납니다 — 맞는 역할이 없으면 줄 단위로 나눈 것이 뜹니다).</li>' +
-      '<li>이 제안은 참고용이고, 실제 인원 배정 단위인 "할 일(Task)"은 아래 "할 일로 나누기"에서 직접 만들어야 합니다.</li>' +
+      '<li>이 제안은 참고용입니다. 실제로 맡기는 것은 아래 목록의 "담당 정하기"에서 합니다.</li>' +
       '<li>열람 전용(viewer) 계정은 볼 수만 있고 제출은 못 합니다.</li>' +
       '</ul>'
     ) +
@@ -109,9 +115,9 @@ async function renderBriefs(content) {
   html += "</section><section class=\"card\"><h2>업무 요청 목록</h2>" + (supervisor ? "" : '<p class="muted">올린 요청은 상사에게 전달됩니다. 추천 파이프라인이 있으면 기다리지 않고 바로 실행할 수 있습니다.</p>') +
     helpBox(
       '<ul class="muted help-list">' +
-      '<li><b>접수 대기</b>(아직 시작 전 — 요청한 사람이 고치거나 거둘 수 있음) → <b>진행 중</b>·<b>결재 대기</b> → <b>확인 필요</b>(결과가 나옴 — 요청한 사람이 확인하면 <b>완료</b>).</li>' +
-      '<li>"할 일로 나누기"로 만든 할 일(Task)이 "사람·AI 배정"·"새 AI 에이전트 만들기" 탭(AI 에이전트 관리 화면 위)에서 쓸 단위입니다.</li>' +
-      '<li><b>삭제</b>(관리자 전용)는 이 업무 요청과 그 아래 할 일·배정·이력까지 전부 되돌릴 수 없게 지웁니다 — 확정된 배정이 하나라도 있거나 <b>실행 중인 파이프라인</b>이 있으면 막힙니다. 이땐 "할 일 보기 → 상세"에서 그 배정을 먼저 <b>"배정 취소"</b>하거나, 협업 워크스페이스에서 실행을 멈춘 뒤 지우세요.</li>' +
+      '<li><b>접수 대기</b>(아직 시작 전 — 요청한 사람이 고치거나 거둘 수 있음) → <b>진행 중</b>·<b>결재 대기</b> → <b>확인 필요</b>(결과가 나옴 — 요청한 사람이 확인하면 <b>완료</b>, 고쳐 달라고 하면 다시 <b>진행 중</b>).</li>' +
+      '<li><b>담당 정하기</b> — 사람·AI 에이전트·파이프라인·팀을 한 목록에서 골라 맡깁니다. 여럿이 나눠 할 일이면 그 아래 "여럿이 나눠서 하기"에서 할 일로 쪼갭니다.</li>' +
+      '<li><b>삭제</b>(관리자 전용)는 이 업무 요청과 그 아래 할 일·배정·이력까지 전부 되돌릴 수 없게 지웁니다 — 확정된 배정이 하나라도 있거나 <b>실행 중인 파이프라인</b>이 있으면 막힙니다. 막히면 무엇이 막는지 보여 주고, <b>"정리하고 지우기"</b>로 배정 취소·실행 중단·삭제를 한 번에 합니다.</li>' +
       '</ul>'
     );
   const own = b => b.submitted_by === ME.id;
@@ -120,7 +126,7 @@ async function renderBriefs(content) {
     // 할 일로 나누기는 admin·manager 기능이라(서버도 막는다) 구성원에게는 누르면 실패하는 단추였다(2026-11-28)
     const actions = (waiting && (supervisor || own(b)) ? _briefStartButton(b.id, b.suggested_template) : "") +
       (b.progress === "confirm" && own(b) ? briefConfirmButton(b.id) : "") +
-      (supervisor && !["declined", "withdrawn"].includes(b.progress) ? '<button class="small" data-decompose="' + b.id + '">할 일로 나누기</button>' : "") +
+      (supervisor && !["declined", "withdrawn"].includes(b.progress) ? '<button class="small" data-decompose="' + b.id + '">' + (b.task_count ? "할 일 추가" : "담당 정하기") + "</button>" : "") +
       (b.task_count ? '<button class="small" data-viewtasks="' + b.id + '">진행 보기</button>' : "") +
       (waiting && own(b) ? '<button class="small" data-brief-edit="' + b.id + '" data-text="' + escAttr(_briefPlainText(b.raw_text)) + '">고치기</button>' +
         '<button class="small" data-brief-withdraw="' + b.id + '">거두기</button>' : "") +
@@ -162,7 +168,7 @@ async function renderBriefs(content) {
   content.querySelectorAll("[data-decompose]").forEach(btn => {
     btn.onclick = () => {
       const brief = briefs.find(b => b.id === Number(btn.dataset.decompose));
-      renderDecomposeForm(btn.dataset.decompose, brief ? brief.stub_roles : []);
+      renderDecomposeForm(btn.dataset.decompose, brief ? brief.stub_roles : [], brief);
     };
   });
   content.querySelectorAll("[data-viewtasks]").forEach(btn => {
@@ -224,7 +230,8 @@ async function deleteWithCleanup(deletePath, stopPath, what) {
   throw new Error("파이프라인이 30분 안에 멈추지 않았습니다 — 멈춘 뒤 다시 지우세요(중단 요청은 그대로 남아 있습니다).");
 }
 
-async function renderDecomposeForm(briefId, stubRoles) {
+// 담당 정하기(2026-12-11) — 먼저 통째로 맡길 곳을 고르고, 여럿이 나눠 할 일만 아래에서 쪼갠다. 예전엔 무조건 할 일로 나눈 뒤 다시 배정했다.
+async function renderDecomposeForm(briefId, stubRoles, brief) {
   const detail = document.getElementById("brief-detail");
   const suggestions = (stubRoles || []).length
     ? '<p class="muted">제안된 역할(클릭하면 아래 입력창에 채워집니다 — 업무 내용과 역할·스킬이 맞는 기존 에이전트 역할이며, 맞는 역할이 없으면 요청을 줄 단위로 나눈 것입니다): ' +
@@ -234,8 +241,11 @@ async function renderDecomposeForm(briefId, stubRoles) {
       '<p><button type="button" class="small" id="decompose-all-stub">제안된 역할 ' + stubRoles.length + "개를 한 번에 할 일로</button></p>"
     : "";
   const skillDatalist = await skillDatalistHtml();
+  const whole = !!brief && !brief.task_count;
   detail.innerHTML =
-    '<h3>업무 요청 #' + esc(briefId) + ' — 할 일 나누기</h3>' +
+    (whole ? '<button type="button" class="small" data-pick-back>← 목록으로</button>' : "") +
+    "<h3>업무 요청 #" + esc(briefId) + (whole ? " — 누구에게 맡길까요?" : " — 할 일 추가") + "</h3>" +
+    (whole ? '<p class="u-prewrap">' + esc(_briefPlainText(brief.raw_text)) + '</p><div id="brief-picker"></div><details class="ws-more assign-split"><summary>여럿이 나눠서 하기 — 할 일로 나누기</summary>' : "") +
     suggestions +
     // 여러 역할·선행 관계가 필요한 일은 AI 제안이 먼저(2026-12-07, UX 개선 P0-3b) — 아래 직접 추가는 한두 개일 때
     '<div id="decompose-batch">' +
@@ -255,7 +265,17 @@ async function renderDecomposeForm(briefId, stubRoles) {
       '<li>목록에 없는 이름도 자유롭게 추가할 수 있습니다.</li>' +
       '</ul>'
     ) +
+    (whole ? "</details>" : "") +
     skillDatalist;
+  if (whole) {  // 긴 목록 아래가 아니라 이것만 보인다(작업 화면과 같은 방식)
+    _wsFocus(detail);
+    detail.querySelector("[data-pick-back]").onclick = () => _wsBack();
+    renderAssignPicker(document.getElementById("brief-picker"), { briefId: Number(briefId), onDone: async () => {
+      await selectTab("briefs", { preserveScroll: true });
+      if (document.getElementById("brief-detail")) await renderTaskList(Number(briefId));
+    } });
+  }
+  else detail.scrollIntoView({ block: "start", behavior: scrollMotion() });
   const skillPicker = initSkillPicker("d-skills-picker", "d-skills", []);
   detail.querySelectorAll("[data-fill-role]").forEach(btn => {
     btn.onclick = () => { document.getElementById("d-role").value = btn.dataset.fillRole; };
@@ -405,12 +425,12 @@ function _taskNextAction(t) {
       ? '<button class="small" data-task-workspace="' + t.id + '" title="요청하신 업무의 진행·결과물을 봅니다 — 처리는 맡은 사람과 admin·manager가 합니다">' +
         (t.has_final_result ? "결과 보기" : "진행 보기") + "(읽기 전용)</button>"
       : '<button class="small' + (primary ? " primary" : "") + '" data-task-workspace="' + t.id + '">' + label + "</button>";
-  if (t.has_final_result) return '<span class="gate-badge gate-ok">✓ 완료</span> ' + ws("결과 보기");
+  if (t.has_final_result) return (t.status === "done" ? '<span class="gate-badge gate-ok">✓ 완료</span> ' : "") + ws("결과 보기");
   if (t.active_job === "paused_for_approval") return ws("승인할 단계 보기", true);
   if (t.active_job) return ws("진행 보기");
   if (t.latest_status === "pending_review") return ws("결과물 검토·결재", true);
   if (t.deliverable_count > 0) return ws("결과물 보기");
-  if (t.assigned_count > 0) return ws("작업 시작(실행)", true);
+  if (t.assigned_count > 0) return ws("작업 화면 열기", true);
   if (t.assignment_pending_count > 0) return '<button class="small" data-go-tab="approvals">배정 결재 대기</button>';
   return canAssign ? '<button class="small primary" data-task-detail="' + t.id + '">배정하기</button>'
     : '<span class="muted">배정 전 — 매니저가 배정합니다</span>';
@@ -422,7 +442,7 @@ async function renderTaskList(briefId) {
   const tasks = await api("GET", "/api/briefs/" + briefId + "/tasks");
   if (!tasks.length) {  // 빈 표 대신 지금 어떤 상태인지(2026-12-10)
     detail.innerHTML = "<h3>업무 요청 #" + esc(briefId) + '</h3><p class="muted">아직 시작 전입니다 — ' +
-      (["admin", "manager"].includes(ME.role) ? "추천대로 바로 실행하거나 할 일로 나누세요." : "상사가 확인하면 시작합니다. 추천 파이프라인이 있으면 위 목록에서 바로 실행할 수 있습니다.") + "</p>";
+      (["admin", "manager"].includes(ME.role) ? "\"담당 정하기\"로 맡길 곳을 고르세요." : "상사가 확인하면 시작합니다. 추천 파이프라인이 있으면 위 목록에서 바로 실행할 수 있습니다.") + "</p>";
     return;
   }
   detail.innerHTML = "<h3>업무 요청 #" + esc(briefId) + " — 진행</h3>" + _briefStepperHtml(tasks) +
@@ -440,7 +460,7 @@ async function renderTaskList(briefId) {
       t.active_job === "running" ? '<span class="gate-badge gate-warn">⏳ 실행 중</span>'
         : t.active_job === "paused_for_approval" ? '<span class="gate-badge gate-warn">🕐 승인 대기 중</span>'
         : t.latest_status ? statusBadge(t.latest_status) : '<span class="muted">아직 없음</span>',
-      t.has_final_result ? '<span class="gate-badge gate-ok">✓ 승인됨</span>' : '<span class="muted">-</span>',
+      t.status === "done" ? '<span class="gate-badge gate-ok">✓ 완료</span>' : t.has_final_result ? '<span class="gate-badge gate-ok">결과 나옴</span>' : '<span class="muted">-</span>',
       _taskNextAction(t),
       '<div class="actions"><button class="small" data-task-detail="' + t.id + '">상세</button>' +
         (isAdmin ? '<button class="small danger" data-delete-task="' + t.id + '">삭제</button>' : "") +
@@ -454,9 +474,9 @@ async function renderTaskList(briefId) {
     // 통합은 매니저의 일괄 처리 효율을 떨어뜨릴 위험이 있어 기각했다.
     helpBox(
       '<ul class="muted help-list">' +
-      '<li>"상세"에서 배정 현황을 바로 확인할 수 있습니다.</li>' +
-      '<li>"사람·AI 배정"·"결재"는 여러 할 일을 한꺼번에 처리할 때, "새 AI 에이전트 만들기"는 새 에이전트가 필요할 때 씁니다.</li>' +
-      '<li>내가 낸 업무 요청의 할 일은 맡지 않았어도 <b>"진행 보기(읽기 전용)"</b>로 진행·결과물을 보고 대화에 참여할 수 있습니다. 처리는 맡은 사람과 admin·manager가 합니다.</li>' +
+      '<li>"상세"에서 배정 현황을 보고 담당을 정하거나 더 붙입니다.</li>' +
+      '<li>담당이 없는 업무만 모아 보려면 화면 위 "사람·AI 배정" 탭을 여세요.</li>' +
+      '<li>내가 낸 업무 요청의 할 일은 맡지 않았어도 <b>"진행 보기(읽기 전용)"</b>로 진행·결과물을 보고 대화에 참여할 수 있습니다. 결과가 나오면 <b>확인했습니다</b> 또는 <b>고쳐 주세요</b>를 누릅니다. 처리는 맡은 사람과 admin·manager가 합니다.</li>' +
       '</ul>'
     ) +
     '<div id="task-detail"></div>';
@@ -474,13 +494,12 @@ async function renderTaskList(briefId) {
   detail.querySelectorAll("[data-task-workspace]").forEach(btn => {
     btn.onclick = () => {
       renderCollabWorkspace(Number(btn.dataset.taskWorkspace), "task-detail");
-      document.getElementById("task-detail").scrollIntoView({ block: "start", behavior: scrollMotion() });
     };
   });
   detail.querySelectorAll("[data-task-detail]").forEach(btn => {
     btn.onclick = () => {
       const task = tasks.find(t => t.id === Number(btn.dataset.taskDetail));
-      renderTaskDetailPanel(task);
+      renderTaskDetailPanel({ ...task, brief_id: Number(briefId) });
     };
   });
 }
@@ -494,6 +513,14 @@ async function renderTaskList(briefId) {
    (403) 있어, 그 둘은 감독 권한이 있는 role에만 안전하게 임베드할 수
    있다. member/viewer는 배정 현황만 읽기 전용으로 본다(자기 업무
    처리는 기존처럼 "내 업무" 탭에서). */
+// 배정이 바뀐 뒤 위의 요청 목록과 진행 표까지 함께 새로(2026-12-11) — 배정했는데 "접수 대기 · 배정 0/1"로 남아 있었다.
+async function _afterAssign(task, forceWorkspace) {
+  if (currentTab !== "briefs" || !task.brief_id) return renderTaskDetailPanel(task, forceWorkspace);
+  await selectTab("briefs", { preserveScroll: true });
+  await renderTaskList(task.brief_id);
+  if (document.getElementById("task-detail")) await renderTaskDetailPanel(task, forceWorkspace);
+}
+
 async function renderTaskDetailPanel(task, forceWorkspace = false) {
   const container = document.getElementById("task-detail");
   const isSupervisor = ["admin", "manager"].includes(ME.role);
@@ -544,50 +571,19 @@ async function renderTaskDetailPanel(task, forceWorkspace = false) {
       "</details>"
     : "";
 
-  // 사용자 요청(2026-10-06, 다자간 팀 협업 기획 Phase 1+2) — 사람/Agent
-  // 후보 매칭("인력 매칭/배정"과 공유)에 더해, 등록된 팀 전체를 한 할
-  // 일에 배정 요청하는 선택지를 추가한다("팀 관리" 탭에서 미리 구성).
-  let teamOptionsHtml = "";
-  let pipelineOptionsHtml = "";
-  if (isSupervisor) {
-    const teams = await api("GET", "/api/teams").catch(() => []);
-    const activeTeams = teams.filter(t => t.is_active);
-    teamOptionsHtml = activeTeams.length
-      ? '<form class="inline" id="task-detail-team-assign-form">' +
-        '<select id="task-detail-team-select" required>' +
-        activeTeams.map(t => '<option value="' + t.id + '">' + esc(t.name) + '</option>').join("") +
-        '</select><button class="small" type="submit">이 팀에 배정 요청(리더의 상사가 결재)</button></form>'
-      : '<p class="muted">등록된 활성 팀이 없습니다 — "팀 관리" 탭에서 먼저 만드세요.</p>';
-    // 사용자 요청(2026-10-29, "파이프라인을 assignments.resource_type에
-    // 추가") — 팀 배정과 같은 패턴으로, 파이프라인도 사람/Agent/Team처럼
-    // 결재를 거쳐 배정할 수 있다. 승인되면 그 즉시 실행이 시작된다
-    // (`app.py`의 `decide_approval()` 참고).
-    const pipelineTemplates = await api("GET", "/api/pipeline-templates").catch(() => []);
-    const activePipelines = pipelineTemplates.filter(p => p.is_active);
-    pipelineOptionsHtml = activePipelines.length
-      ? '<form class="inline" id="task-detail-pipeline-assign-form">' +
-        '<select id="task-detail-pipeline-select" required>' +
-        activePipelines.map(p => '<option value="' + p.id + '">' + esc(p.name) + '</option>').join("") +
-        '</select><button class="small" type="submit">' + (_aiNeedsApproval() ? "이 파이프라인에 맡기기(상사 결재 뒤 실행)" : "이 파이프라인에 맡기기(결재 없이 바로 실행)") + '</button></form>'
-      : '<p class="muted">등록된 활성 파이프라인이 없습니다 — "파이프라인 관리" 탭에서 먼저 만드세요.</p>';
-  }
-
   // 실사용 리뷰로 발견한 갭(2026-10-07) — "다중 confirmed 허용" 이후
   // 이미 배정이 확정된 할 일에도 "후보 매칭하기"가 변함없이 1순위로
   // 노출돼, 이미 담당자가 있는 일도 아직 비어있는 것처럼 보였다(배정을
   // *추가*하는 것과 *처음* 배정하는 건 의도가 다르다). confirmed가
   // 하나라도 있으면 "<details>" 뒤로 접어 넣고 문구를 "추가 배정"으로
   // 바꿔 이게 보충 동작임을 분명히 한다.
-  const matchAndTeamHtml = isSupervisor
-    ? '<button class="small" id="task-detail-match-btn">후보 매칭하기</button><div id="task-detail-match"></div>' +
-      '<details><summary>팀에 배정 요청</summary>' + teamOptionsHtml + '</details>' +
-      '<details><summary>파이프라인에 맡기기</summary>' + pipelineOptionsHtml + '</details>'
-    : "";
+  // 사람·에이전트·파이프라인·팀을 한 목록에서(2026-12-11 — 예전엔 후보 매칭·팀·파이프라인 칸이 셋이었다)
+  const matchAndTeamHtml = isSupervisor ? '<div id="task-detail-match"></div>' : "";
   container.innerHTML =
     '<section class="card"><h4>할 일 #' + task.id + " — " + esc(task.role_name) + " 상세</h4>" +
     statusHtml + historyHtml +
     (isSupervisor && confirmedList.length
-      ? '<details><summary>추가 배정(이미 확정된 배정이 있습니다 — 사람/에이전트/팀을 더 투입하려면)</summary>' + matchAndTeamHtml + '</details>'
+      ? '<details id="task-detail-more"><summary>담당 더 붙이기(사람·에이전트·팀을 더 투입할 때)</summary>' + matchAndTeamHtml + '</details>'
       : matchAndTeamHtml) +
     (isSupervisor && confirmedList.length ? '<div id="task-detail-workspace"></div>' : "") +
     "</section>";
@@ -601,7 +597,7 @@ async function renderTaskDetailPanel(task, forceWorkspace = false) {
       try {
         await api("POST", "/api/assignments/" + btn.dataset.cancelAssignment + "/cancel", {});
         showMsg("global-msg", "배정을 취소했습니다.", "ok");
-        renderTaskDetailPanel(task);
+        _afterAssign(task);
       } catch (e) { showMsg("global-msg", e.message, "error"); }
     };
   });
@@ -616,49 +612,15 @@ async function renderTaskDetailPanel(task, forceWorkspace = false) {
       try {
         await api("PATCH", "/api/assignments/" + assignmentId + "/team-leader", { team_leader_id: newLeaderId });
         showMsg("global-msg", "팀 리더를 변경했습니다.", "ok");
-        renderTaskDetailPanel(task);
+        _afterAssign(task);
       } catch (e) { showMsg("global-msg", e.message, "error"); }
     };
   });
   if (isSupervisor) {
-    document.getElementById("task-detail-match-btn").onclick = async () => {
-      try {
-        const result = await api("POST", "/api/tasks/" + task.id + "/match");
-        renderMatchResult(task.id, result, "task-detail-match",
-          (assignResult) => renderTaskDetailPanel(task, !!(assignResult && assignResult.status === "confirmed")));
-      } catch (e) { showMsg("global-msg", e.message, "error"); }
-    };
-    const teamAssignForm = document.getElementById("task-detail-team-assign-form");
-    if (teamAssignForm) {
-      teamAssignForm.addEventListener("submit", async (ev) => {
-        ev.preventDefault();
-        const teamId = Number(document.getElementById("task-detail-team-select").value);
-        try {
-          await api("POST", "/api/tasks/" + task.id + "/assignments", {
-            resource_type: "team", resource_id: teamId,
-          });
-          showMsg("global-msg", "팀 배정 요청을 보냈습니다 — \"결재\" 탭에서 처리하세요.", "ok");
-          renderTaskDetailPanel(task);
-        } catch (e) { showMsg("global-msg", e.message, "error"); }
-      });
-    }
-    const pipelineAssignForm = document.getElementById("task-detail-pipeline-assign-form");
-    if (pipelineAssignForm) {
-      pipelineAssignForm.addEventListener("submit", async (ev) => {
-        ev.preventDefault();
-        const pipelineId = Number(document.getElementById("task-detail-pipeline-select").value);
-        try {
-          const r = await api("POST", "/api/tasks/" + task.id + "/assignments", {
-            resource_type: "pipeline", resource_id: pipelineId,
-          });
-          // AI 배정 결재 정책(2026-12-07) — "결과물 결재 한 번"이면 바로 확정되고 실행이 시작된다.
-          showMsg("global-msg", r && r.confirmed_by === "policy"
-            ? "파이프라인을 배정하고 실행을 시작했습니다(조직 정책: AI 배정은 결재 없이 확정) — 결과물은 결재를 받습니다."
-            : "파이프라인 배정 요청을 보냈습니다 — \"결재\" 탭에서 승인하면 바로 실행이 시작됩니다.", "ok");
-          renderTaskDetailPanel(task);
-        } catch (e) { showMsg("global-msg", e.message, "error"); }
-      });
-    }
+    const pick = () => renderAssignPicker(document.getElementById("task-detail-match"), { taskId: task.id, onDone: () => _afterAssign(task) });
+    const moreBox = document.getElementById("task-detail-more");
+    if (moreBox) moreBox.addEventListener("toggle", () => { if (moreBox.open) pick(); }, { once: true });
+    else pick();
   }
   // 사용자 요청(2026-11-12, "업무를 요청하고, 협업공간에서 진행과정과
   // 결과물 확인이 어려워(숨겨져 있는 느낌)") — admin/manager는 확정된
@@ -669,8 +631,13 @@ async function renderTaskDetailPanel(task, forceWorkspace = false) {
   // 실제로는 "내 업무" 탭을 따로 찾아가야 했다. member가 참가자가 아닌
   // 남의 할 일까지 무조건 열면(권한 없음 에러만 뜸) 오히려 혼란이라,
   // "방금 내가 확정시킨 배정"일 때만 좁혀서 연다.
-  if ((isSupervisor || forceWorkspace) && confirmedList.length) {
-    renderCollabWorkspace(task.id, "task-detail-workspace");
+  // 상사는 여러 할 일을 이어서 배정하므로 작업 화면으로 데려가지 않고 여는 단추만 둔다(2026-12-11 — 예전엔 여기에 통째로 붙었다)
+  if (isSupervisor && confirmedList.length) {
+    const slot = document.getElementById("task-detail-workspace");
+    slot.innerHTML = '<p><button class="small primary" type="button">작업 화면 열기</button></p>';
+    slot.querySelector("button").onclick = () => renderCollabWorkspace(task.id, "task-detail");
+  } else if (forceWorkspace && confirmedList.length) {
+    renderCollabWorkspace(task.id, "task-detail");
   }
 }
 

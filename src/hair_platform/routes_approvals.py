@@ -17,6 +17,7 @@ from fastapi import (
 from hair_platform import job_queue  # 백그라운드 작업 큐(2026-11-26, P1-6 2단계)
 from hair_platform import approvals as approvals_mod
 from hair_platform import (
+    agent_start,
     assignments,
     audit,
     db,
@@ -349,6 +350,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             rejected_run_stage_id = None  # 반려된 파이프라인 단계 — 보관한 도구 실행 요청을 실행 안 함으로(2026-11-29)
             new_pipeline_run_id = None
             new_pipeline_run_actor_id = None
+            agent_to_start = None  # 승인되면 바로 시작할 에이전트 배정(2026-12-11)
             next_step_pending = False
             knowledge_submission_to_register = None
             if payload.approve:
@@ -367,13 +369,17 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                     # "pipeline"이면 확정되는 순간 실제로 실행을 시작한다.
                     if assignment_result["status"] == "confirmed":
                         arow = conn.execute(
-                            "SELECT resource_type, resource_id, task_id, requested_by "
+                            "SELECT resource_type, resource_id, task_id, requested_by, start_on_confirm "
                             "FROM assignments WHERE id = ?",
                             (subject_id,),
                         ).fetchone()
+                        if arow["resource_type"] == "agent" and arow["start_on_confirm"]:
+                            agent_to_start = (arow["task_id"], arow["requested_by"], arow["resource_id"])
                         if arow["resource_type"] == "pipeline" and not pipeline_runtime.already_run(
                             conn, arow["resource_id"], arow["task_id"]
-                        ):  # 이미 실행한 할 일이면 배정만 확정한다(2026-12-10 — 끝난 실행이 한 번 더 돌았다)
+                        ) and not agent_start.hold(conn, arow["task_id"], "pipeline", arow["resource_id"]):
+                            # 이미 실행한 할 일이면 배정만 확정한다(2026-12-10 — 끝난 실행이 한 번 더 돌았다)
+                            # 앞선 할 일이 안 끝났으면 끝난 다음에 시작한다(2026-12-11)
                             try:
                                 new_pipeline_run_id = (
                                     pipeline_runtime.start_pipeline_run(
@@ -580,6 +586,9 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                     pipeline_run_row["actor_id"],
                     background_tasks=background_tasks,
                 )
+        agent_started: dict = {}
+        if agent_to_start is not None:
+            agent_started = agent_start.start(conn, *agent_to_start, background_tasks)
         if new_pipeline_run_id is not None:
             # 배정(assignment) 승인으로 새로 시작된 run — 연결된 대화가
             # 없으므로 `execute-pipeline` 엔드포인트와 동일하게 알림
@@ -593,6 +602,8 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                 new_pipeline_run_actor_id,
                 background_tasks=background_tasks,
             )
+        if payload.approve:
+            agent_start.start_ready(conn, background_tasks)  # 이 승인으로 앞선 할 일이 끝났으면 다음 일을 시작한다
         if self_decided:
             audit.record(conn, user["id"], "approval_self_decided_sole_approver", "approval", approval_id,
                          None, {"approve": bool(payload.approve), "subject_type": approval["subject_type"],
@@ -606,6 +617,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             "deliverable": deliverable_result,
             "pipeline_run_id": pipeline_run_id,
             "new_pipeline_run_id": new_pipeline_run_id,
+            "start_error": agent_started.get("start_error"),
             "action": action_result,
             "tool_requests": tool_request_results,
         }

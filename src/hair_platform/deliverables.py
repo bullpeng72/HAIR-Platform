@@ -338,7 +338,8 @@ def task_completion_summary(conn: sqlite3.Connection, task_id: int) -> dict:
         (task_id,),
     ).fetchone()
     approved_row = conn.execute(  # 파이프라인 중간 단계 승인은 최종 결과가 아니다(2026-12-07 — `FINAL_DELIVERABLE_SQL`)
-        f"SELECT 1 FROM deliverables d WHERE d.task_id = ? AND d.status = 'approved' AND {FINAL_DELIVERABLE_SQL} LIMIT 1",
+        f"SELECT 1 FROM deliverables d WHERE d.task_id = ? AND d.status = 'approved' AND {FINAL_DELIVERABLE_SQL} "
+        "AND d.created_at > COALESCE((SELECT t.change_requested_at FROM tasks t WHERE t.id = d.task_id), '') LIMIT 1",  # 고쳐 달라고 했으면 그 뒤 것만
         (task_id,),
     ).fetchone()
     active_job_row = conn.execute(

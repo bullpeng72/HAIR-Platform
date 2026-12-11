@@ -383,6 +383,11 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         """결과를 확인하고 업무를 닫는다."""
         return _flow(lambda: brief_flow.confirm(conn, user["id"], brief_id, user["role"] in ("admin", "manager")))
 
+    @app.post("/api/tasks/{task_id}/request-changes")
+    def request_task_changes(task_id: int, payload: dict = Body(...), user: sqlite3.Row = Depends(get_current_user)):  # noqa: B008
+        """나온 결과를 고쳐 달라고 한다(2026-12-11) — 사유가 맡은 쪽에 간다."""
+        return _flow(lambda: brief_flow.request_changes(conn, user["id"], task_id, str(payload.get("reason") or ""), user["role"] in ("admin", "manager")))
+
     @app.post("/api/briefs/{brief_id}/start-pipeline", status_code=202)
     def start_brief_pipeline(brief_id: int, payload: PipelineExecuteRequest, background_tasks: BackgroundTasks,
                              user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER, Role.MEMBER))):
@@ -424,6 +429,17 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         run_id = pipeline_runtime.start_pipeline_run(conn, owner, payload.pipeline_template_id, task_id)
         job_queue.enqueue(conn, "pipeline.graph", run_id, owner, background_tasks=background_tasks)
         return {"run_id": run_id, "status": "running", "task_id": task_id}
+
+    @app.get("/api/briefs/{brief_id}/assign-options")
+    def brief_assign_options(brief_id: int, user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
+        """이 업무 요청을 통째로 맡길 수 있는 사람·에이전트·파이프라인·팀(2026-12-11) — 할 일로 나누지 않고 바로 고른다."""
+        from hair_platform import assign_options
+
+        brief = conn.execute("SELECT raw_text FROM briefs WHERE id = ?", (brief_id,)).fetchone()
+        if brief is None:
+            raise HTTPException(status_code=404, detail="업무 요청을 찾을 수 없습니다")
+        title = assign_options.brief_title(brief["raw_text"])
+        return {"title": title, "items": assign_options.build(conn, user["id"], title, [], brief["raw_text"])}
 
     @app.post("/api/briefs/{brief_id}/tasks", status_code=201)
     def decompose_brief_into_tasks(

@@ -102,8 +102,17 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             result = match_llm_judge.judge_candidates(conn, task, candidates)
             match_mode = "llm_judge" if not result.generate_new else "llm_judge_failed"
 
+        # 누르면 어떻게 되나(2026-12-11) — 사람은 바로 확정되는지, 에이전트는 바깥(유료) 모델을 쓰는지
+        def outcome(c) -> dict:
+            from hair_platform import agent_start, approvals as approvals_mod
+
+            if c.type == "agent":
+                return {"cloud": agent_start.uses_cloud(conn, c.id)}
+            return {"direct": c.user_id is not None and user["id"] in (c.user_id, approvals_mod.direct_boss(conn, c.user_id))}
+
         top = [
             {
+                **outcome(sc.candidate),
                 "candidate": sc.candidate.model_dump(),
                 "score": sc.score,
                 "breakdown": sc.breakdown,
@@ -132,6 +141,24 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             "top": top,
             "match_mode": match_mode,
         }
+
+    @app.get("/api/tasks/{task_id}/assign-options")
+    def task_assign_options(task_id: int, user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
+        """이 할 일을 맡길 수 있는 사람·에이전트·파이프라인·팀(2026-12-11) — 추천 먼저, 한 목록으로."""
+        from hair_platform import assign_options
+
+        task = conn.execute("SELECT t.role_name, t.required_skills, b.raw_text FROM tasks t LEFT JOIN briefs b ON b.id = t.brief_id WHERE t.id = ?",
+                            (task_id,)).fetchone()
+        if task is None:
+            raise HTTPException(status_code=404, detail="할 일을 찾을 수 없습니다")
+        skills = json.loads(task["required_skills"] or "[]")
+        items = assign_options.build(conn, user["id"], task["role_name"], skills, f"{task['role_name']} {task['raw_text'] or ''}", task_id)
+        if not any(i["recommended"] and i["type"] in ("human", "agent") for i in items):  # 채워지지 않은 수요 — 자원 분석
+            from hair_platform import resource_insights
+
+            resource_insights.record_match_miss(conn, task_id, task["role_name"], skills)
+        important = bool(conn.execute("SELECT full_approval_line FROM tasks WHERE id = ?", (task_id,)).fetchone()[0])
+        return {"title": task["role_name"], "items": items, "important": important}
 
     @app.post("/api/tasks/{task_id}/assignments", status_code=201)
     def request_assignment(
@@ -184,9 +211,13 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             )
             # 결재 없이 확정된 파이프라인 배정(2026-12-07, AI 배정 결재 정책) — 결재 승인 때와 같이 바로 실행을 시작한다.
             if isinstance(result, dict) and result.get("confirmed_by") == "policy" and payload.resource_type == "pipeline":
-                from hair_platform import job_queue, pipeline_runtime
+                from hair_platform import agent_start, job_queue, pipeline_runtime
 
                 try:
+                    waiting = agent_start.hold(conn, task_id, "pipeline", payload.resource_id)  # 앞선 할 일이 끝나면 시작(2026-12-11)
+                    if waiting:
+                        result = {**result, "waiting_for": waiting}
+                        raise LookupError("waiting_for_predecessor")
                     if pipeline_runtime.already_run(conn, payload.resource_id, task_id):
                         raise LookupError("pipeline_already_run_for_task")  # 끝난 실행을 또 돌리지 않는다(2026-12-10)
                     run_id = pipeline_runtime.start_pipeline_run(conn, user["id"], payload.resource_id, task_id)
@@ -194,6 +225,14 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                     result = {**result, "pipeline_run_id": run_id}
                 except (LookupError, ValueError):
                     pass  # 이미 실행 중이거나 템플릿이 그 사이 꺼짐 — 배정만 확정(결재 승인 때와 같다)
+            if payload.start and payload.resource_type == "agent" and isinstance(result, dict):
+                from hair_platform import agent_start
+
+                if result.get("status") == "confirmed":
+                    result = {**result, **agent_start.start(conn, task_id, user["id"], payload.resource_id, background_tasks)}
+                else:  # 결재를 거치는 조직 — 승인되는 순간 시작한다
+                    conn.execute("UPDATE assignments SET start_on_confirm = 1 WHERE id = ?", (result["assignment_id"],))
+                    conn.commit()
             if warnings:
                 audit.record(conn, user["id"], "assignment_requested_with_warning", "task", task_id,
                              after={"resource_type": payload.resource_type, "resource_id": payload.resource_id,
@@ -333,7 +372,16 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                          "WHERE a.task_id = ? AND a.status = 'confirmed' ORDER BY a.id LIMIT 1", (task_id,)).fetchone()
         detail = {**detail, "brief_text": b["raw_text"] if b else None, "requested_by_name": b["username"] if b else None,
                   "assigned_by_name": a["username"] if a else None}
-        return detail
+        # 지금 누구 차례인지(2026-12-11) — 결과가 나오면 요청한 사람의 확인이 마지막이다
+        from hair_platform import brief_flow
+
+        owner = conn.execute("SELECT submitted_by FROM briefs WHERE id = ?", (detail.get("brief_id"),)).fetchone()
+        held = conn.execute("SELECT 1 FROM assignments WHERE task_id = ? AND status = 'confirmed' AND start_on_confirm = 1", (task_id,)).fetchone()
+        return {**detail, "waiting_for": brief_flow.unfinished_predecessors(conn, task_id) if held else [],
+                "brief_progress": brief_flow.progress(conn, detail["brief_id"]), "result_ready": brief_flow.finished(conn, task_id),
+                "change_request": brief_flow.open_change_request(conn, task_id),
+                "can_confirm": owner is not None and (owner[0] == user["id"] or user["role"] in ("admin", "manager")),
+                "is_requester": owner is not None and owner[0] == user["id"]}
 
     @app.get("/api/tasks/{task_id}/budget")
     def get_task_budget_endpoint(
