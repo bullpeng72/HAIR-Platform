@@ -31,6 +31,19 @@ function _aiBudgetCardHtml(b) {
     "</section>";
 }
 
+// 부서별 합계(2026-12-11) — 사람은 배치된 부서, 에이전트는 소속 부서(없으면 전사 공용)
+function _costByDepartmentHtml(resources) {
+  const sums = new Map();
+  resources.filter(r => r.total_cost !== null && ["human", "agent"].includes(r.type)).forEach(r => {
+    const key = r.department || (r.type === "agent" ? "전사 공용" : "부서 미지정");
+    const row = sums.get(key) || { human: 0, agent: 0 };
+    row[r.type] += r.total_cost;
+    sums.set(key, row);
+  });
+  if (![...sums.values()].some(v => v.human || v.agent)) return "";
+  return "<h3>부서별</h3>" + table(["부서", "사람", "AI 에이전트", "합계"], [...sums].map(([k, v]) => [esc(k), v.human, v.agent, v.human + v.agent]));
+}
+
 async function renderCost(content) {
   const [report, aiBudget] = await Promise.all([
     api("GET", "/api/cost-report"),
@@ -51,7 +64,7 @@ async function renderCost(content) {
       esc(label(r.type)), esc(r.code || ("#" + r.id)), esc(r.name || r.role), esc(r.role),
       r.cost_estimate === null ? "-" : r.cost_estimate, r.confirmed_assignments,
       r.total_cost === null ? "-" : r.total_cost,
-    ])) + "</section>" +
+    ])) + _costByDepartmentHtml(report.resources) + "</section>" +
     '<section class="card" id="work-usage-section"><h2>실제 AI 사용량 — 업무별·에이전트별(최근 30일)</h2><p class="muted">불러오는 중…</p></section>';
   // 업무별 효율·비용(2026-11-23, P2-11 — `llm_usage.work_report`). 위 표(수동 단가 추정)와 달리
   // 실제 AI 모델 호출 기록을 업무·Agent에 붙여 센다.

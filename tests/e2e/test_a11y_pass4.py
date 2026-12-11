@@ -123,11 +123,11 @@ def test_focus_survives_redraw_and_dialog_close(login, live_server):
     """접근성 6차(2026-12-01, WCAG 2.4.3) — 저장 뒤 같은 화면을 다시 그려도, 창을 닫아도 초점이 페이지 맨 처음(body)으로 가지 않는다."""
     page = login("admin")
     _tab(page, "admin")
-    btn = page.locator("#content [data-set-manager]").first
-    key = btn.get_attribute("data-set-manager")
+    btn = page.locator("#content [data-set-role]").first
+    key = btn.get_attribute("data-set-role")
     btn.focus()
     page.evaluate("() => selectTab(currentTab, { preserveScroll: true })")  # 저장 뒤의 refresh()와 같다
-    assert page.evaluate("document.activeElement.dataset.setManager") == key
+    assert page.evaluate("document.activeElement.dataset.setRole") == key
     # 창 — 연 버튼으로 돌아간다
     page.click("#whoami")
     page.wait_for_selector("#my-account-overlay")

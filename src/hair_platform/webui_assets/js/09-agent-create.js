@@ -30,7 +30,7 @@ async function renderJobs(content) {
   const skillDatalist = await skillDatalistHtml();
 
   content.innerHTML =
-    '<section class="card"><h2>새 AI 에이전트 만들기</h2>' +
+    '<section class="card"><h2>업무 요청의 할 일로 만들기</h2>' +
     '<form class="inline" id="job-form">' +
     '<select id="job-brief-id" aria-label="업무 요청" required class="u-px-220">' + briefOptionsHtml + '</select>' +
     // 기본 선택 — 스킬의 도구를 쓰며 첫 결과물을 만드는 방식(tools, 2026-12-02 #14 E3: CrewAI 방식을 대신함).
@@ -60,7 +60,7 @@ async function renderJobs(content) {
     // goal·backstory·expected_output·스킬을 바로 입력해 즉시 등록한다.
     // skillPickerHtml()/initSkillPicker()는 이미 Task 생성·사람 인력
     // 등록에서 쓰는 컴포넌트를 그대로 재사용(새로 안 만듦).
-    '<section class="card"><h2>업무 요청 없이 바로 만들기</h2>' +
+    '<section class="card"><h2>바로 만들기</h2>' +
     helpBox(
       '<ul class="muted help-list">' +
       '<li>역할명만 필수입니다 — 목표·배경·기대 결과물을 비워 두면 일할 때 역할명과 스킬로 채웁니다(나중에 AI 에이전트 관리에서 고칠 수 있습니다).</li>' +
@@ -77,6 +77,9 @@ async function renderJobs(content) {
     '</form>' +
     '<div id="direct-agent-result"></div></section>';
 
+  // 바로 만들기를 먼저(2026-12-11) — 업무 요청이 있어야만 만들 수 있는 것처럼 보였다
+  const [fromTask, direct] = content.querySelectorAll(":scope > section.card");
+  content.insertBefore(direct, fromTask);
   const tasksPicker = document.getElementById("job-tasks-picker");
   const loadTasksForBrief = async (briefId) => {
     if (!briefId) {

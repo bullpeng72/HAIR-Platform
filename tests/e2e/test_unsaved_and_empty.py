@@ -37,8 +37,8 @@ def test_leaving_with_typed_input_asks_first(login, live_server):
     # 화면 코드가 채운 값은 세지 않고, 원래 값으로 되돌린 칸도 세지 않는다
     _tab(page, "humanpool")
     page.evaluate("document.getElementById('hp-role').value = '코드가 채움'")
-    page.fill("#hp-department", "x")
-    page.fill("#hp-department", "")
+    page.fill("#hp-name", "x")
+    page.fill("#hp-name", "")
     page.click('#tabs button[data-tab="home"]')
     page.wait_for_function("currentTab === 'home'")
     assert page.locator(".confirm-modal-box").count() == 0

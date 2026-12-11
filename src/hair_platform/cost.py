@@ -115,6 +115,7 @@ def task_report(conn: sqlite3.Connection, task_id: int) -> dict:
 
 def report(conn: sqlite3.Connection) -> dict:
     resources = []
+    units = {r["id"]: r["name"] for r in conn.execute("SELECT id, name FROM org_units")}
     total_cost = 0.0
     for row in conn.execute("SELECT * FROM human_pool").fetchall():
         count = _confirmed_count(conn, "human", row["id"])
@@ -129,6 +130,7 @@ def report(conn: sqlite3.Connection) -> dict:
                 # employee_id(사번)다. 미입력이면 화면에서 "#id"로
                 # 폴백한다(다른 사람 관련 화면과 같은 패턴).
                 "code": row["employee_id"],
+                "department": units.get(row["org_unit_id"]),
                 "name": row["name"],
                 "role": row["role"],
                 "cost_estimate": row["cost_estimate"],
@@ -147,6 +149,7 @@ def report(conn: sqlite3.Connection) -> dict:
                 "type": "agent",
                 "id": row["id"],
                 "code": row["code"],
+                "department": units.get(row["org_unit_id"]),  # 소속 부서(2026-12-11) — 없으면 전사 공용
                 # 사용자 요청(2026-10-13, "AI Agent에도 이름을 지정") —
                 # 전엔 Agent는 이름 개념 자체가 없어 항상 None이었다.
                 "name": row["name"],

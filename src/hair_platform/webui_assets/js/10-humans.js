@@ -1,16 +1,23 @@
-/* global ME, _renderSkillLevels, api, confirmModal, empIdHint, empIdInputAttrs, esc, escAttr, helpBox */
-/* global initSkillPicker, label, refresh, scrollMotion, showMsg, skillDatalistHtml, skillPickerHtml, statusBadge */
-/* global table */
+/* global ME, _canHr, _orderMsg, _renderSkillLevels, _unitOptions, api, confirmModal, empIdHint, empIdInputAttrs */
+/* global esc, escAttr, helpBox, initSkillPicker, label, refresh, scrollMotion, showMsg, skillDatalistHtml */
+/* global skillPickerHtml, statusBadge, table */
 /* exported renderHumanPool, renderResourceInsights, renderResourcePlanning */
 /* ---------- 사람 인력 ---------- */
 
 async function renderHumanPool(content) {
-  const [people, skillDatalist, userNames] = await Promise.all([
+  const [people, skillDatalist, userNames, units, levels] = await Promise.all([
     api("GET", "/api/human-pool"),
     skillDatalistHtml(),
     api("GET", "/api/users/names").catch(() => []),
+    api("GET", "/api/org-units"),
+    api("GET", "/api/job-levels"),
   ]);
   const isAdmin = ME.role === "admin";
+  const isManager = isAdmin || ME.role === "manager";
+  const canHr = _canHr();  // 부서·직급·상사는 관리자와 인사 관리자만(2026-12-11)
+  const levelName = id => { const l = levels.find(x => x.id === id); return l ? l.name : ""; };
+  const levelOptions = (kind, sel) => '<option value="">(없음)</option>' + levels.filter(l => l.kind === kind).map(l =>
+    '<option value="' + l.id + '"' + (l.id === sel ? " selected" : "") + ">" + esc(l.name) + "</option>").join("");
   // 사용자 보고(2026-10-06, "사람 인력으로 등록되어 있지만 사용자 관리에
   // 등록되지 않은 경우 로그인도 안 돼 일을 할 수 없다") — 등록을 로그인
   // 계정과 무관하게 둬서 매칭·배정·승인이 경고 없이 통과되던 갭을
@@ -33,7 +40,8 @@ async function renderHumanPool(content) {
     '<select id="hp-user-id" required>' + linkableOptionsHtml(null) + '</select>' +
     '<input id="hp-name" placeholder="이름(표시용, 계정 선택 시 자동 채움)" required>' +
     '<input id="hp-role" placeholder="역할" required>' +
-    '<input id="hp-department" placeholder="부서(선택 — 예: 영업본부/영업1팀)" class="u-w-13">' +  // 부서(2026-11-29) — AI 활용 현황을 부서별로
+    (canHr ? '<select id="hp-department" aria-label="부서">' + '<option value="">부서(선택)</option>' +
+      units.map(u => '<option value="' + escAttr(u.path) + '">' + esc(u.path.split("/").join(" › ")) + "</option>").join("") + "</select>" : "") +  // 조직 관리에서 만든 부서(2026-12-11)
     skillPickerHtml("hp-skills-picker", "hp-skills") +
     skillDatalist +
     '<input id="hp-cost" type="number" step="0.01" placeholder="비용" value="0">' +
@@ -64,35 +72,42 @@ async function renderHumanPool(content) {
     // 8자리~12자리 입력 및 표시 가능해야 함") — "ID" 열을 사번으로
     // 바꾸고(미입력이면 Agent/Tool/Skill과 같은 "#id" 폴백), 기존
     // 레코드에도 "사번 저장" 인라인 입력을 둔다(점수입력과 같은 패턴).
-    table(["사번", "이름", "역할", "부서", "스킬", "가용성", "비용", "동의", "성과점수", "연결된 계정", "동작"], people.map(p => {
+    table(["사번", "이름", "역할", "부서·직급·상사", "스킬", "가용성", "비용", "동의", "성과점수", "연결된 계정", "동작"], people.map(p => {
       // 행마다 입력칸 4개가 늘어서 11열 표가 화면을 넘었다(2026-11-30, 사용성 Phase C) — 고치는 칸은 "편집 ▾" 안으로.
       // 칸 id·data-* 속성은 그대로라 저장 동작은 바뀌지 않는다.
       const editors = p.availability === "offboarded" ? "" :
         '<details class="hp-edit"><summary class="small">편집 ▾</summary><div class="hp-edit-body">' +
-        '<label>부서 <span class="pair"><input id="dept-' + p.id + '" value="' + escAttr(p.department || "") + '" placeholder="예: 영업본부/영업1팀" aria-label="부서">' +
-          '<button class="small" data-set-dept="' + p.id + '">저장</button></span></label>' +
+        (canHr ? '<label>부서 <select id="dept-' + p.id + '">' + _unitOptions(units, p.org_unit_id, "(없음)") + "</select></label>" +
+          '<label>직급 <select id="grade-' + p.id + '">' + levelOptions("grade", p.grade_id) + "</select></label>" +
+          '<label>직책 <select id="title-' + p.id + '">' + levelOptions("title", p.title_id) + "</select></label>" +
+          '<label>상사 <span class="pair"><select id="boss-' + p.id + '"><option value="">부서장을 따름</option>' +
+            userNames.filter(u => u.id !== p.user_id).map(u => '<option value="' + u.id + '"' + (u.id === p.boss_user_id ? " selected" : "") + ">" + esc(u.username) + "</option>").join("") +
+          '</select><button class="small" data-set-dept="' + p.id + '">배치 저장</button></span></label>' : "") +
         '<label>사번 <span class="pair"><input' + empIdInputAttrs(false) + ' id="empid-' + p.id + '" value="' + escAttr(p.employee_id || "") + '" aria-label="사번">' +
           '<button class="small" data-set-employee-id="' + p.id + '">저장</button></span></label>' +
-        '<label>성과점수(0~1) <span class="pair"><input type="number" step="0.01" min="0" max="1" placeholder="점수" id="score-' + p.id + '" aria-label="성과점수">' +
-          '<button class="small" data-set-score="' + p.id + '">입력</button></span></label>' +
+        (!isAdmin ? "" : '<label>성과점수(0~1) <span class="pair"><input type="number" step="0.01" min="0" max="1" placeholder="점수" id="score-' + p.id + '" aria-label="성과점수">' +
+          '<button class="small" data-set-score="' + p.id + '">입력</button></span></label>') +
         '<label>연결된 계정 <span class="pair"><select id="linkuser-' + p.id + '" aria-label="연결할 계정">' + linkableOptionsHtml(p.user_id) + '</select>' +
           '<button class="small" data-link-user="' + p.id + '">연결</button></span></label></div></details>';
       // 오프보딩한 사람 다시 쓰기(2026-12-01) — 예전엔 되돌리는 버튼이 없어 "DB를 직접 고쳐야" 했다.
       const middleActions = p.availability === "offboarded" ? '<button class="small" data-reactivate-human="' + p.id + '">다시 쓰기</button>' :
         '<button class="small" data-toggle-consent="' + p.id + '" data-consent="' + (p.performance_consent ? "0" : "1") + '">' +
           (p.performance_consent ? "동의 철회" : "동의") + "</button>" + editors +
-        '<button class="small danger" data-offboard="' + p.id + '">오프보딩</button>';
+        (isManager ? '<button class="small danger" data-offboard="' + p.id + '">오프보딩</button>' : "");
       const deleteAction = isAdmin ? '<button class="small danger" data-delete-human="' + p.id + '">삭제</button>' : "";
       const linkedAccount = p.user_id === null ? "-" :
         (usersById[p.user_id] ? esc(usersById[p.user_id].username) : "#" + p.user_id);
-      const deptCell = esc(p.department ? p.department.split("/").join(" › ") : "-");
-      return [esc(p.employee_id || ("#" + p.id)), esc(p.name), esc(p.role), deptCell, esc(p.skill_tags.join(", ")), esc(label(p.availability)), p.cost_estimate,
+      const boss = p.manager_id === null ? null : usersById[p.manager_id];
+      const deptCell = esc(p.department ? p.department.split("/").join(" › ") : "-") +
+        [[levelName(p.grade_id), levelName(p.title_id)].filter(Boolean).join(" · "), boss ? "상사 " + boss.username : ""].filter(Boolean)
+          .map(t => '<div class="muted">' + esc(t) + "</div>").join("");
+      return [esc(p.employee_id || ("#" + p.id)), esc(p.name), esc(p.role), deptCell, esc(p.skill_tags.join(", ")), esc(label(p.availability)), p.cost_estimate === null ? "-" : p.cost_estimate,
         p.performance_consent ? "동의함" : "미동의",
         p.performance_score === null ? "-" : p.performance_score,
         linkedAccount,
         '<div class="actions">' + middleActions + deleteAction + "</div>"];
     }), { empty: "등록된 사람이 없습니다 — 위 양식으로 한 명씩 추가하거나" + (ME.role === "admin" ? ", 아래 <b>인사 자료 가져오기</b>(CSV)로 한꺼번에 등록하세요." : " admin에게 인사 자료 가져오기를 부탁하세요.") }) + "</section>" + '<div id="rm-load-slot"></div><div id="hr-import-slot"></div>';
-  _renderResourceLoad(content.querySelector("#rm-load-slot"));
+  if (isManager) _renderResourceLoad(content.querySelector("#rm-load-slot"));  // 매니저가 아닌 인사 관리자에게는 배치만
   _renderHrImport(content.querySelector("#hr-import-slot"));
 
   const skillPicker = initSkillPicker("hp-skills-picker", "hp-skills", []);
@@ -117,8 +132,7 @@ async function renderHumanPool(content) {
         skill_tags: document.getElementById("hp-skills").value.split(",").map(s => s.trim()).filter(Boolean),
         cost_estimate: Number(document.getElementById("hp-cost").value) || 0,
         user_id: Number(userIdValue),
-        department: document.getElementById("hp-department").value.trim() || null,
-      }, employeeIdValue ? { employee_id: employeeIdValue } : {}));
+      }, canHr && document.getElementById("hp-department").value ? { department: document.getElementById("hp-department").value } : {}, employeeIdValue ? { employee_id: employeeIdValue } : {}));
       showMsg("global-msg", "등록했습니다.", "ok");
       refresh();
     } catch (e) { showMsg("global-msg", e.message, "error"); }
@@ -141,12 +155,13 @@ async function renderHumanPool(content) {
       } catch (e) { showMsg("global-msg", e.message, "error"); }
     };
   });
-  content.querySelectorAll("[data-set-dept]").forEach(btn => {  // 부서(2026-11-29) — 비우면 지움
+  content.querySelectorAll("[data-set-dept]").forEach(btn => {  // 부서·직급·직책·상사(2026-12-11)
     btn.onclick = async () => {
-      const value = document.getElementById("dept-" + btn.dataset.setDept).value.trim();
+      const id = btn.dataset.setDept;
+      const value = key => { const v = document.getElementById(key + "-" + id).value; return v ? Number(v) : null; };
       try {
-        await api("PATCH", "/api/human-pool/" + btn.dataset.setDept, { department: value });
-        showMsg("global-msg", value ? "부서를 저장했습니다." : "부서를 지웠습니다.", "ok");
+        const res = await api("PUT", "/api/human-pool/" + id + "/placement", { org_unit_id: value("dept"), grade_id: value("grade"), title_id: value("title"), boss_user_id: value("boss") });
+        showMsg("global-msg", _orderMsg(res, "배치를 저장했습니다(발령 기록에 남습니다)."), "ok");
         refresh();
       } catch (e) { showMsg("global-msg", e.message, "error"); }
     };
@@ -407,7 +422,7 @@ async function _renderHandover(box, humanId) {
     (h.approvals.length && h.human.user_id ? '<div class="inline"><select id="ho-to"><option value="">admin·manager 누구나</option>' +
       users.filter(u => u.id !== h.human.user_id).map(u => '<option value="' + u.id + '">' + esc(u.username) + "</option>").join("") +
       '</select> <button class="small" id="ho-transfer">모두 넘기기</button></div>' : '<p class="muted">없음</p>') +
-    "<h4>보고 대상(이 사람이 상사)</h4>" + (h.reports.length ? "<ul>" + h.reports.map(r => "<li>" + esc(r.name) + "</li>").join("") + "</ul><p class=\"muted\">새 상사는 \"사용자 관리\"·\"사람 인력 관리\"에서 지정하세요(결재 체인이 상사를 따릅니다).</p>" : '<p class="muted">없음</p>') +
+    "<h4>보고 대상(이 사람이 상사)</h4>" + (h.reports.length ? "<ul>" + h.reports.map(r => "<li>" + esc(r.name) + "</li>").join("") + "</ul><p class=\"muted\">새 상사는 \"조직 관리\"(부서장)나 \"사람 인력 관리\"에서 정하세요(결재 체인이 상사를 따릅니다).</p>" : '<p class="muted">없음</p>') +
     // 자동화 넘기기(2026-11-28) — 만든 사람이 꺼지거나 권한이 내려가면 자동화가 스스로 멈추고, 여기서 넘기면 다시 켜진다.
     "<h4>이 사람 이름으로 도는 자동화</h4>" + (h.automations.length ? "<ul>" + h.automations.map(a => "<li>" + esc(a.kind) + " — " + esc(a.name) +
       (a.paused ? ' <span class="gate-badge gate-warn" title="' + esc(a.note || "") + '">멈춤</span>' : "") + "</li>").join("") + "</ul>" +

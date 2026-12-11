@@ -608,6 +608,7 @@
   .as-head { display: flex; align-items: center; gap: 0.5rem; padding: 0.9rem 1.25rem; border-bottom: 1px solid var(--color-border); }
   .as-head h3 { margin: 0; flex: 1; font-size: 1.05rem; }
   .as-body { overflow-y: auto; padding: 0 1.25rem 1rem; }
+  .as-tabs { padding: 0.5rem 1.25rem 0; margin: 0; }
   .as-msg:empty { display: none; }
   .as-msg { padding: 0.5rem 1.25rem 0; }
   .as-section { padding: 0.85rem 0; border-bottom: 1px solid var(--color-border); }
@@ -907,6 +908,10 @@ details[open] > .help-summary .help-preview { display: none; }
   background: var(--color-surface); min-width: min(18rem, 80vw); }
 .hp-edit-body label { display: flex; flex-direction: column; gap: 0.15rem; font-size: 0.8rem; }
 .hp-edit-body input, .hp-edit-body select { max-width: 100%; }
+.po-form, .po-form [data-po-field] { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: flex-end; }
+.po-form [data-po-field][hidden] { display: none; }
+.po-form label { display: flex; flex-direction: column; gap: 0.15rem; font-size: 0.85rem; max-width: 100%; }
+.po-form select, .po-form input { max-width: 100%; }
 /* 내 계정(2026-11-30) */
 .acct-box { max-width: 440px; }
 .acct-info { display: grid; grid-template-columns: auto 1fr; gap: 0.25rem 0.8rem; margin: 0 0 0.8rem; }

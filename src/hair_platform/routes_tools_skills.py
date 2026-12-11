@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 import urllib.parse
 
@@ -66,8 +67,11 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
 
     @app.post("/api/skill-changes/{change_id}/revert")
     def revert_skill_change_endpoint(change_id: int, user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
-        from hair_platform import change_revert  # 되돌리기(2026-12-02, #4 — 순환 제거)
+        from hair_platform import agent_change_requests, change_revert  # 되돌리기(2026-12-02, #4 — 순환 제거)
 
+        ch = conn.execute("SELECT skill_id, before_value FROM skill_changes WHERE id = ?", (change_id,)).fetchone()
+        if ch is not None and agent_change_requests.skill_adds_tools(conn, user, ch["skill_id"], json.loads(ch["before_value"] or "{}")):
+            raise HTTPException(status_code=403, detail="쓰는 중인 에이전트에 도구를 다시 붙이는 되돌리기는 관리자가 해야 합니다")
         try:
             return change_revert.revert_skill_change(conn, user["id"], change_id)
         except LookupError as exc:
@@ -362,17 +366,23 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         """사용자 요청(2026-10-20, "도구·스킬에 수정 기능을
         추가해줘") — `name`은 바꿀 수 없다(`pool_registry.update_skill()`
         참고)."""
+        from hair_platform import agent_change_requests
+
+        fields, request_id = payload.model_dump(exclude_unset=True), None
+        asks = agent_change_requests.skill_adds_tools(conn, user, skill_id, fields)  # 쓰는 중인 에이전트에 도구가 더해진다(2026-12-11)
         try:
-            pool_registry.update_skill(
-                conn, user["id"], skill_id, **payload.model_dump(exclude_unset=True)
-            )
+            if asks is not None:
+                fields = {k: v for k, v in fields.items() if k not in asks[0]}
+            pool_registry.update_skill(conn, user["id"], skill_id, **fields)
+            if asks is not None:
+                request_id = agent_change_requests.request(conn, user["id"], asks[1], agent_change_requests.SKILL, asks[0])
         except ValueError as exc:
             if str(exc) == "skill_not_found":
                 raise HTTPException(
                     status_code=404, detail="스킬을 찾을 수 없습니다"
                 ) from exc
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-        return {"id": skill_id}
+        return {"id": skill_id, **({"pending_request_id": request_id} if request_id else {})}
 
     @app.get("/api/skill-pool/{skill_id}/export")
     def export_skill_pool_entry(

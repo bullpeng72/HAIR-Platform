@@ -47,7 +47,7 @@ def role_steps(conn: sqlite3.Connection, user_id: int, role: str) -> list[dict]:
              "how": "모든 실행이 기본으로 쓸 모델을 정합니다(로컬 Ollama 또는 클라우드). 보조·백업 모델도 함께.",
              "done": _exists(conn, "SELECT 1 FROM platform_llm_config WHERE id = 1")},
             {"key": "users", "title": "사용자와 상사 지정", "go": "admin",
-             "how": "사용자를 만들고 상사를 지정해야 결재가 조직도 순서대로 올라갑니다.",
+             "how": "사용자를 만들고, 사람 인력 관리에서 부서와 상사를 정해야 결재가 조직도 순서대로 올라갑니다.",
              "done": _exists(conn, "SELECT 1 FROM users WHERE manager_id IS NOT NULL LIMIT 1")},
             {"key": "policy", "title": "평가 기준·결재 정책 확인", "go": "evalconfig",
              "how": "품질 점검 통과 기준과 \"AI 배정 결재\"(결과물 결재 한 번) 정책을 조직에 맞게 정합니다.",

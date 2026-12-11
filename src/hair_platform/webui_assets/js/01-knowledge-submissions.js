@@ -1,14 +1,14 @@
 /* global MENU_HINTS, ROLE_NAMES, _focusIsInOpenDialog, _openConversationFromNotification, _stopConversationPolling */
 /* global api, confirmLeaveUnsaved, confirmModal, esc, escAttr, flushPendingDeletes, openMyAccount, qs */
-/* global rememberRecentTab, renderAdmin, renderAgentOptimization, renderAgentPool, renderAiAdoption */
-/* global renderApprovals, renderAudit, renderBoard, renderBriefs, renderCollabWorkspace, renderContent */
-/* global renderConversations, renderCost, renderCrewBuilder, renderDashboard, renderEvaluationConfig */
-/* global renderFairness, renderGallery, renderGoals, renderHome, renderHumanPool, renderInbox, renderIntegrations */
-/* global renderJobs, renderKnowledgeBase, renderManual, renderMatch, renderModelRegistry, renderMyWork */
-/* global renderOrgChart, renderPerformance, renderPipelines, renderPoolRegistry, renderProcessMetrics */
-/* global renderResourceInsights, renderResourcePlanning, renderSearch, renderSystemStatus, renderTaskList */
-/* global renderTeams, scrollMotion, showMsg, startMentionNotificationPolling, startWorkIndicator */
-/* global stopMentionNotificationPolling, withBusy */
+/* global rememberRecentTab, renderAdmin, renderAgentApprovals, renderAgentOptimization, renderAgentOwners */
+/* global renderAgentPool, renderAiAdoption, renderApprovals, renderAudit, renderBoard, renderBriefs */
+/* global renderCollabWorkspace, renderContent, renderConversations, renderCost, renderCrewBuilder, renderDashboard */
+/* global renderEvaluationConfig, renderFairness, renderGallery, renderGoals, renderHome, renderHumanPool */
+/* global renderInbox, renderIntegrations, renderJobLevels, renderJobs, renderKnowledgeBase, renderManual */
+/* global renderMatch, renderModelRegistry, renderMyWork, renderOrgChart, renderOrgUnits, renderPerformance */
+/* global renderPersonnelOrders, renderPipelines, renderPoolRegistry, renderProcessMetrics, renderResourceInsights */
+/* global renderResourcePlanning, renderSearch, renderSystemStatus, renderTaskList, renderTeams, scrollMotion */
+/* global showMsg, startMentionNotificationPolling, startWorkIndicator, stopMentionNotificationPolling, withBusy */
 /* exported LABELS, ME, ORG_POLICY, STATUS_GROUPS, TABS, _focusScreenTitle, _queueKnowledgeButtons */
 /* exported _sortTableByColumn, boot, contentTypeSelectHtml, currentTab, empIdHint, empIdInputAttrs */
 /* exported fetchModelsByProvider, helpBox, initSkillPicker, knowledgeSubmitButton, label, modelSelectHtml */
@@ -222,7 +222,7 @@ function headerColClass(h) {
   // auto로 바뀐 지금은(2026-10-27, 앞선 요청) 겹침 방지용 최소폭만
   // 있으면 되므로 더 좁은 전용 클래스로 줄인다(col-actions 자체는
   // "동작" 열에 그대로 둔다 — 그쪽은 버튼이 여러 개라 여전히 넓어야 함).
-  if (h === "상사 지정" || h === "비밀번호 재설정" || h === "계정 상태 변경" || h === "사번 변경") return "col-actions-compact";
+  if (h === "유형 변경" || h === "비밀번호 재설정" || h === "계정 상태 변경" || h === "사번 변경") return "col-actions-compact";
   // 사용자 보고(2026-10-14, 스크린샷 — "스킬" 열이 단어 하나씩
   // 줄바꿈될 만큼 좁게 눌려 있음) — table-layout:fixed에서 폭을
   // 안 정해주면 ID/상태처럼 짧은 열과 똑같이 나눠 가져가 버린다.
@@ -723,8 +723,14 @@ const TABS = [
   { id: "match", label: "사람·AI 배정", group: "admin", roles: ["admin", "manager"], render: renderMatch },
   { id: "jobs", label: "새 AI 에이전트 만들기", group: "admin", roles: ["admin", "manager"], render: renderJobs },
   { id: "agentpool", label: "AI 에이전트 관리", group: "admin", roles: ["admin", "manager"], render: renderAgentPool },
+  { id: "agentapprovals", label: "에이전트 승인 대기", group: "admin", roles: ["admin", "manager"], render: renderAgentApprovals },
+  { id: "agentowners", label: "에이전트 소속·책임자", group: "admin", roles: ["admin", "manager"], render: renderAgentOwners },
   { id: "agentoptimize", label: "모델 추천·최적화", group: "admin", roles: ["admin"], adminOnly: true, render: renderAgentOptimization },
-  { id: "humanpool", label: "사람 인력 관리", group: "admin", roles: ["admin", "manager"], render: renderHumanPool },
+  // hr — 이 유형에 더해 인사 관리자도 본다(2026-12-11, boot()에서 roles를 정한다)
+  { id: "humanpool", label: "사람 인력 관리", group: "admin", roles: ["admin", "manager"], hr: ["admin", "manager"], render: renderHumanPool },
+  { id: "orgunits", label: "조직 관리", group: "admin", roles: ["admin", "manager"], hr: ["admin", "manager"], render: renderOrgUnits },
+  { id: "joblevels", label: "직급 체계", group: "admin", roles: ["admin", "manager"], hr: ["admin", "manager"], render: renderJobLevels },
+  { id: "personnelorders", label: "인사 발령", group: "admin", roles: ["admin", "manager"], hr: ["admin", "manager"], render: renderPersonnelOrders },
   { id: "poolregistry", label: "도구·스킬", group: "admin", roles: ["admin", "manager"], render: renderPoolRegistry },
   { id: "teams", label: "팀 관리", group: "admin", roles: ["admin", "manager"], render: renderTeams },
   { id: "pipelines", label: "파이프라인 관리", group: "admin", roles: ["admin", "manager"], render: renderPipelines },
@@ -742,6 +748,7 @@ const TABS = [
 async function boot() {
   try {
     ME = await api("GET", "/api/me");
+    TABS.forEach(t => { if (t.hr) t.roles = ME.is_hr && !t.hr.includes(ME.role) ? [...t.hr, ME.role] : t.hr; });
     await loadOrgPolicy();
     document.getElementById("login-view").style.display = "none";
     document.getElementById("app-view").style.display = "block";
@@ -807,7 +814,8 @@ async function boot() {
 // 화면 안의 탭(2026-11-30, 사용성 — 겹치는 화면 줄이기) — "AI 에이전트 만들기·관리", "팀·Crew"가 메뉴에 따로 있어 무엇이 다른지
 // 헷갈렸다. 메뉴에는 하나만 두고 그 화면 위에 탭으로 나란히 보인다. 화면 id는 그대로라 메뉴 찾기·링크는 그대로 열린다.
 const SUB_TABS = [
-  { tabs: [["agentpool", "AI 에이전트 관리"], ["jobs", "새 AI 에이전트 만들기"]] },
+  { tabs: [["humanpool", "사람 인력 관리"], ["orgunits", "조직 관리"], ["joblevels", "직급 체계"], ["personnelorders", "인사 발령"]] },  // 조직·직급(2026-12-11)
+  { tabs: [["agentpool", "AI 에이전트 관리"], ["jobs", "새 AI 에이전트 만들기"], ["agentapprovals", "에이전트 승인 대기"], ["agentowners", "에이전트 소속·책임자"]] },
   { tabs: [["teams", "팀 관리"], ["crew", "임시 팀 실행"]] },  // 탭 이름 = 화면 이름(2026-11-30 — 도움말·가이드가 한 이름을 쓰게)
   // 현황을 질문 셋으로(2026-12-07, UX 개선 P1-5) — 열두 개 화면이 한 메뉴에 나란히 있어 무엇을 보러 어디로 갈지 몰랐다.
   // 메뉴에는 질문 셋만 두고, 같은 질문에 답하는 화면은 그 화면 위 탭으로 묶는다(`NAV_STATUS_GROUPS`).

@@ -309,6 +309,7 @@ def test_agent_rows_keep_destructive_actions_in_settings(login):
     first = rows.first
     assert first.locator("[data-execute]").is_visible()
     first.locator("[data-open-agent-settings]").click()
+    page.click("#agent-settings-overlay [data-as-tab='운영']")  # 설정 창 탭(2026-12-11)
     zone = page.locator("#agent-settings-overlay .as-danger")
     assert zone.locator("[data-delete-agent]").is_visible() and zone.locator("[data-deprecate]").is_visible()
     zone.locator("[data-deprecate]").click()

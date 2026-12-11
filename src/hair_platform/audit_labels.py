@@ -50,6 +50,7 @@ WORDS: dict[str, str] = {
     "proposed": "제안", "offboarded": "퇴사 처리", "occurred": "발생", "migrated": "전환", "locked": "잠김",
     "left": "나감", "ingested": "등록", "indexed": "색인", "delegated": "위임", "deduplicated": "중복 제거",
     "confirmed": "확정", "committed": "커밋", "applied": "적용", "activated": "켜기", "accepted": "수락",
+    "autonomy": "자율 등급", "personnel": "인사", "order": "발령", "unit": "부서", "closed": "없앰", "placement": "배치", "role": "계정 유형", "hr": "인사 관리자 권한",  # 조직(2026-12-11)
     "dismissed": "무시", "retired": "끄기", "sent": "보냄", "skipped": "건너뜀", "pending": "대기",
 }
 
@@ -115,7 +116,7 @@ ACTION_OVERRIDES: dict[str, str] = {
 }
 
 SUBJECT_LABELS: dict[str, str] = {
-    "goal": "목표", "personal_helpers": "내 도우미",
+    "personnel_order": "인사 발령", "org_unit": "부서", "job_level": "직급·직책", "goal": "목표", "personal_helpers": "내 도우미",
     "agent_pool": "에이전트", "agent_execution_jobs": "에이전트 실행 작업", "ai_budget_config": "AI 사용 한도",
     "api_keys": "API 키", "approval": "결재", "assignment": "배정", "automation_triggers": "이벤트 트리거",
     "auxiliary_llm_config": "보조 모델 설정", "fallback_llm_config": "백업 모델 설정", "briefs": "업무 요청", "calendar_feeds": "캘린더",

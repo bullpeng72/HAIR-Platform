@@ -145,9 +145,10 @@ def import_people(conn: sqlite3.Connection, actor_id: int, text: str, apply: boo
             if r.get("role"):
                 fields["role"] = r["role"][:100]
             if r.get("department"):  # 부서(2026-11-29)
-                from hair_platform import ai_adoption
+                from hair_platform import ai_adoption, org_structure
 
                 fields["department"] = ai_adoption.normalize_department(r["department"])
+                org_structure.check_path(fields["department"])
             if r.get("skills"):
                 fields["skill_tags"] = json.dumps([s.strip() for s in r["skills"].split(";") if s.strip()][:50], ensure_ascii=False)
             for col, lo, hi, kind in (("weekly_hours", 1, 80, float), ("hourly_rate", 0, 10000, float),
@@ -200,6 +201,17 @@ def import_people(conn: sqlite3.Connection, actor_id: int, text: str, apply: boo
         except ValueError as exc:
             out.append({"line": i, "employee_id": emp, "action": "error", "detail": str(exc)})
     if apply and (created or updated):
+        from hair_platform import db, org_structure
+
+        # 부서 칸에 적은 글자를 조직으로(2026-12-11) — 없는 부서는 만든다
+        for h in conn.execute("SELECT id, department FROM human_pool WHERE department IS NOT NULL").fetchall():
+            unit = org_structure.ensure_path(conn, h["department"])
+            conn.execute("UPDATE human_pool SET org_unit_id = ? WHERE id = ? AND org_unit_id IS NOT ?", (unit, h["id"], unit))
+        try:
+            with db.transaction(conn):
+                org_structure.refresh(conn)
+        except ValueError as exc:
+            out.append({"line": 0, "employee_id": "", "action": "error", "detail": "부서는 넣었지만 상사를 정하지 못했습니다: " + str(exc)})
         audit.record(conn, actor_id, "human_pool_imported", "human_pool", None,
                      after={"created": created, "updated": updated, "errors": sum(1 for o in out if o["action"] == "error")})
         conn.commit()

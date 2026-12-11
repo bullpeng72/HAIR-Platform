@@ -195,6 +195,9 @@ def _run_item(
         id_scheme.assign_code(
             conn, "agent_pool", new_agent_id, id_scheme.AGENT_CUSTOM_SEGMENT
         )
+        from hair_platform import agent_ownership
+
+        agent_ownership.new_agent(conn, new_agent_id, created_by)  # 만든 사람이 책임자(2026-12-11)
         audit.record(
             conn,
             created_by,

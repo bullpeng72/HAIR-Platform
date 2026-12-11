@@ -444,7 +444,7 @@ async function renderPoolRegistry(content) {
         const default_tool_pool_ids = Array.from(tr.querySelectorAll(".spe-tool-chk:checked"))
           .map(chk => Number(chk.value));
         try {
-          await api("PATCH", "/api/skill-pool/" + s.id, {
+          const res = await api("PATCH", "/api/skill-pool/" + s.id, {
             description: tr.querySelector("#spe-description").value,
             default_tool_pool_ids,
             show_in_conversation: tr.querySelector("#spe-show-in-conv").checked,
@@ -456,7 +456,7 @@ async function renderPoolRegistry(content) {
             use_attachments: tr.querySelector("#spe-use-attachments").checked,
             includes: tr.querySelector("#spe-includes").value.split(",").map(x => x.trim()).filter(Boolean),
           });
-          showMsg("global-msg", "스킬을 수정했습니다.", "ok");
+          showMsg("global-msg", "스킬을 수정했습니다." + (res.pending_request_id ? " 더한 도구·스킬은 관리자가 승인하면 붙습니다." : ""), "ok");
           refresh();
         } catch (e) { showMsg("global-msg", e.message, "error"); }
       });

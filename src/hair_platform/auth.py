@@ -159,6 +159,24 @@ def get_current_user(request: Request) -> sqlite3.Row:
     return row
 
 
+def is_hr_manager(user: sqlite3.Row) -> bool:
+    """인사 관리자(2026-12-11) — 계정 유형에 더하는 권한. 조직·직급·배치를 다룬다. 관리자는 늘 할 수 있다."""
+    return user["role"] == Role.ADMIN.value or (bool(user["is_hr"]) and user["role"] != Role.VIEWER.value)
+
+
+def require_hr(user: sqlite3.Row = Depends(get_current_user)) -> sqlite3.Row:
+    if not is_hr_manager(user):
+        raise HTTPException(status_code=403, detail="관리자나 인사 관리자만 할 수 있습니다")
+    return user
+
+
+def require_people(user: sqlite3.Row = Depends(get_current_user)) -> sqlite3.Row:
+    """사람 인력을 보고 등록할 수 있는 사람 — 관리자·매니저·인사 관리자."""
+    if user["role"] != Role.MANAGER.value and not is_hr_manager(user):
+        raise HTTPException(status_code=403, detail=f"{user['role']} role은 이 작업을 수행할 수 없습니다")
+    return user
+
+
 def require_role(*roles: Role):
     """지정된 role만 통과시키는 FastAPI 의존성 팩토리(권한 매트릭스)."""
     allowed = {r.value for r in roles}

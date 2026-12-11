@@ -1,8 +1,9 @@
-/* global ME, QUALITY_CHECK_LABELS, _HISTORY_MODE_LABEL, _fmtMs, _looksLikeFullHtmlDocument, api, confirmModal */
-/* global currentTab, esc, escAttr, fetchModelsByProvider, fmtTime, helpBox, label, modelSelectHtml */
+/* global AUTONOMY_LABELS, ME, QUALITY_CHECK_LABELS, _HISTORY_MODE_LABEL, _fmtMs, _looksLikeFullHtmlDocument, api */
+/* global confirmModal, currentTab, esc, escAttr, fetchModelsByProvider, fmtTime, helpBox, label, modelSelectHtml */
 /* global modelSelectValue, refresh, renderContent, selectTab, showMsg, table, textInputModal */
 /* global wireProviderModelSelect, withBusy */
-/* exported _OPTIMIZE_TIER_LABELS, _optimizeCandidateOption, _renderOptimizeRecommendation, renderAgentPool */
+/* exported _OPTIMIZE_TIER_LABELS, _onboardTestHtml, _optimizeCandidateOption, _renderOptimizeRecommendation */
+/* exported agentChangeButtonsHtml, bindAgentChangeButtons, renderAgentPool */
 /* ---------- AI 에이전트 ---------- */
 
 // 사용자 요청(2026-10-13, "생성된 CrewAI 에이전트를 선택해 Finetuning
@@ -381,8 +382,33 @@ function _onboardTestHtml(a) {
     (sm.errors ? " · 실패 " + sm.errors : "") + "</span>";
 }
 
+// 설정 창의 구역 10개를 네 묶음으로(2026-12-11) — 한 줄로 길게 늘어서 찾기 어려웠다. 고른 묶음은 다시 그려도 유지한다.
+const _AS_TABS = [["기본", ["기본", "역할/인격"]], ["능력", ["도구 연결", "파인튜닝", "대화 컨텍스트", "최적화 추천"]], ["품질", ["테스트", "변경 기록"]], ["운영", []]];
+let _agentSettingsTab = "기본";
+function _applyAgentSettingsTabs(overlay) {
+  const sections = [...overlay.querySelectorAll(".as-body .as-section")];
+  const tabOf = sec => { const t = sec.querySelector("h4").textContent.trim(); const hit = _AS_TABS.find(([, names]) => names.some(n => t.startsWith(n))); return hit ? hit[0] : "운영"; };
+  const names = _AS_TABS.map(([n]) => n).filter(n => sections.some(s => tabOf(s) === n));
+  if (!names.includes(_agentSettingsTab)) _agentSettingsTab = names[0];
+  let bar = overlay.querySelector(".as-tabs");
+  if (!bar) {
+    bar = document.createElement("div");
+    bar.className = "sub-tabs as-tabs";
+    bar.setAttribute("role", "tablist");
+    overlay.querySelector(".as-head").after(bar);
+  }
+  bar.innerHTML = names.map(n => '<button type="button" role="tab" class="small' + (n === _agentSettingsTab ? " active" : "") + '" aria-selected="' + (n === _agentSettingsTab) + '" data-as-tab="' + n + '">' + n + "</button>").join("");
+  sections.forEach(sec => { sec.hidden = tabOf(sec) !== _agentSettingsTab; });
+  bar.querySelectorAll("[data-as-tab]").forEach(b => { b.onclick = () => {
+    _agentSettingsTab = b.dataset.asTab;
+    _applyAgentSettingsTabs(overlay);
+    overlay.querySelector('[data-as-tab="' + _agentSettingsTab + '"]').focus();
+  }; });
+}
+
 function openAgentSettings(agentId, title) {
   closeAgentSettings();
+  _agentSettingsTab = "기본";
   const body = document.getElementById("agent-settings-" + agentId);
   if (!body) return;
   _agentSettingsOpenId = String(agentId);
@@ -397,6 +423,7 @@ function openAgentSettings(agentId, title) {
   overlay.querySelector("h3").textContent = "⚙ " + title + " 설정";
   overlay.querySelector(".as-body").appendChild(body);
   body.hidden = false;
+  _applyAgentSettingsTabs(overlay);
   overlay.addEventListener("click", (ev) => {
     if (ev.target === overlay || ev.target.closest("[data-as-close]")) closeAgentSettings();
   });
@@ -417,11 +444,29 @@ function _reattachAgentSettings() {
   holder.innerHTML = "";
   holder.appendChild(fresh);
   fresh.hidden = false;
+  _applyAgentSettingsTabs(overlay);
   holder.scrollTop = scroll;
 }
 document.addEventListener("keydown", (ev) => {
   if (ev.key === "Escape" && document.getElementById("agent-settings-overlay")) closeAgentSettings();
 });
+
+function agentChangeButtonsHtml(id) {
+  return '<div class="actions"><button class="small" data-agent-change="' + id + '" data-approve="1">승인</button>' +
+    '<button class="small" data-agent-change="' + id + '" data-approve="0">반려</button></div>';
+}
+function bindAgentChangeButtons(root) {
+  root.querySelectorAll("[data-agent-change]").forEach(btn => {
+    btn.onclick = async () => {
+      const approve = btn.dataset.approve === "1";
+      try {
+        await api("POST", "/api/agent-change-requests/" + btn.dataset.agentChange + "/decide", { approve });
+        showMsg("global-msg", approve ? "승인했습니다 — 다음 실행부터 적용됩니다." : "반려했습니다.", "ok");
+        refresh();
+      } catch (e) { showMsg("global-msg", e.message, "error"); }
+    };
+  });
+}
 
 async function renderAgentPool(content) {
   const agents = await api("GET", "/api/agent-pool");
@@ -434,7 +479,10 @@ async function renderAgentPool(content) {
   const tools = canExecute ? await api("GET", "/api/tool-pool") : [];
   const toolNameById = {};
   tools.forEach(t => { toolNameById[t.id] = t.name; });
-  content.innerHTML = '<section class="card"><h2>AI 에이전트 목록</h2>' +
+  const changeRequests = canExecute ? await api("GET", "/api/agent-change-requests") : [];  // 관리자 확인을 기다리는 도구·MCP 추가(2026-12-11)
+  const waiting = changeRequests.length + agents.filter(a => a.status === "pending_onboarding").length;
+  content.innerHTML = (waiting ? '<p><button class="small" data-goto-agent-approvals="1">승인 대기 ' + waiting + "건 보기</button></p>" : "") +
+    '<section class="card"><h2>AI 에이전트 목록</h2>' +
     helpBox(
       '<ul class="muted help-list">' +
       '<li>"생성방식" 열은 에이전트를 어떻게 만들었는지(도구를 쓰는 에이전트 · 가볍게 한 번 답하기 · 등록만 · 직접 생성) 보여줍니다 — "도구를 쓰는 에이전트"만 만들 때부터 스킬에 맞는 도구를 갖습니다.</li>' +
@@ -596,10 +644,11 @@ async function renderAgentPool(content) {
       // LLM은 별도 열로 뺐으니 여기서는 중복 표시하지 않는다.
       const detail = '<details><summary>상세</summary>' +
         '<div style="text-align:left;white-space:normal">' +
-        '<div>소속팀: ' + teamNames + '</div>' +
-        '<div>비용: ' + a.cost_estimate + '</div>' +
-        '<div>성과점수(수동): ' + (a.performance_score === null ? "-" : a.performance_score) + '</div>' +
         '<div>자동 평가: ' + autoEvalHtml + '</div>' +
+        '<div>자율 등급: ' + esc(AUTONOMY_LABELS[a.autonomy] || a.autonomy) + '</div>' +
+        '<div>소속팀: ' + teamNames + '</div>' +
+        '<details><summary class="muted">직접 넣은 값</summary><div>비용: ' + a.cost_estimate + '</div>' +
+        '<div>성과점수(수동): ' + (a.performance_score === null ? "-" : a.performance_score) + '</div></details>' +
         '<div>최근 산출물:' + (a.last_output ? "" : " " + output) + '</div>' +
         (a.last_output ? output : "") +
         '</div></details>';
@@ -613,6 +662,7 @@ async function renderAgentPool(content) {
     agents.forEach(a => wireProviderModelSelect("provider-" + a.id, "model-" + a.id, modelsByProvider, a.llm_model));
   }
 
+  content.querySelectorAll("[data-goto-agent-approvals]").forEach(btn => { btn.onclick = () => selectTab("agentapprovals"); });
   content.querySelectorAll("[data-goto-teams]").forEach(btn => {
     btn.onclick = () => selectTab("teams");
   });
@@ -749,8 +799,8 @@ async function renderAgentPool(content) {
         }
       }
       try {
-        await api("PATCH", "/api/agent-pool/" + id + "/model", payload);
-        showMsg("global-msg", "모델 설정을 저장했습니다 — 다음 실행부터 적용됩니다.", "ok");
+        const res = await api("PATCH", "/api/agent-pool/" + id + "/model", payload);
+        showMsg("global-msg", "모델 설정을 저장했습니다 — 다음 실행부터 적용됩니다." + (res.pending_request_id ? " 새 MCP 서버는 관리자가 승인하면 붙습니다." : ""), "ok");
         refresh();
       } catch (e) { showMsg("global-msg", e.message, "error"); }
     };
@@ -775,8 +825,8 @@ async function renderAgentPool(content) {
       const toolId = document.getElementById("linktool-" + id).value;
       if (!toolId) { showMsg("global-msg", "연결할 도구를 선택하세요.", "error"); return; }
       try {
-        await api("POST", "/api/agent-pool/" + id + "/tools/" + toolId);
-        showMsg("global-msg", "도구를 연결했습니다.", "ok");
+        const res = await api("POST", "/api/agent-pool/" + id + "/tools/" + toolId);
+        showMsg("global-msg", res.pending_request_id ? "관리자에게 확인을 요청했습니다 — 승인하면 도구가 연결됩니다." : "도구를 연결했습니다.", "ok");
         refresh();
       } catch (e) { showMsg("global-msg", e.message, "error"); }
     };

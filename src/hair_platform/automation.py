@@ -235,13 +235,14 @@ def tick(conn: sqlite3.Connection) -> None:
     from hair_platform import repo_commit  # PR 병합·CI 결과 기록(2026-12-09, 평가 개선 H6 — 토큰이 있을 때만)
 
     from hair_platform import job_queue  # 죽은 작업 정리(2026-12-10)
+    from hair_platform import personnel_orders  # 발령일이 된 인사 발령(2026-12-11)
     from hair_platform import pipeline_examples  # 바뀐 파이프라인을 밤에 예시 업무로 비교(2026-12-10, 켠 것만 — 기본 끔)
 
     for step in (job_queue.reconcile, run_due_schedules, triggers.run_triggers, inbound.run_inbound, human_steps.check_overdue,
                  automation_candidates.embed_pending, knowledge_candidates.sweep,
                  integrations.run_notifications, personal_notify.run, resource_lifecycle.escalate_overdue,
                  user_sessions.purge_expired, repo_commit.refresh_open_outcomes, backup.run_scheduled_backup,
-                 pipeline_examples.run_due):
+                 pipeline_examples.run_due, personnel_orders.apply_due):
         try:
             step(conn)
         except Exception:  # noqa: BLE001 — 한 단계의 실패가 루프를 멈추지 않는다

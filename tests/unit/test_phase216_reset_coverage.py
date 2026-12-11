@@ -15,7 +15,7 @@ KEEP = {
     "agent_pool", "agent_changes", "agent_test_cases", "pipeline_examples", "skill_pool", "skill_changes", "tool_pool",
     "pipeline_templates", "pipeline_stages", "pipeline_stage_agents",
     "org_policy", "evaluation_config", "ai_budget_config", "platform_llm_config", "auxiliary_llm_config", "fallback_llm_config",
-    "rag_search_config", "process_value_settings", "resource_settings",
+    "rag_search_config", "process_value_settings", "resource_settings", "job_levels",
     "teams", "team_members",  # protect_on_reset인 팀만 남기고 나머지는 지운다(행 단위)
     "schema_migrations", "worker_heartbeats",
 }

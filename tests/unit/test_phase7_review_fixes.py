@@ -144,6 +144,9 @@ def test_gc181_human_pool_manager_id_can_be_set(client_and_conn):
         "SELECT id FROM users WHERE username = 'manager1'"
     ).fetchone()["id"]
 
+    # 부서·상사는 관리자·인사 관리자가 정한다(2026-12-11)
+    assert client.patch(f"/api/human-pool/{human_id}", json={"manager_id": manager1_id}).status_code == 403
+    _login(client, "admin1", "adminpass")
     resp = client.patch(f"/api/human-pool/{human_id}", json={"manager_id": manager1_id})
     assert resp.status_code == 200, resp.text
     row = conn.execute("SELECT * FROM human_pool WHERE id = ?", (human_id,)).fetchone()

@@ -252,6 +252,65 @@ def _v18_reviewers_think(conn: sqlite3.Connection) -> None:
             conn.execute("UPDATE agent_pool SET tuning_config = ? WHERE id = ?", (json.dumps({"temperature": 0.2, "reasoning": True}), agent_id))
 
 
+def _v19_org_structure(conn: sqlite3.Connection) -> None:
+    """버전 19 — 조직·직급·인사 관리자(2026-12-11, `org_structure`)와 에이전트 변경 승인(`agent_change_requests`). 지금까지 사람마다 글자로
+    적은 부서는 부서 표로 옮기고, 이미 정해 둔 상사는 '따로 정한 상사'로 이어받는다 — 결재선은 그대로다."""
+    for sql in (
+        "CREATE TABLE IF NOT EXISTS org_units (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, parent_id INTEGER, "
+        "head_human_id INTEGER, is_active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT (datetime('now')))",
+        "CREATE TABLE IF NOT EXISTS job_levels (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, name TEXT NOT NULL, "
+        "rank INTEGER NOT NULL DEFAULT 0, is_active INTEGER NOT NULL DEFAULT 1)",
+        "CREATE TABLE IF NOT EXISTS agent_change_requests (id INTEGER PRIMARY KEY AUTOINCREMENT, agent_id INTEGER NOT NULL, kind TEXT NOT NULL, "
+        "payload TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', requested_by INTEGER NOT NULL, decided_by INTEGER, decided_at TEXT, "
+        "created_at TEXT NOT NULL DEFAULT (datetime('now')))",
+        "CREATE INDEX IF NOT EXISTS idx_agent_change_requests ON agent_change_requests(status, agent_id)",
+    ):
+        conn.execute(sql)
+    if conn.execute("SELECT 1 FROM job_levels LIMIT 1").fetchone() is None:
+        conn.executemany("INSERT INTO job_levels (kind, name, rank) VALUES (?, ?, ?)",
+                         [("grade", n, i) for i, n in enumerate(("사원", "대리", "과장", "차장", "부장"), start=1)]
+                         + [("title", n, i) for i, n in enumerate(("팀원", "팀장", "본부장"), start=1)])
+    people = {r[1] for r in conn.execute("PRAGMA table_info(human_pool)")}
+    for column in ("org_unit_id", "grade_id", "title_id", "boss_user_id"):
+        if people and column not in people:
+            conn.execute(f"ALTER TABLE human_pool ADD COLUMN {column} INTEGER")
+    users = {r[1] for r in conn.execute("PRAGMA table_info(users)")}
+    if users and "is_hr" not in users:
+        conn.execute("ALTER TABLE users ADD COLUMN is_hr INTEGER NOT NULL DEFAULT 0")
+    if "department" not in people:
+        return
+    for (human_id, department) in conn.execute("SELECT id, department FROM human_pool WHERE department IS NOT NULL AND org_unit_id IS NULL").fetchall():
+        parent = None
+        for name in [p.strip() for p in department.split("/") if p.strip()]:
+            row = conn.execute("SELECT id FROM org_units WHERE name = ? AND parent_id IS ? AND is_active = 1", (name, parent)).fetchone()
+            parent = row[0] if row else conn.execute("INSERT INTO org_units (name, parent_id) VALUES (?, ?)", (name, parent)).lastrowid
+        if parent is not None:
+            conn.execute("UPDATE human_pool SET org_unit_id = ? WHERE id = ?", (parent, human_id))
+    # 결재선이 쓰던 계정의 상사가 먼저, 없으면 조직도가 쓰던 사람 인력의 상사
+    conn.execute("UPDATE human_pool SET boss_user_id = COALESCE((SELECT u.manager_id FROM users u WHERE u.id = human_pool.user_id), manager_id) "
+                 "WHERE boss_user_id IS NULL")
+
+
+def _v20_personnel_orders(conn: sqlite3.Connection) -> None:
+    """버전 20 — 인사 발령과 겸직(2026-12-11, `personnel_orders`)."""
+    for sql in (
+        "CREATE TABLE IF NOT EXISTS personnel_orders (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, human_id INTEGER, unit_id INTEGER, "
+        "payload TEXT NOT NULL, effective_on TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '', status TEXT NOT NULL, requested_by INTEGER NOT NULL, "
+        "confirmed_by INTEGER, confirmed_at TEXT, applied_at TEXT, before_value TEXT, error TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')))",
+        "CREATE INDEX IF NOT EXISTS idx_personnel_orders ON personnel_orders(status, effective_on)",
+        "CREATE TABLE IF NOT EXISTS org_concurrent (human_id INTEGER NOT NULL, unit_id INTEGER NOT NULL, PRIMARY KEY (human_id, unit_id))",
+    ):
+        conn.execute(sql)
+
+
+def _v21_agent_ownership(conn: sqlite3.Connection) -> None:
+    """버전 21 — 에이전트의 책임자·소속 부서·자율 등급(2026-12-11, `agent_ownership`). 지금까지 쓰던 에이전트는 '자동 실행'(달라지지 않음)."""
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(agent_pool)")}
+    for column, kind in (("owner_user_id", "INTEGER"), ("org_unit_id", "INTEGER"), ("autonomy", "TEXT NOT NULL DEFAULT 'auto'")):
+        if cols and column not in cols:
+            conn.execute(f"ALTER TABLE agent_pool ADD COLUMN {column} {kind}")
+
+
 # (버전, 이름, 적용 함수). 번호는 1부터 빠짐없이 늘어난다 — 지운 단계의 번호를 다시 쓰지 않는다.
 MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (BASELINE_VERSION, "baseline-2026-12-02", _baseline),
@@ -272,6 +331,9 @@ MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (16, "pipeline-release-2026-12-10", _v16_pipeline_release),
     (17, "pipeline-examples-2026-12-10", _v17_pipeline_examples),
     (18, "reviewers-think-2026-12-11", _v18_reviewers_think),
+    (19, "org-structure-2026-12-11", _v19_org_structure),
+    (20, "personnel-orders-2026-12-11", _v20_personnel_orders),
+    (21, "agent-ownership-2026-12-11", _v21_agent_ownership),
 ]
 
 

@@ -856,6 +856,7 @@ def test_agent_settings_change_history_and_revert(login, live_server):
         page = login("admin")
         _tab(page, "agentpool")
         page.click(f"[data-open-agent-settings='{agent}']")
+        page.click("#agent-settings-overlay [data-as-tab='품질']")
         page.click(f"details[data-agent-changes='{agent}'] summary")
         page.wait_for_selector(f"details[data-agent-changes='{agent}'] table")
         body = page.inner_text(f"details[data-agent-changes='{agent}']")
@@ -895,6 +896,7 @@ def test_agent_settings_tests_add_case_and_show_comparison(login, live_server):
         page = login("admin")
         _tab(page, "agentpool")
         page.click(f"[data-open-agent-settings='{agent}']")
+        page.click("#agent-settings-overlay [data-as-tab='품질']")
         box = f"details[data-agent-tests='{agent}']"
         page.click(box + " summary")
         page.wait_for_selector(box + " table")
@@ -1145,14 +1147,15 @@ def test_ai_adoption_report_and_department_field(login, live_server):
         hid = hid[0]
     b = conn.execute("INSERT INTO briefs (submitted_by, raw_text) VALUES (?, 'E2E 활용 현황 요청')", (member,)).lastrowid
     task = conn.execute("INSERT INTO tasks (brief_id, role_name) VALUES (?, 'E2E 담당')", (b,)).lastrowid
+    unit = conn.execute("INSERT INTO org_units (name) VALUES ('E2E영업')").lastrowid
     conn.commit()
     try:
         page = login("admin")
         _tab(page, "humanpool")
         page.locator(f"#dept-{hid}").locator("xpath=ancestor::details[1]/summary").click()  # 행 편집은 "편집 ▾" 안(2026-11-30)
-        page.locator(f"#dept-{hid}").fill("E2E영업")
+        page.locator(f"#dept-{hid}").select_option(str(unit))
         page.locator(f"[data-set-dept='{hid}']").click()
-        page.wait_for_function("document.body.innerText.includes('부서를 저장했습니다')")
+        page.wait_for_function("document.body.innerText.includes('배치를 저장했습니다')")
         assert conn.execute("SELECT department FROM human_pool WHERE id = ?", (hid,)).fetchone()[0] == "E2E영업"
         _tab(page, "aiadoption")
         page.wait_for_selector(".ad-trend")
@@ -1165,7 +1168,8 @@ def test_ai_adoption_report_and_department_field(login, live_server):
         assert _overflow(page) <= 1
         assert not page.errors  # type: ignore[attr-defined]
     finally:
-        conn.execute("UPDATE human_pool SET department = NULL WHERE id = ?", (hid,))
+        conn.execute("UPDATE human_pool SET department = NULL, org_unit_id = NULL WHERE id = ?", (hid,))
+        conn.execute("UPDATE org_units SET is_active = 0 WHERE id = ?", (unit,))
         # 뒤의 "빈 목록" 화면 테스트가 이 멤버의 업무를 보지 않도록 지운다
         conn.execute("DE" "LETE FROM tasks WHERE id = ?", (task,))
         conn.execute("DE" "LETE FROM briefs WHERE id = ?", (b,))

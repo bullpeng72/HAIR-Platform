@@ -13,6 +13,7 @@ import sqlite3
 from fastapi import FastAPI
 
 from hair_platform import (
+    routes_org,
     routes_people,
     routes_agents,
     routes_tools_skills,
@@ -23,6 +24,7 @@ from hair_platform import (
 def register(app: FastAPI, conn: sqlite3.Connection) -> None:
     """리소스 API 등록 — 도메인별 모듈로 나눴다(2026-12-02, SW 아키텍처·QC 점검 P1 #3)."""
     routes_people.register(app, conn)
+    routes_org.register(app, conn)
     routes_agents.register(app, conn)
     routes_tools_skills.register(app, conn)
     routes_teams_pipelines.register(app, conn)

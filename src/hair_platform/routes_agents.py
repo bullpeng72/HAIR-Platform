@@ -154,6 +154,9 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                 # 화면이 그걸 "CrewAI 기본값 사용 중"으로 보여준다.
                 "tuning_config": json.loads(row["tuning_config"]),
                 "linked_tool_ids": pool_registry.list_agent_tool_ids(conn, row["id"]),
+                "owner_user_id": row["owner_user_id"],  # 책임자·소속·자율 등급(2026-12-11)
+                "org_unit_id": row["org_unit_id"],
+                "autonomy": row["autonomy"],
                 # 사용자 요청(2026-10-07, "AI 에이전트 관리 노출 검토") —
                 # 이 Agent가 어느 팀 소속인지 여기서 바로 보여준다(팀은
                 # "팀 관리" 탭에서 정의하지만, 관리 화면에도 연결 관계가
@@ -244,6 +247,13 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         설정만 저장한다. 이후 `/execute`가 provider/model을 안 받으면 여기서
         저장한 값을 기본으로 쓰고, `POST /api/crew/run`이 여기서 저장한
         `mcp_servers`로 그 Agent에 실제 MCP 도구를 붙인다."""
+        from hair_platform import agent_change_requests
+
+        servers = [s.model_dump() for s in payload.mcp_servers] if payload.mcp_servers is not None else None
+        request_id = None  # 쓰는 중인 에이전트에 새 서버를 붙이는 것은 관리자가 확인한다(2026-12-11)
+        if servers and agent_change_requests.needs_approval(conn, user, agent_id) and agent_change_requests.adds_servers(conn, agent_id, servers):
+            request_id = agent_change_requests.request(conn, user["id"], agent_id, agent_change_requests.MCP, {"mcp_servers": servers})
+            servers = None
         try:
             resolved_provider, resolved_model = agent_runtime.set_model_config(
                 conn,
@@ -251,11 +261,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                 user["id"],
                 payload.provider,
                 payload.model,
-                mcp_servers=(
-                    [s.model_dump() for s in payload.mcp_servers]
-                    if payload.mcp_servers is not None
-                    else None
-                ),
+                mcp_servers=servers,
             )
         except ValueError as exc:
             raise HTTPException(
@@ -265,6 +271,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             "id": agent_id,
             "llm_provider": resolved_provider,
             "llm_model": resolved_model,
+            **({"pending_request_id": request_id} if request_id else {}),
         }
 
     @app.patch("/api/agent-pool/{agent_id}/tuning")
@@ -305,11 +312,75 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             raise HTTPException(status_code=404, detail="에이전트를 찾을 수 없습니다")
         return agent_changes.weekly_trend(conn, agent_id)
 
+    @app.put("/api/agent-pool/{agent_id}/ownership")
+    def set_agent_ownership(agent_id: int, payload: dict = Body(...), user: sqlite3.Row = Depends(require_role(Role.ADMIN))):
+        """책임자와 소속 부서 — null이면 관리자 책임·전사 공용."""
+        from hair_platform import agent_ownership
+
+        ids = [payload.get("owner_user_id"), payload.get("org_unit_id")]
+        if any(v is not None and (isinstance(v, bool) or not isinstance(v, int)) for v in ids):
+            raise HTTPException(status_code=400, detail="책임자와 부서는 번호로 보내세요")
+        try:
+            return agent_ownership.set_ownership(conn, user["id"], agent_id, ids[0], ids[1])
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.get("/api/agent-pool/{agent_id}/autonomy")
+    def get_agent_autonomy(agent_id: int, user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
+        from hair_platform import agent_ownership
+
+        try:
+            return agent_ownership.evidence(conn, agent_id)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.put("/api/agent-pool/{agent_id}/autonomy")
+    def set_agent_autonomy(agent_id: int, payload: dict = Body(...), user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER, Role.MEMBER))):
+        """자율 등급 — 올리기는 관리자, 내리기는 매니저·책임자도."""
+        from hair_platform import agent_ownership
+
+        try:
+            return agent_ownership.set_level(conn, user, agent_id, str(payload.get("level") or ""), str(payload.get("reason") or ""))
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.get("/api/agent-change-requests")
+    def list_agent_change_requests(user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
+        """관리자 확인을 기다리는 도구·MCP 추가(2026-12-11)."""
+        from hair_platform import agent_change_requests
+
+        return agent_change_requests.pending(conn)
+
+    @app.post("/api/agent-change-requests/{request_id}/decide")
+    def decide_agent_change_request(request_id: int, payload: dict = Body(...), user: sqlite3.Row = Depends(require_role(Role.ADMIN))):
+        from hair_platform import agent_change_requests
+
+        if not isinstance(payload.get("approve"), bool):
+            raise HTTPException(status_code=400, detail="approve는 true 또는 false입니다")
+        try:
+            return agent_change_requests.decide(conn, user["id"], request_id, payload["approve"])
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            detail = {"tool_not_found": "그 도구가 지워졌습니다", "agent_not_found": "그 에이전트가 지워졌습니다"}.get(str(exc), str(exc))
+            raise HTTPException(status_code=409, detail=detail) from exc
+
     @app.post("/api/agent-changes/{change_id}/revert")
     def revert_agent_change_endpoint(change_id: int, user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
         """바꾸기 전 값으로 되돌린다 — 그 뒤 같은 항목이 다시 바뀌었으면 409."""
-        from hair_platform import change_revert  # 되돌리기(2026-12-02, #4 — 순환 제거)
+        from hair_platform import agent_change_requests, change_revert  # 되돌리기(2026-12-02, #4 — 순환 제거)
 
+        ch = conn.execute("SELECT agent_id, kind, before_value FROM agent_changes WHERE id = ?", (change_id,)).fetchone()
+        adds = ch is not None and (ch["kind"] == "tool_unlink" or agent_change_requests.adds_servers(
+            conn, ch["agent_id"], json.loads(ch["before_value"] or "{}").get("mcp_servers") or []))
+        if adds and agent_change_requests.needs_approval(conn, user, ch["agent_id"]):
+            raise HTTPException(status_code=403, detail="도구나 MCP 서버를 다시 붙이는 되돌리기는 관리자가 해야 합니다")
         try:
             return change_revert.revert_agent_change(conn, user["id"], change_id)
         except LookupError as exc:
@@ -491,6 +562,14 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         """Agent별로 skill 매칭과 무관하게 Tool Pool 항목을 하나 더 붙인다
         — 다음 `run_crew()`/`crewai_agent_generator()` 실행
         부터 반영된다."""
+        from hair_platform import agent_change_requests
+
+        if agent_change_requests.needs_approval(conn, user, agent_id):
+            linked = conn.execute("SELECT 1 FROM agent_tool_links WHERE agent_id = ? AND tool_pool_id = ?", (agent_id, tool_pool_id)).fetchone()
+            known = conn.execute("SELECT 1 FROM tool_pool WHERE id = ?", (tool_pool_id,)).fetchone()
+            if known is not None and linked is None:
+                request_id = agent_change_requests.request(conn, user["id"], agent_id, agent_change_requests.TOOL, {"tool_pool_id": tool_pool_id})
+                return {"agent_id": agent_id, "tool_pool_id": tool_pool_id, "pending_request_id": request_id}
         try:
             pool_registry.link_agent_tool(conn, user["id"], agent_id, tool_pool_id)
         except ValueError as exc:

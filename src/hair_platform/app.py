@@ -266,7 +266,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
     @app.get("/api/me")
     def get_me(user: sqlite3.Row = Depends(get_current_user)):
         """Web UI 셸이 현재 로그인 사용자·role을 알아야 RBAC에 맞게 화면을 그린다."""
-        return {"id": user["id"], "username": user["username"], "role": user["role"]}
+        return {"id": user["id"], "username": user["username"], "role": user["role"], "is_hr": bool(user["is_hr"])}
 
 
     # 연동 설정 API(개인 API 키·코드 저장소·기본 구성 점검·외부 알림·정기 실행·이벤트 트리거) — 2026-11-25

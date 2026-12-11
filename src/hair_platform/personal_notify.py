@@ -104,6 +104,18 @@ def item_line(i: dict) -> str:
         return f"📚 검토할 때가 된 지식 문서 {i.get('count', 0)}건 — " + ", ".join(d.get("filename", "") for d in (i.get("documents") or [])[:3])
     if t == "helper_share_request":
         return f"🤝 함께 쓰자는 도우미: {i.get('name') or ''} — {i.get('owner_name') or ''}님"
+    if t == "personnel_confirm":
+        return f"🪪 확인할 인사 발령: {i.get('kind_label') or ''} — {i.get('target') or ''}({i.get('requester') or ''}님)"
+    if t == "personnel_failed":
+        return f"⚠️ 적용하지 못한 인사 발령: {i.get('kind_label') or ''} — {i.get('target') or ''}"
+    if t == "head_without_role":
+        return f"🪪 결재 권한이 없는 부서장: {i.get('person') or ''}({i.get('unit') or ''})"
+    if t == "agent_without_owner":
+        return "🤖 책임자가 없어진 에이전트: " + ", ".join((i.get("agents") or [])[:3])
+    if t == "retired_account":
+        return f"🔒 퇴사했는데 켜져 있는 계정: {i.get('person') or ''}"
+    if t == "agent_change_request":
+        return f"🔐 에이전트 변경 확인: {i.get('agent_name') or ''} — {i.get('summary') or ''}({i.get('requester') or ''}님 요청)"
     if t == "agent_change_worse":
         return f"📉 바꾼 뒤 나빠진 에이전트: {i.get('role_name') or ''} — {i.get('kind_label') or ''} 변경({i.get('note') or ''})"
     if t == "experiment_ready":

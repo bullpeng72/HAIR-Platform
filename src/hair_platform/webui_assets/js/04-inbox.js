@@ -1,6 +1,7 @@
-/* global ME, _pmDur, _pmPct, _pmTemplateId:writable, answerCardHtml, api, apiUpload, approvalDecisionCardHtml */
-/* global bindDecisionCards, briefConfirmButton, confirmModal, esc, escAttr, fmtTime, helpBox, label */
-/* global newBriefCardHtml, openDeepLink, qs, refresh, renderCollabWorkspace, selectTab, showMsg, table */
+/* global ME, _pmDur, _pmPct, _pmTemplateId:writable, agentChangeButtonsHtml, answerCardHtml, api, apiUpload */
+/* global approvalDecisionCardHtml, bindAgentChangeButtons, bindDecisionCards, bindPersonnelButtons */
+/* global briefConfirmButton, confirmModal, esc, escAttr, fmtTime, helpBox, label, newBriefCardHtml, openDeepLink */
+/* global personnelConfirmButtonsHtml, qs, refresh, renderCollabWorkspace, selectTab, showMsg, table */
 /* exported INBOX_LABELS, inboxItemDetail, openMyNotifyDialog, renderInbox, runFeedbackHtml */
 /* ---------- 통합 인박스(Phase 5, 사용자 요청 2026-09-28) ---------- */
 
@@ -29,6 +30,12 @@ const INBOX_LABELS = {
     agent_change_worse: "📉 바꾼 뒤 나빠진 에이전트",
     schedule_quality_drift: "📉 평소보다 확인할 점이 늘어난 정기 실행",
     helper_share_request: "🤝 함께 쓰자는 도우미",
+    agent_change_request: "🔐 에이전트 변경 확인",
+    personnel_confirm: "🪪 확인할 인사 발령",
+    personnel_failed: "⚠️ 적용하지 못한 인사 발령",
+    head_without_role: "🪪 결재 권한이 없는 부서장",
+    retired_account: "🔒 퇴사했는데 켜져 있는 계정",
+    agent_without_owner: "🤖 책임자가 없어진 에이전트",
     knowledge_review_due: "📚 검토할 때가 된 지식 문서",
     knowledge_candidates: "💡 지식으로 남길 만한 결과",
 };
@@ -167,6 +174,27 @@ async function renderInbox(content) {
         '<ul class="ab-list">' + item.documents.map(d => "<li>" + esc(d.filename) + ' <span class="muted">마지막 검토 ' + esc(d.last_reviewed || "") +
           '</span> <button class="small" data-kb-reviewed="' + d.document_id + '">검토함</button></li>').join("") + "</ul>" +
         '<button class="small" data-go-tab="knowledgebase">지식 베이스에서 보기</button></div>';
+    }
+    if (item.type === "personnel_confirm" || item.type === "personnel_failed") {  // 인사 발령(2026-12-11)
+      return '<div class="deliverable-card"><div><b>' + labelOf[item.type] + "</b> · " + esc(item.kind_label) + " — " + esc(item.target) + ' <span class="muted">' + esc(item.effective_on) + " · " + esc(item.requester || "") + "님</span></div>" +
+        '<div class="muted">' + esc([item.summary, item.reason, item.error].filter(Boolean).join(" · ")) + "</div>" +
+        (item.type === "personnel_confirm" ? personnelConfirmButtonsHtml(item.order_id) : '<div class="actions"><button class="small" data-po-cancel="' + item.order_id + '">취소</button></div>') + "</div>";
+    }
+    if (item.type === "head_without_role") {
+      return '<div class="deliverable-card"><div><b>' + labelOf[item.type] + "</b> · " + esc(item.person) + ' <span class="muted">' + esc(item.unit) + "</span></div>" +
+        '<div class="muted">부서장이지만 계정 유형이 매니저가 아니어서 결재가 윗사람에게 갑니다.</div><div class="actions"><button class="small" data-make-manager="' + item.target_user_id + '">매니저로 바꾸기</button></div></div>';
+    }
+    if (item.type === "agent_without_owner") {
+      return '<div class="deliverable-card"><div><b>' + labelOf[item.type] + "</b> · " + esc(item.agents.slice(0, 5).join(", ")) + (item.agents.length > 5 ? " 외 " + (item.agents.length - 5) + "개" : "") + "</div>" +
+        '<div class="actions"><button class="small" data-goto-owners="1">책임자 정하기</button></div></div>';
+    }
+    if (item.type === "retired_account") {
+      return '<div class="deliverable-card"><div><b>' + labelOf[item.type] + "</b> · " + esc(item.person) + "</div>" +
+        '<div class="actions"><button class="small" data-account-off="' + item.target_user_id + '">계정 끄기</button></div></div>';
+    }
+    if (item.type === "agent_change_request") {  // 2026-12-11 — 쓰는 중인 에이전트에 도구·MCP를 붙이는 요청
+      return '<div class="deliverable-card"><div><b>' + labelOf[item.type] + "</b> · " + esc(item.agent_name) + ' <span class="muted">— ' + esc(item.requester || "") + "님</span></div>" +
+        '<div class="muted">' + esc(item.summary) + "</div>" + agentChangeButtonsHtml(item.request_id) + "</div>";
     }
     if (item.type === "helper_share_request") {  // 2026-12-01, AI Native Phase N — 구성원이 만든 내 도우미를 함께 쓰자는 요청
       return '<div class="deliverable-card"><div><b>' + labelOf[item.type] + "</b> · " + esc(item.name) + ' <span class="muted">— ' +
@@ -333,6 +361,9 @@ async function renderInbox(content) {
       };
     };
   });
+  bindAgentChangeButtons(content);
+  bindPersonnelButtons(content);
+  content.querySelectorAll("[data-goto-owners]").forEach(b => { b.onclick = () => selectTab("agentowners"); });
   content.querySelectorAll("[data-promote-helper]").forEach(btn => {
     btn.onclick = async () => {
       if (!(await confirmModal("이 도우미로 에이전트를 만듭니다(온보딩 승인 대기로 시작 — AI 에이전트 관리에서 승인하면 모두가 씁니다). 계속할까요?"))) return;

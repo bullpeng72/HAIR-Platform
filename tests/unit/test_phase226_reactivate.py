@@ -36,7 +36,7 @@ def test_offboarded_person_can_be_made_available_again(client_and_conn):
 def test_talent_search_filters_by_department_and_sub_departments(client_and_conn):
     """인력 검색 부서 필터(2026-12-01) — 고른 부서와 아래 부서의 사람만, 에이전트는 뺀다."""
     client, conn = client_and_conn
-    _login(client, "manager1", "managerpass")
+    _login(client, "admin1", "adminpass")
     for name, dept in (("가", "영업본부/영업1팀"), ("나", "영업본부"), ("다", "재무팀")):
         client.post("/api/human-pool", json={"name": name, "role": "분석가", "department": dept})
     body = client.get("/api/pool/search", params={"department": "영업본부", "limit": 200}).json()

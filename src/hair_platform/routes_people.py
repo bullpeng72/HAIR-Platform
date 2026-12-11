@@ -18,11 +18,15 @@ from hair_platform import (
     ai_adoption,
     audit,
     data_admin,
+    db,
+    org_structure,
     performance,
 )
 from hair_platform.auth import (
     Role,
     get_current_user,
+    is_hr_manager,
+    require_people,
     require_role,
 )
 from hair_platform.models import (
@@ -35,11 +39,43 @@ from hair_platform.models import (
 
 def register(app: FastAPI, conn: sqlite3.Connection) -> None:
     """사람 인력 API — 인력 등록·수정·가져오기, 용량·부재·부하, 인계·결재 위임·에스컬레이션, 비용, 만약에, 스킬 숙련도, 동의·성과."""
+    def _placement_allowed(user: sqlite3.Row, payload) -> None:
+        """부서·상사는 관리자·인사 관리자가 정한다(2026-12-11). 매니저는 자기 부서 사람의 스킬·업무량·휴가만."""
+        if (payload.department is not None or payload.manager_id is not None) and not is_hr_manager(user):
+            raise HTTPException(status_code=403, detail="부서와 상사는 관리자나 인사 관리자가 정합니다")
+
+    def _finish_people_change(user: sqlite3.Row, before: dict, human_id: int, department: str | None, boss: int | None, linked: bool) -> None:
+        """부서·상사를 조직에 맞추고 인사 관리자의 한계를 확인한다 — 어긋나면 모두 되돌린다."""
+        try:
+            if linked:
+                org_structure.adopt_account(conn, human_id)
+            changes: dict = {}
+            if department is not None:
+                changes["org_unit_id"] = org_structure.ensure_path(conn, department)
+            if boss is not None:
+                changes["boss_user_id"] = boss
+            if changes:
+                org_structure.place(conn, human_id, changes)
+            org_structure.check_allowed(conn, user, before)
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except (ValueError, LookupError) as exc:
+            raise HTTPException(status_code=404 if isinstance(exc, LookupError) else 400, detail=str(exc)) from exc
+
     @app.post("/api/human-pool", status_code=201)
     def create_human_pool_entry(
         payload: HumanPoolCreate,
-        user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER)),
+        user: sqlite3.Row = Depends(require_people),
     ):
+        with db.transaction(conn):  # 어긋나면 모두 되돌린다(2026-12-11)
+            return _create_human_pool_entry(payload, user)
+
+    def _create_human_pool_entry(
+        payload: HumanPoolCreate,
+        user: sqlite3.Row,
+    ):
+        _placement_allowed(user, payload)
+        before = org_structure.snapshot(conn)
         if payload.user_id is not None:
             target_user = conn.execute(
                 "SELECT id FROM users WHERE id = ?", (payload.user_id,)
@@ -79,12 +115,14 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                 status_code=409,
                 detail=f"이미 등록된 사번입니다: {payload.employee_id}",
             ) from exc
+        assert cur.lastrowid is not None
+        _finish_people_change(user, before, cur.lastrowid, payload.department, payload.manager_id, payload.user_id is not None)
         conn.commit()
         return {"id": cur.lastrowid, "name": payload.name}
 
     @app.get("/api/human-pool")
     def list_human_pool(
-        user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER)),
+        user: sqlite3.Row = Depends(require_people),
     ):
         """Web UI가 Human Pool 관리 화면(수정/오프보딩/동의)에서 원본 레코드가
         필요하다 — `/api/pool/search`는 공통 ResourceCandidate 어댑터라 availability
@@ -101,11 +139,15 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                 "role": row["role"],
                 "skill_tags": json.loads(row["skill_tags"]),
                 "availability": row["availability"],
-                "cost_estimate": row["cost_estimate"],
+                "cost_estimate": row["cost_estimate"] if user["role"] in ("admin", "manager") else None,
                 "manager_id": row["manager_id"],
                 "user_id": row["user_id"],
                 "performance_consent": bool(row["performance_consent"]),
-                "performance_score": row["performance_score"],
+                "performance_score": row["performance_score"] if user["role"] in ("admin", "manager") else None,
+                "org_unit_id": row["org_unit_id"],  # 조직·직급(2026-12-11)
+                "grade_id": row["grade_id"],
+                "title_id": row["title_id"],
+                "boss_user_id": row["boss_user_id"],
             }
             for row in rows
         ]
@@ -114,7 +156,15 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
     def update_human_pool_entry(
         human_id: int,
         payload: HumanPoolUpdate,
-        user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER)),
+        user: sqlite3.Row = Depends(require_people),
+    ):
+        with db.transaction(conn):  # 어긋나면 모두 되돌린다(2026-12-11)
+            return _update_human_pool_entry(human_id, payload, user)
+
+    def _update_human_pool_entry(
+        human_id: int,
+        payload: HumanPoolUpdate,
+        user: sqlite3.Row,
     ):
         """코드 재점검(R3)에서 발견한 비대칭 보완 — Agent Pool엔 onboard/deprecate가
         있는데 Human Pool은 생성 후 수정할 방법이 전혀 없었다."""
@@ -137,6 +187,10 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                 detail="Human Pool 비용(cost_estimate) 수정은 admin 전용입니다",
             )
 
+        _placement_allowed(user, payload)
+        if not org_structure.manages(conn, user, human_id):
+            raise HTTPException(status_code=403, detail="자기 부서 사람만 고칠 수 있습니다")
+        before = org_structure.snapshot(conn)
         updates: dict[str, object] = {}
         if payload.role is not None:
             updates["role"] = payload.role
@@ -203,12 +257,13 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             before={k: row[k] for k in updates},
             after=updates,
         )
+        _finish_people_change(user, before, human_id, payload.department, payload.manager_id, payload.user_id is not None)
         conn.commit()
         return {"id": human_id, **updates}
 
     # ---------- 용량·부재 기간·부하(2026-11-27, Resource Management Phase A — `resource_capacity`) ----------
     def _can_edit_human(user: sqlite3.Row, human_id: int) -> bool:
-        if user["role"] in (Role.ADMIN.value, Role.MANAGER.value):
+        if user["role"] in (Role.ADMIN.value, Role.MANAGER.value) and org_structure.manages(conn, user, human_id):
             return True
         own = conn.execute("SELECT 1 FROM human_pool WHERE id = ? AND user_id = ?", (human_id, user["id"])).fetchone()
         return own is not None
@@ -231,6 +286,8 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         """동시에 맡을 수 있는 할 일 수 — `{"max_concurrent_tasks": 4}`, null이면 기본값(3)."""
         from hair_platform import resource_capacity
 
+        if not org_structure.manages(conn, user, human_id):
+            raise HTTPException(status_code=403, detail="자기 부서 사람만 고칠 수 있습니다")
         v = payload.get("max_concurrent_tasks")
         if v is not None and (isinstance(v, bool) or not isinstance(v, int)):
             raise HTTPException(status_code=400, detail="max_concurrent_tasks_must_be_integer")
@@ -247,6 +304,8 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         """주당 일할 수 있는 시간 — `{"weekly_hours": 20}`, null이면 기본 40(자원 운용 활용도 계산, Phase B)."""
         from hair_platform import resource_planning
 
+        if not org_structure.manages(conn, user, human_id):
+            raise HTTPException(status_code=403, detail="자기 부서 사람만 고칠 수 있습니다")
         v = payload.get("weekly_hours")
         if v is not None and (isinstance(v, bool) or not isinstance(v, int | float)):
             raise HTTPException(status_code=400, detail="weekly_hours_must_be_number")

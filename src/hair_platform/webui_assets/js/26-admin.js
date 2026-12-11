@@ -1,5 +1,5 @@
-/* global GATE_SHORT_NAMES, ME, ORG_POLICY:writable, QUALITY_FINDING_TEXT, TABS, api, confirmModal, currentTab */
-/* global empIdInputAttrs, esc, escAttr, helpBox, refresh, renderDeckDefaultsForm, showMsg, table */
+/* global GATE_SHORT_NAMES, ME, ORG_POLICY:writable, QUALITY_FINDING_TEXT, ROLE_NAMES, TABS, api, confirmModal */
+/* global currentTab, empIdInputAttrs, esc, escAttr, helpBox, refresh, renderDeckDefaultsForm, showMsg, table */
 /* exported renderAdmin, renderEvaluationConfig, renderSystemStatus */
 /* ---------- 관리자 ---------- */
 
@@ -308,7 +308,7 @@ async function renderAdmin(content) {
       '<li><b>매니저</b>: 설정의 "리소스 관리"·"지식·데이터"와 현황 메뉴 전체(대시보드·프로세스 성과·AI 활용 현황·목표별 성과·자원 분석·비용 등)를 씁니다. 사용자 만들기·상사 지정·각종 삭제·에이전트 온보딩 승인과 오프보딩, "모델 관리"·"운영 관리"(시스템 상태·평가 기준·사용자 관리)는 관리자 전용입니다.</li>' +
       '<li><b>팀원</b>: 업무 요청 제출·결재 요청 등 "내 업무" 화면.</li>' +
       '<li><b>뷰어</b>: 조회만.</li>' +
-      '<li>생성 직후엔 상사가 지정 안 돼 있어(아래에서 지정), 이 사용자가 배정을 요청하면 결재가 단일 단계(승인자 미지정)로 처리됩니다.</li>' +
+      '<li>생성 직후엔 상사가 없어(사람 인력 관리에서 정함), 이 사용자가 배정을 요청하면 결재가 단일 단계(승인자 미지정)로 처리됩니다.</li>' +
       '</ul>'
     ) +
     '<form class="inline" id="user-form">' +
@@ -339,27 +339,28 @@ async function renderAdmin(content) {
       '<ul class="muted help-list">' +
       '<li>비밀번호는 암호화해 저장하므로 "조회"는 할 수 없습니다 — <b>초기화</b>로 새 비밀번호를 지정한 뒤 별도 채널로 전달하세요.</li>' +
       '<li><b>계정 상태</b>는 하드 삭제 대신 비활성화 방식입니다(감사 이력·배정 이력이 이 계정을 참조하고 있어 완전히 지우면 그 이력이 깨집니다) — 비활성화된 계정은 즉시 로그인이 막히고 기존 세션도 끊깁니다.</li>' +
-      '<li>상사를 지정하면 그 사람이 배정을 요청할 때 결재가 상사 체인을 따라 다단계로 자동 라우팅됩니다("결재" 탭 참고).</li>' +
-      '<li>본인을 직접 상사로 지정하는 것만 막혀 있고, A→B→A 같은 두 단계 이상의 순환은 막지 않습니다.</li>' +
+      '<li>상사는 <b>사람 인력 관리</b>에서 정합니다 — 부서에 배치하면 부서장이 상사가 되고, 사람마다 따로 정할 수도 있습니다.</li>' +
+      '<li><b>인사 관리자</b>는 자기 유형의 일에 더해 조직·직급·배치를 다룹니다. 본인과 관리자의 배치는 바꿀 수 없습니다.</li>' +
       '</ul>'
     ) +
     // 사용자 요청(2026-10-27, "사용자 등록에 사번 입력 및 표시되도록
     // UI개선") — "ID" 열을 사번으로 바꾸고(미입력이면 "#id" 폴백,
     // human_pool과 같은 패턴), 기존 계정에도 "사번 저장" 인라인 입력을
     // 둔다(col-actions-compact라 폭 고정 문제 없음).
-    table(["사번", "아이디", "권한", "계정 상태", "상사", "상사 지정", "비밀번호 재설정", "사번 변경", "계정 상태 변경"], users.map(u => {
+    table(["사번", "아이디", "권한", "계정 상태", "상사", "유형 변경", "비밀번호 재설정", "사번 변경", "계정 상태 변경"], users.map(u => {
       const isSelf = u.id === ME.id;
       // 사용자 보고(2026-10-27, 스크린샷 — "상사" 열이 username이 아니라
       // 정수 manager_id를 그대로 보여줌) — 같은 화면에 이미 전체
       // users 배열이 있으니 그 자리에서 이름을 찾는다.
       const managerUser = u.manager_id === null ? null : users.find(m => m.id === u.manager_id);
       return [
-        esc(u.employee_id || ("#" + u.id)), esc(u.username), esc(u.role),
+        esc(u.employee_id || ("#" + u.id)), esc(u.username), esc(ROLE_NAMES[u.role] || u.role) + (u.is_hr ? '<div class="muted">인사 관리자</div>' : ""),
         u.is_active ? '<span class="gate-badge gate-ok">활성</span>' : '<span class="gate-badge gate-warn">비활성</span>',
         u.manager_id === null ? "-" : esc(managerUser ? managerUser.username : "#" + u.manager_id),
-        '<div class="actions"><span class="pair"><select id="mgr-' + u.id + '" class="u-px-110"><option value="">(없음)</option>' +
-          users.filter(m => m.id !== u.id).map(m => '<option value="' + m.id + '"' + (m.id === u.manager_id ? " selected" : "") + ">" + esc(m.username) + "</option>").join("") +
-        '</select><button class="small" data-set-manager="' + u.id + '">저장</button></span></div>',
+        isSelf ? '<span class="muted">본인 계정</span>' : '<div class="actions"><span class="pair"><select id="role-' + u.id + '" class="u-px-110" aria-label="계정 유형">' +
+          ["admin", "manager", "member", "viewer"].map(r => '<option value="' + r + '"' + (r === u.role ? " selected" : "") + ">" + esc(ROLE_NAMES[r]) + "</option>").join("") +
+          '</select><button class="small" data-set-role="' + u.id + '">저장</button></span>' +
+          (u.role === "admin" || u.role === "viewer" ? "" : '<button class="small" data-set-hr="' + u.id + '" data-on="' + (u.is_hr ? "0" : "1") + '">' + (u.is_hr ? "인사 관리자 해제" : "인사 관리자로") + "</button>") + "</div>",
         '<div class="actions"><span class="pair"><input type="password" id="pw-' + u.id + '" placeholder="새 비밀번호" autocomplete="new-password" class="u-px-120">' +
           '<button class="small" data-reset-password="' + u.id + '">초기화</button></span></div>',
         '<div class="actions"><span class="pair"><input id="uempid-' + u.id + '"' + empIdInputAttrs(false) + ' value="' + escAttr(u.employee_id || "") + '" class="u-px-120">' +
@@ -430,14 +431,22 @@ async function renderAdmin(content) {
       refresh();
     } catch (e) { showMsg("global-msg", e.message, "error"); }
   });
-  content.querySelectorAll("[data-set-manager]").forEach(btn => {
+  content.querySelectorAll("[data-set-role]").forEach(btn => {  // 계정 유형 바꾸기(2026-12-11)
     btn.onclick = async () => {
-      const sel = document.getElementById("mgr-" + btn.dataset.setManager);
+      const role = document.getElementById("role-" + btn.dataset.setRole).value;
+      if (!(await confirmModal("이 계정의 유형을 " + ROLE_NAMES[role] + "(으)로 바꿉니다. 바로 적용됩니다. 계속할까요?"))) return;
       try {
-        await api("PATCH", "/api/users/" + btn.dataset.setManager + "/manager", {
-          manager_id: sel.value ? Number(sel.value) : null,
-        });
-        showMsg("global-msg", "상사를 지정했습니다.", "ok");
+        const res = await api("PATCH", "/api/users/" + btn.dataset.setRole + "/role", { role });
+        showMsg("global-msg", "계정 유형을 바꿨습니다." + (res.approvals_released ? " 이 사람이 결정할 결재 " + res.approvals_released + "건은 누구나 처리할 수 있게 풀었습니다." : ""), "ok");
+        refresh();
+      } catch (e) { showMsg("global-msg", e.message, "error"); }
+    };
+  });
+  content.querySelectorAll("[data-set-hr]").forEach(btn => {
+    btn.onclick = async () => {
+      try {
+        await api("PATCH", "/api/users/" + btn.dataset.setHr + "/hr", { is_hr: btn.dataset.on === "1" });
+        showMsg("global-msg", btn.dataset.on === "1" ? "인사 관리자로 정했습니다." : "인사 관리자를 해제했습니다.", "ok");
         refresh();
       } catch (e) { showMsg("global-msg", e.message, "error"); }
     };

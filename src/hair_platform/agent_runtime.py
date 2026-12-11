@@ -839,6 +839,9 @@ def create_agent_directly(
     # (종류 구분 가능) 초기화하여 정리") — 레퍼런스 22종이 아닌 신규
     # 생성 Agent는 전부 CUSTOM.
     id_scheme.assign_code(conn, "agent_pool", agent_id, id_scheme.AGENT_CUSTOM_SEGMENT)
+    from hair_platform import agent_ownership
+
+    agent_ownership.new_agent(conn, agent_id, actor_id)  # 만든 사람이 책임자(2026-12-11)
     audit.record(
         conn,
         actor_id,

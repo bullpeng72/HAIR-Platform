@@ -17,6 +17,7 @@ from fastapi import (
 
 from hair_platform import (
     audit,
+    db,
 )
 from hair_platform.auth import (
     Role,
@@ -25,6 +26,7 @@ from hair_platform.auth import (
     get_current_user,
     hash_password,
     password_version,
+    require_people,
     require_role,
     verify_password,
 )
@@ -107,10 +109,13 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                 raise HTTPException(
                     status_code=400, detail="본인을 상사로 지정할 수 없습니다"
                 )
-        conn.execute(
-            "UPDATE users SET manager_id = ? WHERE id = ?",
-            (payload.manager_id, user_id),
-        )
+        from hair_platform import org_structure
+
+        try:
+            with db.transaction(conn):
+                org_structure.set_account_boss(conn, user_id, payload.manager_id)  # 사람 인력의 상사와 함께(2026-12-11)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         audit.record(
             conn,
             user["id"],
@@ -322,19 +327,60 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         conn.commit()
         return {"id": user_id, "is_active": payload.is_active, "approvals_released": released}
 
+    @app.patch("/api/users/{user_id}/role")
+    def set_user_role(user_id: int, payload: dict = Body(...), user: sqlite3.Row = Depends(require_role(Role.ADMIN))):
+        """계정 유형 바꾸기(2026-12-11) — 예전엔 만들 때만 정할 수 있어, 승진하거나 자리를 옮긴 사람의 권한을 바꿀 수 없었다."""
+        from hair_platform import resource_lifecycle
+
+        target = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+        if target is None:
+            raise HTTPException(status_code=404, detail="사용자를 찾을 수 없습니다")
+        try:
+            role = Role(payload.get("role"))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="없는 계정 유형입니다") from exc
+        if user_id == user["id"]:
+            raise HTTPException(status_code=400, detail="본인의 계정 유형은 바꿀 수 없습니다 — 다른 관리자에게 부탁하세요")
+        if role.value == target["role"]:
+            return {"id": user_id, "role": role.value, "approvals_released": 0}
+        conn.execute("UPDATE users SET role = ?, is_hr = CASE WHEN ? = 'viewer' THEN 0 ELSE is_hr END WHERE id = ?",
+                     (role.value, role.value, user_id))
+        audit.record(conn, user["id"], "user_role_changed", "user", user_id, before={"role": target["role"]}, after={"role": role.value})
+        released = 0
+        if target["role"] in ("admin", "manager") and role.value not in ("admin", "manager"):
+            released = resource_lifecycle.transfer_approvals(conn, user["id"], user_id, None)  # 이제 결정할 수 없는 결재를 풀어 준다
+        conn.commit()
+        return {"id": user_id, "role": role.value, "approvals_released": released}
+
+    @app.patch("/api/users/{user_id}/hr")
+    def set_user_hr(user_id: int, payload: dict = Body(...), user: sqlite3.Row = Depends(require_role(Role.ADMIN))):
+        """인사 관리자로 정하기·해제(2026-12-11)."""
+        target = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+        if target is None:
+            raise HTTPException(status_code=404, detail="사용자를 찾을 수 없습니다")
+        on = payload.get("is_hr")
+        if not isinstance(on, bool):
+            raise HTTPException(status_code=400, detail="is_hr는 true 또는 false입니다")
+        if on and target["role"] == "viewer":
+            raise HTTPException(status_code=400, detail="열람자는 인사 관리자가 될 수 없습니다 — 계정 유형을 먼저 바꾸세요")
+        conn.execute("UPDATE users SET is_hr = ? WHERE id = ?", (int(on), user_id))
+        audit.record(conn, user["id"], "user_hr_changed", "user", user_id, before={"is_hr": bool(target["is_hr"])}, after={"is_hr": on})
+        conn.commit()
+        return {"id": user_id, "is_hr": on}
+
     @app.get("/api/users")
     def list_users(user: sqlite3.Row = Depends(require_role(Role.ADMIN))):
         """코드 재점검(2026-09-26)에서 발견한 누락 보완 — PATCH .../manager를
         쓰려면 상사로 지정할 user_id를 조회할 방법이 있어야 하는데 없었다."""
         rows = conn.execute(
-            "SELECT id, username, role, manager_id, is_active, employee_id "
+            "SELECT id, username, role, manager_id, is_active, employee_id, is_hr "
             "FROM users ORDER BY id"
         ).fetchall()
-        return [{**dict(row), "is_active": bool(row["is_active"])} for row in rows]
+        return [{**dict(row), "is_active": bool(row["is_active"]), "is_hr": bool(row["is_hr"])} for row in rows]
 
     @app.get("/api/users/names")
     def list_user_names(
-        user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER)),
+        user: sqlite3.Row = Depends(require_people),
     ):
         """사용자 보고(2026-10-06, "사람 인력으로 등록되어 있지만 사용자
         관리에 등록되지 않은 경우 로그인도 안 돼 일을 할 수 없다")로 추가

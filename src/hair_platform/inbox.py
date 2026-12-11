@@ -129,6 +129,17 @@ def _collect(conn: sqlite3.Connection, user_id: int, role: str) -> list[dict]:
 
     if role in ("admin", "manager"):  # 구성원이 올린 새 업무 요청(2026-12-10) — 예전엔 올려도 아무에게도 알리지 않았다
         items.extend({"type": "brief_new", **b} for b in brief_flow.new_for(conn, user_id))
+    if role == "admin":  # 쓰는 중인 에이전트에 도구·MCP를 붙이는 요청(2026-12-11)
+        from hair_platform import agent_change_requests
+
+        items.extend({"type": "agent_change_request", "request_id": q["id"], **{k: q[k] for k in ("agent_id", "agent_name", "requester", "summary", "created_at")}}
+                     for q in agent_change_requests.pending(conn))
+    from hair_platform import personnel_orders  # 인사 발령(2026-12-11)
+
+    items.extend(personnel_orders.inbox_items(conn, user_id))
+    from hair_platform import agent_ownership  # 책임자가 없어진 에이전트(2026-12-11)
+
+    items.extend(agent_ownership.inbox_items(conn, role))
     items.extend(_requester_notices(conn, user_id))
 
     completed_cutoff = (
@@ -321,7 +332,7 @@ _ORDER = {
     "human_step_escalated": ("act", 0), "human_step": ("act", 1), "answer_needed": ("act", 1.5), "approval_pending": ("act", 2),
     "brief_new": ("act", 2.5), "returned": ("act", 2.7), "experiment_ready": ("act", 3),
     "run_deadline_risk": ("act", 4), "pipeline_failed": ("act", 5), "execution_failed": ("act", 6), "due_soon": ("act", 7),
-    "assigned_to_me": ("act", 8), "low_gate_score": ("act", 9), "agent_change_worse": ("act", 10), "helper_share_request": ("act", 11), "knowledge_review_due": ("act", 12), "knowledge_candidates": ("act", 13),
+    "assigned_to_me": ("act", 8), "low_gate_score": ("act", 9), "agent_change_worse": ("act", 10), "helper_share_request": ("act", 11), "agent_change_request": ("act", 2.9), "personnel_confirm": ("act", 2.91), "personnel_failed": ("act", 2.92), "head_without_role": ("act", 2.93), "retired_account": ("act", 2.94), "agent_without_owner": ("act", 2.95), "knowledge_review_due": ("act", 12), "knowledge_candidates": ("act", 13),
     "pipeline_waiting": ("wait", 20),
     "feedback_pending": ("info", 30), "pipeline_completed": ("info", 31), "completed": ("info", 32),
     "process_attention": ("info", 33), "process_weekly": ("info", 34), "guide_changed": ("info", 35),
@@ -392,6 +403,14 @@ def item_key(i: dict) -> str:
         return f"{t}:{i.get('task_id')}:{i.get('completed_at')}"
     if t == "agent_change_worse":
         return f"{t}:{i.get('change_id')}"
+    if t in ("personnel_confirm", "personnel_failed"):
+        return f"{t}:{i.get('order_id')}"
+    if t == "agent_without_owner":
+        return f"{t}:" + ",".join(str(x) for x in i.get("ids") or [])
+    if t in ("head_without_role", "retired_account"):
+        return f"{t}:{i.get('target_user_id')}"
+    if t == "agent_change_request":
+        return f"{t}:{i.get('request_id')}"
     if t == "brief_new":
         return f"{t}:{i.get('brief_id')}"
     if t == "answer_needed":

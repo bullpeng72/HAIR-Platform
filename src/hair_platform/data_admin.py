@@ -585,6 +585,7 @@ _FACTORY_RESET_WIPE_TABLES: tuple[str, ...] = (
     # 2026-11-30 정리(hair reset-data --help 현행화 중 발견) — 사용자·실행이 지워져도 남던 표. 사용자별(인박스 숨김·메일 알림
     # 설정), 실행별(도구 실행 요청·로컬 전용 표시·OpenTelemetry 내보내기 기록), Agent 시험 실행 기록. Agent 시험 문항
     # (agent_test_cases)과 Agent·스킬 변경 기록(agent_changes·skill_changes)은 남는 Agent·스킬의 설정 이력이라 남긴다.
+    "org_units", "org_concurrent", "personnel_orders", "agent_change_requests",  # 조직·에이전트 변경 요청(2026-12-11) — 사람을 지우므로 함께(직급 체계 job_levels는 남김)
     "inbox_dismissals",
     "login_locks",  # 로그인 잠금(2026-12-01) — 사용자를 지우므로 함께
     "user_notify_prefs",
