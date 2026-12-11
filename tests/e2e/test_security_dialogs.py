@@ -65,12 +65,13 @@ def test_numeric_review_dialog_blocks_until_each_number_is_marked(login, live_se
             deadline = time.monotonic() + 20
             row = None
             while time.monotonic() < deadline and row is None:
-                row = conn.execute("SELECT id FROM deliverables WHERE task_id = ? AND author_type = 'agent'", (task,)).fetchone()
+                # 결재까지 생기기를 기다린다 — 결과물만 보고 넘어가면 느린 CI에서 결재가 아직 없었다(2026-12-12)
+                row = conn.execute("SELECT d.id, a.id FROM deliverables d JOIN approvals a ON a.subject_type = 'deliverable' AND a.subject_id = d.id "
+                                   "AND a.status = 'pending' WHERE d.task_id = ? AND d.author_type = 'agent'", (task,)).fetchone()
                 time.sleep(0.1)
     assert row is not None
     conn.execute("UPDATE agent_evaluations SET gate_scores = ? WHERE deliverable_id = ?", (json.dumps(FLAGGED), row[0]))
-    approval_id = conn.execute("SELECT id FROM approvals WHERE subject_type = 'deliverable' AND subject_id = ? AND status = 'pending'",
-                               (row[0],)).fetchone()[0]
+    approval_id = row[1]
     conn.commit()
 
     page = login("manager")
