@@ -483,7 +483,7 @@ def test_traceability_uses_designated_requirements_stage(monkeypatch):
 
     seen = {}
 
-    def fake_assess(conn, requirements, output):
+    def fake_assess(conn, requirements, output, **_kw):
         seen["requirements"] = requirements
         return {"passed": True, "not_measured": False, "score": 1.0}
 

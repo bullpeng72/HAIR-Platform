@@ -108,6 +108,15 @@ def context(conn: sqlite3.Connection, run_id: int, stage, base_input: str) -> st
     return "\n\n".join(parts)
 
 
+def requirements_note(stage) -> str:
+    """요구사항을 정하는 단계의 지시 끝에 붙일 글(2026-12-11) — 실적 보고 예시에서 요청에 없는 "제품별 영업이익"을 요구사항으로 만들어,
+    작성하는 쪽이 자료가 없다고 밝혀도 두 번 다 반려됐다. 시장 규모처럼 조사해서 찾을 값은 막지 않는다."""
+    if stage["is_primary_deliverable"] or not (stage["is_requirements_source"] or stage["seq_order"] == 1):
+        return ""
+    return ("\n\n회사 내부 수치(매출·이익·비용·인원 등)는 요청과 자료에 값이 있는 것과 그 값으로 계산되는 것만 요구사항에 넣으세요. "
+            "값이 없는 내부 수치가 필요하면 '확인 필요' 절에 질문으로 적으세요.")
+
+
 # ---------------------------------------------------------------- 실행하지 않은 시험을 통과했다는 주장
 
 # "41건 통과", "모든 테스트 통과", "12 passed" — 앞으로의 기준·계획("통과해야", "통과 기준", "통과 시")은 빼고.

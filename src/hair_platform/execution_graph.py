@@ -221,6 +221,10 @@ def _node_run_stage(state: PipelineGraphState, config) -> dict:
             (state["run_id"], stage["seq_order"]))]
         verdict_note += review_findings.instruction(review_findings.previous(conn, state["run_id"], stage["id"]),
                                                     review_findings.changes(versions[1], versions[0]) if len(versions) == 2 else "")
+    else:
+        from hair_platform import stage_checks
+
+        verdict_note += stage_checks.requirements_note(stage)
     relay = stage["mode"] == "sequential_relay"
     stage_instructions = (
         pr.plain_document_note(conn, stage, state["task_id"])

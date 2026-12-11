@@ -49,15 +49,27 @@ _SYSTEM_PROMPT = (
     "출력하세요."
 )
 
+# 2026-12-11 — 요청이 주지 않은 수치를 내라는 요구사항은 다시 써도 채울 수 없다. 자료가 없다고 밝혔으면 빠뜨린 것과 구별한다.
+_UNAVAILABLE_PROMPT = (
+    " 요구사항이 원래 요청에 값이 없는 수치·자료를 내라는 것이고 결과물이 그 자료가 없다고 밝혔다면, missing이 아니라 "
+    '"unavailable": ["..."] 목록에 넣으세요(covered에는 세지 않습니다). 원래 요청에 값이 있거나 있는 값으로 계산할 수 있으면 '
+    "unavailable이 아니라 missing입니다."
+)
+_DISCLOSED_RE = re.compile(r"(?:자료|수치|데이터|정보|값|원문|요청)[^.\n]{0,25}(?:없|미기재|미제공|부재|확인되지|제공되지)")
+MIN_REALLY_COVERED = 0.5  # 절반도 채우지 못했으면 "자료 없음"을 이유로 통과시키지 않는다
+
 
 def assess_traceability(
-    conn: sqlite3.Connection, requirements_text: str, implementation_text: str
+    conn: sqlite3.Connection, requirements_text: str, implementation_text: str,
+    request: str | None = None, document: str | None = None,
 ) -> dict:
     """`{"score": float|None, "status": str, "total_requirements": int,
     "covered": int, "missing": list[str]}`를 반환한다. DB에 아무것도
     쓰지 않는다 — 순수 채점. 어떤 이유로든 실패하면(LLM 에러, JSON
     파싱 실패, `total_requirements` 0) `not_measured`로 안전하게
-    폴백한다 — 절대 raise하지 않는다."""
+    폴백한다 — 절대 raise하지 않는다.
+
+    `request`(원래 요청)·`document`(최종 문서)를 주면 자료가 없어 채울 수 없는 요구사항을 `unavailable`로 따로 센다."""
     try:
         provider, model = llm.resolve_provider_and_model(None, None, conn=conn)
         # 짧은 JSON 채점이라 보조 작업 모델(있으면)로 — 큰 로컬 모델 하나를 모든 호출이 기다리지 않게(2026-11-26, 개선 계획 3-2)
@@ -70,8 +82,12 @@ def assess_traceability(
             f"요구사항 문서:\n{requirements_text}\n\n"
             f"구현 결과물:\n{implementation_text}"
         )
+        system = _SYSTEM_PROMPT
+        if request:
+            system += _UNAVAILABLE_PROMPT
+            prompt = f"원래 요청:\n{request}\n\n{prompt}"
         with llm.reasoning(False):  # 짧은 JSON 판정 — 추론 없이(2026-11-26, 개선 계획 3-2 실측)
-            raw = llm.call_llm(provider, model, _SYSTEM_PROMPT, prompt, max_output_tokens=JUDGE_MAX_OUTPUT_TOKENS)
+            raw = llm.call_llm(provider, model, system, prompt, max_output_tokens=JUDGE_MAX_OUTPUT_TOKENS)
         match = _JSON_BLOCK_RE.search(raw)
         if not match:
             raise ValueError("no_json_block")
@@ -98,16 +114,27 @@ def assess_traceability(
             }
 
         covered = max(0, min(covered, total))
+        unavailable = parsed.get("unavailable") if request else None
+        unavailable = [u for u in unavailable if isinstance(u, str) and u.strip()] if isinstance(unavailable, list) else []
+        if unavailable and not _DISCLOSED_RE.search(document or ""):
+            missing, unavailable = [*missing, *unavailable], []  # 없다고 밝히지 않았다 — 빠뜨린 것이다
+        passed = covered == total
         score = covered / total
-        return {
+        if unavailable and not passed:
+            passed = not missing and covered + len(unavailable) >= total and score >= MIN_REALLY_COVERED
+            score = 1.0 if passed else score
+        out = {
             "score": score,
-            "status": "pass" if covered == total else "fail",
+            "status": "pass" if passed else "fail",
             "not_measured": False,
-            "passed": covered == total,
+            "passed": passed,
             "total_requirements": total,
             "covered": covered,
             "missing": missing,
         }
+        if unavailable:
+            out.update(unavailable=unavailable, note="요청에 자료가 없어 채우지 못한 요구사항: " + " / ".join(unavailable)[:300])
+        return out
     except Exception as _exc:  # noqa: BLE001 — 절대 raise하지 않는다, 항상 not_measured로 폴백
         diagnostics.swallowed("requirements_traceability_llm.assess_traceability", _exc)
         return {

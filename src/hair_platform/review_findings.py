@@ -30,7 +30,7 @@ _FORMAT = (
     "심각도는 '치명'(요구사항을 어겨 쓸 수 없음), '중요'(내용이 틀리거나 빠져 읽는 사람이 잘못 알게 됨), '경미'(표기·소수점 자리·"
     "형식·중복처럼 뜻은 맞는 것) 중 하나입니다. "
     "치명·중요가 있으면 '보완 요청', 경미뿐이면 '승인'으로 판정하세요. 요구사항에 없는 것을 새로 요구하지 마세요. '(제안)'·'(가정)'이라고 밝힌 것은 "
-    "지어낸 것이 아니므로 그것만으로 되돌리지 마세요."
+    "지어낸 것이 아니므로 그것만으로 되돌리지 마세요. 요청에 값이 없는 자료를 '없다'고 밝힌 것은 다시 써도 채울 수 없으니 '경미'로 적으세요."
 )
 
 
@@ -46,6 +46,14 @@ def _severity(cell: str) -> str:
 _STILL_RIGHT_RE = re.compile(r"(?:결과|값|식|수치|계산)(?:(?<=\d)\.(?=\d)|[^.\n]){0,15}?(?:올바르(?!지)|올바름|맞으나|맞지만|정확하나)")
 # "25억으로 되어 있으나" — 검토한 글에 그런 값이 없으면 지어낸 지적이다(같은 시운전: 30억이라 바르게 적힌 표를 25억이라며 반려했다)
 _STATED_RE = re.compile(r"(\d[\d,]*(?:\.\d+)?)\s*(조|억|만|천|%|원|건|명|개)[^\s,.·]{0,3}?(?:으로|로|이라고|라고)\s*(?:되어|돼|표기|적혀|적힌|기재|나와|쓰여|명시)(?!\s*(?:야|되어야|돼야|해야|하세요|하라|필요|할))")
+
+# "원문에 없어 산출 불가임을 명시했을 뿐" — 자료가 없다고 밝힌 것은 다시 써도 채울 수 없다(2026-12-11). 요청에 있다고 하면 그대로 둔다.
+_NO_DATA_RE = re.compile(r"(?:원문|자료|요청|데이터|수치|정보)[^.\n]{0,15}(?:없|미기재|미제공|부재)[^.\n]{0,30}(?:명시했|명시하였|밝혔|밝힌\s*것)")
+_HAS_DATA_RE = re.compile(r"(?:요청|원문|자료)에는|있는데|있으나|있음에도|있지만|제공됐|제공되었|실제로는")
+
+
+def _unanswerable(text: str) -> bool:
+    return bool(_NO_DATA_RE.search(text)) and not _HAS_DATA_RE.search(text)
 
 
 def _col(head: list[str], pattern: str) -> int | None:
@@ -64,7 +72,7 @@ def parse(output: str | None) -> list[dict]:
             text = r[problem].strip()
             if len(text) < 4 or re.match(r"^(?:없음|해당 없음)", text):
                 continue
-            out.append({"severity": MINOR if _STILL_RIGHT_RE.search(text) else _severity(r[sev]), "where": r[where][:_TEXT_CHARS] if where is not None else "",
+            out.append({"severity": MINOR if _STILL_RIGHT_RE.search(text) or _unanswerable(text) else _severity(r[sev]), "where": r[where][:_TEXT_CHARS] if where is not None else "",
                         "problem": text[:_TEXT_CHARS], "fix": r[fix][:_TEXT_CHARS] if fix is not None else ""})
     return out[:MAX_FINDINGS]
 

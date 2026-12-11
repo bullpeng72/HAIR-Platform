@@ -885,9 +885,14 @@ def requirements_traceability_score(
     requirements = stage_checks.requirements_output(conn, run_id, stage)
     if requirements is None:
         return None
-    traceability = requirements_traceability_llm.assess_traceability(
-        conn, requirements, stage_output
-    )
+    extra = {}
+    if not _checks_code(conn, stage):  # 글 문서만 — 요청에 자료가 없는 요구사항을 빠뜨린 것과 구별한다(2026-12-11)
+        brief = conn.execute("SELECT b.raw_text FROM pipeline_runs r JOIN tasks t ON t.id = r.task_id JOIN briefs b ON b.id = t.brief_id "
+                             "WHERE r.id = ?", (run_id,)).fetchone()
+        subject = stage_checks._subject(conn, run_id, stage)
+        if brief is not None and subject is not None:
+            extra = {"request": brief["raw_text"], "document": subject["output"]}
+    traceability = requirements_traceability_llm.assess_traceability(conn, requirements, stage_output, **extra)
     gate_ids = json.loads(stage["gate_ids"]) if stage["gate_ids"] else []
     if "requirements_traceability" not in gate_ids:
         traceability["not_measured"] = True
