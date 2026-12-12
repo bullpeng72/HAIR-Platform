@@ -31,7 +31,7 @@ def test_home_and_role_menus(login):
     _tab(admin, "home")
     # 홈 첫 블록은 "오늘 내 일", AI 운영 지표는 admin·manager에게 "AI 처리 현황"(2026-11-28)
     assert admin.locator("#content h3", has_text="오늘 내 일").first.is_visible()
-    assert admin.locator("#content h3", has_text="AI 처리 현황").first.is_visible()
+    assert admin.locator("#content h3", has_text="AI 처리 현황").count() == 0  # 지금 내가 할 일과 겹쳐 없앴다(2026-12-11)
     assert admin.locator('button[data-tab="admin"]').count() == 1
     member = login("member")
     _tab(member, "home")

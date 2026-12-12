@@ -280,7 +280,8 @@ async function renderInbox(content) {
     (item.dismissable ? '<button type="button" class="small inbox-dismiss" data-inbox-dismiss="' + escAttr(item.key) + '" title="이 알림을 숨깁니다 — 상태가 바뀌면 다시 뜹니다">확인 · 숨기기</button>' : "") + "</div>";
   const cards = ["act", "wait", "info"].filter(sec => counts[sec]).map(sec =>
     '<div class="inbox-section" data-section="' + sec + '"' + (filter !== "all" && filter !== sec ? " hidden" : "") + '><h3 class="inbox-section-title">' +
-    SECTION_LABEL[sec] + ' <span class="muted">' + counts[sec] + "</span></h3>" + items.filter(i => (i.section || "info") === sec).map(wrap).join("") + "</div>").join("");
+    SECTION_LABEL[sec] + ' <span class="muted">' + counts[sec] + "</span></h3>" +
+    (sec === "act" ? '<p class="muted">홈의 "지금 내가 할 일"과 같은 목록입니다 — 여기서는 카드에서 바로 처리합니다.</p>' : "") + items.filter(i => (i.section || "info") === sec).map(wrap).join("") + "</div>").join("");
   const chips = items.length ? '<div class="inbox-chips" role="group" aria-label="인박스 걸러 보기">' +
     [["all", "전체", items.length], ["act", "지금 내가 할 일", counts.act], ["wait", "기다리는 중", counts.wait], ["info", "알림·요약", counts.info]]
       .map(([k, l, n]) => '<button type="button" class="small' + (filter === k ? " active" : "") + '" data-inbox-filter="' + k + '" aria-pressed="' + (filter === k) + '"' +
@@ -297,7 +298,7 @@ async function renderInbox(content) {
       '<li>운영자(admin·manager)에게는 검토할 때가 된 지식 문서, 지식으로 남길 만한 결과, 함께 쓰자는 도우미, 바꾼 뒤 나빠진 에이전트 설정도 뜹니다.</li>' +
       '<li>기다리는 중: 사람 결재·사람 작업에서 멈춘 내 실행(⏸, 누구 차례인지). 알림·요약: 끝난 실행(✅, 최근 24시간)·결과 평가 대기·주간 요약 등. 알림성 카드는 "확인 · 숨기기"로 숨깁니다.</li>' +
       '<li>브라우저 알림을 허용하면 다른 탭에 있어도 새 항목을 데스크톱 알림으로 받습니다(약 20초마다 확인).</li>' +
-      '<li>버튼이 있는 카드는 여기서 바로 처리합니다 — 결재는 결재 판단 카드로 이 자리에서 승인·반려하고, 사람 작업 단계는 결과를 적어 완료합니다. 버튼이 없으면 카드의 링크로 원래 화면(내 업무 등)을 엽니다.</li>' +
+      '<li>버튼이 있는 카드는 여기서 바로 처리합니다 — 결재는 결재 판단 카드로 이 자리에서 승인·반려하고, 사람 작업 단계는 결과를 적어 완료합니다. 버튼이 없으면 카드의 링크로 원래 화면(맡은 일 등)을 엽니다.</li>' +
       '</ul>'
     ) +
     chips +

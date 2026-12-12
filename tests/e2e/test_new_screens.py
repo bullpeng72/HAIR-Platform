@@ -455,7 +455,7 @@ def test_member_menu_directory_and_recommendation_reasons(login, live_server):
     page.click('#tabs .nav-main > button[data-tab="mywork"]')
     page.wait_for_function("currentTab === 'mywork'")
     page.wait_for_selector("[data-sub-tab]")
-    assert page.locator("[data-sub-tab]").all_inner_texts() == ["내 업무", "내 요청", "할 일 보드"]  # 배정은 admin·manager만
+    assert page.locator("[data-sub-tab]").all_inner_texts() == ["맡은 일", "맡긴 일", "할 일 보드"]  # 배정은 admin·manager만
     page.click('[data-sub-tab="briefs"]')
     page.wait_for_function("currentTab === 'briefs'")
     assert page.locator('#tabs button.active[data-tab="mywork"]').count() == 1  # 메뉴에는 "업무"가 켜져 있다

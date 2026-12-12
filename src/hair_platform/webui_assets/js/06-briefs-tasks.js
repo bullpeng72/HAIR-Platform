@@ -96,7 +96,7 @@ async function renderBriefs(content) {
   // 무엇부터 할지 헷갈렸고, 여기 입력칸은 "한 줄에 역할 하나씩"처럼 시스템 구조를 먼저 알라고 했다. 새 일은 홈에서
   // 방식(빠른 질문·정식 업무·여러 단계·정기)을 추천받아 시작하고, 이 화면은 목록·진행 확인 중심으로 둔다. 역할을 이미 아는
   // 사람을 위한 직접 등록 폼은 "직접 등록(고급)"으로 접어 둔다.
-  let html = "<section class=\"card\"><h2>" + (supervisor ? "업무 요청" : "내 요청") + "</h2>";
+  let html = "<section class=\"card\"><h2>" + (supervisor ? "업무 요청" : "맡긴 일") + "</h2>";
   if (canWrite) {
     html += '<div class="start-here"><p>새 일은 <b>홈</b>에서 맡기세요. 할 일을 한두 문장으로 적으면 빠른 질문·정식 업무·여러 단계 파이프라인·정기 실행 중 맞는 방식을 추천하고 바로 시작합니다.</p>' +
       '<button class="primary" data-go-tab="home">홈에서 일 맡기기</button></div>' +

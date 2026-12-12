@@ -21,23 +21,15 @@ async function renderHome(content) {
     role !== "viewer" ? api("GET", "/api/me/ai-value?days=30").catch(() => null) : Promise.resolve(null),  // 내가 AI로 얻은 것(2026-12-01)
   ]);
   const count = type => inbox.filter(i => i.type === type).length;
-  const todo = [
-    ["approval_pending", "결재 대기", "approvals"],
-    ["execution_failed", "AI 실행 실패", "inbox"],
-    ["pipeline_failed", "파이프라인 실패·중단", "inbox"],
-    ["low_gate_score", "품질 점검 미달", "inbox"],
-    ["completed", "최근 완료", "inbox"],
-  ].map(([type, name, tab]) =>
-    '<button class="home-stat" data-go="' + tab + '"><b>' + count(type) + "</b><span>" + name + "</span></button>"
-  ).join("");
   // 지금 내가 할 일(2026-12-07, UX P0-1) — 결재·사람 작업·실패·기한 같은 "내 차례"를 인박스와 같은 순서로 맨 위에.
   // 새로 맡은 일·기한은 아래 "내가 맡은 일" 목록에 기한과 함께 이미 있다 — 두 번 보이지 않게 뺀다.
   const myTurn = inbox.filter(i => i.section === "act" && !["assigned_to_me", "due_soon"].includes(i.type));
-  const today = _homeTodayBlock(myWork, briefs, myTurn.length ? 0 : count("approval_pending"), myTurn);
+  const today = _homeTodayBlock(myWork, briefs, myTurn.length ? 0 : count("approval_pending"), myTurn,
+    inbox.filter(i => i.section === "wait").length, inbox.filter(i => (i.section || "info") === "info").length);
   const ways = [
     { title: "빠르게 묻거나 초안 받기", when: "결재 없이 바로 답이 필요할 때 — 질문·요약·초안·코드 리뷰", how: "대화에서 그냥 묻거나 @에이전트이름으로 부르기 — 어떤 AI 에이전트가 있는지는 아래 \"누구에게 맡길까?\"", tab: "conversations", go: "대화 열기", show: true, dir: true },
     { title: "정식 업무로 맡기기", when: "결과를 결재받고 이력·품질 점검 점수를 남겨야 할 때", how: "위 입력창에 적고 원하는 결과를 \"검토받을 결과\"로 골라 [추천 받기] — 업무 요청으로 등록돼 담당 정하기·결과·확인으로 이어집니다(대화에서 「업무 요청으로 전환」도 가능)", tab: "briefs", go: "진행 중인 업무 요청 보기", show: role !== "viewer" },
-    { title: "여러 단계를 자동으로", when: "보고서·제안서·사업 기획·소프트웨어 개발처럼 조사→작성→검증이 필요한 일", how: "업무 요청 뒤 할 일의 협업 워크스페이스에서 기본 제공 파이프라인 실행 — 계획 단계에서 한 번만 승인", tab: "mywork", go: "내 업무 열기", show: role !== "viewer" },
+    { title: "여러 단계를 자동으로", when: "보고서·제안서·사업 기획·소프트웨어 개발처럼 조사→작성→검증이 필요한 일", how: "위 입력창에서 원하는 결과를 \"정해진 절차대로\"로 골라 [추천 받기] — 맞는 기본 파이프라인으로 바로 실행하고, 계획 단계에서 한 번 승인한 뒤 끝나면 결과를 확인합니다", tab: "mywork", go: "맡은 일 열기", show: role !== "viewer" },
     { title: "반복 업무 자동화", when: "매주 실적 보고처럼 정해진 때마다 도는 일, 외부 시스템에서 호출", how: "연동 설정 — 정기 실행(admin/manager)·API 키·외부 알림(admin)", tab: "integrations", go: "연동 설정 열기", show: canManage },  // 정기 실행·외부 알림은 admin·manager 기능(2026-11-28)
   ].filter(w => w.show).map(w =>
     '<div class="home-way"><h3>' + esc(w.title) + '</h3><p class="muted">' + esc(w.when) + "</p><p>" + esc(w.how) + "</p>" +
@@ -76,10 +68,7 @@ async function renderHome(content) {
         '<div id="wizard-result"></div></section>'
       : "") +
     (hasToday ? "" : today) +
-    // AI 처리 현황(예전 "처리할 일") — 운영 지표라 admin·manager에게, 구성원에게는 실패가 있을 때만(2026-11-28).
-    (canManage || count("execution_failed") + count("pipeline_failed") + count("low_gate_score")
-      ? '<section class="card"><h3>' + (canManage ? "AI 처리 현황" : "확인이 필요한 AI 작업") + '</h3><div class="home-stats">' + todo + "</div></section>"
-      : "") +
+    // "AI 처리 현황"(결재 대기·실패·미달 건수)은 없앴다(2026-12-11) — 위 "지금 내가 할 일"과 같은 것을 숫자로 한 번 더 보였다.
     _homeAiValueBlock(aiValue) +
     '<section class="card"><h3>AI에게 일을 맡기는 방법</h3><div class="home-ways">' + ways + "</div>" +
     '<div id="home-agent-dir"></div>' +
@@ -208,6 +197,8 @@ function _homeMyTurnPart(act) {
     } else if (String(i.type).startsWith("human_step") && i.human_step_id) {
       // 사람 작업 단계(2026-12-07, UX 개선 P0-1b) — 인박스의 그 단계 입력 칸으로 바로(커서까지)
       action = '<button class="small" data-myturn-step="' + i.human_step_id + '">결과 적기</button>';
+    } else if (i.type === "brief_new" && i.brief_id) {  // 새 업무 요청은 바로 담당 정하기로(2026-12-11)
+      action = '<button class="small" data-brief-split="' + i.brief_id + '">담당 정하기</button>';
     } else if (i.type === "result_confirm") {
       action = '<span class="actions"><button class="small" data-open-task="' + i.task_id + '">결과 보기</button>' + briefConfirmButton(i.brief_id) + "</span>";
     } else if (i.task_id && !String(i.type).startsWith("human_step")) {
@@ -256,7 +247,7 @@ function _bindHomeMyTurn(content) {
   }));
 }
 
-function _homeTodayBlock(myWork, briefs, approvalsWaiting, myTurn) {
+function _homeTodayBlock(myWork, briefs, approvalsWaiting, myTurn, waiting, notices) {
   const todayStr = new Date().toISOString().slice(0, 10);
   // 승인된 최종 결과가 있으면 끝난 일로 본다(2026-11-28 — 상태는 자동으로 '완료'가 되지 않는다)
   const open = (myWork || []).filter(w => w.task_status !== "done" && !w.has_final_result);
@@ -277,6 +268,9 @@ function _homeTodayBlock(myWork, briefs, approvalsWaiting, myTurn) {
       : '<p class="muted">지금 맡은 일이 없습니다. 배정되면 기한과 함께 여기에 보입니다.</p>'));
   if (approvalsWaiting) parts.push('<h4>내 결재를 기다리는 건 ' + approvalsWaiting + '건</h4><button class="small primary" data-go="approvals">결재하러 가기</button>');
   if (mine.length) parts.push("<h4>내가 낸 업무 요청</h4><ul class=\"home-today-list\">" + briefRows + '</ul><button class="small" data-go="briefs">업무 요청 보기</button>');
+  // 인박스에만 있는 것 — 내 차례가 아닌 기다리는 중·알림(2026-12-11)
+  if (waiting || notices) parts.push('<p class="muted">인박스에 ' + [waiting ? "기다리는 중 " + waiting + "건" : "", notices ? "알림 " + notices + "건" : ""].filter(Boolean).join(" · ") +
+    ' <button class="small" data-go="inbox">인박스 열기</button></p>');
   return '<section class="card home-today"><h3>오늘 내 일</h3>' + parts.join("") + "</section>";
 }
 

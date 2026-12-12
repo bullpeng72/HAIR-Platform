@@ -696,7 +696,7 @@ const TABS = [
   // 모은다. 로그인 첫 화면은 홈이다(2026-11-27, 사용성 평가 1번 — 예전엔 메뉴 첫 탭인 빈 "대화" 표였다).
   { id: "home", label: "홈", group: "user", roles: ["admin", "manager", "member", "viewer"], render: renderHome },
   { id: "inbox", label: "인박스", group: "user", roles: ["admin", "manager", "member", "viewer"], render: renderInbox },
-  { id: "mywork", label: "내 업무", group: "user", roles: ["admin", "manager", "member", "viewer"], render: renderMyWork },
+  { id: "mywork", label: "맡은 일", group: "user", roles: ["admin", "manager", "member", "viewer"], render: renderMyWork },
   { id: "board", label: "할 일 보드", group: "user", roles: ["admin", "manager", "member", "viewer"], render: renderBoard },
   { id: "gallery", label: "결과물", group: "user", roles: ["admin", "manager", "member", "viewer"], render: renderGallery },
   { id: "briefs", label: "업무 요청", group: "user", roles: ["admin", "manager", "member"], render: renderBriefs },
@@ -818,7 +818,7 @@ async function boot() {
 const SUB_TABS = [
   // 여덟 개였던 일하기·검토 메뉴를 넷으로(2026-12-11) — 홈(할 일·알림·결재), 대화, 업무(맡은 일·맡긴 일·보드·배정), 결과물
   { tabs: [["home", "홈"], ["inbox", "인박스"], ["approvals", "결재"]] },
-  { nav: "업무", navHint: "내가 맡은 일·맡긴 일과 그 진행", tabs: [["mywork", "내 업무"], ["briefs", "업무 요청"], ["board", "할 일 보드"], ["match", "사람·AI 배정"]] },
+  { nav: "업무", navHint: "내가 맡은 일·맡긴 일과 그 진행", tabs: [["mywork", "맡은 일"], ["briefs", "업무 요청"], ["board", "할 일 보드"], ["match", "사람·AI 배정"]] },
   { tabs: [["humanpool", "사람 인력 관리"], ["orgunits", "조직 관리"], ["joblevels", "직급 체계"], ["personnelorders", "인사 발령"]] },  // 조직·직급(2026-12-11)
   { tabs: [["agentpool", "AI 에이전트 관리"], ["jobs", "새 AI 에이전트 만들기"], ["agentapprovals", "에이전트 승인 대기"], ["agentowners", "에이전트 소속·책임자"]] },
   { tabs: [["teams", "팀 관리"], ["crew", "임시 팀 실행"]] },  // 탭 이름 = 화면 이름(2026-11-30 — 도움말·가이드가 한 이름을 쓰게)
@@ -842,7 +842,7 @@ function _subTabsHtml(id) {
   const allowed = g.tabs.filter(([t]) => TABS.some(x => x.id === t && x.roles.includes(ME.role)));
   if (allowed.length < 2) return "";
   return '<div class="sub-tabs" role="tablist">' + allowed.map(([t, l]) => '<button type="button" role="tab" class="small' + (t === id ? " active" : "") +
-    '" aria-selected="' + (t === id) + '" data-sub-tab="' + t + '">' + esc(t === "briefs" && ME.role === "member" ? "내 요청" : l) +
+    '" aria-selected="' + (t === id) + '" data-sub-tab="' + t + '">' + esc(t === "briefs" && ME.role === "member" ? "맡긴 일" : l) +
     (t === "inbox" ? '<span class="badge-inbox-count" hidden></span>' : "") + "</button>").join("") + "</div>";
 }
 
@@ -881,7 +881,7 @@ const NAV_HINTS = {
   home: "오늘 내 일과 AI에게 일 맡기기, 인박스·결재",
   conversations: "AI·동료에게 묻고 초안을 받는 곳 — @이름으로 에이전트를 부릅니다",
   briefs: "정식으로 맡긴 일(업무 요청)의 목록과 진행",
-  mywork: "내가 맡은 일·맡긴 일, 기한, 부재·스킬",
+  mywork: "내가 맡은 일과 기한, 내 부재·스킬",
   board: "할 일을 상태별 칸(백로그·대기·진행·완료)으로 보기",
   inbox: "내가 처리해야 할 알림 — 결재·실패·완료",
   approvals: "내가 결정할 결재와 내가 요청한 결재",

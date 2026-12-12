@@ -430,6 +430,27 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         job_queue.enqueue(conn, "pipeline.graph", run_id, owner, background_tasks=background_tasks)
         return {"run_id": run_id, "status": "running", "task_id": task_id}
 
+    @app.get("/api/assign-queue")
+    def assign_queue(user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
+        """아직 담당이 없는 업무(2026-12-11) — 할 일이 없는 업무 요청과, 배정도 결재 대기도 없는 끝나지 않은 할 일. 예전엔 화면이
+        업무 요청마다 할 일 목록을 따로 불러, 요청이 수백 건이면 그만큼 요청을 보냈다."""
+        briefs = conn.execute("SELECT b.*, u.username AS submitted_by_username FROM briefs b LEFT JOIN users u ON u.id = b.submitted_by "
+                              "WHERE b.status NOT IN ('withdrawn', 'declined', 'done') ORDER BY b.id DESC").fetchall()
+        steps = brief_flow.progress_map(conn, briefs)
+        out = []
+        for b in briefs:
+            if steps[b["id"]] in ("done", "declined", "withdrawn"):
+                continue
+            base = {"brief_id": b["id"], "brief_text": b["raw_text"], "submitted_by_username": b["submitted_by_username"]}
+            tasks = conn.execute(
+                "SELECT t.id, t.role_name FROM tasks t WHERE t.brief_id = ? AND t.status != 'done' AND NOT EXISTS "
+                "(SELECT 1 FROM assignments a WHERE a.task_id = t.id AND a.status IN ('requested', 'confirmed')) ORDER BY t.id", (b["id"],)).fetchall()
+            has_tasks = conn.execute("SELECT 1 FROM tasks WHERE brief_id = ?", (b["id"],)).fetchone() is not None
+            if not has_tasks:
+                out.append({**base, "task_id": None, "name": None})
+            out += [{**base, "task_id": t["id"], "name": t["role_name"]} for t in tasks]
+        return out
+
     @app.get("/api/briefs/{brief_id}/assign-options")
     def brief_assign_options(brief_id: int, user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
         """이 업무 요청을 통째로 맡길 수 있는 사람·에이전트·파이프라인·팀(2026-12-11) — 할 일로 나누지 않고 바로 고른다."""

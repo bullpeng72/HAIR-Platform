@@ -15,7 +15,7 @@
 async function renderMyWork(content) {
   const rows = await api("GET", "/api/my-work");
   content.innerHTML =
-    '<section class="card"><h2>내 업무</h2>' +
+    '<section class="card"><h2>맡은 일</h2>' +
     helpBox(
       '<ul class="muted help-list">' +
       '<li>확정된 배정 중 내가 직접 할 일(사람 배정 당사자)이거나 내가 AI에게 맡긴 일(AI 에이전트·파이프라인 배정을 요청한 사람)이거나, 내가 속한 팀이 배정된 일(팀 리더/팀원)만 보입니다.</li>' +
@@ -260,7 +260,7 @@ async function _renderBoardScope(content, scope, canSeeAll) {
 
   const scopeSelectHtml = canSeeAll
     ? '<label>범위: <select id="board-scope">' +
-      '<option value="mine"' + (scope === "mine" ? " selected" : "") + '>내 업무</option>' +
+      '<option value="mine"' + (scope === "mine" ? " selected" : "") + '>맡은 일</option>' +
       '<option value="all"' + (scope === "all" ? " selected" : "") + '>전체 조직</option>' +
       '</select></label>'
     : "";
@@ -272,8 +272,8 @@ async function _renderBoardScope(content, scope, canSeeAll) {
       '<ul class="muted help-list">' +
       (scope === "all"
         ? '<li>조직 전체의 확정된 업무를 보여줍니다(admin/manager 전용 범위).</li>'
-        : '<li>"내 업무"에 뜨는, 내가 참가 중인 업무만 보여줍니다' +
-          (canSeeAll ? '(위 범위를 "전체 조직"으로 바꾸면 조직 전체를 봅니다).</li>' : '(내가 맡긴 일은 화면 위 "내 요청" 탭에서 봅니다).</li>')) +
+        : '<li>"맡은 일"에 뜨는, 내가 참가 중인 업무만 보여줍니다' +
+          (canSeeAll ? '(위 범위를 "전체 조직"으로 바꾸면 조직 전체를 봅니다).</li>' : '(내가 맡긴 일은 화면 위 "맡긴 일" 탭에서 봅니다).</li>')) +
       '<li>카드의 "열기"로 협업 워크스페이스를 엽니다. 거기 "더 보기"에서 상태·우선순위를 바꾸면 이 보드에도 반영됩니다.</li>' +
       '</ul>'
     ) +

@@ -85,7 +85,7 @@ def test_from_request_to_confirmation(login, live_server, people, monkeypatch):
     assert "영업부" in conn.execute("SELECT output FROM pipeline_run_stages WHERE id = ?", (rs,)).fetchone()[0]
 
     _tab(me, "briefs")
-    assert "내 요청" in me.inner_text(".sub-tabs") and "결재 대기" in me.locator("#content tr", has_text="e2e 분기 보고서").inner_text()
+    assert "맡긴 일" in me.inner_text(".sub-tabs") and "결재 대기" in me.locator("#content tr", has_text="e2e 분기 보고서").inner_text()
     conn.execute("UPDATE pipeline_runs SET status = 'completed', finished_at = datetime('now') WHERE id = ?", (run["id"],))
     conn.commit()
     _tab(me, "inbox")

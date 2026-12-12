@@ -385,3 +385,16 @@ def test_important_work_ending_with_a_person_is_also_approved(w, important):
     a = conn.execute("SELECT id FROM approvals WHERE subject_type = 'pipeline_run_stage' AND status = 'pending'").fetchone()[0]
     assert c.post(f"/api/approvals/{a}/decide", json={"approve": True}).status_code == 200
     assert status() == "completed" and brief_flow.finished(conn, t)
+
+
+def test_the_assign_queue_lists_only_work_without_anyone(w):
+    c, conn = w["client"], w["conn"]
+    empty = conn.execute("INSERT INTO briefs (submitted_by, raw_text) VALUES (?, '아직 아무도')", (_uid(conn, "member1"),)).lastrowid
+    open_task = conn.execute("INSERT INTO tasks (brief_id, role_name) VALUES (?, '번역')", (w["brief"],)).lastrowid
+    conn.commit()
+    _login(c, "member1")
+    assert c.get("/api/assign-queue").status_code == 403
+    _login(c, "manager1")
+    got = {(q["brief_id"], q["task_id"]) for q in c.get("/api/assign-queue").json()}
+    assert (empty, None) in got and (w["brief"], open_task) in got
+    assert (w["brief"], w["task"]) not in got  # 이미 맡은 사람이 있다

@@ -29,12 +29,10 @@ function _taskPickerOptionsHtml(groups) {
 
 // 배정할 일(2026-12-11) — 예전엔 모든 할 일이 든 긴 목록에서 하나를 골라 "찾기"를 눌렀다. 아직 담당이 없는 것만 보여 준다.
 async function renderMatch(content) {
-  const briefs = (await api("GET", "/api/briefs")).filter(b => !["done", "declined", "withdrawn"].includes(b.progress));
-  const lists = await Promise.all(briefs.map(b => b.task_count ? api("GET", "/api/briefs/" + b.id + "/tasks").catch(() => []) : []));
+  const queue = await api("GET", "/api/assign-queue");  // 한 번에(2026-12-11 — 예전엔 업무 요청마다 따로 불렀다)
   const short = t => { const s = String(t || "").replace(/\s*\[추천 실행 방식\].*$/s, ""); return s.length > 60 ? s.slice(0, 60) + "…" : s; };
-  const rows = briefs.flatMap((b, i) => b.task_count
-    ? lists[i].filter(t => t.status !== "done" && !t.assigned_count && !t.assignment_pending_count).map(t => ({ taskId: t.id, name: t.role_name, brief: b }))
-    : [{ briefId: b.id, name: "(요청 전체)", brief: b }]);
+  const rows = queue.map(q => ({ taskId: q.task_id, briefId: q.task_id ? null : q.brief_id, name: q.name || "(요청 전체)",
+    brief: { id: q.brief_id, raw_text: q.brief_text, submitted_by_username: q.submitted_by_username } }));
   content.innerHTML = '<section class="card"><h2>사람·AI 배정</h2><p class="muted">아직 담당이 없는 업무입니다. 한 건씩 골라 사람·AI 에이전트·파이프라인·팀에 맡기세요.</p>' +
     table(["할 일", "업무 요청", "요청한 사람", "동작"], rows.map((r, i) => ["<b>" + esc(r.name) + "</b>", "#" + r.brief.id + " " + esc(short(r.brief.raw_text)),
       esc(r.brief.submitted_by_username || ""), '<button type="button" class="small" data-match-row="' + i + '">담당 정하기</button>']),
@@ -163,7 +161,7 @@ function _wireMatchAssignButtons(container, taskId, onAssigned) {
   container.querySelectorAll("[data-assign-id]").forEach(btn => {
     btn.onclick = async () => {
       if (btn.dataset.unlinked === "1" && !(await confirmModal(
-        "이 사람은 로그인 계정이 연결돼 있지 않습니다 — 배정이 승인돼도 본인이 \"내 업무\"에서 확인할 방법이 없습니다. \"사람 인력 관리\"에서 계정을 먼저 연결하는 걸 권장합니다. 그래도 배정 요청하시겠습니까?"
+        "이 사람은 로그인 계정이 연결돼 있지 않습니다 — 배정이 승인돼도 본인이 \"맡은 일\"에서 확인할 방법이 없습니다. \"사람 인력 관리\"에서 계정을 먼저 연결하는 걸 권장합니다. 그래도 배정 요청하시겠습니까?"
       ))) return;
       try {
         const result = await api("POST", "/api/tasks/" + taskId + "/assignments", {

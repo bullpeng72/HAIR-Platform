@@ -37,7 +37,7 @@ function orgPolicyFormHtml() {
         '<p class="muted">기본은 AI 에이전트·파이프라인에 결재 없이 바로 맡기고, 사람의 판단은 결과물 결재에서 합니다. "결재를 거친다"로 바꾸면 배정·파이프라인 실행 모두 상사의 결재를 받아야 시작합니다. 사람·팀 배정은 늘 결재를 거칩니다. 바꾸면 활동 기록에 남습니다.</p>' +
         '<form class="inline" id="ai-assignment-form"><select id="op-ai-assignment" aria-label="AI 배정 결재">' +
         (ai.options || []).map(o => '<option value="' + escAttr(o.mode) + '"' + (o.mode === ai.mode ? " selected" : "") + ">" +
-          (o.mode === "skip" ? "결재 없이 바로(결과물 결재 한 번)" : "AI에게 맡길 때도 결재를 거친다") + "</option>").join("") +
+          (o.mode === "skip" ? "결재 없이 바로 시작(결과물만 결재)" : "AI에게 맡길 때도 결재를 거친다") + "</option>").join("") +
         '</select><button class="primary" type="submit">저장</button></form>';
     })() +
     // 발표자료 기본값(2026-12-08) — 할 일에 옵션이 없을 때·대화에서 만든 발표자료에 쓴다
@@ -303,12 +303,12 @@ async function renderAdmin(content) {
     '<section class="card"><h2>사용자 생성</h2>' +
     helpBox(
       '<ul class="muted help-list">' +
-      '<li>4가지 권한(role)은 화면 접근 범위를 결정합니다.</li>' +
+      '<li>4가지 계정 유형이 보이는 메뉴와 누를 수 있는 단추를 정합니다.</li>' +
       '<li><b>관리자</b>: 전 기능.</li>' +
-      '<li><b>매니저</b>: 설정의 "리소스 관리"·"지식·데이터"와 현황 메뉴 전체(대시보드·프로세스 성과·AI 활용 현황·목표별 성과·자원 분석·비용 등)를 씁니다. 사용자 만들기·상사 지정·각종 삭제·에이전트 온보딩 승인과 오프보딩, "모델 관리"·"운영 관리"(시스템 상태·평가 기준·사용자 관리)는 관리자 전용입니다.</li>' +
+      '<li><b>매니저</b>: 설정의 "리소스 관리"·"지식·데이터"와 현황 메뉴 전체(대시보드·프로세스 성과·AI 활용 현황·목표별 성과·자원 분석·비용 등)를 씁니다. 사용자 만들기·인사 관리자 지정·각종 삭제·에이전트 온보딩 승인과 오프보딩, "모델 관리"·"운영 관리"(시스템 상태·평가 기준·사용자 관리)는 관리자 전용입니다.</li>' +
       '<li><b>구성원</b>: 업무를 요청하고, 맡은 일을 하고, 결과를 확인합니다(홈·대화·업무·결과물).</li>' +
       '<li><b>열람자</b>: 보기만 합니다(대화에서 AI에게 묻는 것은 됩니다).</li>' +
-      '<li>생성 직후엔 상사가 없습니다(사람 인력 관리에서 부서·상사를 정함). 그때까지 이 사람의 결재는 다른 관리자·매니저 누구나 처리합니다.</li>' +
+      '<li>만든 다음 할 일: <b>사람 인력 관리</b>에서 이 계정으로 사람을 등록하고 부서에 배치합니다(부서와 부서장은 <b>조직 관리</b>). 그러면 결재와 새 업무 요청이 부서장에게 갑니다. 배치 전에는 이 사람의 결재를 다른 관리자·매니저 누구나 처리합니다.</li>' +
       '</ul>'
     ) +
     '<form class="inline" id="user-form">' +
@@ -317,7 +317,7 @@ async function renderAdmin(content) {
     '<input id="u-username" name="new-account-id" placeholder="아이디" autocomplete="off" required>' +
     '<input id="u-password" type="password" placeholder="비밀번호" autocomplete="new-password" required>' +
     '<select id="u-role" aria-label="역할"><option value="admin">관리자</option><option value="manager">매니저</option>' +
-    '<option value="member" selected>팀원</option><option value="viewer">뷰어</option></select>' +
+    '<option value="member" selected>구성원</option><option value="viewer">열람자</option></select>' +
     // 사용자 요청(2026-10-27, "사용자 등록에 사번 입력 및 표시되도록
     // UI개선") — human_pool과 같은 선택 입력(숫자 8~12자리).
     '<input id="u-employee-id"' + empIdInputAttrs(true) + ' class="u-px-160">' +
