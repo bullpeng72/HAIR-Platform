@@ -7,6 +7,8 @@ from __future__ import annotations
 import json
 import sqlite3
 
+from hair_platform import assignments
+
 
 def set_agent_cost(
     conn: sqlite3.Connection, agent_id: int, cost_estimate: float
@@ -16,17 +18,6 @@ def set_agent_cost(
         (cost_estimate, agent_id),
     )
     conn.commit()
-
-
-def _confirmed_count(
-    conn: sqlite3.Connection, resource_type: str, resource_id: int
-) -> int:
-    row = conn.execute(
-        "SELECT COUNT(*) AS c FROM assignments "
-        "WHERE resource_type = ? AND resource_id = ? AND status = 'confirmed'",
-        (resource_type, resource_id),
-    ).fetchone()
-    return row["c"]
 
 
 def _confirmed_count_for_task(
@@ -118,7 +109,7 @@ def report(conn: sqlite3.Connection) -> dict:
     units = {r["id"]: r["name"] for r in conn.execute("SELECT id, name FROM org_units")}
     total_cost = 0.0
     for row in conn.execute("SELECT * FROM human_pool").fetchall():
-        count = _confirmed_count(conn, "human", row["id"])
+        count = assignments.confirmed_count(conn, "human", row["id"])
         cost = row["cost_estimate"] * count
         total_cost += cost
         resources.append(
@@ -141,7 +132,7 @@ def report(conn: sqlite3.Connection) -> dict:
     for row in conn.execute(
         "SELECT * FROM agent_pool WHERE status = 'active'"
     ).fetchall():
-        count = _confirmed_count(conn, "agent", row["id"])
+        count = assignments.confirmed_count(conn, "agent", row["id"])
         cost = row["cost_estimate"] * count
         total_cost += cost
         resources.append(
@@ -165,7 +156,7 @@ def report(conn: sqlite3.Connection) -> dict:
     # 확정 배정으로 얼마나 투입됐는지"만 보여주고, `total_cost`에는
     # 더하지 않는다(멤버 Agent 쪽 집계와 중복 합산되지 않도록).
     for row in conn.execute("SELECT * FROM teams WHERE status = 'active'").fetchall():
-        count = _confirmed_count(conn, "team", row["id"])
+        count = assignments.confirmed_count(conn, "team", row["id"])
         resources.append(
             {
                 "type": "team",

@@ -16,6 +16,17 @@ from hair_platform import approvals as approvals_mod
 from hair_platform import audit, db
 
 
+def confirmed_count(
+    conn: sqlite3.Connection, resource_type: str, resource_id: int
+) -> int:
+    row = conn.execute(
+        "SELECT COUNT(*) AS c FROM assignments "
+        "WHERE resource_type = ? AND resource_id = ? AND status = 'confirmed'",
+        (resource_type, resource_id),
+    ).fetchone()
+    return row["c"]
+
+
 def _record_history(
     conn: sqlite3.Connection,
     assignment_id: int,

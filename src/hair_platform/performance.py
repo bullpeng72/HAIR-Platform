@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import sqlite3
 
+from hair_platform import assignments
+
 
 def set_human_consent(conn: sqlite3.Connection, human_id: int, consent: bool) -> None:
     """동의를 철회(consent=False)하면 기존 점수도 즉시 지운다."""
@@ -47,17 +49,6 @@ def set_agent_performance(
     conn.commit()
 
 
-def _confirmed_count(
-    conn: sqlite3.Connection, resource_type: str, resource_id: int
-) -> int:
-    row = conn.execute(
-        "SELECT COUNT(*) AS c FROM assignments "
-        "WHERE resource_type = ? AND resource_id = ? AND status = 'confirmed'",
-        (resource_type, resource_id),
-    ).fetchone()
-    return row["c"]
-
-
 def full_review(conn: sqlite3.Connection) -> list[dict]:
     """Admin·매니저용 — 전체 사람+Agent 성과리뷰."""
     result = []
@@ -75,7 +66,7 @@ def full_review(conn: sqlite3.Connection) -> list[dict]:
                     row["performance_score"] if row["performance_consent"] else None
                 ),
                 "performance_consent": bool(row["performance_consent"]),
-                "confirmed_assignments": _confirmed_count(conn, "human", row["id"]),
+                "confirmed_assignments": assignments.confirmed_count(conn, "human", row["id"]),
             }
         )
     for row in conn.execute(
@@ -92,11 +83,11 @@ def full_review(conn: sqlite3.Connection) -> list[dict]:
                 "role": row["role_name"],
                 "performance_score": row["performance_score"],
                 "performance_consent": None,
-                "confirmed_assignments": _confirmed_count(conn, "agent", row["id"]),
+                "confirmed_assignments": assignments.confirmed_count(conn, "agent", row["id"]),
             }
         )
     # 사용자 요청(2026-10-29, 개선 계획 Phase 1 "Team 성과/비용 집계") —
-    # `_confirmed_count()`는 이미 `resource_type='team'`을 받을 수 있게
+    # `assignments.confirmed_count()`는 이미 `resource_type='team'`을 받을 수 있게
     # 범용으로 짜여 있었으나(assignments.resource_type이 다형이라) 호출
     # 루프가 없었다. Team은 `performance_score`/`code`라는 자체 개념이
     # 없어(점수는 멤버 Agent 개별로만 매긴다) 그 두 필드는 항상 None —
@@ -111,7 +102,7 @@ def full_review(conn: sqlite3.Connection) -> list[dict]:
                 "role": None,
                 "performance_score": None,
                 "performance_consent": None,
-                "confirmed_assignments": _confirmed_count(conn, "team", row["id"]),
+                "confirmed_assignments": assignments.confirmed_count(conn, "team", row["id"]),
             }
         )
     return result
