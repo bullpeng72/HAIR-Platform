@@ -36,3 +36,18 @@ hair-backup-*.tar.gz
 # 웹 화면 JS 검사 도구(npm, 2026-12-02 — package.json)
 node_modules/
 .jslint/
+
+# pytest-cov 로컬 실행 산출물 — CI는 .coverage.<shard>를 아티팩트로 올렸다 합치지만(ci.yml),
+# 로컬에서 같은 플래그로 돌리면 저장소 루트에 그대로 남는다(2026-12-14).
+.coverage
+.coverage.*
+htmlcov/
+
+# 로컬 산출 보고서 — 저장소에 커밋·푸시하지 않는다(2026-12-14, 사용자 지시).
+reports/
+research_notes/
+
+# Claude Code 스킬 설치 도구(find-skills) 로컬 산출물 — 저장소에 커밋·푸시하지 않는다(2026-12-14, 사용자 지시).
+.agents/
+.claude/skills/find-skills
+skills-lock.json
