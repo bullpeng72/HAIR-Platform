@@ -616,6 +616,9 @@ _FACTORY_RESET_WIPE_TABLES: tuple[str, ...] = (
     "resource_skill_levels",
     "match_misses",
     "task_time_entries",    # 작업 시간 기록(2026-11-28)
+    "morale_checks",        # 사기·역량유지 분기 점검(2.8, 2026-12-15)
+    "incident_postmortems",  # 사고 포스트모템(3.5, 2026-12-16) — audit_log(킬스위치 기록)와 함께 지운다
+    "knowledge_pattern_confirmations",  # 거짓 조직기억 방지 확인 기록(section 6, 2026-12-16) — knowledge_candidates와 함께
     # 실제 LLM 토큰 사용량 기록(2026-11-22 `llm_usage.py`) — 실행 이력과 같은 운영 데이터.
     "llm_usage",
     "ui_screen_views",  # 화면 사용 합계(2026-12-07, UX 개선 P2-13 `ux_metrics`) — 운영 기록이라 함께 지운다
@@ -645,6 +648,7 @@ _FACTORY_RESET_WIPE_TABLES: tuple[str, ...] = (
     "process_notice_acks",
     "automation_candidate_dismissals",
     "automation_candidate_vectors",
+    "time_reallocation",    # 아낀 시간 재배치 메모(2.9, 2026-12-15) — run_feedback처럼 실행 이력과 같이 지운다
     "pipeline_run_stages",
     "pipeline_runs",
     "crew_runs",

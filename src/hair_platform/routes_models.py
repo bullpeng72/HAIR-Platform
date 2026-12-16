@@ -230,6 +230,20 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             raise HTTPException(status_code=404, detail="모델을 찾을 수 없습니다")
         return row
 
+    @app.put("/api/model-registry/{model_id}/risk-tier")
+    def set_model_risk_tier_endpoint(model_id: int, payload: dict = Body(...), user: sqlite3.Row = Depends(require_role(Role.ADMIN))):
+        """중앙 인벤토리의 리스크 등급(1.1, 2026-12-16) — admin만 매긴다."""
+        from hair_platform import audit
+
+        tier = str(payload.get("risk_tier") or "")
+        if tier not in ("high", "low"):
+            raise HTTPException(status_code=400, detail="risk_tier는 high/low만 가능합니다")
+        row = _registry_row(model_id)
+        conn.execute("UPDATE model_registry SET risk_tier = ? WHERE id = ?", (tier, model_id))
+        audit.record(conn, user["id"], "model_risk_tier_changed", "model_registry", model_id, before={"risk_tier": row["risk_tier"]}, after={"risk_tier": tier})
+        conn.commit()
+        return {"id": model_id, "risk_tier": tier}
+
     @app.get("/api/model-registry/{model_id}/recommendation")
     def get_model_registry_recommendation(model_id: int, user: sqlite3.Row = Depends(require_role(Role.ADMIN))):
         from hair_platform import model_recommend

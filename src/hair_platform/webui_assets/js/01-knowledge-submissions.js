@@ -165,7 +165,7 @@ const LABELS = {
   running: "진행 중", succeeded: "완료", failed: "실패", partial: "일부 실패", completed: "완료",
   submitted: "제출됨", reviewed: "검토됨",
   available: "가능", unavailable: "불가", offboarded: "오프보딩됨",
-  active: "활성", pending_onboarding: "온보딩 대기", deprecated: "비활성화됨",
+  active: "활성", pending_onboarding: "온보딩 대기", deprecated: "비활성화됨", halted: "긴급정지",
   draft: "초안", pending_review: "검토 대기", revised: "수정됨",
   paused_for_approval: "결재 대기",
   // (2026-10-08, Phase 4) — 할 일 보드 상태/우선순위.

@@ -15,13 +15,24 @@
 - 사람: `human_pool.hourly_rate`(USD/시간) × 그 사람 몫의 예상 시간(할 일 `estimate_hours` ÷ 배정된 사람 수) — **추정**.
 - AI: 그 할 일로 기록된 실제 LLM 사용 금액(`llm_usage`, 모델 목록 단가 — 단가 없는 모델이 섞이면 표시) — **실측**.
 - 업무 요청 예산(`briefs.budget_usd`): 80% 이상 주의, 100% 넘으면 초과. 팀별 비용(팀에 배정된 할 일 합계).
+
+1.4 — 비용 7범주(2026-12-15, 백서 Ch10) — 소비·인력은 이미 금액화돼 있었다(위). 나머지 다섯 중 실제로 금액으로
+환산할 수 있는 근거가 있는 것만 더한다(`llm_usage.py`의 원칙 그대로 — **금액은 지어내지 않는다**):
+- **장애복구**: `llm_usage.stage_attempt > 1`(재시도로 다시 부른 호출)의 토큰 비용 합. 되돌리기(`change_revert.py`)는
+  값만 되돌리고 비용 기록을 남기지 않아 집계에서 뺀다 — 집계 설명에 그 사실을 적는다.
+- **거버넌스**: 결재가 대기 상태로 들어선 시각(`approvals.pending_since`)부터 결정된 시각(`audit_log`의
+  `approval_approved`/`approval_rejected`)까지 걸린 시간 × 결정한 사람의 시급(연결된 `human_pool.hourly_rate`가 있을
+  때만 — 없으면 시간만 세고 금액에는 안 더한다).
+- **플랫폼·인프라**: 이 시스템에 구독료·호스팅비를 기록할 곳이 없어 **측정 안 함**으로만 표시한다.
+- **컴플라이언스**: 활동(`audit_log_exported`·`legal_evidence_package_exported`·`retention_purge_executed`) 건수는
+  세지만, 처리 시간 기록이 없어 금액화하지 않는다.
 """
 
 from __future__ import annotations
 
 import json
 import sqlite3
-from datetime import date
+from datetime import date, datetime
 
 from hair_platform import audit
 
@@ -337,6 +348,77 @@ def set_brief_budget(conn: sqlite3.Connection, actor_id: int, brief_id: int, bud
     return {"brief_id": brief_id, "budget_usd": budget}
 
 
+def _incident_recovery_cost(conn: sqlite3.Connection) -> dict:
+    """장애복구 비용(1.4, 2026-12-15) — 재시도(`stage_attempt > 1`)로 다시 부른 호출의 토큰 비용 합."""
+    try:
+        row = conn.execute(
+            "SELECT SUM(CASE WHEN m.price_input_per_1m IS NOT NULL AND m.price_output_per_1m IS NOT NULL THEN "
+            "u.prompt_tokens / 1e6 * m.price_input_per_1m + u.completion_tokens / 1e6 * m.price_output_per_1m END) AS cost, "
+            "SUM(CASE WHEN m.price_input_per_1m IS NULL OR m.price_output_per_1m IS NULL THEN 1 ELSE 0 END) AS unpriced, "
+            "COUNT(*) AS retries FROM llm_usage u LEFT JOIN model_registry m ON m.provider = u.provider AND m.name = u.model "
+            "WHERE u.stage_attempt > 1").fetchone()
+    except sqlite3.OperationalError:
+        return {"amount": 0.0, "retries": 0, "unpriced": 0}
+    return {"amount": round(row["cost"] or 0.0, 4), "retries": row["retries"] or 0, "unpriced": row["unpriced"] or 0}
+
+
+def _governance_cost(conn: sqlite3.Connection) -> dict:
+    """거버넌스 비용(1.4, 2026-12-15) — 결재 대기~결정 시간 × 결정한 사람의 시급(있을 때만)."""
+    rows = conn.execute(
+        "SELECT a.approved_by, a.pending_since, MIN(al.created_at) AS decided_at FROM approvals a "
+        "JOIN audit_log al ON al.subject_type = 'approval' AND al.subject_id = a.id "
+        "AND al.action IN ('approval_approved', 'approval_rejected') "
+        "WHERE a.status IN ('approved', 'rejected') AND a.pending_since IS NOT NULL GROUP BY a.id").fetchall()
+    rates = {r["user_id"]: r["hourly_rate"] for r in conn.execute(
+        "SELECT user_id, hourly_rate FROM human_pool WHERE user_id IS NOT NULL AND hourly_rate IS NOT NULL")}
+    amount = hours = 0.0
+    unrated = 0
+    for r in rows:
+        try:
+            delta_hours = (datetime.fromisoformat(r["decided_at"]) - datetime.fromisoformat(r["pending_since"])).total_seconds() / 3600
+        except (TypeError, ValueError):
+            continue
+        if delta_hours < 0:
+            continue
+        hours += delta_hours
+        rate = rates.get(r["approved_by"])
+        if rate is None:
+            unrated += 1
+        else:
+            amount += delta_hours * rate
+    return {"amount": round(amount, 2), "hours": round(hours, 1), "decisions": len(rows), "unrated": unrated}
+
+
+def _compliance_activity_count(conn: sqlite3.Connection) -> int:
+    return conn.execute("SELECT COUNT(*) FROM audit_log WHERE action IN "
+                        "('audit_log_exported', 'legal_evidence_package_exported', 'retention_purge_executed')").fetchone()[0]
+
+
+def cost_categories(conn: sqlite3.Connection) -> dict:
+    """비용 7범주(1.4, 2026-12-15, 백서 Ch10) — 실제로 금액화할 수 있는 것만 금액을, 나머지는 '측정 안 함'으로."""
+    ai = conn.execute(
+        "SELECT SUM(CASE WHEN m.price_input_per_1m IS NOT NULL AND m.price_output_per_1m IS NOT NULL THEN "
+        "u.prompt_tokens / 1e6 * m.price_input_per_1m + u.completion_tokens / 1e6 * m.price_output_per_1m END) "
+        "FROM llm_usage u LEFT JOIN model_registry m ON m.provider = u.provider AND m.name = u.model").fetchone()[0] or 0.0
+    labor = conn.execute(
+        "SELECT SUM(e.hours * h.hourly_rate) FROM task_time_entries e JOIN human_pool h ON h.id = e.human_id "
+        "WHERE h.hourly_rate IS NOT NULL").fetchone()[0] or 0.0
+    recovery, governance = _incident_recovery_cost(conn), _governance_cost(conn)
+    return {
+        "consumption": {"label": "소비(토큰)", "amount": round(ai, 4), "measured": True},
+        "labor": {"label": "인력(기록된 작업 시간)", "amount": round(labor, 2), "measured": True},
+        "incident_recovery": {"label": "장애복구(재시도)", "amount": recovery["amount"], "measured": True,
+                              "retries": recovery["retries"], "unpriced": recovery["unpriced"],
+                              "note": "되돌리기는 비용 기록이 없어 빠짐"},
+        "governance": {"label": "거버넌스(결재 검토 시간)", "amount": governance["amount"], "measured": governance["unrated"] == 0,
+                      "hours": governance["hours"], "decisions": governance["decisions"], "unrated": governance["unrated"]},
+        "platform": {"label": "플랫폼", "amount": None, "measured": False, "reason": "구독료 등은 이 시스템에 기록되지 않습니다"},
+        "infrastructure": {"label": "인프라", "amount": None, "measured": False, "reason": "서버·호스팅비는 이 시스템에 기록되지 않습니다"},
+        "compliance": {"label": "컴플라이언스", "amount": None, "measured": False, "activity_count": _compliance_activity_count(conn),
+                      "reason": "활동 건수는 세지만 처리 시간 기록이 없어 금액화하지 않습니다"},
+    }
+
+
 def cost_overview(conn: sqlite3.Connection) -> dict:
     costs = task_costs(conn)
     briefs = []
@@ -371,4 +453,5 @@ def cost_overview(conn: sqlite3.Connection) -> dict:
                       "labor_logged": round(sum(c["labor_logged"] for c in cs), 2)})
     people_missing_rate = conn.execute("SELECT COUNT(*) FROM human_pool WHERE availability != 'offboarded' "
                                        "AND hourly_rate IS NULL").fetchone()[0]
-    return {"briefs": briefs, "teams": teams, "people_missing_rate": people_missing_rate, "budget_warn": BUDGET_WARN}
+    return {"briefs": briefs, "teams": teams, "people_missing_rate": people_missing_rate, "budget_warn": BUDGET_WARN,
+            "categories": cost_categories(conn)}

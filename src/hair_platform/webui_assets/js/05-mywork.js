@@ -788,8 +788,10 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
     const canEditDeliverable = isSupervisor ||
       (d.author_type === "human" && d.status === "draft" && d.author_id === ME.id);
     const deliverableEditTarget = canEditDeliverable ? { kind: "deliverable", id: d.id } : undefined;
+    // 섀도 모드(2.2, 2026-12-16) — 결재 없이 비교만 하는 실행이라 눈에 띄게 표시한다.
+    const shadowBadge = d.is_shadow ? ' <span class="gate-badge" title="실제로 쓰이지 않고 비교용으로만 남습니다">🔍 섀도(비교용)</span>' : "";
     return '<div class="deliverable-card ' + side + '">' +
-    '<div class="muted">' + esc(label(d.author_type)) + " · " + statusBadge(d.status) + " · " + esc(fmtTime(d.created_at)) + " " + gateBadge + '</div>' + testNote +
+    '<div class="muted">' + esc(label(d.author_type)) + " · " + statusBadge(d.status) + shadowBadge + " · " + esc(fmtTime(d.created_at)) + " " + gateBadge + '</div>' + testNote +
     '<div>' + renderContent(d.content, d.content_type, deliverableEditTarget) + '</div>' +
     '<div class="actions"><button class="small" data-download-deliverable="' + d.id + '">다운로드</button>' +
     // 발표자료 테마 바꾸기(2026-12-08, AI 호출 없음) — PowerPoint는 아래 "PowerPoint로"가 이미 있다

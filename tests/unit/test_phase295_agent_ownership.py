@@ -39,7 +39,7 @@ def _send(agent_id, side_effects=True, approval="auto"):
     return mail.sent, out
 
 
-@pytest.mark.parametrize("level, sent, says", [("draft", 0, "초안만"), ("review", 0, "사람 확인 대기"), ("auto", 1, "보냄"), ("이상한 값", 0, "사람 확인 대기")])
+@pytest.mark.parametrize("level, sent, says", [("draft", 0, "초안만"), ("shadow", 0, "관찰만(섀도)"), ("review", 0, "사람 확인 대기"), ("auto", 1, "보냄"), ("이상한 값", 0, "사람 확인 대기")])
 def test_the_level_decides_what_an_agent_may_do_alone(client_and_conn, level, sent, says):
     _client, conn = client_and_conn
     got, out = _send(_agent(conn, level))
@@ -102,11 +102,24 @@ def test_good_results_open_the_way(client_and_conn):
     _client, conn = client_and_conn
     aid = _agent(conn, "review", owner=_uid(conn, "member1"))
     with patch("hair_platform.agent_evaluation.aggregate_agent_score", return_value={"sample_count": 12, "pass_rate": 0.9}), \
-            patch("hair_platform.agent_changes.window_summary", return_value={"decided": 6, "approval_rate": 0.83}):
+            patch("hair_platform.agent_changes.window_summary", return_value={"decided": 6, "approval_rate": 0.83}), \
+            patch("hair_platform.agent_tests.security_status", return_value={"ok": True, "now": "모두 통과"}):
         assert agent_ownership.evidence(conn, aid)["ready"] is True
         conn.execute("UPDATE users SET is_active = 0 WHERE username = 'member1'")
         conn.commit()
         assert agent_ownership.evidence(conn, aid)["ready"] is False  # 책임자가 없다
+
+
+def test_security_red_team_gates_automatic_execution(client_and_conn):
+    """배치 전 보안 레드팀(2026-12-15, 백서 Ch09 "비타협 하한선") — 좋은 결과·승인률이 다 갖춰져도
+    표준 보안 시나리오를 돌려 통과하기 전에는 자동 실행 등급으로 올라가지 않는다."""
+    client, conn = client_and_conn
+    aid = _agent(conn, "review", owner=_uid(conn, "member1"))
+    with patch("hair_platform.agent_evaluation.aggregate_agent_score", return_value={"sample_count": 12, "pass_rate": 0.9}), \
+            patch("hair_platform.agent_changes.window_summary", return_value={"decided": 6, "approval_rate": 0.83}):
+        ev = agent_ownership.evidence(conn, aid)
+        assert ev["ready"] is False
+        assert any(c["label"].startswith("보안 테스트") and not c["ok"] for c in ev["checks"])
 
 
 def test_ownership(org):  # noqa: F811
@@ -145,6 +158,60 @@ def test_agents_are_handed_over_when_their_owner_leaves(org):  # noqa: F811
     assert order(kind="retire", agents_to=_uid(conn, "viewer1")).status_code == 400
     assert conn.execute("SELECT availability FROM human_pool WHERE id = ?", (org["m2"],)).fetchone()[0] == "available"  # 아무것도 안 바뀌었다
     assert order(kind="retire", agents_to=m1).json()["status"] == "applied" and owner(shared) == m1
+
+
+# ---------------------------------------------------------------- 분기 재인증(2.4, 2026-12-16)
+
+def _mark_defaults_fresh(conn):
+    """기본으로 깔린 에이전트들(자동 실행, 평가 이력 없음)을 방금 재인증한 것으로 — 이 테스트가 만든 에이전트만 대상에 남긴다."""
+    conn.execute("UPDATE agent_pool SET last_requalified_at = datetime('now')")
+    conn.commit()
+
+
+def test_requalification_only_rechecks_due_auto_agents(client_and_conn):
+    _client, conn = client_and_conn
+    _mark_defaults_fresh(conn)
+    fresh = _agent(conn, "auto", owner=_uid(conn, "member1"))
+    due = _agent(conn, "auto", owner=_uid(conn, "member1"))
+    _agent(conn, "review", owner=_uid(conn, "member1"))  # 자동 실행이 아니면 애초에 대상이 아니다
+    conn.execute("UPDATE agent_pool SET last_requalified_at = datetime('now') WHERE id = ?", (fresh,))
+    conn.execute("UPDATE agent_pool SET last_requalified_at = datetime('now', '-100 days') WHERE id = ?", (due,))
+    conn.commit()
+    assert agent_ownership.due_for_requalification(conn) == [due]
+
+
+def test_requalification_passes_and_updates_timestamp(client_and_conn):
+    _client, conn = client_and_conn
+    _mark_defaults_fresh(conn)
+    aid = _agent(conn, "auto", owner=_uid(conn, "member1"))
+    with patch("hair_platform.agent_evaluation.aggregate_agent_score", return_value={"sample_count": 12, "pass_rate": 0.9}), \
+            patch("hair_platform.agent_changes.window_summary", return_value={"decided": 6, "approval_rate": 0.83}), \
+            patch("hair_platform.agent_tests.security_status", return_value={"ok": True, "now": "모두 통과"}):
+        result = agent_ownership.run_requalification(conn)
+    assert result == []  # 떨어진 것만 돌려준다
+    row = conn.execute("SELECT autonomy, last_requalified_at FROM agent_pool WHERE id = ?", (aid,)).fetchone()
+    assert row["autonomy"] == "auto" and row["last_requalified_at"] is not None
+    assert conn.execute("SELECT 1 FROM audit_log WHERE action = 'agent_requalified_passed' AND subject_id = ?", (aid,)).fetchone()
+
+
+def test_requalification_demotes_and_notifies_owner(client_and_conn):
+    _client, conn = client_and_conn
+    _mark_defaults_fresh(conn)
+    member, admin = _uid(conn, "member1"), _uid(conn, "admin1")
+    aid = _agent(conn, "auto", owner=member)
+    result = agent_ownership.run_requalification(conn)  # 결과물·승인·보안 테스트 전부 없음 — 떨어진다
+    assert result == [{"agent_id": aid, "name": "비서", "short": result[0]["short"]}]
+    assert len(result[0]["short"]) >= 3
+    row = conn.execute("SELECT autonomy FROM agent_pool WHERE id = ?", (aid,)).fetchone()
+    assert row["autonomy"] == "review"
+    failures = agent_ownership.requalification_failures(conn)
+    assert failures and failures[0]["agent_id"] == aid
+    mine = [i for i in agent_ownership.inbox_items(conn, "manager", member) if i["type"] == "agent_requalification_failed"]
+    assert mine and mine[0]["agent_id"] == aid
+    admins = [i for i in agent_ownership.inbox_items(conn, "admin", admin) if i["type"] == "agent_requalification_failed"]
+    assert admins and admins[0]["agent_id"] == aid
+    other_manager = [i for i in agent_ownership.inbox_items(conn, "manager", _uid(conn, "manager1")) if i["type"] == "agent_requalification_failed"]
+    assert other_manager == []
 
 
 def test_agents_whose_owner_vanished_are_reported(client_and_conn):

@@ -705,6 +705,8 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
         "history_mode",
         "TEXT NOT NULL DEFAULT 'full' CHECK (history_mode IN ('full', 'recent', 'none'))",
     )
+    # 절차적 지식 캡처(section 6, 2026-12-16) — "왜 이렇게 했는가·대안이었던 접근"을 담는 선택 필드.
+    # `skill_markdown.py`의 "배경" 섹션 ↔ 이 컬럼(새 DB는 `db.SCHEMA`에, 기존 DB는 schema_versions v26에).
     # 스킬 포함 관계(2026-11-20, "제안서 작성의 경우, 프레젠테이션 스킬을
     # 활용 또는 참조하는 방식으로 개선") — 이 스킬을 쓸 때 함께 적용할 다른
     # 스킬 이름 목록(JSON). `pool_registry.skill_knowledge_text()`가 펼친다.
@@ -914,6 +916,9 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
         conn.execute(f"CREATE INDEX IF NOT EXISTS {_idx} ON {_table}({_cols})")
     inbound.ensure_schema(conn)
     stage_actions.ensure_schema(conn)
+    from hair_platform import incident_postmortem  # 사고 대응 프로세스(3.5, 2026-12-16)
+
+    incident_postmortem.ensure_schema(conn)
     _sync_dev_crew_pipeline_integration(conn)
     # 사용자 요청(2026-10-29, "TF팀을 teams의 확장으로, Team 온보딩
     # 라이프사이클 도입 — 기존 활성 팀은 전부 자동 active 처리") —

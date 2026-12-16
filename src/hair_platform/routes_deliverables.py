@@ -447,6 +447,15 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             raise HTTPException(status_code=404, detail="이 결과물에는 평가 요약이 없습니다(이 기능 도입 전 평가이거나 리포트가 꺼져 있음)")
         return summary
 
+    @app.get("/api/deliverables/{deliverable_id}/decision-record")
+    def deliverable_decision_record(deliverable_id: int, user: sqlite3.Row = Depends(get_current_user)):
+        """결정 기록 단일 뷰(2026-12-15, 백서 Ch07 "6필드") — 위임된 목표·수행한 행동·근거·예외 플래그·
+        책임 소유자·에스컬레이션 결과를 한 번에. 권한은 결과물 조회와 같다."""
+        from hair_platform import run_outcomes
+
+        _deliverable_viewable(deliverable_id, user)
+        return run_outcomes.decision_record(conn, deliverable_id)
+
     @app.post("/api/deliverables/{deliverable_id}/submit")
     def submit_task_deliverable(
         deliverable_id: int, user: sqlite3.Row = Depends(get_current_user)

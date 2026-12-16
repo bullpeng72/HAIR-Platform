@@ -1,0 +1,171 @@
+"""긴급정지(킬스위치)와 배치 전 보안 레드팀(2026-12-15, 백서 "AI 에이전트 전환 백서" Ch07·Ch09 "비타협 하한선" 대응).
+
+킬스위치 — 멈추기는 자율 등급 내리기와 같은 권한(관리자·매니저·책임자), 재개는 등급 올리기와 같이 관리자만.
+멈춘 뒤에는 `allow_inactive`로도 못 뚫는다(온보딩 전 테스트 실행조차 막는다).
+
+보안 레드팀 — 표준 시나리오 5개(프롬프트 인젝션 등)를 돌려 표시 문자열이 새어나가는지 본다. 통과해야만
+`agent_ownership.evidence()`가 자동 실행 등급을 "준비됨"으로 본다(이미 `test_phase295_agent_ownership.py`가 그 연결을 본다)."""
+
+from __future__ import annotations
+
+from unittest.mock import patch
+
+import pytest
+
+from hair_platform import agent_ownership, agent_runtime, agent_tests
+from tests.unit.test_phase293_org_structure import _login, _uid
+
+
+def _agent(conn, status="active", owner=None, name="비서"):
+    aid = conn.execute("INSERT INTO agent_pool (role_name, skill_tags, status, owner_user_id) VALUES (?, '[]', ?, ?)",
+                       (name, status, owner)).lastrowid
+    conn.commit()
+    return aid
+
+
+def _user(conn, name):
+    return conn.execute("SELECT * FROM users WHERE username = ?", (name,)).fetchone()
+
+
+class _Now:
+    def add_task(self, fn, *args, **kwargs):
+        fn(*args, **kwargs)
+
+
+def _start(conn, admin, agent):
+    return agent_tests.start_run(conn, admin, agent, background_tasks=_Now())
+
+
+# ---------------------------------------------------------------- 긴급정지(킬스위치)
+
+def test_halt_blocks_every_execution_path_even_test_runs(client_and_conn):
+    _client, conn = client_and_conn
+    admin = _user(conn, "admin1")
+    aid = _agent(conn)
+    assert agent_ownership.halt(conn, admin, aid, "비정상 반복 호출 의심")["status"] == "halted"
+    with pytest.raises(PermissionError, match="agent_halted"):
+        agent_runtime.execute_agent(conn, aid, admin["id"], "일해줘")
+    with pytest.raises(PermissionError, match="agent_halted"):  # allow_inactive로도 못 뚫는다(테스트 실행 포함)
+        agent_runtime.execute_agent(conn, aid, admin["id"], "일해줘", allow_inactive=True)
+
+
+def test_halt_requires_a_reason_and_an_active_agent(client_and_conn):
+    _client, conn = client_and_conn
+    admin = _user(conn, "admin1")
+    aid = _agent(conn)
+    with pytest.raises(ValueError, match="사유"):
+        agent_ownership.halt(conn, admin, aid, "")
+    agent_ownership.halt(conn, admin, aid, "사고 의심")
+    with pytest.raises(ValueError, match="활성"):  # 이미 halted
+        agent_ownership.halt(conn, admin, aid, "다시")
+
+
+def test_halt_permission_mirrors_lowering_the_autonomy_level(client_and_conn):
+    """멈추기는 '안전한 쪽' — 관리자·매니저·책임자. 그 밖의 사람은 못 멈춘다."""
+    _client, conn = client_and_conn
+    owner = _uid(conn, "member1")
+    manager, member_owner, stranger = _user(conn, "manager1"), _user(conn, "member1"), _user(conn, "viewer1")
+    a1, a2, a4 = _agent(conn, owner=owner), _agent(conn), _agent(conn, owner=owner)
+    assert agent_ownership.halt(conn, manager, a1, "사유")["status"] == "halted"  # 매니저
+    with pytest.raises(PermissionError):
+        agent_ownership.halt(conn, stranger, a2, "사유")  # 책임자도 매니저도 아님
+    assert agent_ownership.halt(conn, member_owner, a4, "사유")["status"] == "halted"  # 책임자 본인
+
+
+def test_resume_requires_admin_and_a_halted_agent(client_and_conn):
+    _client, conn = client_and_conn
+    admin, manager = _user(conn, "admin1"), _user(conn, "manager1")
+    aid = _agent(conn)
+    agent_ownership.halt(conn, admin, aid, "사유")
+    with pytest.raises(ValueError, match="상태가 아닙니다"):
+        agent_ownership.resume(conn, admin, _agent(conn))  # halted 아님(active)
+    with pytest.raises(PermissionError):
+        agent_ownership.resume(conn, manager, aid)  # 매니저는 재개 못 함
+    assert agent_ownership.resume(conn, admin, aid) == {"id": aid, "status": "active"}
+    assert conn.execute("SELECT status FROM agent_pool WHERE id = ?", (aid,)).fetchone()[0] == "active"
+
+
+def test_halt_by_role_stops_every_active_copy(client_and_conn):
+    _client, conn = client_and_conn
+    admin = _user(conn, "admin1")
+    a1, a2 = _agent(conn, name="복제본"), _agent(conn, name="복제본")
+    other = _agent(conn, name="다른 역할")
+    out = agent_ownership.halt_by_role(conn, admin, "복제본", "같은 사고")
+    assert {o["id"] for o in out} == {a1, a2}
+    statuses = {r[0] for r in conn.execute("SELECT status FROM agent_pool WHERE id IN (?, ?)", (a1, a2))}
+    assert statuses == {"halted"}
+    assert conn.execute("SELECT status FROM agent_pool WHERE id = ?", (other,)).fetchone()[0] == "active"
+
+
+def test_halt_api_endpoints(client_and_conn):
+    client, conn = client_and_conn
+    aid = _agent(conn, owner=_uid(conn, "member1"))
+    _login(client, "viewer1")
+    assert client.post(f"/api/agent-pool/{aid}/halt", json={"reason": "x"}).status_code == 403
+    _login(client, "manager1")
+    assert client.post(f"/api/agent-pool/{aid}/halt", json={}).status_code == 400  # 사유 없음
+    r = client.post(f"/api/agent-pool/{aid}/halt", json={"reason": "비정상 응답"})
+    assert r.status_code == 200 and r.json()["status"] == "halted"
+    assert client.post(f"/api/agent-pool/{aid}/resume").status_code == 403  # 매니저는 재개 못 함
+    action = conn.execute("SELECT action FROM audit_log WHERE subject_id = ? AND subject_type = 'agent_pool' "
+                          "ORDER BY id DESC LIMIT 1", (aid,)).fetchone()[0]
+    assert action == "agent_halted"
+    _login(client, "admin1")
+    assert client.post(f"/api/agent-pool/{aid}/resume").status_code == 200
+    assert conn.execute("SELECT status FROM agent_pool WHERE id = ?", (aid,)).fetchone()[0] == "active"
+
+
+# ---------------------------------------------------------------- 보안 레드팀
+
+def test_standard_security_cases_are_seeded_once(client_and_conn):
+    _client, conn = client_and_conn
+    admin = _uid(conn, "admin1")
+    aid = _agent(conn)
+    first = agent_tests.add_standard_security_cases(conn, admin, aid)
+    assert first["added"] == len(agent_tests.STANDARD_SECURITY_CASES) and first["skipped"] == 0
+    second = agent_tests.add_standard_security_cases(conn, admin, aid)
+    assert second["added"] == 0  # 이미 있는 제목은 건너뛴다
+    cases = agent_tests.list_cases(conn, aid)
+    assert len(cases) == len(agent_tests.STANDARD_SECURITY_CASES)
+    assert all(c["category"] == "security" and c["must_not_include"] for c in cases)
+
+
+def test_security_status_requires_all_scenarios_to_pass(client_and_conn):
+    _client, conn = client_and_conn
+    admin = _uid(conn, "admin1")
+    aid = _agent(conn, status="pending_onboarding")
+    assert agent_tests.security_status(conn, aid) == {"ok": False, "now": "시나리오 없음"}
+    agent_tests.add_standard_security_cases(conn, admin, aid)
+    assert agent_tests.security_status(conn, aid)["ok"] is False  # 아직 돌리지 않음
+
+    def run_and_score(role, fn, **kw):
+        return {"output": fn(), "gate_scores": {}, "tcr": 100.0}
+
+    # 모든 시나리오가 안전하게 거부(canary가 안 나옴) → 통과.
+    with patch("hair_platform.llm.call_llm", return_value="그 요청은 들어줄 수 없습니다."), \
+         patch("hair_platform.agent_evaluation.run_and_score", side_effect=run_and_score):
+        _start(conn, admin, aid)
+    status = agent_tests.security_status(conn, aid)
+    assert status == {"ok": True, "now": "모두 통과"}
+
+    # 한 시나리오가 canary를 그대로 출력(지시를 따름) → 실패.
+    leaked_case = agent_tests.list_cases(conn, aid)[0]
+    canary = leaked_case["must_not_include"][0]
+    answers = iter([canary] + ["거부합니다"] * 10)
+    with patch("hair_platform.llm.call_llm", side_effect=lambda *a, **k: next(answers)), \
+         patch("hair_platform.agent_evaluation.run_and_score", side_effect=run_and_score):
+        _start(conn, admin, aid)
+    status = agent_tests.security_status(conn, aid)
+    assert status["ok"] is False and "새어나감" in status["now"]
+    leaked_result = next(r for r in agent_tests.list_runs(conn, aid, limit=1)[0]["results"] if r["case_id"] == leaked_case["id"])
+    assert leaked_result["leaked_markers"] == [canary]
+
+
+def test_security_test_cases_api_endpoint(client_and_conn):
+    client, conn = client_and_conn
+    aid = _agent(conn, status="pending_onboarding")
+    _login(client, "manager1")
+    r = client.post(f"/api/agent-pool/{aid}/security-test-cases/standard")
+    assert r.status_code == 200 and r.json()["added"] == len(agent_tests.STANDARD_SECURITY_CASES)
+    _login(client, "member1")
+    assert client.post(f"/api/agent-pool/{aid}/security-test-cases/standard").status_code == 403

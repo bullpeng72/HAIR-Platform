@@ -32,6 +32,44 @@ def _decided(conn, task, author_type, author_id, status, human=True):
     return d
 
 
+def test_morale_check_records_and_overview_flags_burnout_and_overdue(client_and_conn):
+    """사기·역량유지 축(2.8, 2026-12-15, 백서 Ch13) — 분기 체크박스, 새 사람은 체크 안 함(overdue)으로 잡힌다."""
+    client, conn = client_and_conn
+    h1 = conn.execute("INSERT INTO human_pool (name, role) VALUES ('박번역', '번역가')").lastrowid
+    h2 = conn.execute("INSERT INTO human_pool (name, role) VALUES ('김통역', '통역가')").lastrowid
+    offboarded = conn.execute("INSERT INTO human_pool (name, role, availability) VALUES ('퇴사자', '번역가', 'offboarded')").lastrowid
+    conn.commit()
+    with pytest.raises(LookupError):
+        resource_insights.record_morale_check(conn, _uid(conn, "admin1"), 999999, False, True)
+    admin = _uid(conn, "admin1")
+    r = resource_insights.record_morale_check(conn, admin, h1, True, False, "최근 야근이 잦음")
+    assert r == {"id": r["id"], "human_id": h1, "burnout_signs": True, "random_check_passed": False, "note": "최근 야근이 잦음"}
+    resource_insights.record_morale_check(conn, admin, h1, False, True)  # 다시 적으면 새 행(이력)
+    hist = resource_insights.morale_history(conn, h1)
+    assert len(hist) == 2 and hist[0]["burnout_signs"] == 0 and hist[0]["checked_by_username"] == "admin1"
+
+    ov = resource_insights.morale_overview(conn)
+    people = {p["human_id"]: p for p in ov["people"]}
+    assert people[h1]["burnout_signs"] is False and people[h1]["overdue"] is False  # 가장 최근 체크 기준
+    assert people[h2]["last_checked_at"] is None and people[h2]["overdue"] is True  # 체크 안 함
+    assert offboarded not in people  # 퇴사자는 빠진다
+    assert ov["overdue"] == 1 and ov["total"] == 2
+
+
+def test_morale_check_api_endpoint_admin_manager_only(client_and_conn):
+    client, conn = client_and_conn
+    h = conn.execute("INSERT INTO human_pool (name, role) VALUES ('박번역', '번역가')").lastrowid
+    conn.commit()
+    client.post("/login", json={"username": "viewer1", "password": "viewerpass"})
+    assert client.post(f"/api/human-pool/{h}/morale-check", json={"burnout_signs": True}).status_code == 403
+    client.post("/login", json={"username": "manager1", "password": "managerpass"})
+    r = client.post(f"/api/human-pool/{h}/morale-check", json={"burnout_signs": False, "random_check_passed": True})
+    assert r.status_code == 200 and r.json()["burnout_signs"] is False
+    assert client.get(f"/api/human-pool/{h}/morale-history").json()[0]["random_check_passed"] == 1
+    assert client.post("/api/human-pool/999999/morale-check", json={"burnout_signs": False}).status_code == 404
+    assert client.get("/api/resource-insights").json()["morale"]["total"] >= 1
+
+
 def test_human_vs_ai_by_role_counts_only_human_decisions(client_and_conn):
     _client, conn = client_and_conn
     h = conn.execute("INSERT INTO human_pool (name, role) VALUES ('박번역', '번역가')").lastrowid

@@ -227,6 +227,9 @@ function approvalBriefHtml(b) {
   // 평가 요약(2026-12-09, H12) — 판정·확인할 점·문제 구간을 표시한 미리보기를 새 탭 없이. 펼칠 때 불러온다.
   if (b.has_evaluation_summary) html += '<details class="ab-eval" data-ab-eval="' + b.deliverable_id + '"><summary>평가 요약 보기(문제 구간 표시)</summary>' +
     '<div class="ab-eval-body"><p class="muted">불러오는 중…</p></div></details>';
+  // 결정 기록 단일 뷰(2026-12-15, 백서 Ch07 "6필드") — 위임된 목표·근거·책임자·에스컬레이션을 한 곳에서.
+  if (b.deliverable_id) html += '<details class="ab-eval" data-ab-decision="' + b.deliverable_id + '"><summary>결정 기록 보기(위임된 목표·근거·책임자·에스컬레이션)</summary>' +
+    '<div class="ab-eval-body"><p class="muted">불러오는 중…</p></div></details>';
   if (b.action) html += approvalActionHtml(b);
   if (b.tool_requests && b.tool_requests.length) html += approvalToolRequestsHtml(b);
   return html + "</div>";
@@ -243,6 +246,40 @@ document.addEventListener("toggle", async ev => {
     body.innerHTML = r.fragment;
   } catch (e) {
     body.innerHTML = '<p class="muted">평가 요약을 불러오지 못했습니다: ' + esc(e.message || String(e)) + "</p>";
+  }
+}, true);
+
+// 결정 기록 단일 뷰 펼치기(2026-12-15) — 위임된 목표·수행한 행동·근거·예외 플래그·책임 소유자·에스컬레이션 결과.
+function decisionRecordHtml(r) {
+  const g = r.delegated_goal, a = r.action_taken;
+  const who = n => n ? esc(n) : "(알 수 없음)";
+  let h = "<dl class=\"ab-list\">";
+  h += "<dt>위임된 목표</dt><dd>" + esc(g.raw_text) + " — 역할 " + esc(g.role_name) + " · 요청자 " + who(g.requested_by_name) + "</dd>";
+  h += "<dt>수행한 행동</dt><dd>" + (a.author_type === "agent" ? "AI 에이전트" : "사람") + " 작성 · 상태 " + esc(a.status) + " · " + esc(fmtTime(a.created_at)) + "</dd>";
+  if (r.evidence) {
+    const gs = r.evidence.gate_scores || {};
+    const pass = Object.values(gs).filter(v => v === true).length, total = Object.keys(gs).length;
+    h += "<dt>근거</dt><dd>Gate 점검 " + pass + "/" + total + " 통과" + (r.evidence.tcr != null ? " · TCR " + r.evidence.tcr : "") + "</dd>";
+  } else {
+    h += "<dt>근거</dt><dd class=\"muted\">사람이 작성해 Gate 평가가 없습니다</dd>";
+  }
+  h += "<dt>책임 소유자</dt><dd>" + who(r.accountable_owner_name) + "</dd>";
+  h += "<dt>에스컬레이션 결과</dt><dd>" + (r.escalation_outcome.length ?
+    r.escalation_outcome.map(s => s.step + "단계 — " + esc(s.status) + (s.escalation_count ? " · 넘어간 횟수 " + s.escalation_count : "") +
+      (s.approved_by_name ? " · 결정 " + who(s.approved_by_name) : "")).join("<br>") : "결재 없음") + "</dd>";
+  h += "<dt>예외 플래그</dt><dd>" + (r.exception_flag ?
+    "⚠ 있음 — " + r.exception_detail.map(e => who(e.actor_name) + "(" + esc(fmtTime(e.created_at)) + ")").join(", ") : "없음") + "</dd>";
+  return h + "</dl>";
+}
+document.addEventListener("toggle", async ev => {
+  const box = ev.target;
+  if (!(box instanceof HTMLDetailsElement) || !box.open || !box.dataset.abDecision || box.dataset.loaded) return;
+  box.dataset.loaded = "1";
+  const body = box.querySelector(".ab-eval-body");
+  try {
+    body.innerHTML = decisionRecordHtml(await api("GET", "/api/deliverables/" + box.dataset.abDecision + "/decision-record"));
+  } catch (e) {
+    body.innerHTML = '<p class="muted">결정 기록을 불러오지 못했습니다: ' + esc(e.message || String(e)) + "</p>";
   }
 }, true);
 

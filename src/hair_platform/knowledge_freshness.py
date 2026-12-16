@@ -95,6 +95,92 @@ def set_cycle(conn: sqlite3.Connection, actor_id: int, document_id: int, days: i
     return status(_doc(conn, document_id))
 
 
+# ================================================================== 지식 3단 티어(1.3)·장기 승급 2인 확인(3.3, 2026-12-16)
+# 백서 Ch08 — 단기(프로젝트 직후)→중기(2주 승급)→장기(분기 리뷰 승급). 계획서는 `knowledge_candidates`(등록 전 임시
+# 후보, 결정되면 버려짐)를 지목했지만, 수명이 긴 건 `documents`라 그 테이블에 얹는다(schema_versions.py v24 참고).
+# 단기→중기는 저위험이라 한 사람 확인으로 충분하지만, 장기 승급은 거짓 조직기억을 막기 위해(Ch08) 지식관리책임자 +
+# 현업 전문가, 독립된 두 사람의 확인이 필요하다 — "자기요청승인금지"와 같은 자기 확인 금지도 그대로 적용한다.
+TIER_LABELS = {"short": "단기", "medium": "중기", "long": "장기"}
+TIER_MEDIUM_DAYS = 14
+TIER_LONG_DAYS = 90
+
+
+def tier_status(row) -> dict:
+    keys = row.keys()
+    tier = row["tier"] if "tier" in keys and row["tier"] else "short"
+    at = (_parse(row["tier_promoted_at"]) if "tier_promoted_at" in keys else None) or _parse(row["created_at"])
+    due_days = {"short": TIER_MEDIUM_DAYS, "medium": TIER_LONG_DAYS}.get(tier)
+    due = at + timedelta(days=due_days) if at and due_days else None
+    return {
+        "tier": tier, "tier_label": TIER_LABELS.get(tier, tier),
+        "promoted_at": at.strftime("%Y-%m-%d") if at else None,
+        "next_tier": {"short": "medium", "medium": "long"}.get(tier),
+        "due_on": due.strftime("%Y-%m-%d") if due else None,
+        "promotion_due": bool(due and datetime.now(timezone.utc) >= due),
+        "pending_confirm_by": row["tier_pending_confirm_by"] if "tier_pending_confirm_by" in keys else None,
+    }
+
+
+def tier_promotion_due(conn: sqlite3.Connection) -> list[dict]:
+    try:
+        rows = conn.execute("SELECT * FROM documents WHERE tier IN ('short', 'medium')").fetchall()
+    except sqlite3.OperationalError:
+        return []
+    out = []
+    for r in rows:
+        st = tier_status(r)
+        if st["promotion_due"]:
+            out.append({"document_id": r["id"], "filename": r["filename"], "owner_id": r["review_owner_id"] or r["uploaded_by"], **st})
+    return out
+
+
+def promote_to_medium(conn: sqlite3.Connection, actor_id: int, document_id: int) -> dict:
+    """단기 → 중기(1.3) — 한 사람 확인으로 충분하다(저위험)."""
+    from hair_platform import audit
+
+    row = _doc(conn, document_id)
+    if tier_status(row)["tier"] != "short":
+        raise ValueError("already_past_short_tier")
+    conn.execute("UPDATE documents SET tier = 'medium', tier_promoted_at = datetime('now') WHERE id = ?", (document_id,))
+    audit.record(conn, actor_id, "document_tier_promoted", "documents", document_id, before={"tier": "short"}, after={"tier": "medium"})
+    conn.commit()
+    return tier_status(_doc(conn, document_id))
+
+
+def confirm_long_tier(conn: sqlite3.Connection, actor_id: int, document_id: int) -> dict:
+    """중기 → 장기(1.3) — 지식관리책임자 + 현업 전문가, 독립된 두 사람의 확인(3.3). 첫 확인은 대기만, 다른 사람이
+    두 번째로 확인해야 승급된다. 같은 사람이 두 번 확인할 수 없다(자기요청승인금지와 같은 원칙).
+
+    거짓 조직기억 방지(section 6, 2026-12-16) — 이 문서가 파이프라인 후보에서 왔다면(사람이 직접 쓴 문서는
+    해당 없음), 서로 다른 프로젝트에서 같은 패턴이 최소 `knowledge_candidates.MIN_INDEPENDENT_PROJECTS`건
+    확인돼야 한다. 사람 둘의 확인과는 별개 조건 — 사람 확인은 "믿을 만한 사람이 봤다"는 것이고, 이건 "우연히
+    한 프로젝트에서만 통했던 게 아니다"는 것이다."""
+    from hair_platform import audit, knowledge_candidates
+
+    row = _doc(conn, document_id)
+    if row["tier"] != "medium":
+        raise ValueError("not_in_medium_tier")
+    origins = knowledge_candidates.origin_template_ids(conn, document_id)
+    if origins:
+        projects = knowledge_candidates.independent_project_confirmations(conn, document_id)
+        if len(projects) < knowledge_candidates.MIN_INDEPENDENT_PROJECTS:
+            raise ValueError(f"needs_independent_project_confirmation:{len(projects)}/{knowledge_candidates.MIN_INDEPENDENT_PROJECTS}")
+    pending = row["tier_pending_confirm_by"]
+    if pending is None:
+        conn.execute("UPDATE documents SET tier_pending_confirm_by = ? WHERE id = ?", (actor_id, document_id))
+        audit.record(conn, actor_id, "document_tier_confirmed", "documents", document_id, after={"confirmed_by": actor_id})
+        conn.commit()
+        return {"document_id": document_id, "tier": "medium", "confirmed": 1, "need": 2}
+    if pending == actor_id:
+        raise ValueError("same_person_cannot_confirm_twice")
+    conn.execute("UPDATE documents SET tier = 'long', tier_promoted_at = datetime('now'), tier_pending_confirm_by = NULL WHERE id = ?",
+                 (document_id,))
+    audit.record(conn, actor_id, "document_tier_promoted", "documents", document_id,
+                 before={"tier": "medium"}, after={"tier": "long", "confirmed_by": [pending, actor_id]})
+    conn.commit()
+    return tier_status(_doc(conn, document_id))
+
+
 def label_for_chunk(conn: sqlite3.Connection, hit: dict) -> str:
     """검색 결과 한 건의 출처 옆 표시 — 검토 기한이 지난 문서면 경고, 아니면 빈 문자열."""
     doc_id = hit.get("source_document_id")
@@ -111,14 +197,18 @@ def label_for_chunk(conn: sqlite3.Connection, hit: dict) -> str:
 
 
 def inbox_items(conn: sqlite3.Connection, user_id: int, role: str) -> list[dict]:
-    """책임자(없으면 올린 사람)에게 검토할 때가 된 문서 묶음. admin은 책임자가 없거나 비활성인 문서도 받는다."""
+    """책임자(없으면 올린 사람)에게 검토할 때가 된 문서·티어 승급 검토할 문서 묶음. admin은 책임자가 없거나
+    비활성인 문서도 받는다."""
     if role not in ("admin", "manager"):
         return []
-    stale = stale_documents(conn)
-    if not stale:
-        return []
     active = {r[0] for r in conn.execute("SELECT id FROM users WHERE is_active = 1 AND role IN ('admin', 'manager')")}
+    out = []
+    stale = stale_documents(conn)
     mine = [d for d in stale if d["owner_id"] == user_id or (role == "admin" and d["owner_id"] not in active)]
-    if not mine:
-        return []
-    return [{"type": "knowledge_review_due", "documents": mine[:20], "count": len(mine)}]
+    if mine:
+        out.append({"type": "knowledge_review_due", "documents": mine[:20], "count": len(mine)})
+    due = tier_promotion_due(conn)
+    mine_tier = [d for d in due if d["owner_id"] == user_id or (role == "admin" and d["owner_id"] not in active)]
+    if mine_tier:
+        out.append({"type": "knowledge_tier_promotion_due", "documents": mine_tier[:20], "count": len(mine_tier)})
+    return out

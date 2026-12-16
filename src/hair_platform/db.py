@@ -429,7 +429,7 @@ CREATE TABLE IF NOT EXISTS skill_pool (
         CHECK (augmentation_mode IN ('tool', 'always', 'none')),
     show_in_conversation INTEGER NOT NULL DEFAULT 1,
     category TEXT NOT NULL DEFAULT 'general' CHECK (category IN ('sw_dev', 'general'))
-, history_mode TEXT NOT NULL DEFAULT 'full' CHECK (history_mode IN ('full', 'recent', 'none')), use_attachments INTEGER NOT NULL DEFAULT 1, includes TEXT NOT NULL DEFAULT '[]', output_format TEXT, examples TEXT, constraints TEXT);
+, history_mode TEXT NOT NULL DEFAULT 'full' CHECK (history_mode IN ('full', 'recent', 'none')), use_attachments INTEGER NOT NULL DEFAULT 1, includes TEXT NOT NULL DEFAULT '[]', output_format TEXT, examples TEXT, constraints TEXT, background TEXT);
 
 -- `code` 컬럼의 UNIQUE 인덱스는 여기(정적 SCHEMA)가 아니라
 -- `_migrate_schema()`에서 만든다 — 기존 DB는 `executescript(SCHEMA)`

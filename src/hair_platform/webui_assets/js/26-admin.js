@@ -1,6 +1,7 @@
-/* global GATE_SHORT_NAMES, ME, ORG_POLICY:writable, QUALITY_FINDING_TEXT, ROLE_NAMES, TABS, api, confirmModal */
-/* global currentTab, empIdInputAttrs, esc, escAttr, helpBox, refresh, renderDeckDefaultsForm, showMsg, table */
-/* exported renderAdmin, renderEvaluationConfig, renderSystemStatus */
+/* global AUTONOMY_LABELS, GATE_SHORT_NAMES, ME, ORG_POLICY:writable, QUALITY_FINDING_TEXT, ROLE_NAMES, TABS, api */
+/* global confirmModal, currentTab, empIdInputAttrs, esc, escAttr, fmtTime, helpBox, refresh */
+/* global renderDeckDefaultsForm, showMsg, table */
+/* exported _postmortemFormHtml, renderAdmin, renderEvaluationConfig, renderSystemStatus */
 /* ---------- 관리자 ---------- */
 
 // 조직 정책 — 사번 형식(2026-11-21). 정규식은 서버(Python re)가 전체 일치로 검사한다.
@@ -77,6 +78,110 @@ async function renderConfigCheckSection() {
     } catch (e) { showMsg("global-msg", e.message, "error"); }
   });
 }
+
+// 분기 운영 리뷰(3.4, 2026-12-16) — 재인증(2.4)·퇴역 심사(2.5)·지식 티어 승급(1.3)·비용 7범주(1.4)를 한 화면에.
+// 새 알림·새 상태가 아니라 각 기능이 이미 계산해 둔 것을 모아 보여주기만 한다.
+async function renderQuarterlyReviewSection() {
+  const box = document.getElementById("quarterly-review-section");
+  if (!box) return;
+  let r;
+  try { r = await api("GET", "/api/quarterly-review"); }
+  catch (e) { box.innerHTML = '<h2>분기 운영 리뷰</h2><p class="muted">' + esc(e.message) + "</p>"; return; }
+  const money = v => "$" + (v >= 100 ? Math.round(v).toLocaleString() : v.toFixed(2));
+  const list = (items, text) => items.length
+    ? "<ul class=\"muted help-list\">" + items.map(text).join("") + "</ul>"
+    : '<p class="muted">없습니다.</p>';
+  box.innerHTML = "<h2>분기 운영 리뷰</h2>" +
+    helpBox('<ul class="muted help-list"><li>분기마다 한 번 훑어보는 체크리스트입니다 — 새 회의체가 아니라, 이미 인박스·각 화면에 흩어진 신호를 한곳에 모았을 뿐입니다.</li></ul>') +
+    "<h3>분기 재인증 미달(최근 90일)</h3>" +
+    list(r.requalification_failures, f => "<li>" + esc(f.name) + " — " + esc((f.short || []).join(", ")) + "</li>") +
+    "<h3>퇴역 심사 대상(2분기 연속 재작업률 임계 초과)</h3>" +
+    list(r.retirement_candidates, c => "<li>" + esc(c.name) + " — " +
+      c.quarters.map(q => q.quarter_start + ": " + Math.round((q.rework_rate || 0) * 100) + "%").join(" → ") + "</li>") +
+    "<h3>지식 티어 승급 검토</h3>" +
+    list(r.tier_promotions_due, d => "<li>" + esc(d.filename) + " — " + esc(d.tier_label) + " → " +
+      esc({ medium: "중기", long: "장기" }[d.next_tier] || d.next_tier) + "(" + d.due_on + " 기한)</li>") +
+    "<h3>비용 7범주</h3>" +
+    table(["범주", "금액"], ["consumption", "labor", "incident_recovery", "governance", "platform", "infrastructure", "compliance"]
+      .map(k => [esc(r.cost_categories[k].label), r.cost_categories[k].amount === null ? '<span class="muted">측정 안 함</span>' : money(r.cost_categories[k].amount)]));
+    const box2 = document.getElementById("sole-approver-section");
+    if (box2) box2.innerHTML = "<h2>자기요청승인금지 예외(5.3)</h2>" +
+      helpBox('<ul class="muted help-list"><li>결정할 다른 결재권자가 없어 요청자 본인이 결정한 건입니다 — 이해상충 방지 장치의 예외라 분기마다 반드시 훑어봅니다.</li></ul>') +
+      list(r.sole_approver_exceptions, e => "<li>" + esc(e.actor_name || "#" + e.actor_id) + " · " + esc(e.subject_type) + " #" + esc(e.subject_id) + " · " + esc(e.at) + "</li>");
+    const box3 = document.getElementById("cross-check-section");
+    if (box3) box3.innerHTML = "<h2>이중 확인 체계(3.2)</h2>" +
+      helpBox('<ul class="muted help-list"><li>킬스위치 발동·분기 재인증 강등은 발동 24시간 안에 다른 사람이 재확인해야 합니다 — 한쪽이 발동하면 다른 쪽이 재확인하는 교차검증입니다.</li></ul>') +
+      list(r.overdue_cross_checks, c => "<li>" + esc(c.name) + " — " + esc(c.action === "agent_halted" ? "긴급정지" : "분기 재인증 강등") +
+        " <button class=\"small\" data-cross-check=\"" + c.agent_id + "\" data-cross-check-action=\"" + esc(c.action) + "\">재확인</button></li>");
+    const box4 = document.getElementById("postmortem-section");
+    if (box4) box4.innerHTML = "<h2>사고 포스트모템(3.5)</h2>" +
+      helpBox('<ul class="muted help-list"><li>킬스위치를 누른 사고는 백서의 다섯 함정(법적·보안·시장·사람·기술한계) 중 어디에 해당하는지 분류하고 재발 방지 항목을 적어야 끝납니다.</li></ul>') +
+      (r.missing_postmortems.length === 0 ? '<p class="muted">누락 없음</p>' :
+      list(r.missing_postmortems, m => "<li>" + esc(m.name) + " · " + esc(fmtTime(m.created_at)) + _postmortemFormHtml(m.agent_id) + "</li>"));
+}
+
+// 사고 포스트모템 작성 폼(3.5, 2026-12-16) — 인박스 카드·분기 리뷰 양쪽에서 똑같이 쓴다.
+const _PITFALL_LABELS = { "법적": "법적 함정", "보안": "보안 함정", "시장": "시장 함정", "사람": "사람 함정", "기술": "기술한계 함정" };
+function _postmortemFormHtml(agentId) {
+  return '<div class="pm-form"><select data-pm-category="' + agentId + '">' +
+    Object.entries(_PITFALL_LABELS).map(([k, v]) => '<option value="' + k + '">' + esc(v) + "</option>").join("") + "</select>" +
+    '<textarea class="u-full u-resize-v" rows="2" data-pm-summary="' + agentId + '" placeholder="무슨 일이 있었나"></textarea>' +
+    '<textarea class="u-full u-resize-v" rows="2" data-pm-prevention="' + agentId + '" placeholder="재발 방지 항목"></textarea>' +
+    '<button class="small" data-pm-submit="' + agentId + '">작성</button></div>';
+}
+document.addEventListener("click", async ev => {
+  const b = ev.target.closest && ev.target.closest("[data-pm-submit]");
+  if (!b) return;
+  const agentId = b.dataset.pmSubmit;
+  const form = b.closest(".pm-form");
+  const category = form.querySelector("[data-pm-category]").value;
+  const summary = form.querySelector("[data-pm-summary]").value.trim();
+  const prevention = form.querySelector("[data-pm-prevention]").value.trim();
+  try {
+    await api("POST", "/api/agent-pool/" + agentId + "/postmortems", { category, summary, prevention });
+    showMsg("global-msg", "포스트모템을 작성했습니다.", "ok");
+    refresh();
+  } catch (e) { showMsg("global-msg", e.message, "error"); }
+});
+
+// AI 자산 중앙 인벤토리(1.1, 2026-12-16) — 에이전트·도구·모델 세 표를 리스크 등급과 함께 교차 조회.
+const _RISK_TIER_LABEL = { high: "고위험", low: "저위험" };
+function _riskTierToggleHtml(kind, id, tier) {
+  return '<span class="gate-badge ' + (tier === "high" ? "gate-warn" : "gate-ok") + '">' + _RISK_TIER_LABEL[tier] + "</span> " +
+    '<button class="small" data-set-risk-tier="' + kind + ":" + id + '" data-risk-tier="' + (tier === "high" ? "low" : "high") + '">' +
+    (tier === "high" ? "저위험으로" : "고위험으로") + "</button>";
+}
+async function renderAssetInventorySection() {
+  const box = document.getElementById("asset-inventory-section");
+  if (!box) return;
+  let r;
+  try { r = await api("GET", "/api/asset-inventory"); }
+  catch (e) { box.innerHTML = '<h2>AI 자산 인벤토리</h2><p class="muted">' + esc(e.message) + "</p>"; return; }
+  box.innerHTML = "<h2>AI 자산 인벤토리</h2>" +
+    helpBox('<ul class="muted help-list"><li>에이전트·도구·모델 세 표를 공통 리스크 등급과 함께 한 화면에서 교차 조회합니다 — ' +
+      '고위험 에이전트는 자율 등급을 올릴 때 admin 혼자가 아니라 책임자 확인도 필요합니다(5.2).</li></ul>') +
+    "<p class=\"muted\">전체 " + (r.agents.length + r.tools.length + r.models.length) + "건 중 고위험 " + r.high_risk_count + "건</p>" +
+    "<h3>에이전트</h3>" +
+    table(["이름", "자율 등급", "책임자", "리스크"], r.agents.map(a =>
+      [esc(a.name), esc(AUTONOMY_LABELS[a.autonomy] || a.autonomy), esc(a.owner || "-"), _riskTierToggleHtml("agent", a.id, a.risk_tier)])) +
+    "<h3>도구</h3>" +
+    table(["이름", "종류", "사람 확인", "리스크"], r.tools.map(t =>
+      [esc(t.name), esc(t.kind), esc(t.approval), _riskTierToggleHtml("tool", t.id, t.risk_tier)])) +
+    "<h3>모델</h3>" +
+    table(["제공자", "이름", "리스크"], r.models.map(m =>
+      [esc(m.provider), esc(m.name), _riskTierToggleHtml("model", m.id, m.risk_tier)]));
+}
+document.addEventListener("click", async ev => {
+  const b = ev.target.closest && ev.target.closest("[data-set-risk-tier]");
+  if (!b) return;
+  const [kind, id] = b.dataset.setRiskTier.split(":");
+  const path = { agent: "/api/agent-pool/", tool: "/api/tool-pool/", model: "/api/model-registry/" }[kind] + id + "/risk-tier";
+  try {
+    await api("PUT", path, { risk_tier: b.dataset.riskTier });
+    showMsg("global-msg", "리스크 등급을 바꿨습니다.", "ok");
+    renderAssetInventorySection();
+  } catch (e) { showMsg("global-msg", e.message, "error"); }
+});
 
 // 평가 기준 설정(2026-11-25 — `evaluation_config.py`, admin). Agent-Evaluator로 결과물을 채점할 때 쓰는 기준을 바꾼다.
 // 바꾸면 다음 평가부터 적용된다(이미 기록된 평가는 다시 채점하지 않음).
@@ -326,6 +431,11 @@ async function renderAdmin(content) {
     orgPolicyFormHtml() +
     // 기본 구성 점검(2026-11-23, P2-10) — 아래 함수가 이 자리를 채운다.
     '<section class="card" id="config-check-section"><h2>기본 구성 점검</h2><p class="muted">불러오는 중…</p></section>' +
+    '<section class="card" id="quarterly-review-section"><h2>분기 운영 리뷰</h2><p class="muted">불러오는 중…</p></section>' +
+    '<section class="card" id="sole-approver-section"><h2>자기요청승인금지 예외(5.3)</h2><p class="muted">불러오는 중…</p></section>' +
+    '<section class="card" id="cross-check-section"><h2>이중 확인 체계(3.2)</h2><p class="muted">불러오는 중…</p></section>' +
+    '<section class="card" id="postmortem-section"><h2>사고 포스트모템(3.5)</h2><p class="muted">불러오는 중…</p></section>' +
+    '<section class="card" id="asset-inventory-section"><h2>AI 자산 인벤토리</h2><p class="muted">불러오는 중…</p></section>' +
     '<section class="card"><h2>사용자 목록</h2>' +
     // 사용자 요청(2026-09-29, "생성과 상사 지정만 가능... (1) 비밀번호
     // 조회/초기화 (2) 사용자 삭제 (3) '동작'의 의미 불명") — 비밀번호는
@@ -376,6 +486,8 @@ async function renderAdmin(content) {
   // 2026-11-25 수정 — 예전엔 renderAdmin 맨 앞에서 setTimeout(…, 0)으로 불러, /api/users 응답보다 먼저 실행돼
   // 이 칸(config-check-section)이 아직 없어서 그냥 끝나고 "불러오는 중…"으로 멈췄다. 화면을 그린 뒤에 채운다.
   renderConfigCheckSection();
+  renderQuarterlyReviewSection();
+  renderAssetInventorySection();
   renderDeckDefaultsForm(document.getElementById("deck-defaults-slot")).catch(e => showMsg("global-msg", e.message, "error"));
   const limitsForm = document.getElementById("run-limits-form");
   if (limitsForm) limitsForm.addEventListener("submit", async (ev) => {

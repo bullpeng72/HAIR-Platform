@@ -445,6 +445,20 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
 
         return resource_lifecycle.cost_overview(conn)
 
+    @app.get("/api/quarterly-review")
+    def get_quarterly_review(user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
+        """분기 운영 리뷰 체크리스트(3.4, 2026-12-16) — 재인증·퇴역 심사·지식 티어 승급·비용 7범주를 한 화면에."""
+        from hair_platform import quarterly_review
+
+        return quarterly_review.overview(conn)
+
+    @app.get("/api/asset-inventory")
+    def get_asset_inventory(user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
+        """AI 자산 중앙 인벤토리(1.1, 2026-12-16) — 에이전트·도구·모델 세 레지스트리를 리스크 등급과 함께 한 화면에."""
+        from hair_platform import asset_inventory
+
+        return asset_inventory.overview(conn)
+
     # ---------- 스킬 숙련도(2026-11-28 — `skill_levels`) ----------
     @app.get("/api/skill-levels/{resource_type}/{resource_id}")
     def get_skill_levels(resource_type: str, resource_id: int, user: sqlite3.Row = Depends(get_current_user)):
@@ -701,3 +715,21 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         )
         conn.commit()
         return {"id": human_id, "performance_score": payload.score}
+
+    @app.post("/api/human-pool/{human_id}/morale-check")
+    def record_morale_check_endpoint(human_id: int, payload: dict = Body(...),
+                                     user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
+        """사기·역량유지 축(2.8, 2026-12-15, 백서 Ch13) — 분기 체크박스(번아웃 징후, 무작위 점검)."""
+        from hair_platform import resource_insights
+
+        try:
+            return resource_insights.record_morale_check(conn, user["id"], human_id, bool(payload.get("burnout_signs")),
+                                                          payload.get("random_check_passed"), payload.get("note"))
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail="사람을 찾을 수 없습니다") from exc
+
+    @app.get("/api/human-pool/{human_id}/morale-history")
+    def get_morale_history_endpoint(human_id: int, user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
+        from hair_platform import resource_insights
+
+        return resource_insights.morale_history(conn, human_id)

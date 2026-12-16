@@ -28,6 +28,8 @@ APPROVAL_MODES = ("auto", "ask")
 STATUS_LABELS = {"pending": "대기", "executed": "실행함", "failed": "실행 실패", "rejected": "실행 안 함", "expired": "다시 시도로 대체됨"}
 DRAFT_MESSAGE = ("[실행하지 않음 — 이 에이전트는 '초안만' 등급이라 '{label}'처럼 외부로 쓰거나 실행하는 도구를 쓸 수 없습니다. "
                  "실행했다고 적지 말고, 무엇을 하면 좋을지 결과물에 제안으로 적으세요]")
+SHADOW_MESSAGE = ("[실행하지 않음 — 이 에이전트는 '관찰만(섀도)' 등급이라 '{label}'처럼 외부로 쓰거나 실행하는 도구를 쓸 수 없습니다. "
+                  "이 실행의 결과는 실제로 쓰이지 않고 비교용으로만 남습니다]")
 HELD_MESSAGE = ("[사람 확인 대기 — '{label}' 실행 요청을 기록했습니다. 사람이 승인하면 실행됩니다. 아직 실행되지 않았으니 실행했다고 "
                 "적지 말고, 무엇을 요청했는지 결과물에 적으세요]")
 
@@ -245,7 +247,7 @@ def guard(name: str, label: str, arguments: Any, ctx: dict | None = None) -> str
     돌려주고 그 사실을 기록한다, 실행해도 되면 None.
     1) 테스트 중 쓰기·실행 도구 → 실행 안 함  2) 외부 데이터를 읽은 실행의 쓰기·실행 도구 → 막음(사람 승인으로)
     3) 사람 확인('ask')으로 정한 도구, 자율 등급이 '검토 후 사용'인 에이전트의 쓰기·실행 도구 → 실행 요청으로 보관(`tool_requests`)
-    4) 자율 등급이 '초안만'인 에이전트의 쓰기·실행 도구 → 막음."""
+    4) 자율 등급이 '초안만'·'관찰만(섀도, 2026-12-16)'인 에이전트의 쓰기·실행 도구 → 막음."""
     from hair_platform import tool_meta
 
     meta = tool_meta.TOOL_META.get(name, {})
@@ -263,6 +265,8 @@ def guard(name: str, label: str, arguments: Any, ctx: dict | None = None) -> str
         return hold(name, label, arguments, cap)
     elif meta.get("side_effects") and autonomy == "draft":
         result = DRAFT_MESSAGE.format(label=label)
+    elif meta.get("side_effects") and autonomy == "shadow":
+        result = SHADOW_MESSAGE.format(label=label)
     else:
         return None
     tool_audit.record(name, label, arguments, result, 0, ok=False, blocked=True, ctx=cap)

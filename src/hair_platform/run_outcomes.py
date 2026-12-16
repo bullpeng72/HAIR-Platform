@@ -34,6 +34,18 @@ CREATE TABLE IF NOT EXISTS run_feedback (
     updated_at TEXT NOT NULL DEFAULT (datetime('now')),
     PRIMARY KEY (pipeline_run_id, user_id)
 );
+
+-- 아낀 시간 재배치 목적지(2.9, 2026-12-15, 백서 Ch13) — "그 시간에 무엇을 했나" 선택 입력. `run_feedback`과
+-- 키는 같지만(맡긴 사람, 그 실행) 질문의 성격이 달라(쓸 만했나 vs 아낀 시간을 어디 썼나) 별도 테이블로 둔다 —
+-- `run_feedback.verdict`의 NOT NULL CHECK 제약에 매이지 않고 독립적으로 적을 수 있어야 한다.
+CREATE TABLE IF NOT EXISTS time_reallocation (
+    pipeline_run_id INTEGER NOT NULL REFERENCES pipeline_runs(id),
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    note TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (pipeline_run_id, user_id)
+);
 """
 
 
@@ -73,6 +85,38 @@ def set_feedback(conn: sqlite3.Connection, user_id: int, run_id: int, verdict: s
     audit.record(conn, user_id, "run_feedback_set", "pipeline_run", run_id, after={"verdict": verdict, "has_reason": bool(reason)})
     conn.commit()
     return {"run_id": run_id, "verdict": verdict, "reason": reason}
+
+
+MAX_REALLOC_NOTE = 300
+
+
+def set_time_reallocation(conn: sqlite3.Connection, user_id: int, run_id: int, note: str) -> dict:
+    """아낀 시간에 무엇을 했는지(2.9, 2026-12-15) — 선택 입력, 강제하지 않음. 빈 글이면 지운다."""
+    from hair_platform import audit
+
+    actor, requester, status = raters(conn, run_id)
+    if status is None:
+        raise LookupError("run_not_found")
+    if user_id not in (actor, requester):
+        raise PermissionError("not_requester")
+    note = (note or "").strip()[:MAX_REALLOC_NOTE]
+    if not note:
+        conn.execute("DELETE FROM time_reallocation WHERE pipeline_run_id = ? AND user_id = ?", (run_id, user_id))
+    else:
+        conn.execute("INSERT INTO time_reallocation (pipeline_run_id, user_id, note) VALUES (?, ?, ?) "
+                     "ON CONFLICT(pipeline_run_id, user_id) DO UPDATE SET note = excluded.note, updated_at = datetime('now')",
+                     (run_id, user_id, note))
+    audit.record(conn, user_id, "run_time_reallocation_set", "pipeline_run", run_id, after={"has_note": bool(note)})
+    conn.commit()
+    return {"run_id": run_id, "note": note or None}
+
+
+def time_reallocation_for_run(conn: sqlite3.Connection, run_id: int) -> list[dict]:
+    try:
+        return [dict(r) for r in conn.execute(
+            "SELECT user_id, note, updated_at FROM time_reallocation WHERE pipeline_run_id = ?", (run_id,))]
+    except sqlite3.OperationalError:
+        return []
 
 
 PENDING_DAYS = 7
@@ -221,3 +265,87 @@ def apply_suggestion(conn: sqlite3.Connection, actor_id: int, template_id: int) 
         raise ValueError("no_suggestion")
     out = process_metrics.set_baseline(conn, actor_id, template_id, s["minutes"], source="measured")
     return {**out, "similar": s["similar"]}
+
+
+# ------------------------------------------------------------------ 결정 기록 단일 뷰(1.2, 2026-12-15)
+# 백서 Ch07 — "위임된 목표·수행한 행동·근거·예외 플래그·책임 소유자·에스컬레이션 결과" 6필드를 하루 만에 한 줄로
+# 기록. 지금까지 이 6가지는 briefs·deliverables·agent_evaluations·approvals·audit_log에 흩어져 있어 사고
+# 조사 때마다 수동으로 조인해야 했다 — 새 테이블 없이 기존 데이터를 한 번에 모아 보여주는 조회 전용 함수.
+
+
+def decision_record(conn: sqlite3.Connection, deliverable_id: int) -> dict:
+    """결과물 하나를 6필드로 재구성한다. admin·결재자·사고 조사 화면에서 "결정 기록 보기"가 이걸 부른다."""
+    from hair_platform import agent_evaluation
+
+    row = conn.execute(
+        "SELECT d.id, d.author_type, d.author_id, d.content_type, d.status AS deliverable_status, d.created_at, "
+        "t.id AS task_id, t.role_name, b.id AS brief_id, b.raw_text, b.submitted_by "
+        "FROM deliverables d JOIN tasks t ON t.id = d.task_id JOIN briefs b ON b.id = t.brief_id WHERE d.id = ?",
+        (deliverable_id,)).fetchone()
+    if row is None:
+        raise LookupError("deliverable_not_found")
+
+    owner_user_id = None
+    if row["author_type"] == "agent":
+        owner_user_id = conn.execute("SELECT owner_user_id FROM agent_pool WHERE id = ?", (row["author_id"],)).fetchone()
+        owner_user_id = owner_user_id[0] if owner_user_id else None
+    else:
+        owner_user_id = row["author_id"]
+
+    # 파이프라인 단계 산출물은 결재가 'deliverable'이 아니라 'pipeline_run_stage'(그 단계 id)에 걸린다
+    # (`pipeline_run_stages.deliverable_id`로 역추적 — `approval_assist.py`의 같은 패턴).
+    stage_ids = [r[0] for r in conn.execute("SELECT id FROM pipeline_run_stages WHERE deliverable_id = ?", (deliverable_id,))]
+    conds = ["(subject_type = 'deliverable' AND subject_id = ?)"]
+    params: list = [deliverable_id]
+    if stage_ids:
+        conds.append(f"(subject_type = 'pipeline_run_stage' AND subject_id IN ({','.join('?' * len(stage_ids))}))")  # noqa: S608
+        params += stage_ids
+    approvals = [dict(a) for a in conn.execute(
+        f"SELECT id, step, approver_id, status, approved_by, escalation_count FROM approvals WHERE {' OR '.join(conds)} "  # noqa: S608
+        "ORDER BY step", params)]
+    exceptions = []
+    if approvals:
+        marks = ",".join("?" * len(approvals))
+        exceptions = [dict(e) for e in conn.execute(
+            f"SELECT id, action, actor_id, created_at FROM audit_log WHERE subject_type = 'approval' "  # noqa: S608
+            f"AND subject_id IN ({marks}) AND action = 'approval_self_decided_sole_approver' ORDER BY created_at",
+            [a["id"] for a in approvals])]
+
+    uids = {row["submitted_by"], owner_user_id, *(a["approver_id"] for a in approvals), *(a["approved_by"] for a in approvals),
+            *(e["actor_id"] for e in exceptions)}
+    uids.discard(None)
+    names = {r[0]: r[1] for r in conn.execute(f"SELECT id, username FROM users WHERE id IN ({','.join('?' * len(uids))})",  # noqa: S608
+                                              list(uids))} if uids else {}
+    for a in approvals:
+        a["approver_name"], a["approved_by_name"] = names.get(a["approver_id"]), names.get(a["approved_by"])
+    for e in exceptions:
+        e["actor_name"] = names.get(e["actor_id"])
+
+    return {
+        "deliverable_id": row["id"],
+        "delegated_goal": {"brief_id": row["brief_id"], "raw_text": row["raw_text"], "role_name": row["role_name"],
+                           "requested_by": row["submitted_by"], "requested_by_name": names.get(row["submitted_by"])},
+        "action_taken": {"author_type": row["author_type"], "author_id": row["author_id"], "content_type": row["content_type"],
+                         "status": row["deliverable_status"], "created_at": row["created_at"]},
+        "evidence": agent_evaluation.latest_evaluation(conn, deliverable_id) if row["author_type"] == "agent" else None,
+        "accountable_owner": owner_user_id,
+        "accountable_owner_name": names.get(owner_user_id),
+        "escalation_outcome": approvals,
+        "exception_flag": bool(exceptions),
+        "exception_detail": exceptions,
+    }
+
+
+def sole_approver_exceptions(conn: sqlite3.Connection, days: int = 90) -> list[dict]:
+    """자기요청승인금지 예외(유일승인자, `approvals.sole_approver`)의 최근 목록 — 결정 기록 단일 뷰의 건별
+    `exception_detail`과 같은 데이터를 기간 전체로 모아 분기 리뷰(3.4, 5.3, 2026-12-16)에서 한 번에 훑도록 한다.
+    이해상충 방지 장치의 예외라 개별 사고 조사 때만 보지 않고 분기마다 반드시 검토해야 한다."""
+    rows = conn.execute(
+        "SELECT al.id, al.actor_id, al.subject_id AS approval_id, al.created_at, u.username, "
+        "a.subject_type, a.subject_id FROM audit_log al LEFT JOIN users u ON u.id = al.actor_id "
+        "LEFT JOIN approvals a ON a.id = al.subject_id "
+        "WHERE al.action = 'approval_self_decided_sole_approver' AND al.subject_type = 'approval' "
+        "AND al.created_at >= datetime('now', ?) ORDER BY al.created_at DESC",
+        (f"-{days} days",)).fetchall()
+    return [{"approval_id": r["approval_id"], "actor_id": r["actor_id"], "actor_name": r["username"],
+             "subject_type": r["subject_type"], "subject_id": r["subject_id"], "at": r["created_at"]} for r in rows]

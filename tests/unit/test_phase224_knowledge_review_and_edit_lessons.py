@@ -56,6 +56,47 @@ def test_citation_warns_about_stale_documents(client_and_conn):
     assert "검토 기한 지남" not in text2
 
 
+# ---------- 1.5. 지식 3단 티어·장기 승급 2인 확인(1.3·3.3, 2026-12-16) ----------
+
+def test_new_document_starts_short_tier_and_promotes_to_medium_alone(client_and_conn):
+    client, conn = client_and_conn
+    manager = _uid(conn, "manager1")
+    did = _doc(conn, manager, 20)  # 14일(TIER_MEDIUM_DAYS) 지남
+    st = knowledge_freshness.tier_status(conn.execute("SELECT * FROM documents WHERE id = ?", (did,)).fetchone())
+    assert st["tier"] == "short" and st["promotion_due"] is True
+    client.post("/login", json={"username": "manager1", "password": "managerpass"})
+    r = client.post(f"/api/documents/{did}/promote-tier")
+    assert r.status_code == 200 and r.json()["tier"] == "medium"
+    assert conn.execute("SELECT 1 FROM audit_log WHERE action = 'document_tier_promoted' AND subject_id = ?", (did,)).fetchone()
+
+
+def test_medium_to_long_needs_two_different_people(client_and_conn):
+    client, conn = client_and_conn
+    admin, manager = _uid(conn, "admin1"), _uid(conn, "manager1")
+    did = _doc(conn, admin, 100)
+    conn.execute("UPDATE documents SET tier = 'medium', tier_promoted_at = datetime('now', '-100 days') WHERE id = ?", (did,))
+    conn.commit()
+    client.post("/login", json={"username": "admin1", "password": "adminpass"})
+    first = client.post(f"/api/documents/{did}/promote-tier")
+    assert first.status_code == 200 and first.json() == {"document_id": did, "tier": "medium", "confirmed": 1, "need": 2}
+    assert client.post(f"/api/documents/{did}/promote-tier").status_code == 400  # 같은 사람이 두 번은 안 된다
+    client.post("/logout")
+    client.post("/login", json={"username": "manager1", "password": "managerpass"})
+    second = client.post(f"/api/documents/{did}/promote-tier")
+    assert second.status_code == 200 and second.json()["tier"] == "long"
+    confirms = [r for r in conn.execute("SELECT action FROM audit_log WHERE subject_id = ? AND subject_type = 'documents'", (did,))]
+    assert [r[0] for r in confirms] == ["document_tier_confirmed", "document_tier_promoted"]
+
+
+def test_tier_promotion_due_reaches_owner_inbox(client_and_conn):
+    _, conn = client_and_conn
+    manager = _uid(conn, "manager1")
+    did = _doc(conn, manager, 20)
+    items = [i for i in inbox.get_inbox(conn, manager, "manager") if i["type"] == "knowledge_tier_promotion_due"]
+    assert items and [d["document_id"] for d in items[0]["documents"]] == [did]
+    assert not [i for i in inbox.get_inbox(conn, _uid(conn, "member1"), "member") if i["type"] == "knowledge_tier_promotion_due"]
+
+
 # ---------- 2. 사람이 고친 내용에서 배우기 ----------
 
 def _edited_runs(conn, n_edits, n_total, add_heading="리스크"):

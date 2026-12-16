@@ -84,6 +84,25 @@ def test_requester_rates_completed_run_and_metrics_count_it(client_and_conn):
     assert client.post(f"/api/process-metrics/templates/{tid}/feedback-lesson", json={"run_id": r1, "stage_id": sid}).status_code == 404  # 이유 없음
 
 
+def test_time_reallocation_note_is_optional_and_only_for_the_requester(client_and_conn):
+    """아낀 시간 재배치(2.9, 2026-12-15) — 결과 평가와 같은 권한, 강제하지 않는 선택 입력."""
+    client, conn = client_and_conn
+    tid, _sid = _template(conn)
+    member = _uid(conn, "member1")
+    r1, running = _run(conn, tid, member), _run(conn, tid, member, status="running")
+    client.post("/login", json={"username": "viewer1", "password": "viewerpass"})
+    assert client.post(f"/api/pipeline-runs/{r1}/time-reallocation", json={"note": "x"}).status_code == 403
+    client.post("/login", json={"username": "member1", "password": "memberpass"})
+    # run_feedback과 달리 끝나지 않은 실행에도 적을 수 있다(결과가 쓸 만했는지와 무관한 질문이라) — 다만 run_not_found는 그대로 막는다.
+    assert client.post("/api/pipeline-runs/999999/time-reallocation", json={"note": "x"}).status_code == 404
+    r = client.post(f"/api/pipeline-runs/{running}/time-reallocation", json={"note": "다른 고객 응대에 썼습니다"})
+    assert r.status_code == 200 and r.json() == {"run_id": running, "note": "다른 고객 응대에 썼습니다"}
+    assert run_outcomes.time_reallocation_for_run(conn, running)[0]["note"] == "다른 고객 응대에 썼습니다"
+    # 다시 빈 글로 보내면 지운다(강제하지 않음)
+    assert client.post(f"/api/pipeline-runs/{running}/time-reallocation", json={"note": "  "}).json()["note"] is None
+    assert run_outcomes.time_reallocation_for_run(conn, running) == []
+
+
 def test_measured_hours_and_baseline_suggestion(client_and_conn):
     client, conn = client_and_conn
     member, manager = _uid(conn, "member1"), _uid(conn, "manager1")

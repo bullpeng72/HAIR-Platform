@@ -1,5 +1,5 @@
 /* global ME, _canHr, _orderMsg, _renderSkillLevels, _unitOptions, api, confirmModal, empIdHint, empIdInputAttrs */
-/* global esc, escAttr, helpBox, initSkillPicker, label, refresh, scrollMotion, showMsg, skillDatalistHtml */
+/* global esc, escAttr, fmtTime, helpBox, initSkillPicker, label, refresh, scrollMotion, showMsg, skillDatalistHtml */
 /* global skillPickerHtml, statusBadge, table */
 /* exported renderHumanPool, renderResourceInsights, renderResourcePlanning */
 /* ---------- 사람 인력 ---------- */
@@ -388,12 +388,28 @@ async function _renderResourceCosts(slot) {
       '<span class="pair"><input type="number" min="1" step="1" id="rp-bud-' + b.brief_id + '" placeholder="USD" class="u-w-55" aria-label="예산(USD)"><button class="small" data-rp-bud="' + b.brief_id + '">예산</button></span>',
     ]), { empty: "비용이 생긴 업무 요청이 없습니다." }) + "</div>" +
     (c.teams.length ? "<h4>팀별 비용</h4>" + table(["팀", "할 일", "인건비(기록)", "인건비(추정)", "AI(실측)"], c.teams.map(t => [esc(t.name), String(t.tasks), money(t.labor_logged || 0), money(t.labor_estimated), money(t.ai_cost)])) : "") +
+    _costCategoriesHtml(c.categories) +
     '<p class="muted" id="rp-cost-msg"></p>';
   slot.querySelectorAll("[data-rp-bud]").forEach(b => b.onclick = async () => {
     const raw = slot.querySelector("#rp-bud-" + b.dataset.rpBud).value.trim();
     try { await api("PUT", "/api/briefs/" + b.dataset.rpBud + "/budget", { budget_usd: raw === "" ? null : Number(raw) }); _renderResourceCosts(slot); }
     catch (e) { slot.querySelector("#rp-cost-msg").textContent = e.message || String(e); }
   });
+}
+
+// 비용 7범주(1.4, 2026-12-15, 백서 Ch10) — 측정 안 되는 범주는 0으로 보여주지 않고 "측정 안 함"을 그대로 보여준다.
+function _costCategoriesHtml(cats) {
+  if (!cats) return "";
+  const money = v => "$" + (v >= 100 ? Math.round(v).toLocaleString() : v.toFixed(2));
+  const order = ["consumption", "labor", "incident_recovery", "governance", "platform", "infrastructure", "compliance"];
+  return "<h4>비용 7범주</h4>" + table(["범주", "금액", "비고"], order.map(k => {
+    const c = cats[k];
+    const note = k === "incident_recovery" ? c.retries + "건 재시도" + (c.unpriced ? " · 단가 없음 " + c.unpriced : "") :
+      k === "governance" ? c.decisions + "건 결정 · " + c.hours + "시간" + (c.unrated ? " · 시급 없음 " + c.unrated + "건(제외)" : "") :
+      k === "compliance" ? c.reason + "(활동 " + c.activity_count + "건)" :
+      c.measured ? "" : c.reason;
+    return [esc(c.label), c.amount === null ? '<span class="muted">측정 안 함</span>' : money(c.amount), esc(note || "")];
+  }));
 }
 
 function _rpTile(label, value, sub) {
@@ -480,6 +496,7 @@ async function renderResourceInsights(content) {
       "<li><b>스킬 수요·공급</b>: 끝나지 않은 할 일의 필요 스킬 ↔ 가용 사람·활성 에이전트가 가진 스킬. 공급 없음·얇음(1곳뿐인데 할 일 3건 이상)을 먼저.</li>" +
       "<li><b>팀</b>: 사람 구성원의 부하 합(끝나지 않은 할 일/업무 한도), 다른 팀과 겹치는 사람(3팀 이상이면 경고), 팀에 배정된 열린 할 일, 팀 실행 결과.</li>" +
       "<li><b>업무 분배</b>: 같은 역할의 사람 2명 이상일 때, 끝나지 않은 할 일이 고르게 나뉘는지(지니 계수 0 = 고름, 1에 가까울수록 한쪽에 몰림)와 긴급·높음 일의 집중. 성과 점수는 쓰지 않습니다.</li>" +
+      "<li><b>사기·역량유지</b>: 분기마다 한 번, 번아웃 징후 유무와 무작위 점검 통과 여부를 적습니다(HR·매니저가 관찰해 기록 — 본인 응답이 아닙니다). 분기(90일)가 지나도록 체크가 없으면 연체로 표시합니다.</li>" +
       "</ul>") +
     "<h3>역할별 사람 vs AI</h3>" + '<div class="pm-wide">' + table(["역할", "사람", "에이전트", "추천"], hv.roles.map(r => [
       esc(r.role), side(r.human), side(r.agent),
@@ -504,8 +521,34 @@ async function renderResourceInsights(content) {
       esc(g.members.map(m => m.name + " " + m.active + "·" + m.urgent + "·" + m.overdue).join(", ")),
       g.flags.length ? g.flags.map(f => '<div class="gate-badge gate-warn pm-signal">' + esc(f) + "</div>").join("") : '<span class="muted">-</span>']),
       { empty: "같은 역할의 사람이 2명 이상인 역할이 없습니다." }) + "</div>" +
+    "<h3>사기·역량유지(분기 점검)</h3>" + '<div class="pm-wide">' + table(["이름", "최근 체크", "번아웃 징후", "무작위 점검"], d.morale.people.map(p => [
+      esc(p.name), p.last_checked_at ? esc(fmtTime(p.last_checked_at)) + (p.overdue ? ' <span class="gate-badge gate-warn">연체</span>' : "") : '<span class="gate-badge gate-warn sys-error">체크 안 함</span>',
+      p.burnout_signs === null ? "—" : p.burnout_signs ? '<span class="gate-badge gate-warn sys-error">있음</span>' : "없음",
+      p.random_check_passed === null ? "—" : p.random_check_passed ? "통과" : '<span class="gate-badge gate-warn">미달</span>']),
+      { empty: "등록된 사람이 없습니다." }) + "</div>" +
+    '<div class="u-wrap inline u-mt-05"><label>사람 <select id="mc-human"><option value="">(고르세요)</option>' +
+      d.morale.people.map(p => '<option value="' + p.human_id + '">' + escAttr(p.name) + "</option>").join("") + "</select></label>" +
+    '<label><input type="checkbox" id="mc-burnout"> 번아웃 징후 있음</label>' +
+    '<label>무작위 점검 <select id="mc-passed"><option value="">안 함</option><option value="1">통과</option><option value="0">미달</option></select></label>' +
+    '<input class="u-w-14" id="mc-note" placeholder="메모(선택)" maxlength="300">' +
+    '<button class="small" id="mc-save">분기 체크 기록</button> <span class="muted" id="mc-msg"></span></div>' +
     "</section>";
 }
+document.addEventListener("click", async e => {
+  if (!(e.target && e.target.id === "mc-save")) return;
+  const human = document.getElementById("mc-human").value, msg = document.getElementById("mc-msg");
+  if (!human) { msg.textContent = "사람을 고르세요."; return; }
+  const passedRaw = document.getElementById("mc-passed").value;
+  try {
+    await api("POST", "/api/human-pool/" + human + "/morale-check", {
+      burnout_signs: document.getElementById("mc-burnout").checked,
+      random_check_passed: passedRaw === "" ? null : passedRaw === "1",
+      note: document.getElementById("mc-note").value,
+    });
+    msg.textContent = "기록했습니다.";
+    refresh();
+  } catch (err) { msg.textContent = err.message || String(err); }
+});
 
 /* ---------- 만약에(2026-11-28 — Resource Management 11번, `resource_scenarios`) ---------- */
 function _renderWhatIf(slot, roles) {

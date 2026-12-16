@@ -256,6 +256,22 @@ def test_export_skill_markdown_omits_empty_optional_sections(client_and_conn):
     assert "## 출력 형식" not in md
     assert "## 예시" not in md
     assert "## 제약사항" not in md
+    assert "## 배경" not in md
+
+
+def test_background_field_survives_export_and_parse_round_trip(client_and_conn):
+    """절차적 지식 캡처(section 6, 2026-12-16) — "왜 이렇게 했는가"가 export → import를 거쳐도 남아야 한다."""
+    _client, conn = client_and_conn
+    pool_registry.create_skill(conn, 1, "배경있음테스트", "지침 본문", augmentation_mode="none",
+                              background="대안으로 B안도 검토했으나 비용 문제로 A안을 택했다")
+    skill = next(s for s in pool_registry.list_skills(conn) if s["name"] == "배경있음테스트")
+    assert skill["background"] == "대안으로 B안도 검토했으나 비용 문제로 A안을 택했다"
+
+    md = skill_markdown.export_skill_markdown(conn, skill)
+    assert "## 배경" in md and "대안으로 B안도 검토했으나" in md
+
+    fields = skill_markdown.parse_skill_markdown(conn, md)
+    assert fields["background"] == "대안으로 B안도 검토했으나 비용 문제로 A안을 택했다"
 
 
 def test_parse_skill_markdown_roundtrips_all_fields():
@@ -270,7 +286,8 @@ def test_parse_skill_markdown_roundtrips_all_fields():
         "## 지침\n\n지침 본문\n여러 줄\n\n"
         "## 출력 형식\n\n출력형식값\n\n"
         "## 예시\n\n예시값\n\n"
-        "## 제약사항\n\n제약값\n"
+        "## 제약사항\n\n제약값\n\n"
+        "## 배경\n\n배경값\n"
     )
     fields = skill_markdown.parse_skill_markdown(conn, md)
     assert fields == {
@@ -283,6 +300,7 @@ def test_parse_skill_markdown_roundtrips_all_fields():
         "examples": "예시값",
         "constraints": "제약값",
         "includes": [],  # 2026-11-20 — frontmatter에 includes가 없으면 빈 목록
+        "background": "배경값",  # section 6(2026-12-16) — "왜 이렇게 했는가" 선택 섹션
     }
 
 

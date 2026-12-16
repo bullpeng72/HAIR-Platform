@@ -193,6 +193,20 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             job_queue.enqueue(conn, "knowledge.register_submission", result["id"], background_tasks=background_tasks)
         return result
 
+    @app.post("/api/knowledge-candidates/{candidate_id}/link-as-confirmation")
+    def link_knowledge_candidate_as_confirmation_endpoint(candidate_id: int, payload: dict = Body(...),  # noqa: B008
+                                                          user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
+        """거짓 조직기억 방지(section 6, 2026-12-16) — 이 후보가 기존 문서와 같은 패턴이면, 새 문서로 또 등록하는
+        대신 그 문서의 독립 프로젝트 확인으로 이어 붙인다."""
+        from hair_platform import knowledge_candidates
+
+        try:
+            return knowledge_candidates.link_as_pattern_confirmation(conn, user["id"], candidate_id, int(payload.get("document_id") or 0))
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from None
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from None
+
     @app.post("/api/knowledge-candidates/{candidate_id}/dismiss")
     def dismiss_knowledge_candidate_endpoint(candidate_id: int,
                                              user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):

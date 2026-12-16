@@ -376,4 +376,58 @@ def inbox_items(conn: sqlite3.Connection, user_id: int, role: str) -> list[dict]
     """나빠진 변경 — 바꾼 사람(admin·manager일 때)과 admin에게. 되돌리기는 Agent 설정 창의 변경 기록에서."""
     if role not in ("admin", "manager"):
         return []
-    return [{"type": "agent_change_worse", **c} for c in worse_changes(conn) if role == "admin" or c["actor_id"] == user_id]
+    items = [{"type": "agent_change_worse", **c} for c in worse_changes(conn) if role == "admin" or c["actor_id"] == user_id]
+    items += [{"type": "agent_retirement_review", **c} for c in retirement_candidates(conn)
+              if role == "admin" or c["owner_user_id"] == user_id]
+    return items
+
+
+# ================================================================== 재작업률 기반 퇴역 룰(2.5, 2026-12-16, 백서 Ch09)
+# "나빠짐"(위)은 설정을 바꾼 **직후**만 비교한다 — 아무것도 안 바꿨는데 서서히 나빠지는 에이전트는 걸러지지 않는다.
+# 여기서는 변경과 무관하게 분기(90일)마다 재작업률(결재로 반려된 비율)을 보고, 2분기 연속 임계를 넘으면 퇴역 심사
+# 알림을 띄운다 — `inbox_items`(위)의 `agent_without_owner`와 같은 "조건을 만족하면 즉석에서 보여주는" 방식이라
+# 새 테이블이 필요 없다.
+REWORK_QUARTER_DAYS = 90
+REWORK_RATE_THRESHOLD = 0.4
+REWORK_MIN_DECIDED = 5
+_RETIRE_TTL = 120.0
+_retire_cache: tuple[float, list[dict]] | None = None
+
+
+def quarterly_rework(conn: sqlite3.Connection, agent_id: int) -> list[dict]:
+    """지난 분기 → 이번 분기 순(오래된 것부터) — 재작업률은 그 분기에 결정된 결과물 중 반려된 비율."""
+    now = _now()
+    out = []
+    for n_ago in (1, 0):
+        start = now - timedelta(days=REWORK_QUARTER_DAYS * (n_ago + 1))
+        end = now - timedelta(days=REWORK_QUARTER_DAYS * n_ago)
+        w = window_summary(conn, agent_id, _fmt(start), _fmt(end))
+        rate = round(1 - w["approval_rate"], 3) if w["decided"] >= REWORK_MIN_DECIDED and w["approval_rate"] is not None else None
+        out.append({"quarter_start": _fmt(start)[:10], "decided": w["decided"], "rework_rate": rate})
+    return out
+
+
+def _retirement_candidates(conn: sqlite3.Connection) -> list[dict]:
+    try:
+        agents = conn.execute("SELECT id, COALESCE(name, role_name) AS name, owner_user_id FROM agent_pool "
+                              "WHERE status = 'active'").fetchall()
+    except sqlite3.OperationalError:
+        return []
+    out = []
+    for a in agents:
+        quarters = quarterly_rework(conn, a["id"])
+        if all(q["rework_rate"] is not None and q["rework_rate"] >= REWORK_RATE_THRESHOLD for q in quarters):
+            out.append({"agent_id": a["id"], "name": a["name"], "owner_user_id": a["owner_user_id"], "quarters": quarters})
+    return out
+
+
+def retirement_candidates(conn: sqlite3.Connection) -> list[dict]:
+    """2분기 연속 재작업률(임계 40% 이상)인 에이전트 — 인박스는 20초마다 불리니 2분 동안 재사용."""
+    import time
+
+    global _retire_cache
+    if _retire_cache and time.monotonic() - _retire_cache[0] < _RETIRE_TTL:
+        return _retire_cache[1]
+    result = _retirement_candidates(conn)
+    _retire_cache = (time.monotonic(), result)
+    return result

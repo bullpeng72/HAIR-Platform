@@ -175,6 +175,22 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         except ValueError as exc:
             raise HTTPException(status_code=400, detail="approval은 auto 또는 ask여야 합니다") from exc
 
+    @app.put("/api/tool-pool/{tool_id}/risk-tier")
+    def set_tool_risk_tier_endpoint(tool_id: int, payload: dict = Body(...), user: sqlite3.Row = Depends(require_role(Role.ADMIN))):
+        """중앙 인벤토리의 리스크 등급(1.1, 2026-12-16) — admin만 매긴다."""
+        from hair_platform import audit
+
+        tier = str(payload.get("risk_tier") or "")
+        if tier not in ("high", "low"):
+            raise HTTPException(status_code=400, detail="risk_tier는 high/low만 가능합니다")
+        row = conn.execute("SELECT id, risk_tier FROM tool_pool WHERE id = ?", (tool_id,)).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="도구를 찾을 수 없습니다")
+        conn.execute("UPDATE tool_pool SET risk_tier = ? WHERE id = ?", (tier, tool_id))
+        audit.record(conn, user["id"], "tool_risk_tier_changed", "tool_pool", tool_id, before={"risk_tier": row["risk_tier"]}, after={"risk_tier": tier})
+        conn.commit()
+        return {"id": tool_id, "risk_tier": tier}
+
     @app.get("/api/tool-requests")
     def list_tool_requests(user: sqlite3.Row = Depends(get_current_user)):
         """대화·Agent 실행에서 보관한 도구 실행 요청(대기) — admin·manager는 전부, 그 밖은 자기 요청만."""

@@ -1,5 +1,5 @@
-/* global ME, _pmDur, _pmPct, _pmTemplateId:writable, agentChangeButtonsHtml, answerCardHtml, api, apiUpload */
-/* global approvalDecisionCardHtml, bindAgentChangeButtons, bindDecisionCards, bindPersonnelButtons */
+/* global ME, _pmDur, _pmPct, _pmTemplateId:writable, _postmortemFormHtml, agentChangeButtonsHtml, answerCardHtml */
+/* global api, apiUpload, approvalDecisionCardHtml, bindAgentChangeButtons, bindDecisionCards, bindPersonnelButtons */
 /* global briefConfirmButton, confirmModal, esc, escAttr, fmtTime, helpBox, label, newBriefCardHtml, openDeepLink */
 /* global personnelConfirmButtonsHtml, qs, refresh, renderCollabWorkspace, selectTab, showMsg, table */
 /* global taskChangesButton */
@@ -41,6 +41,13 @@ const INBOX_LABELS = {
     change_requested: "↩ 고쳐 달라는 요청",
     knowledge_review_due: "📚 검토할 때가 된 지식 문서",
     knowledge_candidates: "💡 지식으로 남길 만한 결과",
+    agent_requalification_failed: "📉 분기 재인증 미달 — 자동 강등",
+    agent_retirement_review: "🪦 퇴역 심사 대상",
+    knowledge_tier_promotion_due: "📗 지식 티어 승급 검토",
+    agent_level_pending_confirm: "🔐 고위험 에이전트 등급 상향 확인",
+    inbound_human_handoff: "☎️ 고객이 사람과 통화를 요청함",
+    agent_cross_check_overdue: "🔁 24시간 내 재확인되지 않은 조치",
+    incident_postmortem_missing: "📝 포스트모템이 없는 킬스위치",
 };
 
 // 항목 한 줄 설명(홈 "지금 내가 할 일"용) — 무엇에 관한 일인지 이름만.
@@ -177,6 +184,41 @@ async function renderInbox(content) {
         '<ul class="ab-list">' + item.documents.map(d => "<li>" + esc(d.filename) + ' <span class="muted">마지막 검토 ' + esc(d.last_reviewed || "") +
           '</span> <button class="small" data-kb-reviewed="' + d.document_id + '">검토함</button></li>').join("") + "</ul>" +
         '<button class="small" data-go-tab="knowledgebase">지식 베이스에서 보기</button></div>';
+    }
+    if (item.type === "knowledge_tier_promotion_due") {  // 지식 3단 티어 승급 검토(1.3, 2026-12-16)
+      return '<div class="deliverable-card"><div><b>' + labelOf[item.type] + "</b> · " + item.count + "건</div>" +
+        '<ul class="ab-list">' + item.documents.map(d => "<li>" + esc(d.filename) + ' <span class="muted">' + esc(d.tier_label) + " → " +
+          esc({ medium: "중기", long: "장기" }[d.next_tier] || d.next_tier) + "(" + esc(d.due_on || "") + " 기한)</span></li>").join("") + "</ul>" +
+        '<button class="small" data-go-tab="knowledgebase">지식 베이스에서 보기</button></div>';
+    }
+    if (item.type === "agent_requalification_failed") {  // 분기 재인증 미달 — 자동 강등(2.4, 2026-12-16)
+      return '<div class="deliverable-card"><div><b>' + labelOf[item.type] + "</b> · " + esc(item.name) + '</div>' +
+        '<div class="muted">' + esc((item.short || []).join(", ")) + " · " + esc(fmtTime(item.at)) + '</div>' +
+        '<button class="small" data-go-tab="agentowners">에이전트 소속·책임자에서 보기</button></div>';
+    }
+    if (item.type === "agent_retirement_review") {  // 재작업률 기반 퇴역 심사(2.5, 2026-12-16)
+      return '<div class="deliverable-card"><div><b>' + labelOf[item.type] + "</b> · " + esc(item.name) + '</div>' +
+        '<div class="muted">' + item.quarters.map(q => esc(q.quarter_start) + ": " + Math.round((q.rework_rate || 0) * 100) + "%").join(" → ") + '</div>' +
+        '<button class="small" data-go-tab="agentowners">에이전트 소속·책임자에서 보기</button></div>';
+    }
+    if (item.type === "agent_level_pending_confirm") {  // 리스크 등급별 게이트 — 책임자 확인 대기(5.2, 2026-12-16)
+      return '<div class="deliverable-card"><div><b>' + labelOf[item.type] + "</b> · " + esc(item.name) + " → " + esc(item.level) + '</div>' +
+        '<button class="small" data-ao-confirm-level="' + item.agent_id + '">확인</button></div>';
+    }
+    if (item.type === "inbound_human_handoff") {  // 메일 고객 문의 — 사람 전환 요청 감지(2.6, 2026-12-16)
+      return '<div class="deliverable-card"><div><b>' + labelOf[item.type] + "</b> · " + esc(item.trigger_name || "") + '</div>' +
+        '<div class="muted">' + esc(fmtTime(item.at)) + '</div>' +
+        '<button class="small" data-goto-task="' + item.task_id + '">업무 열기</button></div>';
+    }
+    if (item.type === "agent_cross_check_overdue") {  // 이중 확인 체계(3.2, 2026-12-16)
+      return '<div class="deliverable-card"><div><b>' + labelOf[item.type] + "</b> · " + esc(item.name) + " — " +
+        esc(item.action === "agent_halted" ? "긴급정지" : "분기 재인증 강등") + '</div>' +
+        '<div class="muted">' + esc(fmtTime(item.at)) + '</div>' +
+        '<button class="small" data-cross-check="' + item.agent_id + '" data-cross-check-action="' + item.action + '">재확인</button></div>';
+    }
+    if (item.type === "incident_postmortem_missing") {  // 사고 대응 프로세스(3.5, 2026-12-16)
+      return '<div class="deliverable-card"><div><b>' + labelOf[item.type] + "</b> · " + esc(item.name) + '</div>' +
+        '<div class="muted">' + esc(fmtTime(item.created_at)) + '</div>' + _postmortemFormHtml(item.agent_id) + '</div>';
     }
     if (item.type === "personnel_confirm" || item.type === "personnel_failed") {  // 인사 발령(2026-12-11)
       return '<div class="deliverable-card"><div><b>' + labelOf[item.type] + "</b> · " + esc(item.kind_label) + " — " + esc(item.target) + ' <span class="muted">' + esc(item.effective_on) + " · " + esc(item.requester || "") + "님</span></div>" +
@@ -485,7 +527,11 @@ const RUN_FB_LABEL = { as_is: "👍 그대로 씀", edited: "✏️ 고쳐 씀",
 function runFeedbackHtml(runId, mine) {
   return '<div class="run-fb" data-run-fb-box="' + runId + '"><span class="muted">이 결과 쓸 만했나요?</span> ' +
     Object.entries(RUN_FB_LABEL).map(([v, l]) => '<button type="button" class="small" data-run-fb="' + runId +
-      '" data-verdict="' + v + '" aria-pressed="' + (mine === v) + '">' + l + "</button>").join("") + "</div>";
+      '" data-verdict="' + v + '" aria-pressed="' + (mine === v) + '">' + l + "</button>").join("") + "</div>" +
+    // 아낀 시간 재배치(2.9, 2026-12-15, 백서 Ch13) — 선택 입력, 강제하지 않음.
+    '<div class="run-realloc"><input class="run-fb-reason" data-run-realloc="' + runId +
+    '" placeholder="이 아낀 시간에 무엇을 했나요?(선택)" maxlength="300">' +
+    '<button type="button" class="small" data-run-realloc-send="' + runId + '">저장</button></div>';
 }
 document.addEventListener("click", async e => {
   const b = e.target.closest && e.target.closest("[data-run-fb]");
@@ -507,6 +553,15 @@ document.addEventListener("click", async e => {
       send.disabled = true;
     } catch (err) { showMsg("global-msg", err.message, "error"); }
   }
+});
+document.addEventListener("click", async e => {
+  const send = e.target.closest && e.target.closest("[data-run-realloc-send]");
+  if (!send) return;
+  const runId = send.dataset.runReallocSend, input = document.querySelector('[data-run-realloc="' + runId + '"]');
+  try {
+    await api("POST", "/api/pipeline-runs/" + runId + "/time-reallocation", { note: input ? input.value : "" });
+    showMsg("global-msg", "저장했습니다.", "ok");
+  } catch (err) { showMsg("global-msg", err.message, "error"); }
 });
 
 

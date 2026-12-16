@@ -12,7 +12,10 @@ function _unitOptions(units, selected, emptyLabel) {
 }
 
 function _orderMsg(res, done) {  // 발령이 확인을 기다리면 그렇게 알린다
-  return res && res.order && res.order.status === "waiting" ? "발령을 냈습니다 — 다른 관리자나 인사 관리자가 확인하면 적용됩니다." : done;
+  if (res && res.order && res.order.status === "waiting") return "발령을 냈습니다 — 다른 관리자나 인사 관리자가 확인하면 적용됩니다.";
+  // 리스크 등급별 게이트(5.2, 2026-12-16) — 고위험 에이전트 등급 상향은 책임자 확인 전까지 적용되지 않는다.
+  if (res && res.pending) return "고위험 에이전트라 바로 올리지 않고 책임자 확인을 기다립니다.";
+  return done;
 }
 
 async function _orgSave(call, done) {
@@ -171,7 +174,7 @@ async function renderPersonnelOrders(content) {
 }
 
 /* ---------- 에이전트 승인 대기·소속·책임자·자율 등급(2026-12-11, `agent_ownership`·`agent_change_requests`) ---------- */
-const AUTONOMY_LABELS = { draft: "초안만", review: "검토 후 사용", auto: "자동 실행" };
+const AUTONOMY_LABELS = { draft: "초안만", shadow: "관찰만(섀도)", review: "검토 후 사용", auto: "자동 실행" };
 
 async function renderAgentApprovals(content) {
   const [agents, requests] = await Promise.all([api("GET", "/api/agent-pool"), api("GET", "/api/agent-change-requests")]);
@@ -190,19 +193,22 @@ async function renderAgentApprovals(content) {
 async function renderAgentOwners(content) {
   const [agents, units, names] = await Promise.all([api("GET", "/api/agent-pool"), api("GET", "/api/org-units"), api("GET", "/api/users/names")]);
   const isAdmin = ME.role === "admin";
-  const rank = { draft: 0, review: 1, auto: 2 };
+  const rank = { draft: 0, shadow: 1, review: 2, auto: 3 };
   const userName = id => { const u = names.find(x => x.id === id); return u ? u.username : null; };
   const unitName = id => { const u = units.find(x => x.id === id); return u ? u.path.split("/").join(" › ") : "전사 공용"; };
   const live = agents.filter(a => a.status !== "deprecated");
   content.innerHTML = '<section class="card"><h2>에이전트 소속·책임자</h2>' + helpBox('<ul class="muted help-list">' +
       "<li><b>책임자</b>는 그 에이전트가 한 일에 책임지는 사람입니다. 정하지 않으면 관리자가 책임집니다. 책임자가 퇴사하면 새 책임자를 정해야 퇴사 발령이 끝납니다.</li>" +
       "<li><b>소속 부서</b>는 비용과 관리를 맡는 부서입니다. 다른 부서도 그 에이전트를 쓸 수 있습니다.</li>" +
-      "<li><b>자율 등급</b>은 메일 보내기처럼 바깥에 쓰거나 실행하는 도구를 어디까지 혼자 쓰는지입니다. <b>초안만</b>은 쓰지 못하고, <b>검토 후 사용</b>은 쓸 때마다 사람이 확인하고, <b>자동 실행</b>은 도구마다 정한 설정을 따릅니다. 글을 쓰고 조사하는 일은 등급과 상관없이 합니다.</li>" +
-      "<li>등급은 관리자만 올립니다. 성적이 모자라면 이유를 적어야 합니다. 매니저는 내릴 수만 있습니다.</li></ul>") +
+      "<li><b>자율 등급</b>은 메일 보내기처럼 바깥에 쓰거나 실행하는 도구를 어디까지 혼자 쓰는지입니다. <b>초안만</b>은 쓰지 못하고, <b>관찰만(섀도)</b>은 실제 업무에 투입하되 결과가 결재선에 오르지 않아(비교용으로만 남음) 신규·변경 에이전트를 검증하는 단계이고, " +
+      "<b>검토 후 사용</b>은 쓸 때마다 사람이 확인하고, <b>자동 실행</b>은 도구마다 정한 설정을 따릅니다. 글을 쓰고 조사하는 일은 등급과 상관없이 합니다.</li>" +
+      "<li>등급은 관리자만 올립니다. 성적이 모자라면 이유를 적어야 합니다. 매니저는 내릴 수만 있습니다. <b>고위험</b>(AI 자산 인벤토리) 에이전트는 admin이 올려도 바로 적용되지 않고 책임자가 확인해야 끝납니다(5.2).</li></ul>") +
     table(["에이전트", "책임자", "소속 부서", "자율 등급", "동작"], live.map(a => [
       "<b>" + esc(a.name || a.role_name) + '</b><div class="muted">' + esc(a.code || "") + "</div>",
       a.owner_user_id === null ? '<span class="muted">관리자</span>' : userName(a.owner_user_id) ? esc(userName(a.owner_user_id)) : '<span class="gate-badge gate-warn">없어진 계정</span>',
-      esc(unitName(a.org_unit_id)), esc(AUTONOMY_LABELS[a.autonomy] || a.autonomy),
+      esc(unitName(a.org_unit_id)), esc(AUTONOMY_LABELS[a.autonomy] || a.autonomy) +
+        (a.level_pending ? '<div class="muted">→ ' + esc(AUTONOMY_LABELS[a.level_pending] || a.level_pending) + ' 책임자 확인 대기' +
+          (a.owner_user_id === ME.id ? ' <button class="small" data-ao-confirm-level="' + a.id + '">확인</button>' : "") + "</div>" : ""),
       '<details class="hp-edit" data-owner-row="' + a.id + '"><summary class="small">편집 ▾</summary><div class="hp-edit-body">' +
         (isAdmin ? '<label>책임자 <select id="ao-owner-' + a.id + '"><option value="">관리자</option>' + names.filter(u => u.role !== "viewer").map(u => '<option value="' + u.id + '"' + (u.id === a.owner_user_id ? " selected" : "") + ">" + esc(u.username) + "</option>").join("") + "</select></label>" +
           '<label>소속 부서 <select id="ao-unit-' + a.id + '">' + _unitOptions(units, a.org_unit_id, "전사 공용") + '</select></label><button class="small" data-ao-save="' + a.id + '">저장</button>' : "") +
@@ -226,3 +232,19 @@ async function renderAgentOwners(content) {
     } catch (err) { box.textContent = err.message; }
   }));
 }
+
+// 고위험 에이전트 등급 상향 — 책임자 확인(5.2, 2026-12-16). 전역 위임 — "에이전트 소속·책임자" 화면과 인박스 카드
+// 양쪽에서 같은 단추가 뜬다(화면마다 따로 바인딩하지 않는다).
+document.addEventListener("click", ev => {
+  const b = ev.target.closest && ev.target.closest("[data-ao-confirm-level]");
+  if (!b) return;
+  _orgSave(() => api("POST", "/api/agent-pool/" + b.dataset.aoConfirmLevel + "/confirm-level"), "등급 상향을 확인했습니다.");
+});
+
+// 이중 확인 체계 — 킬스위치·재인증 강등 재확인(3.2, 2026-12-16). 인박스 카드에서 바로 누른다.
+document.addEventListener("click", ev => {
+  const b = ev.target.closest && ev.target.closest("[data-cross-check]");
+  if (!b) return;
+  _orgSave(() => api("POST", "/api/agent-pool/" + b.dataset.crossCheck + "/cross-check", { action: b.dataset.crossCheckAction }),
+    "재확인했습니다.");
+});

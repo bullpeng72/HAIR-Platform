@@ -44,6 +44,7 @@ WORDS: dict[str, str] = {
     "toggled": "켜기·끄기", "requested": "요청", "invited": "초대", "fired": "실행", "executed": "실행",
     "read": "읽기", "recorded": "기록", "repaired": "고침", "reordered": "순서 변경", "rejected": "반려",
     "reset": "초기화", "transferred": "넘김", "edited": "수정", "deprecated": "사용 중단", "escalated": "에스컬레이션",
+    "halted": "긴급정지",  # 킬스위치(2026-12-15)
     "cancelled": "취소", "approved": "승인", "onboarded": "온보딩", "reactivated": "다시 쓰기", "imported": "가져오기", "withdrawn": "철회",
     "used": "사용", "unlinked": "연결 해제", "linked": "연결", "succeeded": "성공", "submitted": "제출",
     "stalled": "멈춤", "saved": "저장", "revoked": "폐기", "reverted": "되돌림", "resumed": "재개",
@@ -89,6 +90,21 @@ ACTION_OVERRIDES: dict[str, str] = {
     "retention_purge_executed": "보존 기간 지난 기록 정리",
     "login_locked": "로그인 잠김(여러 번 실패)",
     "audit_log_exported": "활동 기록 내보내기",
+    "legal_evidence_package_exported": "법적 증거 패키지 내보내기",  # 2.7(2026-12-15)
+    "run_time_reallocation_set": "아낀 시간 재배치 메모 입력",  # 2.9(2026-12-15)
+    "morale_check_recorded": "사기·역량유지 분기 점검 기록",  # 2.8(2026-12-15)
+    "agent_requalified_passed": "분기 재인증 통과",  # 2.4(2026-12-16)
+    "agent_requalified_failed": "분기 재인증 미달 — 자동 강등",  # 2.4(2026-12-16)
+    "document_tier_promoted": "지식 문서 티어 승급",  # 1.3(2026-12-16)
+    "document_tier_confirmed": "지식 문서 장기 티어 1차 확인",  # 3.3(2026-12-16)
+    "agent_level_pending_owner_confirm": "고위험 에이전트 등급 상향 — 책임자 확인 대기",  # 5.2(2026-12-16)
+    "agent_risk_tier_changed": "에이전트 리스크 등급 변경",  # 1.1(2026-12-16)
+    "tool_risk_tier_changed": "도구 리스크 등급 변경",  # 1.1(2026-12-16)
+    "model_risk_tier_changed": "모델 리스크 등급 변경",  # 1.1(2026-12-16)
+    "inbound_human_handoff_detected": "고객 메일에서 '사람과 통화' 요청 감지",  # 2.6(2026-12-16)
+    "agent_action_cross_checked": "킬스위치·재인증 강등 — 다른 사람의 재확인",  # 3.2(2026-12-16)
+    "incident_postmortem_created": "사고 포스트모템 작성",  # 3.5(2026-12-16)
+    "knowledge_candidate_linked_as_confirmation": "지식 후보를 기존 문서의 독립 확인으로 연결",  # section 6(2026-12-16)
     "pipeline_schedule_paused": "정기 실행 멈춤(만든 사람 점검)",
     "automation_trigger_paused": "이벤트 트리거 멈춤(만든 사람 점검)",
     "inbound_trigger_paused": "외부 입력 트리거 멈춤(만든 사람 점검)",

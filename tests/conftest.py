@@ -131,6 +131,18 @@ def _reset_evaluation_globals():
     model_options._AUXILIARY.clear()
 
 
+# 나빠진 변경·퇴역 후보(`agent_changes`)는 인박스가 20초마다 다시 세지 않도록 모듈에 결과를 잠깐(120초) 캐시한다
+# (2026-12-01, 2026-12-16). 테스트는 매번 새 DB를 쓰는데 이 캐시는 프로세스 전역이라, 앞 테스트가 채운 캐시가 같은
+# 120초 안에 도는 뒤 테스트로 새어 틀린 값을 줄 수 있다 — 테스트마다 비운다.
+@pytest.fixture(autouse=True)
+def _reset_agent_changes_cache():
+    yield
+    from hair_platform import agent_changes
+
+    agent_changes._worse_cache.clear()
+    agent_changes._retire_cache = None
+
+
 # 파일별 실행 시간 기록(2026-11-27, 개선 제안 6-1 — CI 병렬 묶음 나누기 `scripts/ci_shard.py`). PYTEST_DURATIONS_OUT에
 # 경로를 주면 테스트 파일마다 걸린 시간(준비·실행·정리 합)을 모아 끝날 때 JSON으로 쓴다.
 _DURATIONS: dict[str, float] = {}

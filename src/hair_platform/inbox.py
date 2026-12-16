@@ -139,7 +139,10 @@ def _collect(conn: sqlite3.Connection, user_id: int, role: str) -> list[dict]:
     items.extend(personnel_orders.inbox_items(conn, user_id))
     from hair_platform import agent_ownership  # 책임자가 없어진 에이전트(2026-12-11)
 
-    items.extend(agent_ownership.inbox_items(conn, role))
+    items.extend(agent_ownership.inbox_items(conn, role, user_id))
+    from hair_platform import inbound  # 메일로 들어온 "사람과 통화" 요청 감지(2.6, 2026-12-16)
+
+    items.extend({"type": "inbound_human_handoff", **h} for h in inbound.handoff_items(conn, user_id))
     # 결과 확인은 요청한 사람의 차례다(2026-12-11) — 예전엔 알림으로만 떠 "지금 할 일 0건"이었다. 고쳐 달라는 요청도.
     confirming = brief_flow.to_confirm(conn, user_id)
     items.extend({"type": "result_confirm", **c} for c in confirming)
@@ -334,10 +337,13 @@ def _collect(conn: sqlite3.Connection, user_id: int, role: str) -> list[dict]:
 # (예: 실행이 다시 실패, 기한 지남) 키가 바뀌어 다시 뜬다. 숨긴 항목은 개인 메일 알림에도 가지 않는다(같은 `get_inbox`).
 SECTIONS = ("act", "wait", "info")
 _ORDER = {
-    "human_step_escalated": ("act", 0), "human_step": ("act", 1), "answer_needed": ("act", 1.5), "approval_pending": ("act", 2),
+    "inbound_human_handoff": ("act", -1), "human_step_escalated": ("act", 0), "human_step": ("act", 1), "answer_needed": ("act", 1.5), "approval_pending": ("act", 2),
     "brief_new": ("act", 2.5), "result_confirm": ("act", 1.8), "change_requested": ("act", 1.9), "returned": ("act", 2.7), "experiment_ready": ("act", 3),
     "run_deadline_risk": ("act", 4), "pipeline_failed": ("act", 5), "execution_failed": ("act", 6), "due_soon": ("act", 7),
     "assigned_to_me": ("act", 8), "low_gate_score": ("act", 9), "agent_change_worse": ("act", 10), "helper_share_request": ("act", 11), "agent_change_request": ("act", 2.9), "personnel_confirm": ("act", 2.91), "personnel_failed": ("act", 2.92), "head_without_role": ("act", 2.93), "retired_account": ("act", 2.94), "agent_without_owner": ("act", 2.95), "knowledge_review_due": ("act", 12), "knowledge_candidates": ("act", 13),
+    "agent_requalification_failed": ("act", 10.1), "agent_retirement_review": ("act", 10.2), "knowledge_tier_promotion_due": ("act", 12.5),
+    "agent_level_pending_confirm": ("act", 10.3), "agent_cross_check_overdue": ("act", 10.4),
+    "incident_postmortem_missing": ("act", 10.5),
     "pipeline_waiting": ("wait", 20),
     "feedback_pending": ("info", 30), "pipeline_completed": ("info", 31), "completed": ("info", 32),
     "process_attention": ("info", 33), "process_weekly": ("info", 34), "guide_changed": ("info", 35),
@@ -408,6 +414,20 @@ def item_key(i: dict) -> str:
         return f"{t}:{i.get('task_id')}:{i.get('completed_at')}"
     if t == "agent_change_worse":
         return f"{t}:{i.get('change_id')}"
+    if t == "agent_requalification_failed":
+        return f"{t}:{i.get('agent_id')}:{i.get('at')}"
+    if t == "agent_retirement_review":
+        return f"{t}:{i.get('agent_id')}"
+    if t == "agent_level_pending_confirm":
+        return f"{t}:{i.get('agent_id')}:{i.get('level')}"
+    if t == "inbound_human_handoff":
+        return f"{t}:{i.get('task_id')}"
+    if t == "agent_cross_check_overdue":
+        return f"{t}:{i.get('audit_id')}"
+    if t == "incident_postmortem_missing":
+        return f"{t}:{i.get('halt_audit_id')}"
+    if t == "knowledge_tier_promotion_due":
+        return f"{t}:" + ",".join(str(d.get("document_id")) for d in i.get("documents") or [])
     if t in ("personnel_confirm", "personnel_failed"):
         return f"{t}:{i.get('order_id')}"
     if t == "result_confirm":

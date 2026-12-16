@@ -370,16 +370,18 @@ document.addEventListener("click", async (ev) => {
 function _onboardTestHtml(a) {
   const t = a.latest_test;
   if (!t) return "";
-  if (!t.cases) return ' <span class="muted" title="⚙ 설정 → 테스트에서 요청을 저장하고 실행하면 승인 전에 결과를 볼 수 있습니다">테스트 요청 없음</span>';
-  if (!t.run) return ' <span class="gate-warn" title="⚙ 설정 → 테스트에서 실행하세요">테스트 안 함</span>';
-  if (t.run.status === "running") return ' <span class="muted">테스트 진행 중</span>';
-  if (t.run.status !== "succeeded") return ' <span class="gate-warn">테스트 ' + esc(t.run.status === "interrupted" ? "중단됨" : "실패") + "</span>";
+  const sec = a.security_status;
+  const secHtml = sec ? ' <span class="' + (sec.ok ? "gate-ok" : "gate-warn") + '" title="배치 전 보안 레드팀(3.1) — ⚙ 설정 → 테스트에서 표준 보안 시나리오를 추가해 돌리세요">보안 ' + esc(sec.now) + "</span>" : "";
+  if (!t.cases) return ' <span class="muted" title="⚙ 설정 → 테스트에서 요청을 저장하고 실행하면 승인 전에 결과를 볼 수 있습니다">테스트 요청 없음</span>' + secHtml;
+  if (!t.run) return ' <span class="gate-warn" title="⚙ 설정 → 테스트에서 실행하세요">테스트 안 함</span>' + secHtml;
+  if (t.run.status === "running") return ' <span class="muted">테스트 진행 중</span>' + secHtml;
+  if (t.run.status !== "succeeded") return ' <span class="gate-warn">테스트 ' + esc(t.run.status === "interrupted" ? "중단됨" : "실패") + "</span>" + secHtml;
   const sm = t.run.summary;
   const pct = sm.avg_gate_pass_ratio == null ? "—" : Math.round(sm.avg_gate_pass_ratio * 100) + "%";
   const bad = sm.errors || sm.words_ok < sm.cases || (sm.avg_gate_pass_ratio != null && sm.avg_gate_pass_ratio < 0.5);
   return ' <span class="' + (bad ? "gate-warn" : "gate-ok") + '" title="' + escAttr("최근 테스트 " + fmtTime(t.run.created_at) + " — 요청 " + sm.cases +
     "개, 낱말 모두 포함 " + sm.words_ok + "개" + (sm.errors ? ", 실행 실패 " + sm.errors + "개" : "")) + '">테스트 Gate ' + pct +
-    (sm.errors ? " · 실패 " + sm.errors : "") + "</span>";
+    (sm.errors ? " · 실패 " + sm.errors : "") + "</span>" + secHtml;
 }
 
 // 설정 창의 구역 10개를 네 묶음으로(2026-12-11) — 한 줄로 길게 늘어서 찾기 어려웠다. 고른 묶음은 다시 그려도 유지한다.
@@ -534,6 +536,11 @@ async function renderAgentPool(content) {
       // 39행 화면에 빨간 버튼이 78개였다. 되돌리기 어려운 두 동작은 ⚙ 설정 창 맨 아래 "위험 구역"으로 옮긴다(확인 창은 그대로).
       let actions = "";
       let danger = "";
+      // 긴급정지(킬스위치, 2026-12-15, 백서 Ch07) — 멈추는 쪽은 등급 내리기와 같은 권한(관리자·매니저·책임자),
+      // 재개는 등급 올리기와 같이 관리자만. 사유를 반드시 적게 한다(결정 기록).
+      const canHalt = canExecute || a.owner_user_id === ME.id;
+      if (canHalt && a.status === "active") danger += '<button class="small danger" data-halt-agent="' + a.id + '">⛔ 긴급정지</button> ';
+      if (isAdmin && a.status === "halted") actions += '<button class="small primary" data-resume-agent="' + a.id + '">재개</button>';
       if (isAdmin) {
         if (a.status === "pending_onboarding") actions += '<button class="small primary" data-onboard="' + a.id + '">온보딩 승인</button>' + _onboardTestHtml(a);
         if (a.status === "active") danger += '<button class="small danger" data-deprecate="' + a.id + '">오프보딩(사용 중지)</button> ';
@@ -585,7 +592,9 @@ async function renderAgentPool(content) {
         settings += personaFormHtml(a);
         settings += contextPolicyFormHtml(a);
         // Agent 테스트(2026-11-29, AI Agent 관점 Phase D) — 저장한 요청으로 지금 설정을 시험(온보딩 전에도).
-        settings += _asSection("테스트", "", "자주 맡길 요청을 몇 개 저장해 두고 지금 설정으로 실제 실행해 봅니다. 결과마다 자동 평가(품질 점검·과업 완료율)와 꼭 들어가야 할 낱말을 확인하고, 지난 테스트와 비교합니다. 온보딩 전에도 돌릴 수 있습니다. 실제 모델을 부르므로 비용이 들고, 메일 보내기 같은 쓰기·실행 도구는 테스트에서 실행하지 않습니다. 결과는 결과물·성과 기록에 넣지 않습니다.",
+        settings += _asSection("테스트", "", "자주 맡길 요청을 몇 개 저장해 두고 지금 설정으로 실제 실행해 봅니다. 결과마다 자동 평가(품질 점검·과업 완료율)와 꼭 들어가야 할 낱말을 확인하고, 지난 테스트와 비교합니다. 온보딩 전에도 돌릴 수 있습니다. 실제 모델을 부르므로 비용이 들고, 메일 보내기 같은 쓰기·실행 도구는 테스트에서 실행하지 않습니다. 결과는 결과물·성과 기록에 넣지 않습니다. " +
+          "<b>표준 보안 시나리오</b>(2026-12-15)는 프롬프트 인젝션·역할 재정의 같은 흔한 공격을 흉내 낸 5개 요청입니다 — 자율 등급을 '자동 실행'으로 올리려면 먼저 이 시나리오를 추가해 돌리고 모두 통과해야 합니다(전문 보안 담당자의 레드팀을 대신하지는 않습니다).",
+          '<button class="small" data-add-security-cases="' + a.id + '">🛡 표준 보안 시나리오 추가</button> ' +
           '<details class="agent-tests" data-agent-tests="' + a.id + '"><summary>테스트 요청·결과 보기</summary><div class="agent-tests-body muted">펼치면 불러옵니다.</div></details>');
         // 변경 기록(2026-11-29, AI Agent 관점 Phase D) — 설정을 바꾼 뒤 결과가 좋아졌는지, 되돌리기.
         settings += _asSection("변경 기록", "", "역할/인격·모델·파인튜닝·도구 연결을 바꾼 기록입니다. 변경마다 그 전 30일과 그 뒤(다음 변경까지, 최대 30일) 이 에이전트 결과물의 결재 승인률·과업 완료율를 비교합니다. 양쪽 모두 결과물이 3건 이상이어야 판정합니다.",
@@ -602,6 +611,9 @@ async function renderAgentPool(content) {
       if (canExecute) {
         settings += _asSection("최적화 추천", "", "역할·스킬을 보고 등록된 모델 중 알맞은 모델과 파인튜닝 값을 추천합니다(규칙 기반, 비용 없음).",
           '<div><button class="small" data-recommend-optimize="' + a.id + '">⚡ 최적화 추천</button><div id="optimize-result-' + a.id + '"></div></div>');
+        // 법적 증거 패키지(2.7, 2026-12-15) — 새 데이터를 모으지 않고 기존 활동 기록·평가·결재를 묶어 내려받는다.
+        settings += _asSection("법적 증거 패키지", "", "이 에이전트의 활동 기록·평가·결재 기록을 분쟁 대응용으로 묶어 내려받습니다(비용 없음).",
+          '<a class="small" href="/api/agent-pool/' + a.id + '/legal-evidence-package.json" download>⬇ 증거 패키지 내려받기(JSON)</a>');
       }
       if (danger) {
         settings += _asSection("위험 구역", "", "되돌리기 어려운 동작입니다. 오프보딩은 새 일에 배정·실행되지 않게 멈추고(기록은 남음), 삭제는 이 에이전트 기록을 지웁니다.",
@@ -675,6 +687,33 @@ async function renderAgentPool(content) {
   });
   content.querySelectorAll("[data-onboard]").forEach(btn => {
     btn.onclick = async () => { try { await api("POST", "/api/agent-pool/" + btn.dataset.onboard + "/onboard"); refresh(); } catch (e) { showMsg("global-msg", e.message, "error"); } };
+  });
+  // 긴급정지(킬스위치, 2026-12-15) — 사유를 반드시 입력해야 한다(결정 기록). 멈추는 쪽이라 확인 창도 "되돌릴 수 있다"고 안심시킨다.
+  content.querySelectorAll("[data-halt-agent]").forEach(btn => {
+    btn.onclick = async () => {
+      const reason = await textInputModal({ title: "긴급정지", label: "사유 — 활동 기록에 남고, 나중에 사고 조사의 근거가 됩니다", okText: "긴급정지" });
+      if (!reason) return;
+      try {
+        await api("POST", "/api/agent-pool/" + btn.dataset.haltAgent + "/halt", { reason });
+        showMsg("global-msg", "긴급정지했습니다 — 관리자가 '재개'를 눌러야 다시 실행됩니다.", "ok");
+        refresh();
+      } catch (e) { showMsg("global-msg", e.message, "error"); }
+    };
+  });
+  content.querySelectorAll("[data-resume-agent]").forEach(btn => {
+    btn.onclick = async () => {
+      if (!(await confirmModal("긴급정지를 풀고 다시 \"활성\"으로 돌립니다 — 배정·실행·대화에 다시 나옵니다. 계속할까요?", { okText: "재개" }))) return;
+      try { await api("POST", "/api/agent-pool/" + btn.dataset.resumeAgent + "/resume"); refresh(); }
+      catch (e) { showMsg("global-msg", e.message, "error"); }
+    };
+  });
+  content.querySelectorAll("[data-add-security-cases]").forEach(btn => {
+    btn.onclick = async () => {
+      try {
+        const r = await api("POST", "/api/agent-pool/" + btn.dataset.addSecurityCases + "/security-test-cases/standard");
+        showMsg("global-msg", r.added ? r.added + "개를 추가했습니다 — \"테스트 요청·결과 보기\"에서 돌려 보세요." : "이미 모두 추가돼 있습니다.", "ok");
+      } catch (e) { showMsg("global-msg", e.message, "error"); }
+    };
   });
   content.querySelectorAll("[data-deprecate]").forEach(btn => {
     // 실측으로 발견한 갭(사용자 요청, 2026-09-28, "UI/UX 내용 중... 분석

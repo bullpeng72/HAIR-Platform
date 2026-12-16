@@ -94,6 +94,58 @@ def test_revert_model_keeps_unset_model_unset_and_tool_link(client_and_conn):
     assert conn.execute("SELECT COUNT(*) FROM agent_tool_links WHERE agent_id = ?", (agent,)).fetchone()[0] == 0
 
 
+# ================================================================== 재작업률 기반 퇴역 룰(2.5, 2026-12-16)
+
+def _quarter(conn, agent, days_ago_start, approved, rejected):
+    for _ in range(approved):
+        _deliverable(conn, agent, "approved", 85.0, f"-{days_ago_start} days")
+    for _ in range(rejected):
+        _deliverable(conn, agent, "rejected", 50.0, f"-{days_ago_start} days")
+
+
+def test_retirement_candidate_needs_two_consecutive_bad_quarters(client_and_conn):
+    _, conn = client_and_conn
+    _admin, bad = _ids(conn)
+    _quarter(conn, bad, 150, approved=3, rejected=3)  # 지난 분기 — 재작업률 50%
+    _quarter(conn, bad, 30, approved=3, rejected=3)   # 이번 분기 — 재작업률 50%
+    conn.commit()
+    out = agent_changes.retirement_candidates(conn)
+    assert [c["agent_id"] for c in out] == [bad]
+    assert all(q["rework_rate"] is not None and q["rework_rate"] >= 0.4 for q in out[0]["quarters"])
+
+
+def test_one_good_quarter_clears_the_flag(client_and_conn):
+    _, conn = client_and_conn
+    _admin, improved = _ids(conn)
+    _quarter(conn, improved, 150, approved=3, rejected=3)  # 지난 분기 나빴지만
+    _quarter(conn, improved, 30, approved=6, rejected=0)   # 이번 분기 좋아짐
+    conn.commit()
+    assert agent_changes.retirement_candidates(conn) == []
+
+
+def test_too_few_decided_in_a_quarter_does_not_count(client_and_conn):
+    _, conn = client_and_conn
+    _admin, sparse = _ids(conn)
+    _quarter(conn, sparse, 150, approved=1, rejected=2)  # 결정 3건 — REWORK_MIN_DECIDED(5) 미달
+    _quarter(conn, sparse, 30, approved=1, rejected=2)
+    conn.commit()
+    assert agent_changes.retirement_candidates(conn) == []
+
+
+def test_retirement_review_reaches_owner_and_admin_inbox(client_and_conn):
+    _, conn = client_and_conn
+    admin, owned = _ids(conn)
+    member = conn.execute("SELECT id FROM users WHERE username = 'member1'").fetchone()[0]
+    conn.execute("UPDATE agent_pool SET owner_user_id = ? WHERE id = ?", (member, owned))
+    _quarter(conn, owned, 150, approved=2, rejected=3)
+    _quarter(conn, owned, 30, approved=2, rejected=3)
+    conn.commit()
+    assert [i["agent_id"] for i in agent_changes.inbox_items(conn, admin, "admin") if i["type"] == "agent_retirement_review"] == [owned]
+    assert [i["agent_id"] for i in agent_changes.inbox_items(conn, member, "manager") if i["type"] == "agent_retirement_review"] == [owned]
+    other_manager = conn.execute("SELECT id FROM users WHERE username = 'manager1'").fetchone()[0]
+    assert [i for i in agent_changes.inbox_items(conn, other_manager, "manager") if i["type"] == "agent_retirement_review"] == []
+
+
 def test_persona_revert_back_to_auto(client_and_conn):
     _, conn = client_and_conn
     admin, agent = _ids(conn)

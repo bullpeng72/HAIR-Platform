@@ -418,13 +418,18 @@ def create_skill(
     examples: str | None = None,
     constraints: str | None = None,
     includes: list[str] | None = None,
+    background: str | None = None,
 ) -> int:
     """`includes`(2026-11-20) — 이 스킬을 쓸 때 함께 적용할 스킬 이름 목록.
 
     `output_format`/`examples`/`constraints`(2026-11-17, "skill을
     정해진 섹션 규격을 참조해 구조화") — 외부 표준 Skill 포맷(frontmatter
     + 섹션)과 호환되는 선택 필드. 전부 생략하면 기존 동작과 100%
-    동일(지금까지의 모든 호출부가 그렇다)."""
+    동일(지금까지의 모든 호출부가 그렇다).
+
+    `background`(절차적 지식 캡처, section 6, 2026-12-16) — "왜 이렇게 했는가·대안이었던 접근"을 담는
+    선택 필드. 결과물(description/output_format/examples/constraints)만 적는 지금까지의 방식은 "무엇을"은
+    남기지만 "왜 다른 방법 대신 이 방법을 택했는가"는 사라진다 — 생략하면 기존 동작과 동일."""
     if augmentation_mode not in ("tool", "always", "none"):
         raise ValueError(f"unsupported_augmentation_mode:{augmentation_mode}")
     if category not in ("sw_dev", "general"):
@@ -433,8 +438,8 @@ def create_skill(
     cur = conn.execute(
         "INSERT INTO skill_pool "
         "(name, description, default_tool_pool_ids, augmentation_mode, "
-        "show_in_conversation, category, output_format, examples, constraints, includes) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "show_in_conversation, category, output_format, examples, constraints, includes, background) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             name,
             description,
@@ -446,6 +451,7 @@ def create_skill(
             examples,
             constraints,
             json.dumps(validated_includes, ensure_ascii=False),
+            background,
         ),
     )
     skill_id = cur.lastrowid
@@ -495,6 +501,8 @@ def list_skills(conn: sqlite3.Connection, category: str | None = None) -> list[d
             "use_attachments": bool(r["use_attachments"]),
             # 함께 적용할 스킬(2026-11-20, `skill_knowledge_text()` 참고).
             "includes": json.loads(r["includes"] or "[]"),
+            # 절차적 지식 캡처(section 6, 2026-12-16) — "왜 이렇게 했는가·대안이었던 접근".
+            "background": r["background"],
         }
         for r in rows
     ]
@@ -528,6 +536,7 @@ def update_skill(
         "history_mode",
         "use_attachments",
         "includes",
+        "background",
     }
     unknown = set(fields) - allowed
     if unknown:

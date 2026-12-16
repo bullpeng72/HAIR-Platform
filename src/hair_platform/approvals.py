@@ -54,6 +54,15 @@ def needs_full_line(conn: sqlite3.Connection, subject_type: str, subject_id: int
     return bool(row and row[0])
 
 
+def _is_shadow_author(conn: sqlite3.Connection, deliverable_id: int) -> bool:
+    row = conn.execute(
+        "SELECT d.author_type AS author_type, a.autonomy AS autonomy FROM deliverables d "
+        "LEFT JOIN agent_pool a ON a.id = d.author_id WHERE d.id = ?",
+        (deliverable_id,),
+    ).fetchone()
+    return bool(row) and row["author_type"] == "agent" and row["autonomy"] == "shadow"
+
+
 def create_approval_chain(
     conn: sqlite3.Connection, requested_by: int, subject_type: str, subject_id: int, line_of: int | None = None
 ) -> list[int]:
@@ -65,7 +74,16 @@ def create_approval_chain(
 
     결정할 수 없는 상사는 건너뛴다(2026-11-28) — 계정이 꺼졌거나 admin·manager가 아닌 상사(`decide`는 admin·manager만)를
     지정 승인자로 넣으면 그 단계는 아무도 처리하지 못하고(admin 대리 결정 외) 멈춰 있었다. 건너뛴 사람의 상사는 그대로
-    체인에 남고, 남는 사람이 없으면 다른 요청처럼 admin·manager 누구나 단계 하나가 된다."""
+    체인에 남고, 남는 사람이 없으면 다른 요청처럼 admin·manager 누구나 단계 하나가 된다.
+
+    섀도 모드(2.2, 2026-12-16) — `subject_type`이 "deliverable"이고 그 작성자(Agent)의 자율 등급이 'shadow'면
+    결재 자체를 만들지 않는다(`deliverables.status`를 'draft'로 되돌리고 `is_shadow`만 켠다) — 신규·변경
+    에이전트의 결과를 실제로 쓰지 않고 비교만 하는 단계라 결재선에 아무도 올릴 필요가 없다."""
+    if subject_type == "deliverable" and _is_shadow_author(conn, subject_id):
+        conn.execute(
+            "UPDATE deliverables SET status = 'draft', is_shadow = 1 WHERE id = ?", (subject_id,)
+        )
+        return []
     chain = [m for m in build_manager_chain(conn, requested_by if line_of is None else line_of)
              if can_decide(conn, m) and m != requested_by]
     if not needs_full_line(conn, subject_type, subject_id):

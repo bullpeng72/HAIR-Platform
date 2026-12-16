@@ -495,6 +495,18 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             detail = {"run_not_completed": "끝난 실행에만 답할 수 있습니다", "invalid_verdict": "그대로 씀·고쳐 씀·못 씀 중 하나입니다"}
             raise HTTPException(status_code=400, detail=detail.get(str(exc), str(exc))) from exc
 
+    # 아낀 시간 재배치(2.9, 2026-12-15, 백서 Ch13) — 선택 입력, 강제하지 않음. 권한은 결과 평가와 같다.
+    @app.post("/api/pipeline-runs/{run_id}/time-reallocation")
+    def post_time_reallocation(run_id: int, payload: dict = Body(...), user: sqlite3.Row = Depends(get_current_user)):
+        from hair_platform import run_outcomes
+
+        try:
+            return run_outcomes.set_time_reallocation(conn, user["id"], run_id, str(payload.get("note") or ""))
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail="실행을 찾을 수 없습니다") from exc
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail="이 실행을 맡긴 사람만 적을 수 있습니다") from exc
+
     # 다른 사람에게 맡기기(2026-11-29, 기한 지남·넘김) — 맡은 사람 본인·admin·manager
     @app.post("/api/human-steps/{step_id}/reassign")
     def reassign_human_step(step_id: int, payload: dict = Body(...), user: sqlite3.Row = Depends(get_current_user)):

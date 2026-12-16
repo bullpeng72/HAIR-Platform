@@ -500,6 +500,13 @@ def _deliverable_to_dict(conn: sqlite3.Connection, row: sqlite3.Row) -> dict:
         if row["author_type"] == "agent"
         else None
     )
+    # AI 고지 스탬프(2.6, 2026-12-16) — 메일로 들어온 고객 문의에서 나온, 승인된 AI 산출물에만.
+    item["ai_disclosure"] = None
+    if row["author_type"] == "agent" and row["status"] == "approved":
+        from hair_platform import inbound
+
+        if inbound.source_for_task(conn, row["task_id"]) == "mail":
+            item["ai_disclosure"] = inbound.AI_DISCLOSURE_NOTE
     return item
 
 
@@ -1332,6 +1339,7 @@ def assist(
 _FRIENDLY_ERROR_MESSAGES = {
     "agent_not_found": "에이전트를 찾을 수 없습니다(삭제됐을 수 있습니다)",
     "agent_not_active": "에이전트가 더 이상 활성 상태가 아닙니다(오프보딩됐을 수 있습니다)",
+    "agent_halted": "이 에이전트는 긴급정지 상태입니다 — 관리자가 재개해야 다시 실행됩니다",  # 2026-12-15
 }
 
 

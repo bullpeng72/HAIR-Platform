@@ -29,6 +29,10 @@ from datetime import datetime, timedelta
 from hair_platform import audit
 
 SOURCES = {"mail": "메일 도착", "webhook": "외부 시스템 호출(웹훅)", "calendar": "다가오는 일정"}
+# AI 고지 스탬프 + 사람 전환 경로(2.6, 2026-12-16, 백서 Ch04 "시장 함정" — AI 콘텐츠가 사람이 쓴 것처럼 나가면 안 되고,
+# 고객이 사람을 원하면 즉시 담당자에게 넘어가야 한다). 메일 트리거로 들어온 고객 문의만 대상(웹훅·캘린더는 고객 응대가 아니다).
+HUMAN_HANDOFF_KEYWORDS = ("사람과 통화", "사람과 이야기", "직원과 통화", "담당자와 통화", "상담원 연결", "사람 바꿔", "매니저 연결")
+AI_DISCLOSURE_NOTE = "이 답변은 AI가 초안을 쓰고 담당자가 검토·승인한 뒤 보냈습니다."
 POLL_SECONDS = {"mail": 120, "calendar": 600}
 DEFAULT_MAX_PER_HOUR = 20
 MAX_PAYLOAD_CHARS = 20000
@@ -322,6 +326,35 @@ def _brief_text(t: sqlite3.Row, payload: dict) -> str:
             + tool_audit.wrap_external(content, SOURCES[t["source"]]))
 
 
+def _mentions_human_handoff(text: str) -> bool:
+    return any(k in text for k in HUMAN_HANDOFF_KEYWORDS)
+
+
+def source_for_task(conn: sqlite3.Connection, task_id: int) -> str | None:
+    """이 할 일이 어느 외부 입력 트리거로 시작됐나(mail/webhook/calendar) — 못 찾으면 None(트리거로 안 시작된 일)."""
+    row = conn.execute(
+        "SELECT it.source FROM inbound_events ie JOIN pipeline_runs pr ON pr.id = ie.run_id "
+        "JOIN inbound_triggers it ON it.id = ie.trigger_id WHERE pr.task_id = ? ORDER BY ie.id DESC LIMIT 1",
+        (task_id,)).fetchone()
+    return row[0] if row else None
+
+
+def handoff_items(conn: sqlite3.Connection, user_id: int, days: int = 7) -> list[dict]:
+    """최근 "사람과 통화" 요청이 감지된 할 일 — 그 트리거를 만든 사람에게만(2.6)."""
+    rows = conn.execute(
+        "SELECT al.subject_id AS task_id, al.after_value, al.created_at FROM audit_log al "
+        "WHERE al.action = 'inbound_human_handoff_detected' AND al.actor_id = ? "
+        "AND al.created_at >= datetime('now', ?) ORDER BY al.id DESC", (user_id, f"-{days} days")).fetchall()
+    out = []
+    for r in rows:
+        try:
+            info = json.loads(r["after_value"] or "{}")
+        except ValueError:
+            info = {}
+        out.append({"task_id": r["task_id"], "trigger_name": info.get("trigger_name"), "at": r["created_at"]})
+    return out
+
+
 def _taint(conn: sqlite3.Connection, run_id: int, task_id: int, t: sqlite3.Row) -> None:
     """이 실행을 처음부터 '외부 데이터를 읽은 실행'으로 기록 — 쓰기·실행 도구가 막히고 결재 도우미에 보인다."""
     first = conn.execute(
@@ -383,6 +416,10 @@ def fire(conn: sqlite3.Connection, run_stages=None, trigger_id: int | None = Non
                 run_id = pipeline_runtime.start_pipeline_run(conn, t["created_by"], t["action_template_id"], task_id)
                 _taint(conn, run_id, task_id, t)
                 _mark_local_only(conn, task_id, t)
+                # 사람 전환 경로(2.6) — 메일로 들어온 고객 문의에 "사람과 통화" 류 요청이 있으면 즉시 담당자에게.
+                if t["source"] == "mail" and _mentions_human_handoff(str(payload.get("text") or "")):
+                    audit.record(conn, t["created_by"], "inbound_human_handoff_detected", "tasks", task_id,
+                                after={"trigger_name": t["name"]})
             except Exception as exc:  # noqa: BLE001
                 conn.execute("UPDATE inbound_events SET status = 'failed', note = ? WHERE id = ?",
                              (f"시작 실패: {exc}"[:300], ev["id"]))

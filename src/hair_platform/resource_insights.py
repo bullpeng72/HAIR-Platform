@@ -32,6 +32,20 @@ CREATE TABLE IF NOT EXISTS match_misses (
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_match_misses_role ON match_misses(role_name, created_at);
+
+-- 사기·역량유지 축(2.8, 2026-12-15, 백서 Ch13 6축 중 유일한 공백) — 분기마다 사람마다 한 번, 번아웃 징후
+-- 유무·무작위 점검 통과 여부를 적는다. 점(point-in-time) 기록이라 매번 새 행(수정이 아니라 추가) — 지난
+-- 분기 기록이 바뀌어 보이면 안 되기 때문이다.
+CREATE TABLE IF NOT EXISTS morale_checks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    human_id INTEGER NOT NULL REFERENCES human_pool(id),
+    burnout_signs INTEGER NOT NULL CHECK (burnout_signs IN (0, 1)),
+    random_check_passed INTEGER CHECK (random_check_passed IN (0, 1)),
+    note TEXT,
+    checked_by INTEGER NOT NULL REFERENCES users(id),
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_morale_checks_human ON morale_checks(human_id, created_at);
 """
 
 
@@ -326,6 +340,58 @@ def workload_distribution(conn: sqlite3.Connection) -> list[dict]:
     return out
 
 
+MAX_MORALE_NOTE = 300
+
+
+def record_morale_check(conn: sqlite3.Connection, actor_id: int, human_id: int, burnout_signs: bool,
+                        random_check_passed: bool | None, note: str | None = None) -> dict:
+    """사기·역량유지 축(2.8, 2026-12-15) — 분기 체크박스 하나(번아웃 징후 유/무, 무작위 점검 통과/미통과/안 함).
+    사람 본인이 아니라 HR·매니저가 적는다(자기 보고가 아니라 관찰·점검 기록)."""
+    from hair_platform import audit
+
+    if conn.execute("SELECT 1 FROM human_pool WHERE id = ?", (human_id,)).fetchone() is None:
+        raise LookupError("human_not_found")
+    note = (note or "").strip()[:MAX_MORALE_NOTE] or None
+    passed = None if random_check_passed is None else int(random_check_passed)
+    cid = conn.execute("INSERT INTO morale_checks (human_id, burnout_signs, random_check_passed, note, checked_by) "
+                       "VALUES (?, ?, ?, ?, ?)", (human_id, int(burnout_signs), passed, note, actor_id)).lastrowid
+    audit.record(conn, actor_id, "morale_check_recorded", "human_pool", human_id,
+                 after={"burnout_signs": burnout_signs, "random_check_passed": random_check_passed})
+    conn.commit()
+    return {"id": cid, "human_id": human_id, "burnout_signs": burnout_signs, "random_check_passed": random_check_passed, "note": note}
+
+
+def morale_history(conn: sqlite3.Connection, human_id: int) -> list[dict]:
+    return [dict(r) for r in conn.execute(
+        "SELECT m.*, u.username AS checked_by_username FROM morale_checks m LEFT JOIN users u ON u.id = m.checked_by "
+        "WHERE m.human_id = ? ORDER BY m.created_at DESC", (human_id,))]
+
+
+QUARTER_DAYS = 90
+
+
+def morale_overview(conn: sqlite3.Connection) -> dict:
+    """활성 인력마다 최근 체크(없으면 None), 번아웃 징후·점검 미달·체크 안 한 지 한 분기 넘은 사람 수."""
+    people = conn.execute("SELECT id, name FROM human_pool WHERE availability != 'offboarded'").fetchall()
+    out = []
+    overdue = burnout = failed = 0
+    for p in people:
+        latest = conn.execute(
+            "SELECT burnout_signs, random_check_passed, created_at, julianday('now') - julianday(created_at) AS days_ago "
+            "FROM morale_checks WHERE human_id = ? ORDER BY created_at DESC LIMIT 1", (p["id"],)).fetchone()
+        stale = latest is None or latest["days_ago"] > QUARTER_DAYS
+        overdue += stale
+        if latest is not None:
+            burnout += bool(latest["burnout_signs"])
+            failed += latest["random_check_passed"] == 0
+        out.append({"human_id": p["id"], "name": p["name"], "last_checked_at": latest["created_at"] if latest else None,
+                    "burnout_signs": bool(latest["burnout_signs"]) if latest else None,
+                    "random_check_passed": None if latest is None or latest["random_check_passed"] is None
+                    else bool(latest["random_check_passed"]), "overdue": stale})
+    out.sort(key=lambda x: (not x["overdue"], not x["burnout_signs"]))
+    return {"people": out, "overdue": overdue, "burnout_signs": burnout, "failed_random_check": failed, "total": len(people)}
+
+
 def overview(conn: sqlite3.Connection) -> dict:
     return {"human_vs_ai": human_vs_ai(conn), "skills": skill_gaps(conn), "teams": team_overview(conn),
-            "distribution": workload_distribution(conn)}
+            "distribution": workload_distribution(conn), "morale": morale_overview(conn)}

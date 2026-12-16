@@ -819,6 +819,21 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         except (ValueError, TypeError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from None
 
+    @app.post("/api/documents/{document_id}/promote-tier")
+    def promote_document_tier_endpoint(document_id: int, user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
+        """지식 3단 티어 승급(1.3, 2026-12-16) — 단기→중기는 바로, 중기→장기는 두 번째(다른 사람) 확인이 와야 승급된다."""
+        from hair_platform import knowledge_freshness
+
+        row = conn.execute("SELECT tier FROM documents WHERE id = ?", (document_id,)).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="document_not_found")
+        try:
+            if row["tier"] == "short":
+                return knowledge_freshness.promote_to_medium(conn, user["id"], document_id)
+            return knowledge_freshness.confirm_long_tier(conn, user["id"], document_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from None
+
     @app.patch("/api/documents/{document_id}/visibility")
     def set_document_visibility_endpoint(
         document_id: int,

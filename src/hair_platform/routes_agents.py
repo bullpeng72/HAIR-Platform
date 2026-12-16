@@ -143,6 +143,8 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                 ),
                 # 온보딩 전 테스트(2026-11-29, AI Agent 2차 Phase C) — 승인 버튼 옆에 최근 테스트 결과를 보여 준다.
                 "latest_test": agent_tests.latest(conn, row["id"]) if row["status"] == "pending_onboarding" else None,
+                # 배치 전 검증 체크리스트(3.1, 2026-12-16) — 보안 레드팀 통과 여부도 같은 자리에서 보여 준다.
+                "security_status": agent_tests.security_status(conn, row["id"]) if row["status"] == "pending_onboarding" else None,
                 "status": row["status"],
                 "llm_provider": row["llm_provider"],
                 "llm_model": row["llm_model"],
@@ -349,6 +351,149 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/agent-pool/{agent_id}/confirm-level")
+    def confirm_agent_level_endpoint(agent_id: int, user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER, Role.MEMBER))):
+        """고위험 에이전트 등급 상향 — 책임자 확인(5.2, 2026-12-16)."""
+        from hair_platform import agent_ownership
+
+        try:
+            return agent_ownership.confirm_pending_level(conn, user, agent_id)
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/agent-pool/{agent_id}/cross-check")
+    def cross_check_agent_action_endpoint(agent_id: int, payload: dict = Body(...), user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
+        """이중 확인 체계(3.2, 2026-12-16) — 킬스위치·재인증 강등을 발동한 사람과 다른 사람이 24시간 안에 재확인."""
+        from hair_platform import agent_ownership
+
+        try:
+            return agent_ownership.cross_check(conn, user, agent_id, str(payload.get("action") or ""))
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.get("/api/agent-pool/{agent_id}/postmortems")
+    def list_postmortems_endpoint(agent_id: int, user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
+        """사고 대응 프로세스(3.5, 2026-12-16) — 이 에이전트의 킬스위치 포스트모템 기록."""
+        from hair_platform import incident_postmortem
+
+        return {"pitfalls": incident_postmortem.PITFALLS, "postmortems": incident_postmortem.list_for_agent(conn, agent_id)}
+
+    @app.post("/api/agent-pool/{agent_id}/postmortems")
+    def create_postmortem_endpoint(agent_id: int, payload: dict = Body(...), user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
+        from hair_platform import incident_postmortem
+
+        try:
+            return incident_postmortem.create_postmortem(
+                conn, user, agent_id, str(payload.get("category") or ""),
+                str(payload.get("summary") or ""), str(payload.get("prevention") or ""))
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.put("/api/agent-pool/{agent_id}/risk-tier")
+    def set_agent_risk_tier_endpoint(agent_id: int, payload: dict = Body(...), user: sqlite3.Row = Depends(require_role(Role.ADMIN))):
+        """중앙 인벤토리의 리스크 등급(1.1, 2026-12-16) — admin만 매긴다."""
+        from hair_platform import audit
+
+        tier = str(payload.get("risk_tier") or "")
+        if tier not in ("high", "low"):
+            raise HTTPException(status_code=400, detail="risk_tier는 high/low만 가능합니다")
+        row = conn.execute("SELECT id, risk_tier FROM agent_pool WHERE id = ?", (agent_id,)).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="agent_not_found")
+        conn.execute("UPDATE agent_pool SET risk_tier = ? WHERE id = ?", (tier, agent_id))
+        audit.record(conn, user["id"], "agent_risk_tier_changed", "agent_pool", agent_id, before={"risk_tier": row["risk_tier"]}, after={"risk_tier": tier})
+        conn.commit()
+        return {"id": agent_id, "risk_tier": tier}
+
+    @app.post("/api/agent-pool/{agent_id}/halt")
+    def halt_agent_endpoint(agent_id: int, payload: dict = Body(...), user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER, Role.MEMBER))):
+        """긴급정지(킬스위치, 2026-12-15) — 사유가 있어야 하고, 적용되는 즉시 이 에이전트의 모든 실행 경로
+        (대화·업무 실행·팀·파이프라인)가 막힌다. 권한은 자율 등급 내리기와 같다(관리자·매니저·책임자)."""
+        from hair_platform import agent_ownership
+
+        try:
+            return agent_ownership.halt(conn, user, agent_id, str(payload.get("reason") or ""))
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/agent-pool/halt-by-role")
+    def halt_agents_by_role_endpoint(payload: dict = Body(...), user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER, Role.MEMBER))):
+        """에이전트 '종류'(같은 역할명) 전체를 한 번에 긴급정지 — 복제본 여럿이 같은 사고를 낼 때(2026-12-15)."""
+        from hair_platform import agent_ownership
+
+        role_name, reason = str(payload.get("role_name") or "").strip(), str(payload.get("reason") or "")
+        if not role_name:
+            raise HTTPException(status_code=400, detail="role_name이 필요합니다")
+        try:
+            return agent_ownership.halt_by_role(conn, user, role_name, reason)
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/agent-pool/{agent_id}/resume")
+    def resume_agent_endpoint(agent_id: int, user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER, Role.MEMBER))):
+        """긴급정지 해제(2026-12-15) — 다시 자동 실행되게 하는 쪽이라 등급 올리기와 같이 관리자만."""
+        from hair_platform import agent_ownership
+
+        try:
+            return agent_ownership.resume(conn, user, agent_id)
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/agent-pool/{agent_id}/security-test-cases/standard")
+    def add_standard_security_cases_endpoint(agent_id: int, user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
+        """표준 보안 레드팀 시나리오를 이 에이전트의 테스트 요청에 더한다(2026-12-15, 백서 Ch09 "비타협 하한선").
+        이미 있는 제목은 건너뛴다 — 여러 번 눌러도 중복되지 않는다."""
+        from hair_platform import agent_tests
+
+        try:
+            return agent_tests.add_standard_security_cases(conn, user["id"], agent_id)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.get("/api/agent-pool/{agent_id}/legal-evidence-package.json")
+    def legal_evidence_package_endpoint(agent_id: int, since: str | None = None, until: str | None = None,
+                                        user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
+        """법적 증거 패키지(2026-12-15, 백서 Ch04 "법적 함정") — 이 에이전트의 활동 기록·평가·결재를 사건·기간
+        단위로 묶어 내려받는다. 새 데이터를 모으지 않고 기존 기록을 그대로 조합한다."""
+        import json
+
+        from fastapi.responses import Response
+
+        from hair_platform import audit, legal_evidence
+
+        try:
+            package = legal_evidence.build_package(conn, agent_id, since, until)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        audit.record(conn, user["id"], "legal_evidence_package_exported", "agent_pool", agent_id,
+                     after={"since": since, "until": until})
+        conn.commit()
+        name = f"hair-legal-evidence-agent-{agent_id}.json"
+        return Response(content=json.dumps(package, ensure_ascii=False, indent=2), media_type="application/json",
+                        headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
     @app.get("/api/agent-change-requests")
     def list_agent_change_requests(user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):

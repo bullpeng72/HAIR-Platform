@@ -178,7 +178,7 @@ async function renderKnowledgeBase(content) {
         '</form>'
       : '<p class="muted">자료 직접 등록·삭제는 admin만 할 수 있습니다 — 지식을 추가하려면 대화 메시지나 승인된 산출물에서 "지식베이스로 보내기"를 쓰세요(admin 결재 후 등록).</p>') +
     '<p class="muted">🔒 <b>공개 범위</b> — 그 문서를 검색 근거로 쓸 수 있는 사람(요청한 사람 기준)입니다. 기본은 전체 공개이고, admin은 늘 전부 봅니다. "admin만"은 admin만 정할 수 있습니다.</p>' +
-    table(["파일명", "출처", "업로더", "글자수", "조각수", "업로드일", "공개 범위", "검토", "동작"], knowledgeDocs.map(d => [
+    table(["파일명", "출처", "업로더", "글자수", "조각수", "업로드일", "공개 범위", "검토", "티어", "동작"], knowledgeDocs.map(d => [
       esc(d.filename),
       d.source_type === "submission"
         ? "결재 등록(요청 #" + esc(d.submission_id) + ")"
@@ -189,6 +189,7 @@ async function renderKnowledgeBase(content) {
       esc(fmtTime(d.created_at)),
       _kbVisibilitySelectHtml(d, kbTeams),
       _kbReviewCellHtml(d),
+      _kbTierCellHtml(d),
       ME.role === "admin"
         ? '<button class="small danger" data-delete-document="' + d.id + '">삭제</button>'
         : '<span class="muted">-</span>',
@@ -438,6 +439,26 @@ document.addEventListener("change", async ev => {
   try {
     await api("PUT", "/api/documents/" + sel.dataset.kbReviewCycle + "/review-cycle", { days: Number(sel.value) });
     showMsg("global-msg", "검토 주기를 바꿨습니다.", "ok");
+    refresh();
+  } catch (e) { showMsg("global-msg", e.message, "error"); }
+});
+
+// 지식 3단 티어(1.3)·장기 승급 2인 확인(3.3, 2026-12-16) — `knowledge_freshness.py`.
+const _KB_NEXT_TIER_LABEL = { medium: "중기", long: "장기" };
+function _kbTierCellHtml(d) {
+  const t = d.tier || {};
+  const due = t.promotion_due ? ' <span class="gate-badge gate-warn">승급 검토(' + esc(t.due_on || "") + ")</span>" : "";
+  const pending = t.pending_confirm_by ? ' <span class="muted">확인 1/2</span>' : "";
+  const btn = t.next_tier ? ' <button class="small" data-kb-promote-tier="' + d.id + '">' +
+    (t.pending_confirm_by ? "2번째 확인" : _KB_NEXT_TIER_LABEL[t.next_tier] + "로 승급") + "</button>" : "";
+  return '<div class="kb-tier">' + esc(t.tier_label || "단기") + due + pending + btn + "</div>";
+}
+document.addEventListener("click", async ev => {
+  const b = ev.target.closest && ev.target.closest("[data-kb-promote-tier]");
+  if (!b) return;
+  try {
+    const r = await api("POST", "/api/documents/" + b.dataset.kbPromoteTier + "/promote-tier");
+    showMsg("global-msg", r.confirmed ? "확인했습니다 — 다른 사람이 한 번 더 확인해야 장기로 올라갑니다." : "티어를 승급했습니다.", "ok");
     refresh();
   } catch (e) { showMsg("global-msg", e.message, "error"); }
 });

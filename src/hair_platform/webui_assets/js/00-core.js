@@ -1669,6 +1669,19 @@ document.addEventListener("toggle", async (ev) => {
 // 원래 코드는 끝에 작게 붙인다(문의할 때). 이미 한국어 문장이면 그대로 둔다. `tests/unit/test_phase214_friendly_errors.py`가
 // 서버가 낼 수 있는 모든 코드가 사람 말로 바뀌는지 확인한다.
 const ERROR_TEXT = {
+  // 긴급정지(킬스위치, 2026-12-15)
+  agent_halted: "이 에이전트는 긴급정지 상태입니다 — 관리자가 재개해야 다시 실행됩니다",
+  // 지식 3단 티어 장기 승급 2인 확인(3.3, 2026-12-16)
+  same_person_cannot_confirm_twice: "같은 사람이 두 번 확인할 수 없습니다 — 독립된 다른 사람이 한 번 더 확인해야 합니다",
+  // 거짓 조직기억 방지(section 6, 2026-12-16)
+  needs_independent_project_confirmation: "서로 다른 프로젝트에서 같은 패턴이 더 확인돼야 장기 티어로 올릴 수 있습니다",
+  // 이중 확인 체계(3.2, 2026-12-16)
+  cross_check_action_unknown: "재확인할 수 없는 조치 종류입니다",
+  cross_check_nothing_to_confirm: "재확인할 킬스위치·재인증 강등 기록이 없습니다",
+  // 사고 포스트모템(3.5, 2026-12-16)
+  no_halt_to_write_up: "이 에이전트는 긴급정지 기록이 없어 포스트모템을 쓸 수 없습니다",
+  pitfall_category_unknown: "고를 수 없는 함정 분류입니다 — 법적·보안·시장·사람·기술한계 중에서 고르세요",
+  postmortem_needs_summary_and_prevention: "무슨 일이 있었는지와 재발 방지 항목을 모두 적어야 합니다",
   // 발표자료 생성 옵션(2026-12-08)
   deck_option_unknown: "고를 수 없는 발표자료 옵션입니다 — 화면을 새로 고쳐 목록에서 다시 고르세요",
   deck_option_too_long: "꼬리말은 60자, 발표 날짜·발표자는 40자까지 적을 수 있습니다",

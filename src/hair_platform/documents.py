@@ -723,7 +723,7 @@ def list_documents(conn: sqlite3.Connection) -> list[dict]:
     out = []
     for row in rows:
         full = conn.execute("SELECT * FROM documents WHERE id = ?", (row["id"],)).fetchone()
-        out.append({**dict(row), "review": knowledge_freshness.status(full)})
+        out.append({**dict(row), "review": knowledge_freshness.status(full), "tier": knowledge_freshness.tier_status(full)})
     return out
 
 

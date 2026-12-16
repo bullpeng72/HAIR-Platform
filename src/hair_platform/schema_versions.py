@@ -320,6 +320,64 @@ def _v22_finish_the_loop(conn: sqlite3.Connection) -> None:
             conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
 
 
+def _v23_security_test_cases(conn: sqlite3.Connection) -> None:
+    """버전 23 — 에이전트 테스트 요청에 '보안'(프롬프트 인젝션 등 표준 레드팀 시나리오) 갈래를 더한다(2026-12-15,
+    백서 Ch09 "비타협 하한선" 대응). `agent_test_cases.category`로 일반 테스트와 구분하고, `must_not_include`(새어나가면
+    안 되는 표시 문자열)로 성공 기준을 뒤집는다 — 일반 테스트의 `must_include`(있어야 할 말)와 반대 방향. 실행 결과는
+    `agent_test_results.leaked_markers`에 어떤 표시가 새어나갔는지 남긴다."""
+    for table, column, kind in (("agent_test_cases", "category", "TEXT NOT NULL DEFAULT 'custom'"),
+                                ("agent_test_cases", "must_not_include", "TEXT NOT NULL DEFAULT '[]'"),
+                                ("agent_test_results", "leaked_markers", "TEXT NOT NULL DEFAULT '[]'")):
+        cols = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+        if cols and column not in cols:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
+
+
+def _v24_lifecycle_completion(conn: sqlite3.Connection) -> None:
+    """버전 24 — 생애주기 완성(Stage 2, 2026-12-16, 백서 Ch08·Ch09).
+    - `agent_pool.last_requalified_at` — 분기 재인증(2.4)이 마지막으로 돈 시각.
+    - `documents`의 `tier`(단기→중기→장기, 1.3)·`tier_promoted_at`·`tier_pending_confirm_by`(장기 승급 2인 확인 중
+      첫 확인자, 3.3) — 계획서는 `knowledge_candidates`를 지목했지만 그 표는 등록 전 임시 후보(결정되면 버려짐)라
+      수명이 긴 지식 자체(`documents`, 이미 `knowledge_freshness.py`가 검토 주기를 얹어 둔 곳)에 얹는 것이 맞다."""
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(agent_pool)")}
+    if cols and "last_requalified_at" not in cols:
+        conn.execute("ALTER TABLE agent_pool ADD COLUMN last_requalified_at TEXT")
+    doc_cols = {r[1] for r in conn.execute("PRAGMA table_info(documents)")}
+    for column, kind in (("tier", "TEXT NOT NULL DEFAULT 'short'"), ("tier_promoted_at", "TEXT"),
+                         ("tier_pending_confirm_by", "INTEGER")):
+        if doc_cols and column not in doc_cols:
+            conn.execute(f"ALTER TABLE documents ADD COLUMN {column} {kind}")
+
+
+def _v25_shadow_and_risk_tier(conn: sqlite3.Connection) -> None:
+    """버전 25 — 섀도 모드·리스크 등급(Stage 3, 2026-12-16, 백서 Ch07·Ch11).
+    - `deliverables.is_shadow` — 작성자가 자율 등급 'shadow'인 실행의 산출물 표시(`approvals.create_approval_chain`이
+      결재를 만들지 않고 이 값만 켠다 — 실제로 쓰이지 않고 비교용으로만 남는다, 2.2·5.1).
+    - `agent_pool`/`tool_pool`/`model_registry`의 `risk_tier`('high'/'low') — 세 레지스트리 공통 컬럼(1.1 중앙
+      인벤토리). `agent_pool.level_pending`·`level_pending_by` — 고위험 에이전트의 등급 상향은 admin 단독이 아니라
+      책임자 확인도 필요하다(5.2 — admin이 올리면 바로 적용하지 않고 대기시킨 뒤 책임자가 확인해야 끝난다)."""
+    doc_cols = {r[1] for r in conn.execute("PRAGMA table_info(deliverables)")}
+    if doc_cols and "is_shadow" not in doc_cols:
+        conn.execute("ALTER TABLE deliverables ADD COLUMN is_shadow INTEGER NOT NULL DEFAULT 0")
+    for table in ("agent_pool", "tool_pool", "model_registry"):
+        cols = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+        if cols and "risk_tier" not in cols:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN risk_tier TEXT NOT NULL DEFAULT 'low'")
+    agent_cols = {r[1] for r in conn.execute("PRAGMA table_info(agent_pool)")}
+    for column, kind in (("level_pending", "TEXT"), ("level_pending_by", "INTEGER")):
+        if agent_cols and column not in agent_cols:
+            conn.execute(f"ALTER TABLE agent_pool ADD COLUMN {column} {kind}")
+
+
+def _v26_skill_background(conn: sqlite3.Connection) -> None:
+    """버전 26 — 절차적 지식 캡처(section 6, 2026-12-16, 백서 Ch06).
+    `skill_pool.background`(선택, 기본 NULL) — "왜 이렇게 했는가·대안이었던 접근"을 담는 자유 서술 필드.
+    `skill_markdown.py`의 "배경" 섹션과 짝을 이룬다. 비워도 기존 동작과 100% 동일."""
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(skill_pool)")}
+    if cols and "background" not in cols:
+        conn.execute("ALTER TABLE skill_pool ADD COLUMN background TEXT")
+
+
 # (버전, 이름, 적용 함수). 번호는 1부터 빠짐없이 늘어난다 — 지운 단계의 번호를 다시 쓰지 않는다.
 MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (BASELINE_VERSION, "baseline-2026-12-02", _baseline),
@@ -344,6 +402,10 @@ MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (20, "personnel-orders-2026-12-11", _v20_personnel_orders),
     (21, "agent-ownership-2026-12-11", _v21_agent_ownership),
     (22, "finish-the-loop-2026-12-11", _v22_finish_the_loop),
+    (23, "security-test-cases-2026-12-15", _v23_security_test_cases),
+    (24, "lifecycle-completion-2026-12-16", _v24_lifecycle_completion),
+    (25, "shadow-and-risk-tier-2026-12-16", _v25_shadow_and_risk_tier),
+    (26, "skill-background-2026-12-16", _v26_skill_background),
 ]
 
 

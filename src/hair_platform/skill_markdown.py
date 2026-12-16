@@ -32,8 +32,10 @@ _SECTION_TO_FIELD = {
     "출력 형식": "output_format",
     "예시": "examples",
     "제약사항": "constraints",
+    # 절차적 지식 캡처(section 6, 2026-12-16) — "왜 이렇게 했는가·대안이었던 접근"을 담는 선택 섹션.
+    "배경": "background",
 }
-_SECTION_ORDER = ("지침", "출력 형식", "예시", "제약사항")
+_SECTION_ORDER = ("지침", "출력 형식", "예시", "제약사항", "배경")
 
 _ALLOWED_AUGMENTATION_MODES = ("tool", "always", "none")
 _ALLOWED_CATEGORIES = ("sw_dev", "general")
@@ -156,4 +158,5 @@ def parse_skill_markdown(conn: sqlite3.Connection, text: str) -> dict:
         "constraints": sections.get("constraints"),
         # 존재 여부 검증은 `create_skill()`이 한다(unknown_included_skill).
         "includes": [n.strip() for n in (fm.get("includes") or "").split(",") if n.strip()],
+        "background": sections.get("background"),
     }
