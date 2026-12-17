@@ -23,6 +23,12 @@ def test_goal_created_and_linked_from_screens(login, live_server):
     page.wait_for_function("document.getElementById('content').innerText.includes('E2E 응대 시간 단축')")
     gid = conn.execute("SELECT id FROM goals WHERE name = 'E2E 응대 시간 단축'").fetchone()[0]
     sel = page.locator("[data-tpl-goal]").first
+    # 목표에 잇기 전에 가치 가설 카드를 다 채워야 한다(2026-12-17, 운영 표준 VAL-01) — 카드 입력 자체는 단위 테스트가 본다.
+    from hair_platform import value_hypothesis
+
+    tid = int(sel.get_attribute("data-tpl-goal"))
+    admin_id = conn.execute("SELECT id FROM users WHERE username = 'e2e_admin'").fetchone()[0]
+    value_hypothesis.save(conn, admin_id, tid, {k: "E2E " + k for k in value_hypothesis.FIELDS})
     sel.select_option(str(gid))
     page.wait_for_function("document.getElementById('global-msg').innerText.includes('목표를 바꿨습니다')")
     admin = conn.execute("SELECT id FROM users WHERE username = 'e2e_admin'").fetchone()[0]
@@ -37,6 +43,7 @@ def test_goal_created_and_linked_from_screens(login, live_server):
     finally:
         conn.execute("UPDATE briefs SET goal_id = NULL WHERE id = ?", (b,))
         conn.execute("UPDATE pipeline_templates SET goal_id = NULL WHERE goal_id = ?", (gid,))
+        conn.execute("DELETE FROM value_hypotheses WHERE template_id = ?", (tid,))
         conn.execute("UPDATE goals SET is_active = 0 WHERE id = ?", (gid,))
         conn.commit()
 
