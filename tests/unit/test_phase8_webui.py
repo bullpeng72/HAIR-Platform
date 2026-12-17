@@ -163,7 +163,7 @@ def test_gc61_full_ui_flow_end_to_end(client_and_conn):
 
     # 6) 온보딩(Admin)
     _login(client, "admin1", "adminpass")
-    resp = client.post(f"/api/agent-pool/{agent_id}/onboard")
+    resp = client.post(f"/api/agent-pool/{agent_id}/onboard", json={"reason": "표준 보안 체크리스트로 점검"})
     assert resp.status_code == 200
 
     # 7) 재매칭 — 이제 후보가 보인다

@@ -257,6 +257,9 @@ def test_action_stage_is_never_auto_approved(tpl):
         conn.execute("INSERT INTO approval_recommendations (run_stage_id, template_id, stage_id, risk_level, risk_score, "
                      "recommended, decided) VALUES (?, ?, ?, 'low', 0, 'approve', 'approved')", (800000 + i, tid, s1))
     conn.commit()
+    from hair_platform import value_hypothesis
+
+    value_hypothesis.save(conn, admin, tid, {"value_source": "검토 시간 단축", "metric": "건당 처리 시간", "baseline": "3시간", "target": "1시간", "deadline": "2027-03-31", "stop_rule": "기한까지 2시간 못 내리면 중단", "rollback": "자동 승인 끄기"})  # 자동 승인 전 가치 가설 카드(VAL-01·03)
     approval_assist.set_policy(conn, admin, tid, True)
     stage = conn.execute("SELECT * FROM pipeline_stages WHERE id = ?", (s1,)).fetchone()
     assert approval_assist.auto_approval_check(conn, stage, False, {"A": {"passed": True}}, False) is not None

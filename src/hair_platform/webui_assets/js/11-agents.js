@@ -3,8 +3,21 @@
 /* global modelSelectValue, refresh, renderContent, selectTab, showMsg, table, textInputModal */
 /* global wireProviderModelSelect, withBusy */
 /* exported _OPTIMIZE_TIER_LABELS, _onboardTestHtml, _optimizeCandidateOption, _renderOptimizeRecommendation */
-/* exported agentChangeButtonsHtml, bindAgentChangeButtons, renderAgentPool */
+/* exported agentChangeButtonsHtml, bindAgentChangeButtons, postWithReason, renderAgentPool */
 /* ---------- AI 에이전트 ---------- */
+
+// 이유를 적어야 하는 서명(2026-12-17, 운영 표준 ACC-03·SEC-01) — 서버가 "이유를 적으세요/이유로 적으세요"(400)로 답하면
+// 이유를 받아 한 번 더 보낸다. 관리자가 한 명뿐이라 책임자 본인이 서명하거나, 보안 점검을 다른 방식으로 한 경우다.
+// 이유 입력을 취소하면 메시지 없는 오류로 끝낸다(호출한 쪽이 아무것도 보이지 않게).
+async function postWithReason(path, title) {
+  try { return await api("POST", path); }
+  catch (e) {
+    if (!/이유(를|로) 적으세요/.test(e.message || "")) throw e;
+    const reason = await textInputModal({ title, label: e.message, okText: title });
+    if (!reason) throw new Error("");
+    return await api("POST", path, { reason });
+  }
+}
 
 // 사용자 요청(2026-10-13, "생성된 CrewAI 에이전트를 선택해 Finetuning
 // 하는 기능을 구현해줘" → 명확화: 실제 모델을 다시 학습시키는 것이 아니라 CrewAI
@@ -182,7 +195,9 @@ function _agentTestsHtml(agentId, data) {
   const running = run && run.status === "running";
   const runBtn = data.cases.length
     ? '<p><button class="small primary" data-run-agent-tests="' + agentId + '"' + (running ? " disabled" : "") + ">" +
-      (running ? "테스트 진행 중…" : "테스트 실행(비용 발생 — 요청 " + data.cases.length + "개)") + "</button></p>"
+      (running ? "테스트 진행 중…" : "테스트 실행(비용 발생 — 요청 " + data.cases.length + "개)") + "</button>" +
+      // 반복 벤치마크(EVD-03, 2026-12-17) — 같은 요청을 5번씩. 자동 실행 등급의 증거는 "5회 모두 성공"한 비율이다.
+      (running ? "" : ' <button class="small" data-run-agent-tests="' + agentId + '" data-repeat-k="5">반복 벤치마크(5회씩 — 비용 5배)</button>') + "</p>"
     : "";
   let results = "";
   if (run) {
@@ -190,6 +205,8 @@ function _agentTestsHtml(agentId, data) {
     const sm = run.summary;
     const model = run.settings && run.settings.llm_model ? " · 모델 " + esc(run.settings.llm_model) : " · 기본 모델";
     results = "<h5>최근 테스트 — " + esc(fmtTime(run.created_at)) + " · " + esc(st) + model + "</h5>" +
+      (sm.cases && (run.repeat_k || 1) > 1 ? '<p><b>반복 벤치마크 ' + run.repeat_k + "회</b> — 1회 성공 " + pct(sm.pass_at_1) +
+        " · " + run.repeat_k + "회 모두 성공 " + pct(sm.pass_all_k) + ' <span class="muted">(자동 실행 등급 판단에는 뒤의 값을 씁니다)</span></p>' : "") +
       (sm.cases ? '<p class="muted">요청 ' + sm.cases + "개 · Gate 통과 평균 " + pct(sm.avg_gate_pass_ratio) + " · 과업 완료율 평균 " + (sm.avg_tcr ?? "—") +
         " · 낱말 모두 포함 " + sm.words_ok + "개" + (sm.errors ? ' · <span class="gate-warn">실행 실패 ' + sm.errors + "개</span>" : "") + "</p>" : "") +
       (run.error ? '<p class="msg error">' + esc(run.error) + "</p>" : "") +
@@ -198,7 +215,8 @@ function _agentTestsHtml(agentId, data) {
           const p = r.previous;
           const delta = (cur, prev, fmt) => p && prev != null && cur != null && cur !== prev
             ? ' <span class="' + (cur > prev ? "gate-ok" : "gate-warn") + '">(전 ' + fmt(prev) + ")</span>" : "";
-          return "<tr><td>" + esc(r.case_title) + "</td><td>" + pct(r.gate_pass_ratio) + delta(r.gate_pass_ratio, p && p.gate_pass_ratio, pct) +
+          return "<tr><td>" + esc(r.case_title) + ((run.repeat_k || 1) > 1 ? ' <span class="muted">' + (r.attempt || 1) + "회차</span>" : "") +
+            "</td><td>" + pct(r.gate_pass_ratio) + delta(r.gate_pass_ratio, p && p.gate_pass_ratio, pct) +
             "</td><td>" + (r.tcr ?? "—") + delta(r.tcr, p && p.tcr, (v) => String(v)) + "</td><td>" +
             (r.error ? "—" : (r.missing_words.length ? '<span class="gate-warn">빠짐: ' + esc(r.missing_words.join(", ")) + "</span>" : '<span class="gate-ok">모두 포함</span>')) +
             "</td><td>" + esc(_fmtMs(r.duration_ms)) + "</td><td>" +
@@ -242,7 +260,7 @@ document.addEventListener("click", async (ev) => {
       await api("DELETE", "/api/agent-test-cases/" + t.dataset.delTestCase);
     } else {
       t.disabled = true;
-      await api("POST", "/api/agent-pool/" + t.dataset.runAgentTests + "/test-runs");
+      await api("POST", "/api/agent-pool/" + t.dataset.runAgentTests + "/test-runs", t.dataset.repeatK ? { repeat_k: Number(t.dataset.repeatK) } : undefined);
       showMsg("agent-settings-msg", "테스트를 시작했습니다 — 결과가 나오는 대로 아래에 보입니다.", "ok");
     }
     if (box) _loadAgentTests(box);
@@ -488,8 +506,9 @@ async function renderAgentPool(content) {
     helpBox(
       '<ul class="muted help-list">' +
       '<li>"생성방식" 열은 에이전트를 어떻게 만들었는지(도구를 쓰는 에이전트 · 가볍게 한 번 답하기 · 등록만 · 직접 생성) 보여줍니다 — "도구를 쓰는 에이전트"만 만들 때부터 스킬에 맞는 도구를 갖습니다.</li>' +
-    '<li>새 에이전트는 모두 "온보딩 대기"로 생기고, <b>온보딩 승인</b>을 눌러야 "활성"이 돼 "인력 검색"·매칭 후보로 노출됩니다.</li>' +
-    '<li><b>오프보딩</b>하면 새 일에 배정·실행되지 않습니다. 다시 쓰려면 목록에서 그 에이전트의 <b>다시 쓰기</b>(admin)를 누르세요.</li>' +
+    '<li>새 에이전트는 모두 "온보딩 대기"로 생기고, <b>온보딩 승인</b>을 눌러야 "활성"이 돼 "인력 검색"·매칭 후보로 노출됩니다. 책임자가 정해져 있어야 승인되고, 표준 보안 시나리오를 다 통과하지 않았으면 이유를 적어야 합니다. 승인하면 <b>수습</b>부터 시작합니다.</li>' +
+    '<li><b>오프보딩</b>(퇴역)하면 새 일에 배정·실행되지 않습니다. 다시 쓰려면 목록에서 그 에이전트의 <b>다시 쓰기</b>(admin)를 누르세요. 일한 기록(결과물·배정)이 있는 에이전트는 <b>완전히 삭제</b>되지 않고 퇴역만 됩니다 — 사고 조사·증거에 기록이 필요합니다.</li>' +
+    '<li><b>긴급정지</b>는 admin·manager·책임자가, <b>재개</b>는 책임자 본인이 아닌 admin이 합니다.</li>' +
     '<li><b>모델 설정</b>은 이 에이전트가 기본으로 쓸 AI 모델(provider·모델)을 저장만 합니다(비용 없음).</li>' +
     '<li><b>실행</b>은 온보딩된(활성) 에이전트에게 실제로 업무를 맡깁니다 — 설정해둔 모델(없으면 전역 기본값)로 실제 API를 호출하므로 비용이 발생합니다. 스킬에 내부지식검색이 있으면 내부지식검색(RAG), 조직배정관계조회가 있으면 관계분석 방식으로 자동 동작합니다.</li>' +
     '<li>에이전트 결과물을 지식베이스에 남기려면 <b>대화 메시지</b>나 <b>승인된 산출물</b>(결과물·업무 화면)에서 "지식베이스로 보내기"를 누르세요 — admin 결재 후 등록됩니다.</li>' +
@@ -681,12 +700,12 @@ async function renderAgentPool(content) {
   content.querySelectorAll("[data-reactivate-agent]").forEach(btn => {
     btn.onclick = async () => {
       if (!(await confirmModal("이 에이전트를 다시 \"활성\"으로 돌립니다 — 배정·실행·대화에 다시 나옵니다. 계속할까요?", { okText: "다시 쓰기" }))) return;
-      try { await api("POST", "/api/agent-pool/" + btn.dataset.reactivateAgent + "/onboard"); showMsg("global-msg", "에이전트를 다시 쓸 수 있게 했습니다.", "ok"); refresh(); }
-      catch (e) { showMsg("global-msg", e.message, "error"); }
+      try { await postWithReason("/api/agent-pool/" + btn.dataset.reactivateAgent + "/onboard", "다시 쓰기"); showMsg("global-msg", "에이전트를 다시 쓸 수 있게 했습니다.", "ok"); refresh(); }
+      catch (e) { if (e.message) showMsg("global-msg", e.message, "error"); }
     };
   });
   content.querySelectorAll("[data-onboard]").forEach(btn => {
-    btn.onclick = async () => { try { await api("POST", "/api/agent-pool/" + btn.dataset.onboard + "/onboard"); refresh(); } catch (e) { showMsg("global-msg", e.message, "error"); } };
+    btn.onclick = async () => { try { await postWithReason("/api/agent-pool/" + btn.dataset.onboard + "/onboard", "온보딩 승인"); refresh(); } catch (e) { if (e.message) showMsg("global-msg", e.message, "error"); } };
   });
   // 긴급정지(킬스위치, 2026-12-15) — 사유를 반드시 입력해야 한다(결정 기록). 멈추는 쪽이라 확인 창도 "되돌릴 수 있다"고 안심시킨다.
   content.querySelectorAll("[data-halt-agent]").forEach(btn => {
@@ -703,8 +722,8 @@ async function renderAgentPool(content) {
   content.querySelectorAll("[data-resume-agent]").forEach(btn => {
     btn.onclick = async () => {
       if (!(await confirmModal("긴급정지를 풀고 다시 \"활성\"으로 돌립니다 — 배정·실행·대화에 다시 나옵니다. 계속할까요?", { okText: "재개" }))) return;
-      try { await api("POST", "/api/agent-pool/" + btn.dataset.resumeAgent + "/resume"); refresh(); }
-      catch (e) { showMsg("global-msg", e.message, "error"); }
+      try { await postWithReason("/api/agent-pool/" + btn.dataset.resumeAgent + "/resume", "정지 해제"); refresh(); }
+      catch (e) { if (e.message) showMsg("global-msg", e.message, "error"); }
     };
   });
   content.querySelectorAll("[data-add-security-cases]").forEach(btn => {
@@ -725,9 +744,9 @@ async function renderAgentPool(content) {
       if (!(await confirmModal("이 에이전트를 오프보딩합니다 — 새 일에 배정·실행되지 않습니다(목록의 \"다시 쓰기\"로 되돌릴 수 있습니다). 계속할까요?"))) return;
       closeAgentSettings();
       try {
-        await api("POST", "/api/agent-pool/" + btn.dataset.deprecate + "/deprecate");
+        await postWithReason("/api/agent-pool/" + btn.dataset.deprecate + "/deprecate", "퇴역");
         refresh();
-      } catch (e) { showMsg("global-msg", e.message, "error"); }
+      } catch (e) { if (e.message) showMsg("global-msg", e.message, "error"); }
     };
   });
   content.querySelectorAll("[data-delete-agent]").forEach(btn => {

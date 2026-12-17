@@ -453,8 +453,25 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         책임 소유자·에스컬레이션 결과를 한 번에. 권한은 결과물 조회와 같다."""
         from hair_platform import run_outcomes
 
+        from hair_platform import automated_decisions
+
         _deliverable_viewable(deliverable_id, user)
-        return run_outcomes.decision_record(conn, deliverable_id)
+        # 자동화된 결정 여부·거부·설명 요구(2026-12-17, PPL-05)
+        return {**run_outcomes.decision_record(conn, deliverable_id), "automated_decision": automated_decisions.for_deliverable(conn, deliverable_id)}
+
+    @app.post("/api/deliverables/{deliverable_id}/objection", status_code=201)
+    def file_decision_objection(deliverable_id: int, payload: dict = Body(...),  # noqa: B008
+                                user: sqlite3.Row = Depends(get_current_user)):
+        """자동화된 결정에 대한 거부·설명 요구(2026-12-17, 운영 표준 PPL-05) — 결과물을 볼 수 있는 누구나 넣는다."""
+        from hair_platform import automated_decisions
+
+        _deliverable_viewable(deliverable_id, user)
+        try:
+            return automated_decisions.file(conn, user["id"], deliverable_id, str(payload.get("kind") or ""), str(payload.get("reason") or ""))
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from None
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from None
 
     @app.post("/api/deliverables/{deliverable_id}/submit")
     def submit_task_deliverable(

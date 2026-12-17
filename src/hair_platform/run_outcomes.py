@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 import statistics
 
@@ -333,7 +334,74 @@ def decision_record(conn: sqlite3.Connection, deliverable_id: int) -> dict:
         "escalation_outcome": approvals,
         "exception_flag": bool(exceptions),
         "exception_detail": exceptions,
+        "alternatives_considered": alternatives_considered(conn, deliverable_id),  # EVD-01(2026-12-17)
+        "call_chain": call_chain(conn, row["task_id"], row["author_id"], row["created_at"])
+        if row["author_type"] == "agent" else [],  # SEC-06(2026-12-17)
     }
+
+
+def alternatives_considered(conn: sqlite3.Connection, deliverable_id: int) -> dict:
+    """검토한 다른 안(2026-12-17, 운영 표준 EVD-01) — 이 결과물 앞의 판들(고쳐 쓰기 전)과 결재에서 반려·수정을 요청한 사유를
+    모은다. 남은 게 없으면 "기록 없음"을 분명히 적는다(없는 것을 지어내지 않는다)."""
+    chain, seen, cur = [], set(), deliverable_id
+    while cur and cur not in seen and len(chain) < 20:
+        seen.add(cur)
+        r = conn.execute("SELECT id, revises_id, status, created_at FROM deliverables WHERE id = ?", (cur,)).fetchone()
+        if r is None:
+            break
+        chain.append(dict(r))
+        cur = r["revises_id"]
+    items = []
+    for d in chain:
+        for a in conn.execute(
+                "SELECT al.action, al.after_value, al.created_at FROM audit_log al JOIN approvals ap ON ap.id = al.subject_id "
+                "WHERE al.subject_type = 'approval' AND al.action IN ('approval_rejected', 'approval_approved') "
+                "AND ap.subject_type = 'deliverable' AND ap.subject_id = ? ORDER BY al.id", (d["id"],)):
+            reason = (json.loads(a["after_value"] or "{}").get("reason") or "").strip()
+            if reason:
+                items.append({"deliverable_id": d["id"], "kind": "반려 사유" if a["action"] == "approval_rejected" else "승인 메모",
+                              "text": reason[:500], "at": a["created_at"]})
+    earlier = [d for d in chain[1:]]
+    items += [{"deliverable_id": d["id"], "kind": "이전 판", "text": f"결과물 #{d['id']}({d['status']})", "at": d["created_at"]}
+              for d in earlier]
+    return {"items": items, "note": None if items else "기록 없음 — 검토한 다른 안이나 반려·수정 사유가 남지 않았습니다"}
+
+
+def call_chain(conn: sqlite3.Connection, task_id: int, agent_id: int, created_at: str) -> list[dict]:
+    """호출 사슬(2026-12-17, SEC-06) — 이 결과물을 낸 팀 실행에서 누가 어떤 순서로 일·글을 넘겼나. 팀 실행이 아니면 []."""
+    try:
+        r = conn.execute("SELECT id, agent_ids, process, manager_agent_id FROM crew_runs WHERE task_id = ? AND created_at <= ? "
+                         "ORDER BY id DESC LIMIT 1", (task_id, created_at)).fetchone()
+    except sqlite3.OperationalError:
+        return []
+    if r is None:
+        return []
+    ids = json.loads(r["agent_ids"] or "[]")
+    if agent_id not in ids and agent_id != r["manager_agent_id"]:
+        return []
+    names = {x[0]: x[1] for x in conn.execute(
+        f"SELECT id, COALESCE(name, role_name) FROM agent_pool WHERE id IN ({','.join('?' * len(ids)) or 'NULL'})", ids)}  # noqa: S608
+    if r["process"] == "hierarchical":
+        lead = r["manager_agent_id"] or (ids[0] if ids else None)
+        order = [lead] + [a for a in ids if a != lead]
+        return [{"crew_run_id": r["id"], "order": i + 1, "agent_id": a, "name": names.get(a),
+                 "delegated_by": [] if a == lead else [lead]} for i, a in enumerate(order)]
+    return [{"crew_run_id": r["id"], "order": i + 1, "agent_id": a, "name": names.get(a), "delegated_by": ids[:i]}
+            for i, a in enumerate(ids)]
+
+
+def agent_decisions(conn: sqlite3.Connection, agent_id: int, limit: int = 50) -> list[dict]:
+    """에이전트에 대한 결정(2026-12-17, EVD-01) — 등급 변경·정지·해제·수습 종료·퇴역·재인증을 결정 기록으로 조회한다.
+    누가·언제·무엇을·왜(사유가 있으면)."""
+    actions = ("agent_autonomy_changed", "agent_halted", "agent_resumed", "agent_deprecated", "agent_reactivated", "agent_onboarded",
+               "agent_probation_ended", "agent_requalified_passed", "agent_requalified_failed", "agent_security_downgraded",
+               "agent_owner_lost_demoted", "agent_self_signed_sole_admin", "agent_level_pending_second_signer")
+    rows = conn.execute(
+        f"SELECT al.id, al.action, al.actor_id, u.username, al.before_value, al.after_value, al.created_at FROM audit_log al "  # noqa: S608
+        f"LEFT JOIN users u ON u.id = al.actor_id WHERE al.subject_type = 'agent_pool' AND al.subject_id = ? "
+        f"AND al.action IN ({','.join('?' * len(actions))}) ORDER BY al.id DESC LIMIT ?", (agent_id, *actions, limit)).fetchall()
+    return [{"id": r["id"], "action": r["action"], "actor_name": r["username"], "at": r["created_at"],
+             "before": json.loads(r["before_value"] or "null"), "after": json.loads(r["after_value"] or "null")} for r in rows]
 
 
 def sole_approver_exceptions(conn: sqlite3.Connection, days: int = 90) -> list[dict]:

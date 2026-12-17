@@ -597,9 +597,16 @@ async function _renderExternalFlow(slot, isAdmin, templates) {
     catch (e) { showMsg("global-msg", e.message, "error"); }
   });
   slot.querySelectorAll("[data-inb-events]").forEach(b => b.onclick = async () => {
-    const evs = await api("GET", "/api/inbound-triggers/" + b.dataset.inbEvents + "/events");
+    const [evs, m] = await Promise.all([api("GET", "/api/inbound-triggers/" + b.dataset.inbEvents + "/events"),
+      api("GET", "/api/inbound-triggers/" + b.dataset.inbEvents + "/metrics").catch(() => null)]);
     const st = { queued: "대기", started: "시작함", failed: "실패", seeded: "기존 것" };
-    $("inb-events").innerHTML = "<h4>최근 들어온 일</h4>" + table(["받은 시각", "제목", "상태", "실행", "비고"], evs.map(e => [
+    // 고객 쪽 성과 지표(2026-12-17, 운영 표준 VAL-08) — 사람 전환율은 낮출 목표가 아니라 관찰 지표.
+    const pct = v => v === null || v === undefined ? "—" : Math.round(v * 100) + "%";
+    const metricsHtml = m ? "<h4>고객 쪽 지표(최근 " + m.days + "일)</h4>" + table(["해결률", "재문의율(7일 안)", "사람 전환 뒤 해결 시간", "사람 전환율(관찰)"], [[
+      pct(m.resolution_rate) + ' <span class="muted">(' + m.ended + "건 끝남)</span>", pct(m.reinquiry_rate),
+      m.handoff_resolution_hours === null ? "—" : m.handoff_resolution_hours + "시간", pct(m.handoff_rate) + ' <span class="muted">' + m.handoffs + "건</span>"]]) +
+      '<p class="muted">사람 전환율은 낮추는 것을 목표로 삼지 않습니다 — 고객이 사람을 원하면 사람에게 가는 것이 맞습니다. 해결률·재문의율로 성과를 봅니다.</p>' : "";
+    $("inb-events").innerHTML = metricsHtml + "<h4>최근 들어온 일</h4>" + table(["받은 시각", "제목", "상태", "실행", "비고"], evs.map(e => [
       esc(fmtTime(e.received_at)), esc(e.title || e.event_key), esc(st[e.status] || e.status), e.run_id ? "#" + e.run_id : "-", esc(e.note || "")]),
       { empty: "아직 들어온 일이 없습니다." });
   });

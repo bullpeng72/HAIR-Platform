@@ -321,7 +321,38 @@ def report(conn: sqlite3.Connection, days: int | None = 30) -> dict:
                 "cost": cost,
             }
         )
+    _attach_cost_per_task(conn, models, days)
     return {"days": days, "models": models, "total_cost": total_cost, "unpriced_models": unpriced}
+
+
+def _attach_cost_per_task(conn: sqlite3.Connection, models: list[dict], days: int | None) -> None:
+    """작업당 총비용(2026-12-17, 운영 표준 VAL-05) — 토큰 비용만 보면 싼 모델이 재작업·검토로 더 비쌀 수 있다.
+    작업당 총비용 = 작업당 토큰 비용 × (1 + 재작업률) + 검토 시간 × 시급.
+    - 작업 = 이 모델 호출이 기록된 업무(`task_id`) 수. 업무 맥락이 없는 호출(대화 등)은 토큰 비용에만 들어 있다.
+    - 재작업률 = 이 모델을 쓰는 에이전트가 쓴 결과물 중 사람이 반려한 비율(결정된 것 기준).
+    - 검토 시간 = 작업 한 건당 `process_metrics.REVIEW_MINUTES`분, 시급 = 프로세스 성과의 사람 1시간 비용(없으면 시간 항은 뺀다)."""
+    from hair_platform import process_metrics
+
+    hourly = process_metrics.hourly_cost(conn)
+    where = "AND created_at >= datetime('now', ?)" if days else ""
+    params: tuple = (f"-{int(days)} days",) if days else ()
+    for m in models:
+        try:
+            tasks = conn.execute(f"SELECT COUNT(DISTINCT task_id) FROM llm_usage WHERE provider = ? AND model = ? AND task_id IS NOT NULL {where}",
+                                 (m["provider"], m["model"], *params)).fetchone()[0]
+        except sqlite3.OperationalError:
+            tasks = 0
+        decided = conn.execute(
+            "SELECT d.status FROM deliverables d JOIN agent_pool a ON a.id = d.author_id WHERE d.author_type = 'agent' "
+            "AND a.llm_provider = ? AND a.llm_model = ? AND d.status IN ('approved', 'rejected')"
+            + (" AND d.created_at >= datetime('now', ?)" if days else ""), (m["provider"], m["model"], *params)).fetchall()
+        rework = round(sum(1 for r in decided if r[0] == "rejected") / len(decided), 3) if decided else None
+        token_per_task = (m["cost"] / tasks) if (m["cost"] is not None and tasks) else None
+        review = process_metrics.REVIEW_MINUTES / 60 * hourly if hourly else 0.0
+        m["tasks"] = tasks
+        m["rework_rate"] = rework
+        m["token_cost_per_task"] = round(token_per_task, 4) if token_per_task is not None else None
+        m["total_cost_per_task"] = round(token_per_task * (1 + (rework or 0)) + review, 4) if token_per_task is not None else None
 
 
 def ensure_scope_columns(conn: sqlite3.Connection) -> None:

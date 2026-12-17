@@ -1,5 +1,5 @@
 /* global LABELS, ME, api, apiUpload, confirmModal, esc, escAttr, fmtTime, helpBox, label, localOnlyToggleHtml, qs */
-/* global refresh, selectTab, showMsg, table, withBusy */
+/* global refresh, selectTab, showMsg, table, textInputModal, withBusy */
 /* exported renderKnowledgeBase */
 /* ---------- 지식 베이스(VectorDB/GraphDB 관리) ---------- */
 
@@ -180,9 +180,9 @@ async function renderKnowledgeBase(content) {
     '<p class="muted">🔒 <b>공개 범위</b> — 그 문서를 검색 근거로 쓸 수 있는 사람(요청한 사람 기준)입니다. 기본은 전체 공개이고, admin은 늘 전부 봅니다. "admin만"은 admin만 정할 수 있습니다.</p>' +
     table(["파일명", "출처", "업로더", "글자수", "조각수", "업로드일", "공개 범위", "검토", "티어", "동작"], knowledgeDocs.map(d => [
       esc(d.filename),
-      d.source_type === "submission"
+      (d.source_type === "submission"
         ? "결재 등록(요청 #" + esc(d.submission_id) + ")"
-        : "직접 등록",
+        : "직접 등록") + _kbSourceRefHtml(d),
       esc(d.uploaded_by_username),
       String(d.char_count),
       String(d.chunk_count),
@@ -213,6 +213,7 @@ async function renderKnowledgeBase(content) {
     '<p class="muted">출처 — 에이전트 산출물: ' + chunkStats.by_source.agent_output + '건, 업로드/직접입력: ' + chunkStats.by_source.uploaded_document + '건, 기타: ' + chunkStats.by_source.other + '건</p>' +
     table(["출처", "내용(미리보기)", "글자수", "모델", "생성일", "동작"], chunkRows, { empty: "검색할 조각이 없습니다 — 문서를 올리거나 지식 등록이 승인되면 자동으로 잘게 나뉘어 여기에 보입니다." }) +
     (chunkRows.length ? "" : '<p class="muted">저장된 조각이 없습니다.</p>') +
+    '<div id="kb-metrics"></div><div id="kb-retention"></div>' +
     '<div class="inline">' +
     '<button type="button" class="small" id="kb-chunks-prev"' + (_kbChunkOffset <= 0 ? " disabled" : "") + '>이전</button>' +
     '<span class="muted">' + pageStart + '–' + pageEnd + ' / ' + chunkPage.total + '</span>' +
@@ -308,6 +309,8 @@ async function renderKnowledgeBase(content) {
     } catch (e) { showMsg("global-msg", e.message, "error"); }
   });
 
+  _kbLoadRetention();
+  _kbLoadMetrics();
   document.getElementById("kd-upload-form")?.addEventListener("submit", async (ev) => {
     ev.preventDefault();
     const fileInput = document.getElementById("kd-file-input");
@@ -424,6 +427,83 @@ function _kbReviewCellHtml(d) {
     _KB_REVIEW_DAYS.map(([v, l]) => '<option value="' + v + '"' + (v === r.every_days ? " selected" : "") + ">" + l + "</option>").join("") +
     "</select></div>";
 }
+// 원문 출처·검증자(2026-12-17, 운영 표준 KNW-01) — 지식 항목마다 어디서 왔고 누가 마지막으로 맞다고 확인했는지.
+function _kbSourceRefHtml(d) {
+  const ref = d.source_ref ? '<div class="muted">원문: ' + esc(d.source_ref) + "</div>" : "";
+  const who = d.last_verified_by_username ? '<div class="muted">마지막 검증: ' + esc(d.last_verified_by_username) + "</div>" : "";
+  return ref + who + ' <button class="small" data-kb-source="' + d.id + '" data-current="' + escAttr(d.source_ref || "") + '">원문 출처</button>' +
+    (d.source_ref ? ' <button class="small" data-kb-source-clear="' + d.id + '">출처 지우기</button>' : "");
+}
+document.addEventListener("click", async ev => {
+  const b = ev.target.closest && ev.target.closest("[data-kb-source-clear]");
+  if (!b) return;
+  try {
+    await api("PUT", "/api/documents/" + b.dataset.kbSourceClear + "/source", { source_ref: "" });
+    showMsg("global-msg", "원문 출처를 지웠습니다.", "ok");
+    refresh();
+  } catch (e) { showMsg("global-msg", e.message, "error"); }
+});
+document.addEventListener("click", async ev => {
+  const b = ev.target.closest && ev.target.closest("[data-kb-source]");
+  if (!b) return;
+  const v = await textInputModal({ title: "원문 출처", label: "URL·문서 번호·담당 부서", value: b.dataset.current || "", okText: "저장", rows: 2 });
+  if (v === null) return;  // 취소 — 지우기는 옆의 "출처 지우기"
+  try {
+    await api("PUT", "/api/documents/" + b.dataset.kbSource + "/source", { source_ref: v });
+    showMsg("global-msg", "원문 출처를 저장했습니다.", "ok");
+    refresh();
+  } catch (e) { showMsg("global-msg", e.message, "error"); }
+});
+
+// 지식 네 지표(2026-12-17, 운영 표준 KNW-04)
+async function _kbLoadMetrics() {
+  const box = document.getElementById("kb-metrics");
+  if (!box) return;
+  const m = await api("GET", "/api/knowledge-metrics").catch(() => null);
+  if (!m) return;
+  const pct = v => v === null || v === undefined ? "—" : Math.round(v * 100) + "%";
+  box.innerHTML = '<section class="card"><h2>지식 지표(최근 ' + m.days + "일)</h2>" +
+    table(["지표", "값", "근거"], [
+      ["반복률", pct(m.repeat.rate), "비슷한 요청이 3건 이상 모인 묶음 " + m.repeat.repeated + " / 첫 요청 " + m.repeat.requests + "건 — 높으면 지식이 그 답을 담지 못한 것"],
+      ["인용 정확도", pct(m.citation.rate), "근거로 확인된 인용·숫자 " + m.citation.supported + " / " + m.citation.checked + "건"],
+      ["만료 지식 비율", pct(m.expiry.rate), "검토 기한 지난 문서 " + m.expiry.stale + " / " + m.expiry.documents + "건"],
+      ["인수인계 리드타임", m.handover.median_days === null ? "—" : m.handover.median_days + "일", "떠난 사람의 지식 재검토 완료 " + m.handover.done + "건 · 남음 " + m.handover.pending + "건"],
+    ]) + "</section>";
+}
+
+// 티어별 보존기한(2026-12-17, 운영 표준 KNW-06) — 단기·중기는 기한이 지나면 만료(삭제), 장기는 재검토 요청.
+async function _kbLoadRetention() {
+  const box = document.getElementById("kb-retention");
+  if (!box) return;
+  const p = await api("GET", "/api/knowledge-retention").catch(() => null);
+  if (!p) return;
+  const admin = ME.role === "admin";
+  const field = (t, l) => '<label>' + l + ' <input type="number" min="7" max="7300" class="u-w-6" data-kb-ret="' + t + '" value="' +
+    (p.days[t] == null ? "" : p.days[t]) + '"' + (admin ? "" : " disabled") + '> 일</label> ';
+  box.innerHTML = '<section class="card"><h2>티어별 보존기한·퇴사자 지식</h2><p class="muted">단기·중기 지식은 그 티어에 머문 지 기한이 지나면 지식 조각까지 지웁니다(서버를 켤 때 정리). ' +
+    '장기 지식은 지우지 않고 책임자에게 재검토를 요청합니다. 비우면 그 티어는 기한 없음. 기한을 정하려면 사업장 법역의 보존 기준(개인정보 보존기간 등)을 확인한 내용을 함께 적어야 합니다.</p>' +
+    field("short", "단기") + field("medium", "중기") + field("long", "장기") +
+    '<textarea class="u-full" id="kb-ret-note" rows="2" placeholder="확인한 법역 기준(예: 국내 개인정보보호법 — 목적 달성 후 지체 없이 파기, 사내 문서관리 규정 5년)"' + (admin ? "" : " disabled") + ">" + esc(p.jurisdiction_note || "") + "</textarea>" +
+    // 제출자가 떠났을 때 그 사람이 남긴 지식(2026-12-17, 운영 표준 KNW-07)
+    '<label>떠난 사람이 남긴 지식 <select id="kb-ret-leaver"' + (admin ? "" : " disabled") + ">" +
+    [["review", "재검토 요청(책임자를 비우고 검토 대상으로)"], ["keep", "그대로 유지"], ["delete", "삭제"]].map(([v, l]) =>
+      '<option value="' + v + '"' + (v === p.leaver_policy ? " selected" : "") + ">" + l + "</option>").join("") + "</select></label> " +
+    (admin ? '<button class="small primary" id="kb-ret-save">저장</button>' : "") +
+    (p.due.length ? '<p class="muted">기한이 지난 문서 ' + p.due.length + "건: " + p.due.slice(0, 10).map(d => esc(d.filename) + "(" + (d.action === "expire" ? "만료 예정" : "재검토") + ")").join(", ") + "</p>" : "") +
+    "</section>";
+  const save = document.getElementById("kb-ret-save");
+  if (save) save.addEventListener("click", async () => {
+    const days = {};
+    box.querySelectorAll("[data-kb-ret]").forEach(i => { days[i.dataset.kbRet] = i.value === "" ? null : Number(i.value); });
+    try {
+      await api("PUT", "/api/knowledge-retention", { days, jurisdiction_note: document.getElementById("kb-ret-note").value,
+        leaver_policy: document.getElementById("kb-ret-leaver").value });
+      showMsg("global-msg", "보존기한을 저장했습니다.", "ok");
+      _kbLoadRetention();
+    } catch (e) { showMsg("global-msg", e.message, "error"); }
+  });
+}
+
 document.addEventListener("click", async ev => {
   const b = ev.target.closest && ev.target.closest("[data-kb-reviewed]");
   if (!b) return;

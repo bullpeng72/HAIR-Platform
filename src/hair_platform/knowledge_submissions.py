@@ -227,11 +227,14 @@ def submit(
     title: str | None = None,
     note: str | None = None,
     allow_code: bool = False,
+    contains_personal_traits: bool | None = None,
 ) -> dict:
     """제출 건을 만든다. admin이 아니면 결재(`approvals`)를 걸고 `pending`,
     admin이면 결재 없이 `registering`으로 둔다 — 반환값의 `needs_registration`
     이 True면 호출자가 커밋 뒤 `register_submission()`을 백그라운드로
     돌려야 한다."""
+    if contains_personal_traits:  # KNW-07(2026-12-17) — 개인 특성은 조직 지식으로 남기지 않는다
+        raise ValueError("personal_traits_included")
     p = _prepare(conn, actor_id, actor_role, source_type, source_id, title, allow_code)
     source = p["source"]
     prepared = p["prepared"]
@@ -276,6 +279,7 @@ def submit(
             "source_id": source_id,
             "supersedes_id": supersedes_id,
             "auto_approved_by_admin": is_admin,
+            "personal_traits_checked": contains_personal_traits is not None,
         },
     )
     conn.commit()

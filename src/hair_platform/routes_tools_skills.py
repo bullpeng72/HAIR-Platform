@@ -161,6 +161,8 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         except LookupError as exc:
             raise HTTPException(status_code=404, detail="자료를 찾을 수 없습니다") from exc
         except ValueError as exc:
+            if str(exc) == "red_line_locked":  # 금지선(GOV-04)
+                raise HTTPException(status_code=400, detail="red_line_locked") from exc
             raise HTTPException(status_code=400, detail="kind는 document·mailbox·database·calendar 중 하나여야 합니다") from exc
 
     @app.put("/api/tool-pool/{tool_id}/approval")
@@ -173,6 +175,8 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         except LookupError as exc:
             raise HTTPException(status_code=404, detail="도구를 찾을 수 없습니다") from exc
         except ValueError as exc:
+            if str(exc) == "red_line_locked":  # 금지선(GOV-04)
+                raise HTTPException(status_code=400, detail="red_line_locked") from exc
             raise HTTPException(status_code=400, detail="approval은 auto 또는 ask여야 합니다") from exc
 
     @app.put("/api/tool-pool/{tool_id}/risk-tier")

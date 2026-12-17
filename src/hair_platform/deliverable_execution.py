@@ -301,6 +301,9 @@ def _run_agent_execution_job(
             criteria=task_criteria(conn, task_id),  # 할 일의 받아들일 조건(H5)
             # 근거 자료 = 실행 때 실제로 넣은 프롬프트(조회 결과 포함) — 평가 도구가 숫자·인용·용어를 대조한다(1.3.2)
             evidence=lambda: without_draft(retrieval_sink.get("augmented_prompt") or prompt),
+            # Gate D — 이 에이전트의 지난 산출물 응답 시간과 견준다(2026-12-17, 파이프라인 단계와 같은 규칙). 파이프라인
+            # 단계 안이면 run_and_score가 단계 이력을 먼저 쓴다.
+            latency_history=lambda: agent_evaluation.deliverable_durations(conn, agent_id),
         )
         # 언어 품질 검사 + 자동 교정 1회(2026-11-20, `language_qa.py`).
         output = language_qa.repair_output(

@@ -40,6 +40,12 @@ _HIGH_REWORK_PER_RUN = 1.0
 _HIGH_FAILURE_RATE = 0.3
 
 _REWORK_STATUSES = ("failed_retrying", "rejected")
+# 순효과(2026-12-17, 운영 표준 EVD-07·VAL-04) — 아낀 시간 − 감독·검토 시간 − 재작업 시간. 사람이 결재를 '기다린' 시간이
+# 아니라 실제로 '들여다본' 시간을 써야 하는데 그 기록은 없다 — 결재 한 건당 `REVIEW_MINUTES`분으로 추정한다(백서가 정하지 않은
+# 이 플랫폼의 출발 기본값). 재작업은 사람이 반려한 시도마다 같은 검토 시간이 한 번 더 든다고 본다(품질 검사 실패의 자동
+# 재시도는 사람 시간이 들지 않아 넣지 않는다). 감독·재작업 시간이 아낀 시간의 `SUPERVISION_STOP_RATIO` 이상이면 '멈춤 검토'.
+REVIEW_MINUTES = 10
+SUPERVISION_STOP_RATIO = 0.5
 _PASSED_STATUSES = ("passed", "approved")
 
 
@@ -214,6 +220,7 @@ def _run_metrics(run: dict, now: datetime) -> dict:
             wait += w
     lead = _seconds(_ts(run["created_at"]), _ts(run["finished_at"])) if run["status"] == "completed" else None
     rework = sum(1 for s in run["stages"] if s["status"] in _REWORK_STATUSES)
+    rejected = sum(1 for s in run["stages"] if s["status"] == "rejected")
     escalated = sum(1 for s in run["stages"] if s["status"] == "escalated")
     return {
         "lead_seconds": lead,
@@ -222,6 +229,7 @@ def _run_metrics(run: dict, now: datetime) -> dict:
         "human_work_seconds": human_work,
         "other_seconds": max(0.0, lead - ai - wait - human_work) if lead is not None else None,
         "rework": rework,
+        "rejected": rejected,
         "escalated": escalated,
         "first_pass": run["status"] == "completed" and rework == 0 and escalated == 0,
         "passed_steps": sum(1 for s in run["stages"] if s["status"] in _PASSED_STATUSES),
@@ -276,7 +284,17 @@ def _summarize(runs: list[dict], baseline_minutes: int | None, hourly_cost: floa
     out["hourly_cost"] = hourly_cost
     out["value_per_case"] = value
     out["value_ratio"] = (value / cost) if value is not None and cost else None
-    out["net_value"] = ((value - (cost or 0)) * len(completed)) if value is not None else None
+    # 순효과(EVD-07) — 완료된 실행 기준. 시간 단위로 먼저 내고, 시간당 비용이 있으면 돈으로도.
+    saved_h = out["baseline_hours_covered"]
+    review_h = (sum(m["human_decisions"] for m in m_completed) * REVIEW_MINUTES
+                + sum(m["human_work_seconds"] for m in m_completed) / 60) / 60
+    rework_h = sum(m["rejected"] for m in m_completed) * REVIEW_MINUTES / 60
+    out["review_hours"] = round(review_h, 2)
+    out["rework_hours"] = round(rework_h, 2)
+    out["net_hours"] = round(saved_h - review_h - rework_h, 2) if saved_h is not None else None
+    out["supervision_ratio"] = round((review_h + rework_h) / saved_h, 3) if saved_h else None
+    out["net_value"] = ((value - (cost or 0)) * len(completed) - (review_h + rework_h) * hourly_cost) \
+        if value is not None and hourly_cost else None
     out["signals"] = _signals(out)
     return out
 
@@ -301,6 +319,10 @@ def _signals(s: dict) -> list[dict]:
     if s.get("value_ratio") is not None and s["value_ratio"] < 1 and not s.get("cost_partial"):
         signals.append({"kind": "cost_over_value", "level": "warn",
                         "text": "건당 AI 비용이 기준 시간으로 계산한 가치보다 큽니다 — 모델·단계 수를 검토하세요"})
+    if s["completed"] >= _MIN_SAMPLE and s.get("supervision_ratio") is not None and s["supervision_ratio"] >= SUPERVISION_STOP_RATIO:
+        signals.append({"kind": "supervision_heavy", "level": "warn",
+                        "text": f"멈춤 검토 — 검토·재작업에 든 사람 시간이 아낀 시간의 {round(s['supervision_ratio'] * 100)}%입니다"
+                                " (가치 가설 카드의 손절 기준과 견주어 보세요)"})
     if s["baseline_minutes"] and s["lead_vs_baseline"] is not None and s["lead_vs_baseline"] > 1:
         signals.append({"kind": "slower_than_baseline", "level": "warn",
                         "text": "완료까지 걸린 시간(중앙값)이 예전 방식의 기준 시간보다 깁니다"})

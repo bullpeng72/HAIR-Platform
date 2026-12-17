@@ -1,6 +1,6 @@
 /* global AUTONOMY_LABELS, GATE_SHORT_NAMES, ME, ORG_POLICY:writable, QUALITY_FINDING_TEXT, ROLE_NAMES, TABS, api */
 /* global confirmModal, currentTab, empIdInputAttrs, esc, escAttr, fmtTime, helpBox, refresh */
-/* global renderDeckDefaultsForm, showMsg, table */
+/* global renderDeckDefaultsForm, showMsg, table, textInputModal */
 /* exported _postmortemFormHtml, renderAdmin, renderEvaluationConfig, renderSystemStatus */
 /* ---------- 관리자 ---------- */
 
@@ -101,6 +101,16 @@ async function renderQuarterlyReviewSection() {
     "<h3>지식 티어 승급 검토</h3>" +
     list(r.tier_promotions_due, d => "<li>" + esc(d.filename) + " — " + esc(d.tier_label) + " → " +
       esc({ medium: "중기", long: "장기" }[d.next_tier] || d.next_tier) + "(" + d.due_on + " 기한)</li>") +
+    // 운영 표준 Stage D(2026-12-17) — 자동 채점 보정(EVD-04)·표본률(EVD-06)·결정권 빈칸(ACC-05)·검토 안 된 외부 도구(SEC-04)·벤더 위험(GOV-05)
+    "<h3>자동 채점 보정(사람 판정과 일치도)</h3>" + (r.calibration && r.calibration.gates ? table(["기준", "표본", "카파", "판단"],
+      Object.entries(r.calibration.gates).map(([g, v]) => [esc(g), String(v.n), v.kappa === null ? "—" : v.kappa.toFixed(2),
+        v.ok === null ? '<span class="muted">표본 ' + r.calibration.min_samples + "건 미만</span>" : v.ok ? '<span class="gate-ok">기준 충족</span>' : '<span class="gate-warn">미달 — 증거에서 뺌</span>']),
+      { empty: "사람이 결재한 평가 결과가 없습니다." }) : '<p class="muted">계산할 수 없습니다.</p>') +
+    "<h3>표본 사후 검토 간격</h3>" + list(r.sample_rates || [], s => "<li>파이프라인 #" + s.template_id + " — " + s.every + "건마다 1건 · " + esc(s.why) + "</li>") +
+    "<h3>결정권 매트릭스 빈칸</h3>" + list(r.decision_matrix_blanks || [], b => "<li>" + esc(b.label) + " — " + esc(b.cell) + "</li>") +
+    "<h3>출처·검토가 없는 외부 도구</h3>" + list(r.unreviewed_tools || [], t => "<li>" + esc(t.name) + " (" + esc(t.kind) + ")</li>") +
+    "<h3>벤더 계약 위험</h3>" + list(r.vendor_risks || [], v => "<li>" + esc(v.provider) + " — " + esc(v.item) + " · " + esc(v.why) + "</li>") +
+    "<h3>조직이 아직 확인하지 않은 항목</h3>" + list(r.org_checks_open || [], c => "<li>" + esc(c.clause) + " — " + esc(c.title) + "</li>") +
     "<h3>비용 7범주</h3>" +
     table(["범주", "금액"], ["consumption", "labor", "incident_recovery", "governance", "platform", "infrastructure", "compliance"]
       .map(k => [esc(r.cost_categories[k].label), r.cost_categories[k].amount === null ? '<span class="muted">측정 안 함</span>' : money(r.cost_categories[k].amount)]));
@@ -108,6 +118,39 @@ async function renderQuarterlyReviewSection() {
     if (box2) box2.innerHTML = "<h2>자기요청승인금지 예외(5.3)</h2>" +
       helpBox('<ul class="muted help-list"><li>결정할 다른 결재권자가 없어 요청자 본인이 결정한 건입니다 — 이해상충 방지 장치의 예외라 분기마다 반드시 훑어봅니다.</li></ul>') +
       list(r.sole_approver_exceptions, e => "<li>" + esc(e.actor_name || "#" + e.actor_id) + " · " + esc(e.subject_type) + " #" + esc(e.subject_id) + " · " + esc(e.at) + "</li>");
+    const boxSelf = document.getElementById("self-signed-section");  // ACC-03(2026-12-17)
+    if (boxSelf) boxSelf.innerHTML = "<h2>에이전트 자기 서명 예외</h2>" +
+      helpBox('<ul class="muted help-list"><li>등급 상향·정지 해제·퇴역은 그 에이전트의 책임자가 아닌 관리자가 서명합니다. 관리자가 한 명뿐이라 책임자 본인이 서명했거나, 강한 증거가 모자란데 혼자 올린 건입니다 — 분기마다 근거를 다시 봅니다.</li></ul>') +
+      list(r.self_signed_exceptions || [], e => "<li>" + esc(e.name || "#" + e.agent_id) + " · " + esc(e.action || "") + " · " + esc(e.username || "#" + e.actor_id) +
+        " · " + esc(e.reason || "") + " · " + esc(fmtTime(e.created_at)) + "</li>");
+    const boxDrill = document.getElementById("halt-drill-section");  // LCY-09(2026-12-17)
+    const hd = r.halt_drills || { drills: [], undrilled: [], no_fallback: [] };
+    if (boxDrill) boxDrill.innerHTML = "<h2>정지 훈련·대체 담당자</h2>" +
+      helpBox('<ul class="muted help-list"><li>자동 실행 에이전트는 분기마다 한 번 정지 훈련을 합니다(멈추면 실제로 막히는지, 걸린 시간). 멈췄을 때 일을 넘겨받을 대체 담당자도 정해 둡니다.</li></ul>') +
+      "<h3>최근 훈련</h3>" + list(hd.drills, d => "<li>" + esc(d.name || "#" + d.agent_id) + " · " + (d.blocked ? '<span class="gate-ok">차단 확인</span>' : '<span class="gate-warn">막히지 않음</span>') +
+        " · " + esc(String(d.elapsed_ms)) + "ms · " + esc(fmtTime(d.at)) + "</li>") +
+      "<h3>훈련 기록이 없는 자동 실행 에이전트</h3>" + list(hd.undrilled, a => "<li>" + esc(a.name) + "</li>") +
+      "<h3>대체 담당자가 없는 자동 실행 에이전트</h3>" + list(hd.no_fallback, a => "<li>" + esc(a.name) + "</li>");
+    const boxInc = document.getElementById("incident-section");  // LCY-10(2026-12-17)
+    if (boxInc) {
+      const STEP_LABELS = { contain: "정지·보존", scope: "영향 범위 산정", remedy: "고객 시정", report: "신고 의무 확인", cause: "원인 분류·재인증" };
+      const roles = r.incident_roles || {};
+      boxInc.innerHTML = "<h2>사고 대응 — 다섯 단계와 역할표</h2>" +
+        helpBox('<ul class="muted help-list"><li>킬스위치 한 번이 사고 한 건입니다. 정지·보존 → 영향 범위 산정(24시간 안) → 고객 시정 → 신고 의무 확인 → 원인 분류·재인증 순서로 처리합니다. 단계마다 담당자를 미리 정해 두면 그 사람의 인박스로 갑니다(정하지 않으면 관리자).</li></ul>') +
+        "<h3>진행 중인 사고</h3>" + list(r.open_incidents || [], p => "<li>" + esc(p.name) + " · " + esc(fmtTime(p.halted_at)) + " · 다음: " + esc(STEP_LABELS[p.next] || p.next) +
+          (p.scope_overdue ? ' <span class="gate-warn">영향 범위 24시간 초과</span>' : "") + "</li>") +
+        "<h3>역할표</h3>" + Object.keys(STEP_LABELS).filter(k => k !== "contain").map(k =>
+          '<label>' + STEP_LABELS[k] + ' <select data-incident-role="' + k + '"><option value="">관리자</option>' +
+          (r.role_candidates || []).map(u => '<option value="' + u.id + '"' + (u.id === roles[k] ? " selected" : "") + ">" + esc(u.username) + "</option>").join("") +
+          "</select></label>").join(" ") + ' <button class="small" data-incident-roles-save>역할표 저장</button>';
+      const save = boxInc.querySelector("[data-incident-roles-save]");
+      if (save) save.onclick = async () => {
+        const body = {};
+        boxInc.querySelectorAll("[data-incident-role]").forEach(s => { body[s.dataset.incidentRole] = s.value ? Number(s.value) : null; });
+        try { await api("PUT", "/api/incident-roles", body); showMsg("global-msg", "사고 대응 역할표를 저장했습니다.", "ok"); }
+        catch (e) { showMsg("global-msg", e.message, "error"); }
+      };
+    }
     const box3 = document.getElementById("cross-check-section");
     if (box3) box3.innerHTML = "<h2>이중 확인 체계(3.2)</h2>" +
       helpBox('<ul class="muted help-list"><li>킬스위치 발동·분기 재인증 강등은 발동 24시간 안에 다른 사람이 재확인해야 합니다 — 한쪽이 발동하면 다른 쪽이 재확인하는 교차검증입니다.</li></ul>') +
@@ -405,6 +448,10 @@ function _ecCollectOverrides(form) {
 async function renderAdmin(content) {
   const users = await api("GET", "/api/users");
   content.innerHTML =
+    // 통째로 내보내기(2026-12-17, 운영 표준 VAL-06) — 다른 도구로 옮기거나 감사를 받을 때.
+    '<section class="card"><h2>데이터 통째로 내보내기</h2><p class="muted">결정 기록·지식(문서·검토 이력)·스킬(마크다운)·평가 이력·에이전트 목록·감사 기록을 ' +
+    '열린 형식(JSON Lines zip, 파일 설명 README 포함)으로 내려받습니다. 비밀번호·키·토큰은 빠집니다. 내려받은 사실은 활동 기록에 남습니다. ' +
+    '같은 일을 명령줄에서는 <code>hair export-all</code>로 합니다.</p><a class="button small" href="/api/admin/export-all" download>내보내기(zip)</a></section>' +
     '<section class="card"><h2>사용자 생성</h2>' +
     helpBox(
       '<ul class="muted help-list">' +
@@ -431,8 +478,13 @@ async function renderAdmin(content) {
     orgPolicyFormHtml() +
     // 기본 구성 점검(2026-11-23, P2-10) — 아래 함수가 이 자리를 채운다.
     '<section class="card" id="config-check-section"><h2>기본 구성 점검</h2><p class="muted">불러오는 중…</p></section>' +
+    '<section class="card" id="operating-review-section"><h2>경영 화면</h2><p class="muted">불러오는 중…</p></section>' +
+    '<section class="card" id="governance-section"><h2>거버넌스</h2><p class="muted">불러오는 중…</p></section>' +
     '<section class="card" id="quarterly-review-section"><h2>분기 운영 리뷰</h2><p class="muted">불러오는 중…</p></section>' +
     '<section class="card" id="sole-approver-section"><h2>자기요청승인금지 예외(5.3)</h2><p class="muted">불러오는 중…</p></section>' +
+    '<section class="card" id="self-signed-section"><h2>에이전트 자기 서명 예외</h2><p class="muted">불러오는 중…</p></section>' +
+    '<section class="card" id="incident-section"><h2>사고 대응 — 다섯 단계와 역할표</h2><p class="muted">불러오는 중…</p></section>' +
+    '<section class="card" id="halt-drill-section"><h2>정지 훈련·대체 담당자</h2><p class="muted">불러오는 중…</p></section>' +
     '<section class="card" id="cross-check-section"><h2>이중 확인 체계(3.2)</h2><p class="muted">불러오는 중…</p></section>' +
     '<section class="card" id="postmortem-section"><h2>사고 포스트모템(3.5)</h2><p class="muted">불러오는 중…</p></section>' +
     '<section class="card" id="asset-inventory-section"><h2>AI 자산 인벤토리</h2><p class="muted">불러오는 중…</p></section>' +
@@ -487,6 +539,8 @@ async function renderAdmin(content) {
   // 이 칸(config-check-section)이 아직 없어서 그냥 끝나고 "불러오는 중…"으로 멈췄다. 화면을 그린 뒤에 채운다.
   renderConfigCheckSection();
   renderQuarterlyReviewSection();
+  renderOperatingReviewSection();  // 운영 표준 Stage D(2026-12-17)
+  renderGovernanceSection();
   renderAssetInventorySection();
   renderDeckDefaultsForm(document.getElementById("deck-defaults-slot")).catch(e => showMsg("global-msg", e.message, "error"));
   const limitsForm = document.getElementById("run-limits-form");
@@ -669,3 +723,165 @@ async function _renderUxMetrics(content) {
     '<p class="muted">누가 열었는지는 남기지 않고 날·화면·역할별 횟수만 셉니다.</p>';
   content.appendChild(sec);
 }
+
+
+// ================================================================ 운영 표준 Stage D(2026-12-17) — 경영 화면·거버넌스
+const _pctD = v => v === null || v === undefined ? "—" : Math.round(v * 100) + "%";
+
+async function renderOperatingReviewSection() {
+  const box = document.getElementById("operating-review-section");
+  if (!box) return;
+  let g, axes, sup, pf;
+  try {
+    [g, axes, sup, pf] = await Promise.all(["stage-gate", "six-axes", "supervision", "portfolio"].map(p => api("GET", "/api/operating-review/" + p)));
+  } catch (e) { box.innerHTML = "<h2>경영 화면</h2><p class=\"muted\">" + esc(e.message) + "</p>"; return; }
+  const hrs = s => s === null || s === undefined ? "—" : (s / 3600).toFixed(1) + "시간";
+  box.innerHTML = "<h2>경영 화면</h2>" +
+    helpBox('<ul class="muted help-list"><li>단계를 넘길 때 함께 보는 다섯 지표, 6개 축, 감독 부하, 월간 포트폴리오를 한곳에 모았습니다. 새 알림을 만들지 않고 각 기능이 계산한 값을 모을 뿐입니다.</li></ul>') +
+    "<h3>단계 전환 다섯 지표(최근 " + g.days + "일)</h3>" +
+    table(["지표", "값", "근거"], [
+      ["책임자 지정률", _pctD(g.owner_rate.rate), "운영 중 " + g.owner_rate.active + " 중 " + g.owner_rate.owned],
+      ["결정 기록률", _pctD(g.decision_record_rate.rate), "승인돼 나간 결과물 " + g.decision_record_rate.deliverables + " 중 근거·책임자·결재가 다 있는 것 " + g.decision_record_rate.complete],
+      ["강한 증거 비율", _pctD(g.strong_evidence_rate.rate), "자동 실행 " + g.strong_evidence_rate.auto + " 중 승인률·반복 벤치마크·보안 테스트를 다 갖춘 것 " + g.strong_evidence_rate.strong],
+      ["지식 인용률", _pctD(g.knowledge_citation_rate.rate), "지식을 근거로 받은 답 " + g.knowledge_citation_rate.answers + " 중 출처를 밝힌 것 " + g.knowledge_citation_rate.cited],
+      ["감독 부하(최대)", _pctD(g.supervision_load.max_ratio), "상한 " + _pctD(g.supervision_load.cap) + " · 넘은 감독자 " + g.supervision_load.over_cap + "명"],
+    ]) +
+    "<h3>6개 축(최근 " + axes.days + "일)</h3>" +
+    table(["처리량", "품질", "속도", "비용", "위험", "사기"], [[
+      (axes.throughput.completed || 0) + "/" + (axes.throughput.runs || 0) + "건 완료",
+      "한 번에 통과 " + _pctD(axes.quality.first_pass_rate),
+      "중앙 소요 " + hrs(axes.speed.lead_median_seconds),
+      "순효과 " + (axes.cost.net_hours === null ? "—" : axes.cost.net_hours + "시간"),
+      "정지 " + axes.risk.halted_agents + " · 진행 중 사고 " + axes.risk.open_incidents + " · 감독 상한 초과 " + axes.risk.supervision_over_cap,
+      "점검 연체 " + axes.morale.overdue_checks + "/" + axes.morale.people + " · 번아웃 징후 " + axes.morale.burnout_signs,
+    ]]) +
+    "<h3>목표별 사업 성과</h3>" +
+    table(["목표", "순효과(시간)", "사업 지표(가치 카드)"], axes.business.map(b => [esc(b.goal), b.net_hours === null ? "—" : String(b.net_hours),
+      b.metrics.length ? b.metrics.map(m => esc(m.metric) + ": " + esc(m.baseline || "?") + " → " + esc(m.target || "?") + (m.deadline ? " (" + esc(m.deadline) + ")" : "")).join("<br>") : '<span class="muted">가치 카드 없음</span>']),
+      { empty: "목표가 없습니다." }) +
+    "<h3>감독 부하(최근 " + sup.days + "일, 결재 1건 " + sup.review_minutes + "분)</h3>" +
+    table(["감독자", "결재", "검토 시간", "가용 시간", "비율", "안내"], sup.supervisors.map(s => [esc(s.username), String(s.decisions), s.review_hours + "시간",
+      s.available_hours + "시간", s.over_cap ? '<span class="gate-warn">' + _pctD(s.ratio) + "</span>" : _pctD(s.ratio), s.advice ? esc(s.advice) : '<span class="muted">-</span>']),
+      { empty: "최근 결재가 없습니다." }) +
+    "<h3>월간 포트폴리오 리뷰(" + esc(pf.month) + ")</h3>" +
+    table(["에이전트", "책임자", "가치 카드", "비용(30일)", "결재", "위험 신호", "재인증·퇴역", "다음 결정"], pf.agents.map(a => [
+      esc(a.name) + '<div class="muted">' + esc(a.autonomy) + " · " + esc(a.status) + "</div>", esc(a.owner || "—"),
+      a.value_cards.length ? a.value_cards.map(c => esc(c.metric || "(지표 없음)") + " → " + esc(c.target || "?")).join("<br>") : '<span class="muted">없음</span>',
+      a.cost === null ? "—" : "$" + a.cost + (a.cost_partial ? "+" : ""), a.decided ? a.rejected + "/" + a.decided + " 반려" : "—",
+      a.risks.length ? a.risks.map(x => '<span class="gate-badge gate-warn">' + esc(x) + "</span>").join(" ") : '<span class="muted">-</span>',
+      [a.requalification_due ? "재인증 기한" : "", a.retirement_candidate ? "퇴역 심사" : ""].filter(Boolean).join(" · ") || '<span class="muted">-</span>',
+      (a.decision ? esc(a.decision.decision) + '<div class="muted">' + esc(a.decision.decided_by_name || "") + "</div>" : "") +
+        ' <button class="small" data-portfolio-decision="' + a.agent_id + '">' + (a.decision ? "고치기" : "적기") + "</button>",
+    ]), { empty: "운영 중인 에이전트가 없습니다." });
+}
+document.addEventListener("click", async ev => {
+  const b = ev.target.closest && ev.target.closest("[data-portfolio-decision]");
+  if (!b) return;
+  const text = await textInputModal({ title: "이번 달 다음 결정", label: "유지·확대·축소·재인증·퇴역 검토 등과 그 이유", okText: "저장", rows: 2 });
+  if (!text) return;
+  try { await api("PUT", "/api/operating-review/portfolio/" + b.dataset.portfolioDecision, { decision: text }); renderOperatingReviewSection(); }
+  catch (e) { showMsg("global-msg", e.message, "error"); }
+});
+
+async function renderGovernanceSection() {
+  const box = document.getElementById("governance-section");
+  if (!box) return;
+  let m, lines, tools, vend, users, checks;
+  try {
+    [m, lines, tools, vend, users, checks] = await Promise.all([api("GET", "/api/decision-rights"), api("GET", "/api/red-lines"),
+      api("GET", "/api/tool-provenance"), api("GET", "/api/vendor-contracts"), api("GET", "/api/users"), api("GET", "/api/org-checks")]);
+  } catch (e) { box.innerHTML = "<h2>거버넌스</h2><p class=\"muted\">" + esc(e.message) + "</p>"; return; }
+  const admin = ME.role === "admin";
+  const active = users.filter(u => u.is_active);
+  const cellSel = (row, cell) => '<select ' + (cell === "A" ? "" : "multiple ") + 'data-dr-decision="' + row.decision + '" data-dr-cell="' + cell + '"' + (admin ? "" : " disabled") + ">" +
+    (cell === "A" ? '<option value="">(비어 있음)</option>' : "") +
+    active.map(u => '<option value="' + u.id + '"' + (row.cells[cell].some(x => x.user_id === u.id) ? " selected" : "") + ">" + esc(u.username) + "</option>").join("") + "</select>";
+  const ST = { done: '<span class="gate-ok">확인함</span>', not_applicable: '<span class="muted">해당 없음</span>' };
+  box.innerHTML = "<h2>거버넌스 — 결정권·금지선·도구 출처·벤더 계약</h2>" +
+    // 조직이 확인할 몫(2026-12-17) — 소프트웨어가 대신할 수 없는 조항. 확인·해당 없음 판단을 메모와 함께 남긴다.
+    "<h3>조직이 확인할 몫</h3>" +
+    helpBox('<ul class="muted help-list"><li>본인 승인 금지·수습 중 자동 실행 금지처럼 이 플랫폼이 자동으로 지키는 조항과 달리, 아래는 사람이 확인해야 합니다. 확인했거나 해당이 없다면 무엇을 봤는지 적어 두세요.</li></ul>') +
+    table(["조항", "항목", "언제", "상태", "동작"], checks.map(c => [esc(c.clause), "<b>" + esc(c.title) + "</b><div class=\"muted\">" + esc(c.how) + "</div>", esc(c.when),
+      c.status ? ST[c.status] + '<div class="muted">' + esc(c.note || "") + (c.auto ? " (자동)" : " · " + esc(c.checked_by_name || "")) + "</div>" : '<span class="gate-warn">확인 전</span>',
+      admin && !c.auto ? '<button class="small" data-org-check="' + c.key + '" data-status="done">확인함</button> <button class="small" data-org-check="' + c.key +
+        '" data-status="not_applicable">해당 없음</button>' + (c.status ? ' <button class="small" data-org-check="' + c.key + '" data-status="clear">되돌리기</button>' : "") : "-"])) +
+    "<h3>결정권 매트릭스</h3>" +
+    helpBox('<ul class="muted help-list"><li>R 실행 · A 최종 책임(한 사람) · C 협의 · I 통보. 빈칸 ' + m.blanks.length + "개 — 분기마다 빈칸이 없는지 확인합니다.</li>" +
+      "<li>배치 승인·등급 올리기를 실행(R)하는 사람이 배치 승인의 최종 책임(A)도 맡으면 겸임입니다 — 분기마다 다른 사람이 재인증·퇴역 근거를 확인합니다.</li></ul>") +
+    table(["결정", "R 실행", "A 최종 책임", "C 협의", "I 통보"], m.rows.map(r => [esc(r.label), cellSel(r, "R"), cellSel(r, "A"), cellSel(r, "C"), cellSel(r, "I")])) +
+    (m.concurrent.length ? "<p><b>겸임(" + esc(m.quarter) + ")</b>: " + m.concurrent.map(c => esc(c.username) + " — " +
+      (c.confirmation ? '<span class="gate-ok">' + esc(c.confirmation.confirmed_by_name || "") + " 확인</span>" :
+        '<span class="gate-warn">이번 분기 확인 없음</span> <button class="small" data-concurrent-confirm="' + c.user_id + '">근거 확인 기록</button>')).join(" · ") + "</p>" : "") +
+    "<h3>금지선</h3>" +
+    helpBox('<ul class="muted help-list"><li>반드시 사람이 승인할 도구, 에이전트가 건드릴 수 없는 자료, 고위험 에이전트를 카운슬(관리자)이 정합니다. 오른 대상은 설정 화면에서 풀 수 없고, 관리자가 사유를 적고 금지선을 먼저 내려야 합니다.</li></ul>') +
+    table(["종류", "대상", "이유", "정한 사람", "동작"], lines.map(l => [esc(l.kind_label), esc(l.name || "#" + l.ref_id), esc(l.note), esc((l.set_by_name || "") + " · " + fmtTime(l.set_at)),
+      admin ? '<button class="small danger" data-red-line-remove="' + esc(l.kind) + ":" + l.ref_id + '">내리기</button>' : "-"]), { empty: "정한 금지선이 없습니다." }) +
+    (admin ? '<form class="inline" id="red-line-form"><select id="rl-kind"><option value="tool">사람 승인 필수 도구</option><option value="agent">고위험 에이전트</option>' +
+      '<option value="document">지식 문서</option><option value="mailbox">메일함</option><option value="database">사내 DB</option><option value="calendar">캘린더</option></select>' +
+      '<input id="rl-id" type="number" min="1" class="u-w-6" placeholder="id" required><input id="rl-note" class="u-w-14" placeholder="정한 이유(예: 카운슬 12월 결정)" required>' +
+      '<button class="small primary" type="submit">금지선에 올리기</button></form>' : "") +
+    "<h3>외부 도구 출처·검토</h3>" +
+    table(["도구", "종류", "출처", "검토", "동작"], tools.map(t => [esc(t.name), esc(t.kind), t.source_ref ? esc(t.source_ref) : '<span class="gate-warn">미확인</span>',
+      t.reviewed ? esc((t.reviewed_by_name || "") + " · " + fmtTime(t.reviewed_at)) : "-",
+      admin ? '<button class="small" data-tool-review="' + t.id + '">' + (t.reviewed ? "다시 검토" : "출처 확인·검토") + "</button>" : "-"]), { empty: "외부 도구(MCP·사용자 코드)가 없습니다." }) +
+    "<h3>벤더 계약 일곱 항목</h3>" +
+    helpBox('<ul class="muted help-list"><li>외부 모델 공급자마다 계약에서 확인한 항목에 체크하고, 협상할 수 없는 항목을 표시하세요. 확인하지 않았거나 협상할 수 없는 항목은 아래 위험 목록에 오릅니다.</li></ul>') +
+    table(["공급자", ...vend.items.map(i => esc(i.label)), "동작"], vend.vendors.map(v => [esc(v.provider), ...v.items.map(i =>
+      '<label><input type="checkbox" data-vendor-check="' + esc(v.provider) + '" value="' + i.key + '"' + (i.checked ? " checked" : "") + (admin ? "" : " disabled") + "> 확인</label>" +
+      '<label><input type="checkbox" data-vendor-fixed="' + esc(v.provider) + '" value="' + i.key + '"' + (i.non_negotiable ? " checked" : "") + (admin ? "" : " disabled") + "> 협상 불가</label>"),
+      admin ? '<button class="small" data-vendor-save="' + esc(v.provider) + '">저장</button>' : "-"]), { empty: "외부 모델 공급자가 없습니다." }) +
+    "<h4>위험 목록</h4>" + (vend.risks.length ? "<ul class=\"muted help-list\">" + vend.risks.map(r => "<li>" + esc(r.provider) + " — " + esc(r.item) + " · " + esc(r.why) + "</li>").join("") + "</ul>" : '<p class="muted">없습니다.</p>');
+
+  box.querySelectorAll("[data-dr-decision]").forEach(sel => sel.onchange = async () => {
+    const ids = Array.from(sel.selectedOptions).map(o => o.value).filter(Boolean).map(Number);
+    try { await api("PUT", "/api/decision-rights", { decision: sel.dataset.drDecision, cell: sel.dataset.drCell, user_ids: ids }); renderGovernanceSection(); }
+    catch (e) { showMsg("global-msg", e.message, "error"); }
+  });
+  const form = document.getElementById("red-line-form");
+  if (form) form.addEventListener("submit", async ev => {
+    ev.preventDefault();
+    try {
+      await api("POST", "/api/red-lines", { kind: document.getElementById("rl-kind").value, ref_id: Number(document.getElementById("rl-id").value),
+        note: document.getElementById("rl-note").value });
+      showMsg("global-msg", "금지선에 올렸습니다.", "ok"); renderGovernanceSection();
+    } catch (e) { showMsg("global-msg", e.message, "error"); }
+  });
+  box.querySelectorAll("[data-vendor-save]").forEach(b => b.onclick = async () => {
+    const p = b.dataset.vendorSave;
+    const pick = attr => Array.from(box.querySelectorAll("[" + attr + "]")).filter(i => i.getAttribute(attr) === p && i.checked).map(i => i.value);
+    try { await api("PUT", "/api/vendor-contracts/" + encodeURIComponent(p), { checked: pick("data-vendor-check"), non_negotiable: pick("data-vendor-fixed") }); renderGovernanceSection(); }
+    catch (e) { showMsg("global-msg", e.message, "error"); }
+  });
+}
+document.addEventListener("click", async ev => {
+  const t = ev.target.closest && ev.target;
+  if (!t || !t.closest) return;
+  const rm = t.closest("[data-red-line-remove]"), cc = t.closest("[data-concurrent-confirm]"), tr = t.closest("[data-tool-review]");
+  const oc = t.closest("[data-org-check]");
+  if (!rm && !cc && !tr && !oc) return;
+  try {
+    if (oc) {
+      let note = "";
+      if (oc.dataset.status !== "clear") {
+        note = await textInputModal({ title: oc.dataset.status === "done" ? "확인함" : "해당 없음", rows: 2, okText: "기록",
+          label: oc.dataset.status === "done" ? "무엇을 확인했는지(예: 2026-12 노사협의회 안건으로 협의 완료)" : "왜 해당이 없는지(예: 상시 근로자 20명)" });
+        if (!note) return;
+      }
+      await api("PUT", "/api/org-checks/" + oc.dataset.orgCheck, { status: oc.dataset.status, note });
+    } else if (rm) {
+      const reason = await textInputModal({ title: "금지선 내리기", label: "내리는 사유(카운슬 결정 등)", okText: "내리기", rows: 2 });
+      if (!reason) return;
+      const [kind, id] = rm.dataset.redLineRemove.split(":");
+      await api("POST", "/api/red-lines/" + kind + "/" + id + "/remove", { reason });
+    } else if (cc) {
+      const note = await textInputModal({ title: "겸임자 근거 확인", label: "확인한 재인증·퇴역 근거", okText: "기록", rows: 3 });
+      if (!note) return;
+      await api("POST", "/api/decision-rights/concurrent/" + cc.dataset.concurrentConfirm + "/confirm", { note });
+    } else {
+      const src = await textInputModal({ title: "도구 출처 확인·검토", label: "출처(배포처 URL·저장소·만든 곳)", okText: "검토 완료", rows: 2 });
+      if (!src) return;
+      await api("PUT", "/api/tool-pool/" + tr.dataset.toolReview + "/provenance", { source_ref: src });
+    }
+    renderGovernanceSection();
+  } catch (e) { showMsg("global-msg", e.message, "error"); }
+});

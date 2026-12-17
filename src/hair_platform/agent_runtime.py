@@ -318,10 +318,9 @@ def execute_agent(
         raise ValueError("agent_not_found")
     # 긴급정지(2026-12-15, 백서 Ch07 킬스위치) — `allow_inactive`(테스트 실행 허용)로도 못 뚫는다. 사고 조사 중에는
     # 온보딩 전 시험 실행도 막혀야 한다.
-    if agent["status"] == "halted":
-        raise PermissionError("agent_halted")
-    if agent["status"] != "active" and not (allow_inactive and agent["status"] != "deprecated"):
-        raise PermissionError("agent_not_active")
+    from hair_platform import agent_ownership
+
+    agent_ownership.ensure_runnable(agent, allow_inactive)
 
     skills = json.loads(agent["skill_tags"])
     effective_provider = provider or agent["llm_provider"]

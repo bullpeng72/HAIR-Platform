@@ -17,7 +17,10 @@ def test_deprecated_agent_can_be_reactivated_by_admin(client_and_conn):
     _login(client, "manager1", "managerpass")
     assert client.post(f"/api/agent-pool/{agent}/onboard").status_code == 403  # admin만
     _login(client, "admin1", "adminpass")
-    assert client.post(f"/api/agent-pool/{agent}/onboard").status_code == 200
+    # 다시 배치하려면 책임자가 있어야 한다(ACC-02, 2026-12-17) — 기본 에이전트는 책임자가 비어 있다
+    conn.execute("UPDATE agent_pool SET owner_user_id = (SELECT id FROM users WHERE username = 'manager1') WHERE id = ?", (agent,))
+    conn.commit()
+    assert client.post(f"/api/agent-pool/{agent}/onboard", json={"reason": "표준 보안 체크리스트로 점검"}).status_code == 200
     assert conn.execute("SELECT status FROM agent_pool WHERE id = ?", (agent,)).fetchone()[0] == "active"
     action = conn.execute("SELECT action FROM audit_log WHERE subject_id = ? AND subject_type = 'agent_pool' "
                           "ORDER BY id DESC LIMIT 1", (agent,)).fetchone()[0]

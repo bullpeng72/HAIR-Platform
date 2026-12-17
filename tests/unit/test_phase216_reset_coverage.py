@@ -14,6 +14,11 @@ from hair_platform import data_admin, db
 KEEP = {
     "agent_pool", "agent_changes", "agent_test_cases", "pipeline_examples", "skill_pool", "skill_changes", "tool_pool",
     "pipeline_templates", "pipeline_stages", "pipeline_stage_agents",
+    "knowledge_retention", "knowledge_retention_note",  # 지식 티어별 보존기한 정책(KNW-06, 2026-12-17) — 조직 설정
+    # 결정권 매트릭스·금지선·도구 출처·벤더 계약(운영 표준 Stage D, 2026-12-17) — 조직 설정
+    "red_lines", "tool_provenance", "vendor_contracts", "org_checks",
+    "automated_decision_templates",  # '자동화된 결정' 표시(PPL-05) — 파이프라인 설정과 함께 남긴다
+    "value_hypotheses",  # 파이프라인의 가치 가설 카드(VAL-01·03, 2026-12-17) — 파이프라인 설정과 함께 남긴다
     "org_policy", "evaluation_config", "ai_budget_config", "platform_llm_config", "auxiliary_llm_config", "fallback_llm_config",
     "rag_search_config", "process_value_settings", "resource_settings", "job_levels",
     "teams", "team_members",  # protect_on_reset인 팀만 남기고 나머지는 지운다(행 단위)

@@ -878,6 +878,9 @@ class KnowledgeSubmissionCreate(BaseModel):
     title: str | None = Field(default=None, max_length=200)
     note: str | None = Field(default=None, max_length=2000)
     allow_code: bool = False
+    # 개인 특성(2026-12-17, 운영 표준 KNW-07) — 특정인의 성향·평가·건강·사생활이 들어 있으면 True. True면 제출을 막는다.
+    # 화면은 늘 답하게 하고, 예전 클라이언트(값 없음)는 그대로 받는다.
+    contains_personal_traits: bool | None = None
 
 
 class ConsentRequest(BaseModel):
@@ -1089,6 +1092,12 @@ class ModelPricingUpdate(BaseModel):
 
     price_input_per_1m: float | None = Field(default=None, ge=0)
     price_output_per_1m: float | None = Field(default=None, ge=0)
+
+
+class ModelVersionUpdate(BaseModel):
+    """모델 버전 식별자(2026-12-17, LCY-06) — Ollama digest 앞부분이나 API 스냅샷 이름. 비우면 기록 없음."""
+
+    version_id: str | None = None
 
 
 class ModelMaxConcurrentUpdate(BaseModel):

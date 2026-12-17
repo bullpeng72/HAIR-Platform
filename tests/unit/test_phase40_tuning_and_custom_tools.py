@@ -370,6 +370,6 @@ def test_create_agent_direct_endpoint_happy_path_then_onboardable(client_and_con
     assert resp.status_code == 403, resp.text
 
     _login(client, "admin1", "adminpass")
-    resp = client.post(f"/api/agent-pool/{agent_id}/onboard")
+    resp = client.post(f"/api/agent-pool/{agent_id}/onboard", json={"reason": "표준 보안 체크리스트로 점검"})
     assert resp.status_code == 200, resp.text
     assert resp.json()["status"] == "active"

@@ -1,13 +1,14 @@
 /* global ATTACH_ACCEPT, GATE_SHORT_NAMES, ME, QUALITY_CHECK_LABELS, QUALITY_DETAIL_ROLES, STATUS_GROUPS, _fmtCost */
 /* global _fmtMs, _fmtTokens, _hasPathedCode, _hasTable, _homeWizardLink, _loadTaskConversation */
 /* global _renderAdhocCrewForm, _renderMarkdown, _showPartialOutput, answerCardHtml, api, apiUpload */
-/* global approvalDecisionCardHtml, bindDecisionCards, briefConfirmButton, confirmLeaveUnsaved, confirmModal */
-/* global contentTypeForRun, contentTypeSelectHtml, crewAdvancedOptionsHtml, crewAdvancedOptionsPayload, currentTab */
-/* global decideApproval, deckActionsHtml, downloadDeliverable, esc, escAttr, fetchModelsByProvider, fmtTime */
-/* global helpBox, knowledgeSubmitButton, label, modelSelectHtml, modelSelectValue, pickReturnStageModal, qs */
-/* global qualityCheckStatus, qualitySummaryHtml, renderContent, renderTaskList, renderTextDiff, runFeedbackHtml */
-/* global scrollMotion, selectTab, showMsg, statusBadge, table, taskChangesButton, wireCrewAdvancedOptions */
-/* global wireDeckOptions, wireProviderModelSelect, withBusy, workTitleHtml */
+/* global approvalDecisionCardHtml, automatedDecisionHtml, bindDecisionCards, briefConfirmButton */
+/* global confirmLeaveUnsaved, confirmModal, contentTypeForRun, contentTypeSelectHtml, crewAdvancedOptionsHtml */
+/* global crewAdvancedOptionsPayload, currentTab, decideApproval, deckActionsHtml, downloadDeliverable, esc */
+/* global escAttr, fetchModelsByProvider, fmtTime, helpBox, knowledgeSubmitButton, label, modelSelectHtml */
+/* global modelSelectValue, pickReturnStageModal, qs, qualityCheckStatus, qualitySummaryHtml, renderContent */
+/* global renderTaskList, renderTextDiff, runFeedbackHtml, scrollMotion, selectTab, showMsg, statusBadge, table */
+/* global taskChangesButton, textInputModal, wireCrewAdvancedOptions, wireDeckOptions, wireProviderModelSelect */
+/* global withBusy, workTitleHtml */
 /* exported _dueCell, _renderSkillLevels, _wsBack, _wsFocus, _wsUnfocus, openTaskWorkspace, pollExecutionJob */
 /* exported renderBoard, renderCollabWorkspace, renderGallery, renderMyWork, setupMentionAutocomplete */
 /* ---------- 내 업무(협업 워크스페이스, 사용자 요청 2026-09-28) ---------- */
@@ -814,10 +815,15 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
       ? '<a class="small" href="/api/deliverables/' + d.id + '/evaluation-report" target="_blank" rel="noopener" title="Agent-Evaluator가 만든 Gate A-G 종합 리포트(점수·지표·원인 진단·개선 제안)">평가 리포트</a>'
       : "") +
     (d.status === "approved" && ME.role !== "viewer" ? knowledgeSubmitButton("deliverable", d.id) : "") +
+    // 구성원용 긴급정지(2026-12-17, ACC-04) — 결과물을 받는 사람이 이상한 결과를 보면 바로 멈출 수 있게.
+    (d.author_halt && d.author_halt.status === "halted" ? ' <span class="gate-badge gate-warn">⛔ 이 에이전트는 멈춰 있음</span>' :
+      d.author_halt && d.author_halt.can_halt && d.author_halt.status === "active"
+        ? '<button class="small danger" data-halt-author="' + d.author_halt.agent_id + '" title="이상한 결과·위험한 행동이 의심되면 조사 전에 먼저 멈춥니다. 다시 켜는 것은 관리자가 합니다.">⛔ 이 에이전트 긴급정지</button>' : "") +
     // 저장소에 커밋(2026-11-24, P0-3 2단계) — 결재를 마친 결과물만, admin만(저장소 등록과 같은 경계).
     // 저장소에 올리기(2026-11-28) — admin은 main 커밋·PR, 참가자(manager·member)는 PR만
     (d.status === "approved" && ME.role !== "viewer" ? '<button class="small" data-repo-commit="' + d.id + '">' + (ME.role === "admin" ? "저장소에 커밋" : "저장소에 PR 올리기") + "</button>" : "") +
     '</div>' +
+    (d.automated_decision ? automatedDecisionHtml(d.id, d.automated_decision) : "") +
     '<div class="deliverable-history" id="history-' + d.id + '" hidden></div>' +
     '<div class="edit-proposal-panel" id="edit-proposal-' + d.id + '" hidden></div>' +
     '<div class="repo-commit-panel" id="repo-commit-' + d.id + '" hidden></div>' +
@@ -1817,6 +1823,20 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
   // 결과물 형식에 "발표자료(HTML)" — 고르면 옵션 상자(2026-12-08)
   wireDeckOptions("ws-execute-content-type", taskId);
   wireDeckOptions("ws-team-crew-content-type", taskId);
+  detail.querySelectorAll("[data-halt-author]").forEach(btn => {
+    btn.onclick = async () => {
+      const reason = await textInputModal({ title: "이 에이전트 긴급정지", rows: 3, okText: "멈추기",
+        label: "멈추는 이유(무엇이 이상했는지) — 누르는 즉시 이 에이전트의 모든 실행이 막히고, 다른 사람이 24시간 안에 재확인합니다" });
+      if (!reason) return;
+      try {
+        await api("POST", "/api/agent-pool/" + btn.dataset.haltAuthor + "/halt", { reason });
+        showMsg("global-msg", "에이전트를 멈췄습니다 — 관리자·책임자에게 알려졌습니다. 다시 켜는 것은 관리자가 합니다.", "ok");
+        detail.querySelectorAll('[data-halt-author="' + btn.dataset.haltAuthor + '"]').forEach(b => {
+          b.outerHTML = '<span class="gate-badge gate-warn">⛔ 이 에이전트는 멈춰 있음</span>';
+        });
+      } catch (e) { showMsg("global-msg", e.message, "error"); }
+    };
+  });
   detail.querySelectorAll("[data-download-deliverable]").forEach(btn => {
     btn.onclick = () => {
       const d = items.find(x => String(x.id) === btn.dataset.downloadDeliverable)

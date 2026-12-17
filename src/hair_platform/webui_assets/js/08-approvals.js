@@ -1,6 +1,6 @@
 /* global ME, ROLE_NAMES, api, confirmModal, decideApproval, esc, escAttr, fmtTime, helpBox, label, qs, refresh */
-/* global renderContent, renderTextDiff, scrollMotion, showMsg, table, workTitleText */
-/* exported answerCardHtml, approvalDecisionCardHtml, bindDecisionCards, renderApprovals */
+/* global renderContent, renderTextDiff, scrollMotion, showMsg, table, textInputModal, workTitleText */
+/* exported answerCardHtml, approvalDecisionCardHtml, automatedDecisionHtml, bindDecisionCards, renderApprovals */
 /* ---------- 결재 ---------- */
 
 async function renderApprovals(content) {
@@ -269,7 +269,42 @@ function decisionRecordHtml(r) {
       (s.approved_by_name ? " · 결정 " + who(s.approved_by_name) : "")).join("<br>") : "결재 없음") + "</dd>";
   h += "<dt>예외 플래그</dt><dd>" + (r.exception_flag ?
     "⚠ 있음 — " + r.exception_detail.map(e => who(e.actor_name) + "(" + esc(fmtTime(e.created_at)) + ")").join(", ") : "없음") + "</dd>";
+  // 검토한 다른 안(EVD-01)·호출 사슬(SEC-06) — 2026-12-17
+  const alt = r.alternatives_considered || { items: [], note: "기록 없음" };
+  h += "<dt>검토한 다른 안</dt><dd>" + (alt.items.length ? alt.items.map(x => esc(x.kind) + " — " + esc(x.text)).join("<br>") : '<span class="muted">' + esc(alt.note || "기록 없음") + "</span>") + "</dd>";
+  if ((r.call_chain || []).length) {
+    h += "<dt>호출 사슬</dt><dd>" + r.call_chain.map(c => c.order + ". " + esc(c.name || "#" + c.agent_id) +
+      (c.delegated_by.length ? ' <span class="muted">← ' + c.delegated_by.length + "명에게서 넘겨받음</span>" : "")).join("<br>") + "</dd>";
+  }
+  // 자동화된 결정(PPL-05, 2026-12-17) — 표시된 파이프라인의 결과물이면 거부·설명 요구를 넣을 수 있다.
+  const ad = r.automated_decision;
+  if (ad && ad.automated) h += "<dt>자동화된 결정</dt><dd>" + automatedDecisionHtml(r.deliverable_id, ad) + "</dd>";
   return h + "</dl>";
+}
+document.addEventListener("click", async ev => {
+  const b = ev.target.closest && ev.target.closest("[data-objection-file]");
+  if (!b) return;
+  const reason = await textInputModal({ title: b.dataset.kind === "object" ? "자동화된 결정 거부" : "설명 요구", label: "이유 — 어떤 결정에 대해 무엇을 원하는지", okText: "접수" });
+  if (!reason) return;
+  try {
+    const r = await api("POST", "/api/deliverables/" + b.dataset.objectionFile + "/objection", { kind: b.dataset.kind, reason });
+    showMsg("global-msg", "접수했습니다 — 담당자가 기한 안에 답합니다.", "ok");
+    // 접수한 자리(결정 기록·결과물 카드)에 바로 보이게
+    const box = b.closest("[data-ad-box]");
+    if (box && r && r.due_at) box.insertAdjacentHTML("beforeend", '<div class="muted">· 방금 접수한 ' + (b.dataset.kind === "object" ? "거부" : "설명 요구") +
+      " — 처리 중(기한 " + esc(fmtTime(r.due_at)) + ")</div>");
+  } catch (e) { showMsg("global-msg", e.message, "error"); }
+});
+// 자동화된 결정 안내·접수 현황·거부/설명 요구 버튼(PPL-05, 2026-12-17) — 결재 화면의 결정 기록과 협업 워크스페이스의
+// 결과물 카드가 같이 쓴다(구성원·대상자는 결재 화면에 오지 않으므로 결과물 카드에도 있어야 닿는다).
+function automatedDecisionHtml(deliverableId, ad) {
+  return '<div class="ad-box" data-ad-box="' + deliverableId + '">이 결과물은 개인에 관한 <b>자동화된 결정</b>입니다. 결정의 대상자는 ' +
+    "<b>거부</b>(사람이 다시 판단)하거나 <b>설명</b>(주요 기준·과정과 그 결과가 나온 이유)을 요구할 수 있고, 담당자가 " +
+    "기한 안에 답합니다." +
+    (ad.objections || []).map(o => "<br>· " + (o.kind === "object" ? "거부" : "설명 요구") + " — " + esc(o.requested_by_name || "") + " · " +
+      (o.status === "answered" ? "답변 " + esc(o.answered_by_name || "") + ": " + esc(o.response || "") : "처리 중(기한 " + esc(fmtTime(o.due_at)) + ")")).join("") +
+    (ME.role === "viewer" ? "" : ' <br><button class="small" data-objection-file="' + deliverableId + '" data-kind="object">거부</button> ' +
+      '<button class="small" data-objection-file="' + deliverableId + '" data-kind="explain">설명 요구</button>') + "</div>";
 }
 document.addEventListener("toggle", async ev => {
   const box = ev.target;

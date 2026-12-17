@@ -371,6 +371,8 @@ def _run_agent_mention_job(
             llm_judge=False,  # 대화 답은 LLM 채점하지 않는다 — 답이 채점 호출만큼 늦어진다(2026-12-07)
             # 근거 자료 = 실제로 넣은 프롬프트(지식 검색 결과 포함) — 평가 도구가 숫자·인용·용어를 대조한다(1.3.2)
             evidence=lambda: sink.get("augmented_prompt"),
+            # Gate D — 이 에이전트의 지난 대화 답 응답 시간과 견준다(2026-12-17, 파이프라인 단계와 같은 규칙)
+            latency_history=lambda: agent_evaluation.reply_durations(conn, agent_id, None, sink.get("llm_model")),
         )
         output = eval_result["output"]
         # 사용자 요청(2026-11-18, "스킬이 아니라 에이전트를 호출하는
@@ -1257,6 +1259,8 @@ def _run_default_ai_job(
             ),
             request=_eval_request(conn, conversation_id, last_human["content"] if last_human else None),  # Gate A 관련성
             llm_judge=False,  # 대화 답은 LLM 채점하지 않는다(2026-12-07)
+            # Gate D — 같은 스킬·같은 모델의 지난 답 응답 시간과 견준다(2026-12-17, 파이프라인 단계와 같은 규칙)
+            latency_history=lambda: agent_evaluation.reply_durations(conn, DEFAULT_AI_AUTHOR_ID, skill, model),
         )
         output = eval_result["output"]
         if skills_for_augmentation:

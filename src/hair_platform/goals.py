@@ -101,6 +101,10 @@ def set_template_goal(conn: sqlite3.Connection, actor_id: int, template_id: int,
     if conn.execute("SELECT 1 FROM pipeline_templates WHERE id = ?", (template_id,)).fetchone() is None:
         raise LookupError("pipeline_template_not_found")
     _check_goal(conn, goal_id)
+    if goal_id is not None:  # 베팅 단계 — 가치 가설 카드가 있어야 한다(2026-12-17, VAL-01·03)
+        from hair_platform import value_hypothesis
+
+        value_hypothesis.require_complete(conn, template_id, "회사 목표에 잇기")
     conn.execute("UPDATE pipeline_templates SET goal_id = ? WHERE id = ?", (goal_id, template_id))
     audit.record(conn, actor_id, "goal_linked", "pipeline_template", template_id, after={"goal_id": goal_id})
     conn.commit()
@@ -122,6 +126,7 @@ def report(conn: sqlite3.Connection, days: int = 90) -> dict:
         tstats = [by_tpl[t] for t in tpls if t in by_tpl]
         hours = [t["baseline_hours_covered"] for t in tstats if t.get("baseline_hours_covered")]
         nets = [t["net_value"] for t in tstats if t.get("net_value") is not None]
+        net_hours = [t["net_hours"] for t in tstats if t.get("net_hours") is not None]  # 순효과(EVD-07)
         task_cost = [costs[t["id"]] for t in tasks if t["id"] in costs]
         out.append({
             **g,
@@ -130,6 +135,7 @@ def report(conn: sqlite3.Connection, days: int = 90) -> dict:
             "pipelines": len(tpls), "pipeline_runs": sum(t.get("runs", 0) for t in tstats),
             "hours_saved": round(sum(hours), 1) if hours else None,
             "net_value": round(sum(nets), 2) if nets else None,
+            "net_hours": round(sum(net_hours), 1) if net_hours else None,
             "ai_cost": round(sum(c["ai_cost"] for c in task_cost), 2),
             "labor_cost": round(sum(c["labor_estimated"] + c["labor_logged"] for c in task_cost), 2),
         })

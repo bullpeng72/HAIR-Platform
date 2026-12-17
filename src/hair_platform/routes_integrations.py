@@ -476,6 +476,13 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
 
         return inbound.recent_events(conn, trigger_id)
 
+    @app.get("/api/inbound-triggers/{trigger_id}/metrics")
+    def inbound_trigger_metrics(trigger_id: int, user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
+        """고객 쪽 성과 지표(2026-12-17, 운영 표준 VAL-08) — 해결률·재문의율·사람 전환 뒤 해결 시간(사람 전환율은 관찰만)."""
+        from hair_platform import inbound
+
+        return inbound.metrics(conn, trigger_id)
+
     @app.patch("/api/inbound-triggers/{trigger_id}")
     def toggle_inbound_trigger(trigger_id: int, payload: ActiveToggle,
                                user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):

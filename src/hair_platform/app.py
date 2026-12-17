@@ -153,6 +153,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
     # 오래 켜진 배포에서 기동 때마다 자연스럽게 정리되도록 여기서도 실행한다
     # (retention.py 참고, 지울 게 없으면 DB에 손도 대지 않는다).
     retention.purge_expired(conn)
+    retention.apply_knowledge_retention(conn)  # 지식 티어별 보존기한(KNW-06, 2026-12-17)
     app.state.db = conn
     # 실제 LLM 사용량 기록(2026-11-22) — 직접 호출(`llm.py`)과 CrewAI(litellm) 경로 모두.
     # 평가 기준 설정·AI 사용 한도·litellm 콜백도 — 작업 프로세스(`hair worker`)와 같은 설정(2026-11-26, P1-6 2단계).
@@ -181,6 +182,8 @@ def create_app(db_path: str | None = None) -> FastAPI:
         routes_approvals,
         routes_conversations,
         routes_deliverables,
+        routes_governance,
+        routes_knowledge_ops,
         routes_models,
         routes_reports,
         routes_resources,
@@ -192,6 +195,8 @@ def create_app(db_path: str | None = None) -> FastAPI:
     routes_work.register(app, conn)
     routes_approvals.register(app, conn)
     routes_conversations.register(app, conn)
+    routes_knowledge_ops.register(app, conn)  # 지식 운영 표준(2026-12-17)
+    routes_governance.register(app, conn)  # 경영 화면·거버넌스(운영 표준 Stage D, 2026-12-17)
     routes_deliverables.register(app, conn)
     routes_resources.register(app, conn)
     routes_models.register(app, conn)

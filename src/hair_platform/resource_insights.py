@@ -361,37 +361,76 @@ def record_morale_check(conn: sqlite3.Connection, actor_id: int, human_id: int, 
     return {"id": cid, "human_id": human_id, "burnout_signs": burnout_signs, "random_check_passed": random_check_passed, "note": note}
 
 
-def morale_history(conn: sqlite3.Connection, human_id: int) -> list[dict]:
-    return [dict(r) for r in conn.execute(
+# 사람을 재는 지표의 개인정보(2026-12-17, 운영 표준 PPL-07) — 목적을 알리고, 팀 단위로 모아 보며, 개인 기록은 본인과 그 기록을
+# 적은 점검자만 본다(관리자라도 남의 개인 기록은 열지 않는다). 개인 인사평가에 곧바로 쓰지 않는다. `viewer_id=None`은 내부 호출.
+MORALE_PURPOSE = ("사기·역량유지 점검은 업무량 조정과 지원을 위한 것이며 개인 인사평가에 쓰지 않습니다. "
+                  "결과는 팀 단위로 모아 보고, 개인 기록은 본인과 점검한 사람만 열람합니다.")
+MORALE_MIN_GROUP = 3  # 팀 집계에서 점검된 사람이 이보다 적으면 숫자를 감춘다(누구인지 짐작되지 않게)
+
+
+def _self_human_ids(conn: sqlite3.Connection, viewer_id: int) -> set[int]:
+    return {r[0] for r in conn.execute("SELECT id FROM human_pool WHERE user_id = ?", (viewer_id,))}
+
+
+def morale_history(conn: sqlite3.Connection, human_id: int, viewer_id: int | None = None) -> list[dict]:
+    rows = [dict(r) for r in conn.execute(
         "SELECT m.*, u.username AS checked_by_username FROM morale_checks m LEFT JOIN users u ON u.id = m.checked_by "
         "WHERE m.human_id = ? ORDER BY m.created_at DESC", (human_id,))]
+    if viewer_id is None or human_id in _self_human_ids(conn, viewer_id):
+        return rows
+    return [r for r in rows if r["checked_by"] == viewer_id]
 
 
 QUARTER_DAYS = 90
 
 
-def morale_overview(conn: sqlite3.Connection) -> dict:
-    """활성 인력마다 최근 체크(없으면 None), 번아웃 징후·점검 미달·체크 안 한 지 한 분기 넘은 사람 수."""
+def morale_overview(conn: sqlite3.Connection, viewer_id: int | None = None) -> dict:
+    """활성 인력마다 최근 체크(없으면 None), 번아웃 징후·점검 미달·체크 안 한 지 한 분기 넘은 사람 수, 팀별 집계.
+    `viewer_id`가 있으면 그 사람이 본인이거나 점검자가 아닌 행의 결과(번아웃·점검)는 가린다(`restricted`) — 점검 여부·시점은
+    점검을 챙기기 위해 그대로 둔다. 합계 숫자는 팀 단위 집계와 같은 성격이라 그대로 둔다."""
     people = conn.execute("SELECT id, name FROM human_pool WHERE availability != 'offboarded'").fetchall()
+    mine = _self_human_ids(conn, viewer_id) if viewer_id is not None else set()
     out = []
+    latest_by: dict[int, sqlite3.Row] = {}
     overdue = burnout = failed = 0
     for p in people:
         latest = conn.execute(
-            "SELECT burnout_signs, random_check_passed, created_at, julianday('now') - julianday(created_at) AS days_ago "
+            "SELECT burnout_signs, random_check_passed, created_at, checked_by, julianday('now') - julianday(created_at) AS days_ago "
             "FROM morale_checks WHERE human_id = ? ORDER BY created_at DESC LIMIT 1", (p["id"],)).fetchone()
+        if latest is not None:
+            latest_by[p["id"]] = latest
         stale = latest is None or latest["days_ago"] > QUARTER_DAYS
         overdue += stale
         if latest is not None:
             burnout += bool(latest["burnout_signs"])
             failed += latest["random_check_passed"] == 0
+        restricted = viewer_id is not None and latest is not None and p["id"] not in mine and latest["checked_by"] != viewer_id
         out.append({"human_id": p["id"], "name": p["name"], "last_checked_at": latest["created_at"] if latest else None,
-                    "burnout_signs": bool(latest["burnout_signs"]) if latest else None,
-                    "random_check_passed": None if latest is None or latest["random_check_passed"] is None
-                    else bool(latest["random_check_passed"]), "overdue": stale})
+                    "burnout_signs": None if restricted or latest is None else bool(latest["burnout_signs"]),
+                    "random_check_passed": None if restricted or latest is None or latest["random_check_passed"] is None
+                    else bool(latest["random_check_passed"]), "overdue": stale, "restricted": restricted})
     out.sort(key=lambda x: (not x["overdue"], not x["burnout_signs"]))
-    return {"people": out, "overdue": overdue, "burnout_signs": burnout, "failed_random_check": failed, "total": len(people)}
+    return {"people": out, "overdue": overdue, "burnout_signs": burnout, "failed_random_check": failed, "total": len(people),
+            "teams": _morale_by_team(conn, latest_by), "purpose": MORALE_PURPOSE, "min_group": MORALE_MIN_GROUP}
 
 
-def overview(conn: sqlite3.Connection) -> dict:
+def _morale_by_team(conn: sqlite3.Connection, latest_by: dict) -> list[dict]:
+    """팀 단위 집계 — 구성원 수, 이번 분기 점검된 수, 번아웃 징후·점검 미달 수(점검된 사람이 `MORALE_MIN_GROUP` 미만이면 감춤)."""
+    out = []
+    for t in conn.execute("SELECT id, name FROM teams WHERE COALESCE(is_active, 1) = 1 ORDER BY name").fetchall():
+        members = [r[0] for r in conn.execute("SELECT m.member_id FROM team_members m JOIN human_pool h ON h.id = m.member_id "
+                                              "WHERE m.team_id = ? AND m.member_type = 'human' AND h.availability != 'offboarded'", (t["id"],))]
+        if not members:
+            continue
+        checked = [latest_by[h] for h in members if h in latest_by and latest_by[h]["days_ago"] <= QUARTER_DAYS]
+        hidden = len(checked) < MORALE_MIN_GROUP
+        out.append({"team_id": t["id"], "name": t["name"], "members": len(members), "checked": len(checked),
+                    "burnout_signs": None if hidden else sum(1 for c in checked if c["burnout_signs"]),
+                    "failed_random_check": None if hidden else sum(1 for c in checked if c["random_check_passed"] == 0),
+                    "suppressed": hidden})
+    return out
+
+
+def overview(conn: sqlite3.Connection, viewer_id: int | None = None) -> dict:
     return {"human_vs_ai": human_vs_ai(conn), "skills": skill_gaps(conn), "teams": team_overview(conn),
-            "distribution": workload_distribution(conn), "morale": morale_overview(conn)}
+            "distribution": workload_distribution(conn), "morale": morale_overview(conn, viewer_id)}

@@ -107,6 +107,11 @@ def _make_eligible(conn, tid, sid):
         conn.execute("INSERT INTO approval_recommendations (run_stage_id, template_id, stage_id, risk_level, risk_score, "
                      "recommended, decided) VALUES (?, ?, ?, 'low', 0, 'approve', 'approved')", (900000 + i, tid, sid))
     conn.commit()
+    # 자동 승인을 켜려면 가치 가설 카드가 있어야 한다(2026-12-17, VAL-01·03)
+    from hair_platform import value_hypothesis
+
+    admin = conn.execute("SELECT id FROM users WHERE username = 'admin1'").fetchone()[0]
+    value_hypothesis.save(conn, admin, tid, {"value_source": "검토 시간 단축", "metric": "건당 처리 시간", "baseline": "3시간", "target": "1시간", "deadline": "2027-03-31", "stop_rule": "기한까지 2시간 못 내리면 중단", "rollback": "자동 승인 끄기"})
 
 
 def _ok_crew(conn, agent_ids, task_descriptions, actor_id, **kwargs):
@@ -192,3 +197,40 @@ def test_deliverable_brief_and_unsupported_subject(client_and_conn):
     assert b["kind"] == "deliverable" and b["changes"]["added"] == 1
     assert any("자동 품질 점검 기록이 없는" in a for a in b["attention"])
     assert client.get(f"/api/approvals/{a2}/brief").json()["supported"] is False
+
+
+
+# ---------------------------------------------------------------- EVD-05 되돌리기 어려운 결과는 건별 승인(2026-12-17)
+
+def _stage(conn, sid):
+    return conn.execute("SELECT * FROM pipeline_stages WHERE id = ?", (sid,)).fetchone()
+
+
+def test_irreversible_results_are_never_auto_approved(tpl):
+    """실제 위험 산정 경로(`auto_approval_check`)를 돌려 확인한다 — 같은 조건에서 표시만 바꿔 결과가 None으로 바뀌는지."""
+    from hair_platform import automated_decisions
+
+    _client, conn, admin, tid, sid = tpl
+    _make_eligible(conn, tid, sid)
+    approval_assist.set_policy(conn, admin, tid, True)
+    clean = {"A": {"score": 0.95, "passed": True}}
+    assert approval_assist.auto_approval_check(conn, _stage(conn, sid), False, clean, False) is not None  # 기준선 — 자동 승인 대상
+    # 1) 개인에게 중대한 결정(PPL-05)
+    automated_decisions.set_flag(conn, admin, tid, True)
+    assert approval_assist.auto_approval_check(conn, _stage(conn, sid), False, clean, False) is None
+    automated_decisions.set_flag(conn, admin, tid, False)
+    # 2) 고위험 에이전트가 맡는 단계
+    conn.execute("UPDATE agent_pool SET risk_tier = 'high' WHERE role_name = '검토자'")
+    conn.commit()
+    assert approval_assist.auto_approval_check(conn, _stage(conn, sid), False, clean, False) is None
+    conn.execute("UPDATE agent_pool SET risk_tier = 'low' WHERE role_name = '검토자'")
+    conn.commit()
+    # 3) 재무 업무 — 이 단계가 최근 모두 승인이라 위험 점수가 '낮음'(1점)으로 깎여도 자동 승인하지 않는다
+    assert approval_assist.assess(conn, domain="finance", stage_id=sid, gate_scores=clean, escalated=False, requires_judgment=False,
+                                  after_human_rejection=False)["level"] == "low"
+    conn.execute("UPDATE pipeline_templates SET domain = 'finance' WHERE id = ?", (tid,))
+    conn.commit()
+    assert approval_assist.auto_approval_check(conn, _stage(conn, sid), False, clean, False) is None
+    conn.execute("UPDATE pipeline_templates SET domain = 'general' WHERE id = ?", (tid,))
+    conn.commit()
+    assert approval_assist.auto_approval_check(conn, _stage(conn, sid), False, clean, False) is not None

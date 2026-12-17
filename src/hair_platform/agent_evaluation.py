@@ -369,8 +369,15 @@ def run_and_score(
     evidence: str | Callable[[], str | None] | None = None,
     criteria: list[str] | None = None,
     kind: str | None = None,
+    latency_history: Callable[[], list[float]] | None = None,
 ) -> dict:
     """실제 Agent 실행(`call_fn`)을 감싸 그 자리에서 Gate A-G를 측정한다.
+
+    `latency_history`(2026-12-17, QA 실측 후 사용자 결정 "Gate D는 파이프라인처럼 이전 기록과 비교") — 같은 일(같은 스킬·
+    에이전트·모델)의 최근 응답 시간(초) 목록을 돌려주는 함수. 주면 응답 시간을 고정 SLA가 아니라 그 이력의 중앙값과
+    견준다(평가 도구 1.5 `with_latency_baseline` — 파이프라인 단계와 같은 규칙: 이력이 3건 미만이면 "측정 안 함"). 실행이
+    끝난 뒤(`call_fn` 다음) 부르므로 실행 중에야 정해지는 모델 이름을 써도 된다. 이번 실행의 응답 시간은 결과의
+    `gate_scores["D"]["seconds"]`로 남아 다음 실행의 이력이 된다(`reply_durations()`).
 
     `evidence`(2026-12-08, 평가 도구 1.3.2) — 근거 자료(요청 원문·조회 결과·도구 결과). 실행 뒤에야 정해지면 함수로 준다.
     SDK가 숫자·인용·용어를 근거와 대조하고(`agent_evaluator.grounding`), 결과는 예전과 같은 화면 항목
@@ -481,6 +488,13 @@ def run_and_score(
         if stage_ref is not None:
             task_result = with_latency_baseline(
                 task_result, _evaluation_config.stage_durations(stage_ref[1], exclude_run_id=stage_ref[0]))
+        elif latency_history is not None:
+            try:
+                history = list(latency_history() or [])
+            except Exception as exc:  # noqa: BLE001 — 이력 조회 실패가 채점을 막으면 안 된다(이력 없음 = 측정 안 함)
+                diagnostics.swallowed("agent_evaluation.latency_history", exc)
+                history = []
+            task_result = with_latency_baseline(task_result, history)
         return with_pricing(task_result, _pricing_for(calls))
 
     monitor.add_pre_record(_prepare)
@@ -505,6 +519,9 @@ def run_and_score(
             diagnostics.swallowed("agent_evaluation.gate_error",
                                   RuntimeError(f"Gate {gid}: {err.get('type')}: {err.get('message')}"))
     gate_scores = _score_gates(harness_groups, settings)
+    seconds = _execution_seconds(monitor)
+    if seconds is not None and isinstance(gate_scores.get("D"), dict):
+        gate_scores["D"]["seconds"] = seconds  # 다음 실행의 응답 시간 이력(`reply_durations()`)
     gate_scores.update(_output_checks(monitor))
     _attach_html_report(gate_scores, monitor, settings)
     tcr_block = (report.accuracy_metrics or {}).get("tcr") or {}
@@ -521,6 +538,49 @@ def run_and_score(
                           for t in monitor.tasks)}
 
     return {"output": output, "gate_scores": gate_scores, "tcr": tcr, "meta": meta}
+
+
+def _execution_seconds(monitor) -> float | None:
+    """이번 실행이 걸린 초(평가 도구가 잰 `execution_time`). 모르면 None."""
+    for task in reversed(list(getattr(monitor, "tasks", None) or [])):
+        value = getattr(task, "execution_time", None)
+        if isinstance(value, (int, float)) and value > 0:
+            return round(float(value), 2)
+    return None
+
+
+def reply_durations(conn: sqlite3.Connection, author_id: int, skill: str | None = None, model: str | None = None,
+                    limit: int = 10) -> list[float]:
+    """대화 답의 응답 시간 이력(초, 최근 순) — 같은 답변자(기본 AI면 0, 에이전트면 그 id)·같은 스킬·같은 모델의 지난 답이
+    `gate_scores.D.seconds`에 남긴 값. 모델을 모르면(None) 모델은 가리지 않는다."""
+    try:
+        rows = conn.execute(
+            "SELECT json_extract(gate_scores, '$.D.seconds') FROM conversation_messages "
+            "WHERE author_type = 'agent' AND author_id = ? AND used_skill IS ? AND (? IS NULL OR llm_model = ?) "
+            "AND gate_scores IS NOT NULL AND json_valid(gate_scores) "
+            "AND json_extract(gate_scores, '$.D.seconds') IS NOT NULL ORDER BY id DESC LIMIT ?",
+            (author_id, skill, model, model, limit),
+        ).fetchall()
+    except sqlite3.Error as exc:
+        diagnostics.swallowed("agent_evaluation.reply_durations", exc)
+        return []
+    return [float(r[0]) for r in rows if isinstance(r[0], (int, float)) and r[0] > 0]
+
+
+def deliverable_durations(conn: sqlite3.Connection, agent_id: int, limit: int = 10) -> list[float]:
+    """이 에이전트가 만든 산출물의 응답 시간 이력(초, 최근 순) — `agent_evaluations.gate_scores.D.seconds`."""
+    try:
+        rows = conn.execute(
+            "SELECT json_extract(e.gate_scores, '$.D.seconds') FROM agent_evaluations e "
+            "JOIN deliverables d ON d.id = e.deliverable_id "
+            "WHERE d.author_type = 'agent' AND d.author_id = ? AND e.gate_scores IS NOT NULL AND json_valid(e.gate_scores) "
+            "AND json_extract(e.gate_scores, '$.D.seconds') IS NOT NULL ORDER BY e.id DESC LIMIT ?",
+            (agent_id, limit),
+        ).fetchall()
+    except sqlite3.Error as exc:
+        diagnostics.swallowed("agent_evaluation.deliverable_durations", exc)
+        return []
+    return [float(r[0]) for r in rows if isinstance(r[0], (int, float)) and r[0] > 0]
 
 
 def _subject_for(request: str | None, criteria: list[str] | None, kind: str | None

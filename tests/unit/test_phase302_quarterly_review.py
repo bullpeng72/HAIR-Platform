@@ -11,8 +11,11 @@ from hair_platform import quarterly_review
 def test_overview_assembles_all_without_new_state(client_and_conn):
     _client, conn = client_and_conn
     out = quarterly_review.overview(conn)
-    assert set(out) == {"requalification_failures", "retirement_candidates", "tier_promotions_due", "cost_categories",
-                        "sole_approver_exceptions", "overdue_cross_checks", "missing_postmortems"}
+    assert set(out) == {"requalification_failures", "retirement_candidates", "tier_promotions_due", "cost_categories", "self_signed_exceptions", "halt_drills", "open_incidents", "incident_roles", "role_candidates",
+                        "sole_approver_exceptions", "overdue_cross_checks", "missing_postmortems",
+                        # 운영 표준 Stage D(2026-12-17)
+                        "calibration", "sample_rates", "decision_matrix_blanks", "concurrent_roles", "red_lines", "unreviewed_tools",
+                        "vendor_risks", "org_checks_open"}
     assert out["requalification_failures"] == [] and out["retirement_candidates"] == [] and out["tier_promotions_due"] == []
     assert out["sole_approver_exceptions"] == [] and out["overdue_cross_checks"] == [] and out["missing_postmortems"] == []
     assert set(out["cost_categories"]) == {"consumption", "labor", "incident_recovery", "governance", "platform",

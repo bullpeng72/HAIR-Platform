@@ -235,6 +235,10 @@ def set_approval(conn: sqlite3.Connection, actor_id: int, tool_id: int, mode: st
     row = conn.execute("SELECT approval FROM tool_pool WHERE id = ?", (tool_id,)).fetchone()
     if row is None:
         raise LookupError("tool_not_found")
+    if mode != "ask":  # 금지선(GOV-04, 2026-12-17) — 사람 승인 필수로 정한 도구는 금지선을 먼저 내려야 푼다
+        from hair_platform import governance
+
+        governance.ensure_unlocked(conn, "tool", tool_id)
     conn.execute("UPDATE tool_pool SET approval = ? WHERE id = ?", (mode, tool_id))
     audit.record(conn, actor_id, "tool_approval_updated", "tool_pool", tool_id, before={"approval": row["approval"]},
                  after={"approval": mode})
@@ -257,6 +261,14 @@ def guard(name: str, label: str, arguments: Any, ctx: dict | None = None) -> str
         from hair_platform import agent_ownership
 
         autonomy = agent_ownership.level_of(run_context.CONN, cap["scope"].get("agent_id"))
+        # 위임받은 쪽은 위임한 쪽의 등급을 넘지 않는다(2026-12-17, SEC-06). 다른 에이전트의 글을 받은 참여자는 자동 실행이어도
+        # 쓰기·실행 도구를 확인 후 실행으로 — 에이전트 사이 메시지는 신뢰할 수 없는 입력이다.
+        for d in run_context.DELEGATORS.get():
+            other = agent_ownership.level_of(run_context.CONN, d)
+            if agent_ownership._RANK.get(other, 0) < agent_ownership._RANK.get(autonomy, 0):
+                autonomy = other
+        if run_context.AGENT_INPUT.get() and autonomy == "auto":
+            autonomy = "review"
     if meta.get("side_effects") and (cap.get("test") or tool_audit._TEST_MODE.get()):
         result = tool_audit.TEST_BLOCKED_MESSAGE.format(label=label)
     elif meta.get("side_effects") and tool_audit.is_tainted(cap):

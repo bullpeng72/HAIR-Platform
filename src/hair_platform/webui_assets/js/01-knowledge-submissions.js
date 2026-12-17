@@ -124,6 +124,9 @@ async function openKnowledgeSubmitModal(sourceType, sourceId, btn) {
     (pv.content_type === "html" ? " — HTML에서 본문 텍스트만 추출" : "") + ')</div>' +
     '<div style="max-height:280px;overflow:auto;border:1px solid var(--color-border, #cbd5e1);border-radius:6px;padding:0.5rem;margin:0.2rem 0 0.6rem">' +
     renderContent(pv.content_snapshot, pv.content_type === "code" ? "code" : "markdown") + '</div>' +
+    // 목적 고지·개인 특성 확인(2026-12-17, 운영 표준 KNW-07)
+    '<p class="u-fs-sm muted">📌 <b>목적</b> — 지식베이스는 업무 방법·근거를 조직이 다시 쓰기 위한 것입니다. 개인을 평가하거나 감시하는 데 쓰지 않습니다.</p>' +
+    '<label class="u-fs-sm"><input type="checkbox" id="ks-no-traits"> 특정인의 성향·평가·건강·사생활 같은 <b>개인 특성</b>이 들어 있지 않음을 확인했습니다</label>' +
     '<p class="u-fs-sm muted">' + notice + '</p>' +
     '<div class="confirm-modal-actions">' +
     '<button type="button" class="small" data-ks-cancel>취소</button>' +
@@ -135,6 +138,10 @@ async function openKnowledgeSubmitModal(sourceType, sourceId, btn) {
   overlay.onclick = (ev) => { if (ev.target === overlay) close(); };
   const okBtn = overlay.querySelector("[data-ks-ok]");
   okBtn.onclick = async () => {
+    if (!overlay.querySelector("#ks-no-traits").checked) {
+      showMsg("global-msg", "개인 특성이 없음을 확인해 주세요 — 들어 있다면 그 부분을 지운 뒤 보내세요.", "error");
+      return;
+    }
     try {
       const sub = await withBusy(okBtn, "보내는 중…", () => api("POST", "/api/knowledge-submissions", {
         source_type: sourceType,
@@ -142,6 +149,7 @@ async function openKnowledgeSubmitModal(sourceType, sourceId, btn) {
         title: overlay.querySelector("#ks-title").value.trim() || null,
         note: overlay.querySelector("#ks-note").value.trim() || null,
         allow_code: allowCode,
+        contains_personal_traits: false,
       }));
       close();
       showMsg("global-msg", pv.requires_approval
@@ -189,7 +197,7 @@ const STATUS_GROUPS = {
   wait: { text: "대기", icon: "○", raw: ["pending", "waiting", "queued", "backlog", "requested", "submitted", "draft", "pending_onboarding", "registering"] },
   active: { text: "진행 중", icon: "▶", raw: ["running", "in_progress", "failed_retrying", "reviewed"] },
   review: { text: "검토 대기", icon: "◐", raw: ["pending_review", "paused_for_approval"] },
-  done: { text: "완료", icon: "✓", raw: ["approved", "confirmed", "succeeded", "success", "completed", "done", "passed", "registered"] },
+  done: { text: "완료", icon: "✓", raw: ["approved", "confirmed", "succeeded", "success", "completed", "done", "passed", "registered", "answered", "not_applicable"] },
   blocked: { text: "막힘", icon: "!", raw: ["failed", "rejected", "partial", "escalated", "cancelled"] },
 };
 const _STATUS_GROUP_OF = {};

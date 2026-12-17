@@ -85,7 +85,8 @@ def test_agent_change_shows_tests_before_and_after(client_and_conn):
     conn.commit()
     agent_runtime.set_tuning_config(conn, agent, admin, {"temperature": 0.2})
     row = agent_changes.list_changes(conn, agent)[0]
-    assert row["tests"] == {"before": {"cases": 1, "errors": 0, "words_ok": 1, "avg_gate_pass_ratio": 0.5, "avg_tcr": 50.0},
+    assert row["tests"] == {"before": {"cases": 1, "attempts": 1, "errors": 0, "words_ok": 1, "avg_gate_pass_ratio": 0.5, "avg_tcr": 50.0,
+                                       "pass_at_1": 0.0, "pass_all_k": 0.0},
                             "after": None, "after_running": False}
     with patch("hair_platform.llm.call_llm", return_value="x"), \
          patch("hair_platform.agent_evaluation.run_and_score", side_effect=score(True)):

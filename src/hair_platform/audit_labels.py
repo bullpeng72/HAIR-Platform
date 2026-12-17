@@ -98,6 +98,34 @@ ACTION_OVERRIDES: dict[str, str] = {
     "document_tier_promoted": "지식 문서 티어 승급",  # 1.3(2026-12-16)
     "document_tier_confirmed": "지식 문서 장기 티어 1차 확인",  # 3.3(2026-12-16)
     "agent_level_pending_owner_confirm": "고위험 에이전트 등급 상향 — 책임자 확인 대기",  # 5.2(2026-12-16)
+    "agent_level_pending_second_signer": "에이전트 등급 상향 — 다른 관리자 서명 대기",  # ACC-03(2026-12-17)
+    "agent_self_signed_sole_admin": "에이전트 자기 서명 예외(관리자 한 명)",  # ACC-03(2026-12-17)
+    "agent_owner_lost_demoted": "책임자를 잃어 '검토 후 사용'으로 강등",  # ACC-02(2026-12-17)
+    "agent_probation_ended": "에이전트 수습 종료",  # LCY-03(2026-12-17)
+    "model_version_changed": "모델 버전 변경",  # LCY-06(2026-12-17)
+    "agent_fallback_set": "에이전트 대체 담당자 지정",  # LCY-09(2026-12-17)
+    "agent_halt_drill": "에이전트 정지 훈련",  # LCY-09(2026-12-17)
+    "incident_step_completed": "사고 대응 단계 완료",  # LCY-10(2026-12-17)
+    "incident_roles_set": "사고 대응 역할표 변경",  # LCY-10(2026-12-17)
+    "value_hypothesis_saved": "가치 가설 카드 저장",  # VAL-01·03(2026-12-17)
+    "data_exported_all": "데이터 통째로 내보내기",  # VAL-06(2026-12-17)
+    "document_source_set": "지식 원문 출처 지정",  # KNW-01(2026-12-17)
+    "knowledge_retention_set": "지식 보존기한 정책 변경",  # KNW-06(2026-12-17)
+    "knowledge_retention_expired": "보존기한 지난 지식 만료 처리",  # KNW-06(2026-12-17)
+    "knowledge_leaver_policy_applied": "떠난 사람이 남긴 지식 처리",  # KNW-07(2026-12-17)
+    "automated_decision_flag_set": "'자동화된 결정' 표시 변경",  # PPL-05(2026-12-17)
+    "personnel_reduction_before_requalification": "재인증 전 업무 변경·감축 발령",  # PPL-01(2026-12-17)
+    "portfolio_decision_recorded": "월간 포트폴리오 다음 결정 기록",  # GOV-01(2026-12-17)
+    "decision_rights_set": "결정권 매트릭스 변경",  # ACC-05
+    "concurrent_role_confirmed": "겸임자 근거 제3자 확인",  # ACC-06
+    "red_line_added": "금지선 지정",  # GOV-04
+    "red_line_removed": "금지선 해제",  # GOV-04
+    "tool_provenance_reviewed": "도구 출처 확인·검토",  # SEC-04
+    "vendor_contract_checked": "벤더 계약 항목 확인",  # GOV-05
+    "org_check_recorded": "조직 확인 항목 기록",  # SEC-07·PPL-02·03·10·GOV-05(2026-12-17)
+    "decision_objection_filed": "자동화된 결정 거부·설명 요구 접수",  # PPL-05
+    "decision_objection_answered": "자동화된 결정 거부·설명 요구 답변",  # PPL-05
+    "agent_security_downgraded": "보안 테스트 실패 — '초안만'으로 자동 강등",  # SEC-05(2026-12-17)
     "agent_risk_tier_changed": "에이전트 리스크 등급 변경",  # 1.1(2026-12-16)
     "tool_risk_tier_changed": "도구 리스크 등급 변경",  # 1.1(2026-12-16)
     "model_risk_tier_changed": "모델 리스크 등급 변경",  # 1.1(2026-12-16)

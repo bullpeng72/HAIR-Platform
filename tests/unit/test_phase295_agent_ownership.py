@@ -88,7 +88,8 @@ def test_raising_and_lowering_the_level(client_and_conn):
     _login(client, "admin1")
     assert put("review").status_code == 200
     r = put("auto")
-    assert r.status_code == 400 and "자동 평가" in r.json()["detail"] and "책임자" not in r.json()["detail"]
+    # 자동 평가(LLM 채점)는 보조 증거라 막는 이유에 들지 않는다 — 사람의 승인률·보안 테스트가 막는다(EVD-02, 2026-12-17)
+    assert r.status_code == 400 and "사람의 승인률" in r.json()["detail"] and "자동 평가" not in r.json()["detail"] and "책임자" not in r.json()["detail"]
     assert put("auto", "한 달 시험 운영").status_code == 200 and put("없음").status_code == 400
     assert "한 달 시험 운영" in conn.execute("SELECT after_value FROM audit_log WHERE action = 'agent_autonomy_changed' ORDER BY id DESC LIMIT 1").fetchone()[0]
     _login(client, "member1")  # 책임자 — 내릴 수만
@@ -103,7 +104,8 @@ def test_good_results_open_the_way(client_and_conn):
     aid = _agent(conn, "review", owner=_uid(conn, "member1"))
     with patch("hair_platform.agent_evaluation.aggregate_agent_score", return_value={"sample_count": 12, "pass_rate": 0.9}), \
             patch("hair_platform.agent_changes.window_summary", return_value={"decided": 6, "approval_rate": 0.83}), \
-            patch("hair_platform.agent_tests.security_status", return_value={"ok": True, "now": "모두 통과"}):
+            patch("hair_platform.agent_tests.security_status", return_value={"ok": True, "now": "모두 통과"}), \
+            patch("hair_platform.agent_tests.benchmark_status", return_value={"ok": True, "now": "1회 100% · 5회 모두 100%"}):
         assert agent_ownership.evidence(conn, aid)["ready"] is True
         conn.execute("UPDATE users SET is_active = 0 WHERE username = 'member1'")
         conn.commit()
@@ -186,7 +188,8 @@ def test_requalification_passes_and_updates_timestamp(client_and_conn):
     aid = _agent(conn, "auto", owner=_uid(conn, "member1"))
     with patch("hair_platform.agent_evaluation.aggregate_agent_score", return_value={"sample_count": 12, "pass_rate": 0.9}), \
             patch("hair_platform.agent_changes.window_summary", return_value={"decided": 6, "approval_rate": 0.83}), \
-            patch("hair_platform.agent_tests.security_status", return_value={"ok": True, "now": "모두 통과"}):
+            patch("hair_platform.agent_tests.security_status", return_value={"ok": True, "now": "모두 통과"}), \
+            patch("hair_platform.agent_tests.benchmark_status", return_value={"ok": True, "now": "1회 100% · 5회 모두 100%"}):
         result = agent_ownership.run_requalification(conn)
     assert result == []  # 떨어진 것만 돌려준다
     row = conn.execute("SELECT autonomy, last_requalified_at FROM agent_pool WHERE id = ?", (aid,)).fetchone()
@@ -201,7 +204,7 @@ def test_requalification_demotes_and_notifies_owner(client_and_conn):
     aid = _agent(conn, "auto", owner=member)
     result = agent_ownership.run_requalification(conn)  # 결과물·승인·보안 테스트 전부 없음 — 떨어진다
     assert result == [{"agent_id": aid, "name": "비서", "short": result[0]["short"]}]
-    assert len(result[0]["short"]) >= 3
+    assert len(result[0]["short"]) >= 2  # 사람의 승인률·보안 테스트(자동 평가는 보조라 빠진다)
     row = conn.execute("SELECT autonomy FROM agent_pool WHERE id = ?", (aid,)).fetchone()
     assert row["autonomy"] == "review"
     failures = agent_ownership.requalification_failures(conn)

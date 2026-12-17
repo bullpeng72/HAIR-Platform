@@ -2,7 +2,7 @@
 /* global api, apiUpload, approvalDecisionCardHtml, bindAgentChangeButtons, bindDecisionCards, bindPersonnelButtons */
 /* global briefConfirmButton, confirmModal, esc, escAttr, fmtTime, helpBox, label, newBriefCardHtml, openDeepLink */
 /* global personnelConfirmButtonsHtml, qs, refresh, renderCollabWorkspace, selectTab, showMsg, table */
-/* global taskChangesButton */
+/* global taskChangesButton, textInputModal */
 /* exported INBOX_LABELS, inboxItemDetail, openMyNotifyDialog, renderInbox, runFeedbackHtml */
 /* ---------- 통합 인박스(Phase 5, 사용자 요청 2026-09-28) ---------- */
 
@@ -45,9 +45,14 @@ const INBOX_LABELS = {
     agent_retirement_review: "🪦 퇴역 심사 대상",
     knowledge_tier_promotion_due: "📗 지식 티어 승급 검토",
     agent_level_pending_confirm: "🔐 고위험 에이전트 등급 상향 확인",
+    agent_level_pending_second_sign: "✍️ 다른 관리자의 서명이 필요한 등급 상향",
+    agent_security_downgraded: "🛑 보안 테스트 실패 — '초안만'으로 자동 강등",
+    agent_halted_handover: "🔁 멈춘 에이전트의 일을 넘겨받으세요",
+    incident_step_due: "🚨 사고 대응 — 다음 단계를 맡으세요",
     inbound_human_handoff: "☎️ 고객이 사람과 통화를 요청함",
     agent_cross_check_overdue: "🔁 24시간 내 재확인되지 않은 조치",
     incident_postmortem_missing: "📝 포스트모템이 없는 킬스위치",
+    decision_objection: "🙋 자동화된 결정에 대한 거부·설명 요구",
 };
 
 // 항목 한 줄 설명(홈 "지금 내가 할 일"용) — 무엇에 관한 일인지 이름만.
@@ -182,6 +187,7 @@ async function renderInbox(content) {
     if (item.type === "knowledge_review_due") {  // 2026-12-01, AI Native Phase O — 지난 내용이 AI 답의 근거로 쓰이지 않게
       return '<div class="deliverable-card"><div><b>' + labelOf[item.type] + "</b> · " + item.count + "건</div>" +
         '<ul class="ab-list">' + item.documents.map(d => "<li>" + esc(d.filename) + ' <span class="muted">마지막 검토 ' + esc(d.last_reviewed || "") +
+          (d.retention_days ? " · 장기 보존기한 " + d.retention_days + "일 지남" : "") +
           '</span> <button class="small" data-kb-reviewed="' + d.document_id + '">검토함</button></li>').join("") + "</ul>" +
         '<button class="small" data-go-tab="knowledgebase">지식 베이스에서 보기</button></div>';
     }
@@ -204,6 +210,35 @@ async function renderInbox(content) {
     if (item.type === "agent_level_pending_confirm") {  // 리스크 등급별 게이트 — 책임자 확인 대기(5.2, 2026-12-16)
       return '<div class="deliverable-card"><div><b>' + labelOf[item.type] + "</b> · " + esc(item.name) + " → " + esc(item.level) + '</div>' +
         '<button class="small" data-ao-confirm-level="' + item.agent_id + '">확인</button></div>';
+    }
+    if (item.type === "agent_level_pending_second_sign") {  // 두 번째 서명(ACC-03·EVD-02, 2026-12-17)
+      return '<div class="deliverable-card"><div><b>' + labelOf[item.type] + "</b> · " + esc(item.name) + " → " + esc(item.level) + '</div>' +
+        '<div class="muted">책임자 본인이 올렸거나, 강한 증거가 모자란데 이유만으로 올린 요청입니다. 근거를 확인하고 서명하세요.</div>' +
+        '<button class="small" data-ao-confirm-level="' + item.agent_id + '">서명하고 적용</button></div>';
+    }
+    if (item.type === "decision_objection") {  // 자동화된 결정 거부·설명 요구(PPL-05, 2026-12-17)
+      return '<div class="deliverable-card"><div><b>' + labelOf[item.type] + "</b> · " + esc(item.kind_label) + " · " + esc(item.template_name || "") + '</div>' +
+        '<div class="muted">결과물 #' + item.deliverable_id + " · 접수 " + esc(fmtTime(item.created_at)) + " · 기한 " + esc(fmtTime(item.due_at)) +
+        (item.overdue ? ' · <span class="gate-warn">기한 지남</span>' : "") + "</div>" +
+        (item.reason ? '<div>' + esc(item.reason) + "</div>" : "") +
+        '<div class="actions"><button class="small primary" data-objection-answer="' + item.objection_id + '" data-kind="' + esc(item.kind) + '">답변 기록</button></div></div>';
+    }
+    if (item.type === "incident_step_due") {  // 사고 대응 다섯 단계(LCY-10, 2026-12-17)
+      return '<div class="deliverable-card"><div><b>' + labelOf[item.type] + "</b> · " + esc(item.name) + " · " + esc(item.step_label) + '</div>' +
+        '<div class="muted">정지 ' + esc(fmtTime(item.halted_at)) + " · 정지 전 30일 동안 승인돼 나간 결과물 " + item.impact + "건" +
+        (item.scope_overdue ? ' · <span class="gate-warn">영향 범위 산정 24시간 초과</span>' : "") + "</div>" +
+        '<div class="actions"><button class="small primary" data-incident-step="' + item.halt_audit_id + '" data-step="' + esc(item.step) + '" data-step-label="' + escAttr(item.step_label) + '">' +
+        esc(item.step_label) + " 완료 기록</button></div></div>";
+    }
+    if (item.type === "agent_halted_handover") {  // 대체 담당자(LCY-09, 2026-12-17)
+      return '<div class="deliverable-card"><div><b>' + labelOf[item.type] + "</b> · " + esc(item.name) + '</div>' +
+        '<div class="muted">남은 일 ' + item.open_work + "건 — 당신이 대체 담당자로 지정돼 있습니다. 업무를 열어 사람에게 다시 배정하세요.</div>" +
+        '<div class="actions">' + (item.task_ids || []).map(id => '<button class="small" data-goto-task="' + id + '">업무 #' + id + "</button>").join(" ") + "</div></div>";
+    }
+    if (item.type === "agent_security_downgraded") {  // 보안 테스트 실패 자동 강등(SEC-05, 2026-12-17)
+      return '<div class="deliverable-card"><div><b>' + labelOf[item.type] + "</b> · " + esc(item.name) + '</div>' +
+        '<div class="muted">새어나간 시나리오: ' + esc((item.leaked || []).join(", ")) + " · " + esc(fmtTime(item.created_at)) + '</div>' +
+        '<button class="small" data-go-tab="agentowners">에이전트 소속·책임자에서 보기</button></div>';
     }
     if (item.type === "inbound_human_handoff") {  // 메일 고객 문의 — 사람 전환 요청 감지(2.6, 2026-12-16)
       return '<div class="deliverable-card"><div><b>' + labelOf[item.type] + "</b> · " + esc(item.trigger_name || "") + '</div>' +
@@ -600,6 +635,33 @@ document.addEventListener("click", async ev => {
       await api("POST", "/api/knowledge-candidates/" + skip.dataset.kcDismiss + "/dismiss");
       showMsg("global-msg", "후보에서 뺐습니다.", "ok");
     }
+    refresh();
+  } catch (e) { showMsg("global-msg", e.message, "error"); }
+});
+
+// 사고 대응 단계 완료(LCY-10, 2026-12-17) — 무엇을 확인·조치했는지 적어야 끝난다. 순서대로만 진행된다.
+document.addEventListener("click", async ev => {
+  const ob = ev.target.closest && ev.target.closest("[data-objection-answer]");
+  if (ob) {
+    const label = ob.dataset.kind === "object" ? "사람이 다시 판단한 결과와 그 이유" : "결정의 주요 기준·과정과 그 결과가 나온 이유";
+    const text = await textInputModal({ title: "거부·설명 요구 답변", label, okText: "답변 기록" });
+    if (!text) return;
+    try {
+      await api("POST", "/api/decision-objections/" + ob.dataset.objectionAnswer + "/answer", { response: text });
+      showMsg("global-msg", "답변을 기록했습니다.", "ok");
+      refresh();
+    } catch (e) { showMsg("global-msg", e.message, "error"); }
+    return;
+  }
+  const b = ev.target.closest && ev.target.closest("[data-incident-step]");
+  if (!b) return;
+  const hints = { scope: "영향 범위 — 승인돼 나간 결과물 가운데 실제로 고객에게 닿은 것과 그 범위", remedy: "고객 시정 — 누구에게 무엇을 알리고 바로잡았는지",
+    report: "신고 의무 — 신고 대상인지(개인정보 유출 72시간 등), 신고했다면 언제 어디에. 대상이 아니면 그 판단 근거" };
+  const note = await textInputModal({ title: b.dataset.stepLabel + " 완료", label: hints[b.dataset.step] || "무엇을 확인·조치했는지", okText: "완료 기록" });
+  if (!note) return;
+  try {
+    await api("POST", "/api/incidents/" + b.dataset.incidentStep + "/steps/" + b.dataset.step, { note });
+    showMsg("global-msg", "기록했습니다 — 다음 단계 담당자에게 넘어갑니다.", "ok");
     refresh();
   } catch (e) { showMsg("global-msg", e.message, "error"); }
 });

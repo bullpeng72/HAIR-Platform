@@ -440,6 +440,69 @@ def fire(conn: sqlite3.Connection, run_stages=None, trigger_id: int | None = Non
     return started
 
 
+# ---------------------------------------------------------------- 고객 쪽 성과 지표(2026-12-17, 운영 표준 VAL-08)
+METRIC_DAYS = 30
+REINQUIRY_DAYS = 7
+
+
+def metrics(conn: sqlite3.Connection, trigger_id: int, days: int = METRIC_DAYS) -> dict:
+    """외부 입력 경로의 고객 쪽 지표.
+
+    - 해결률: 시작한 일 가운데 실행이 끝까지 완료된 비율(끝나지 않은 것은 빼고 센다).
+    - 재문의율: 같은 보낸 사람이 `REINQUIRY_DAYS`일 안에 다시 보낸 비율(메일처럼 보낸 사람이 있는 경로만).
+    - 사람 전환 뒤 해결 시간: 사람 전환 요청이 감지된 일이 끝나기까지 걸린 시간(시간, 중앙값).
+    - 사람 전환율은 **관찰 지표**다 — 낮추는 것을 목표로 삼지 않는다(고객이 사람을 원하면 사람에게 가는 것이 맞다).
+    """
+    import statistics
+    from datetime import datetime, timedelta
+
+    window = f"-{int(days)} days"
+    evs = conn.execute(
+        "SELECT e.id, e.payload, e.received_at, e.run_id, r.status AS run_status, r.task_id, r.finished_at "
+        "FROM inbound_events e LEFT JOIN pipeline_runs r ON r.id = e.run_id "
+        "WHERE e.trigger_id = ? AND e.status = 'started' AND e.received_at >= datetime('now', ?) ORDER BY e.received_at",
+        (trigger_id, window)).fetchall()
+    ended = [e for e in evs if e["run_status"] in ("completed", "failed", "cancelled")]
+    resolved = sum(1 for e in ended if e["run_status"] == "completed")
+
+    def _ts(v):
+        try:
+            return datetime.strptime(str(v)[:19], "%Y-%m-%d %H:%M:%S")
+        except (TypeError, ValueError):
+            return None
+
+    senders: dict[str, list[datetime]] = {}
+    with_sender = 0
+    for e in evs:
+        try:
+            sender = str((json.loads(e["payload"] or "{}") or {}).get("from") or "").strip().lower()
+        except ValueError:
+            sender = ""
+        at = _ts(e["received_at"])
+        if sender and at:
+            with_sender += 1
+            senders.setdefault(sender, []).append(at)
+    again = sum(1 for times in senders.values() for a, b in zip(times, times[1:], strict=False) if b - a <= timedelta(days=REINQUIRY_DAYS))
+    tasks = {e["task_id"]: e for e in evs if e["task_id"] is not None}
+    handoffs = conn.execute(
+        f"SELECT subject_id, created_at FROM audit_log WHERE action = 'inbound_human_handoff_detected' AND subject_type = 'tasks' "
+        f"AND subject_id IN ({','.join('?' * len(tasks)) or 'NULL'})", list(tasks)).fetchall() if tasks else []  # noqa: S608
+    hours = []
+    for h in handoffs:
+        e = tasks.get(h["subject_id"])
+        start, end = _ts(h["created_at"]), _ts(e["finished_at"]) if e else None
+        if e and e["run_status"] == "completed" and start and end and end >= start:
+            hours.append((end - start).total_seconds() / 3600)
+    return {
+        "days": days, "started": len(evs), "ended": len(ended),
+        "resolution_rate": round(resolved / len(ended), 3) if ended else None,
+        "reinquiry_rate": round(again / with_sender, 3) if with_sender else None,
+        "handoffs": len(handoffs),
+        "handoff_rate": round(len(handoffs) / len(evs), 3) if evs else None,  # 관찰 지표 — 목표 아님
+        "handoff_resolution_hours": round(statistics.median(hours), 1) if hours else None,
+    }
+
+
 def run_inbound(conn: sqlite3.Connection) -> list[int]:
     """자동화 루프 한 차례 — 확인하고 시작한다."""
     poll(conn)

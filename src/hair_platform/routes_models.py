@@ -36,6 +36,7 @@ from hair_platform.models import (
     ModelActiveUpdate,
     ModelContextWindowUpdate,
     ModelMaxConcurrentUpdate,
+    ModelVersionUpdate,
     ModelOptimizationTiersUpdate,
     ModelPricingUpdate,
     ModelRegistryCreate,
@@ -187,6 +188,25 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                 ) from exc
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return {"id": model_id, "context_window": payload.context_window}
+
+    @app.patch("/api/model-registry/{model_id}/version")
+    def set_model_registry_version(model_id: int, payload: ModelVersionUpdate,
+                                   user: sqlite3.Row = Depends(require_role(Role.ADMIN))):
+        """모델 버전 식별자(2026-12-17, 운영 표준 LCY-06). 바뀌면 이 모델을 쓰는 자동 실행 에이전트는 테스트를 다시
+        통과할 때까지 '검토 후 사용'으로 돈다."""
+        try:
+            changed = model_registry.set_version(conn, user["id"], model_id, payload.version_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=404, detail="모델을 찾을 수 없습니다") from exc
+        return {"id": model_id, "version_id": (payload.version_id or "").strip() or None, "changed": changed}
+
+    @app.post("/api/model-registry/refresh-versions")
+    def refresh_model_registry_versions(user: sqlite3.Row = Depends(require_role(Role.ADMIN))):
+        """Ollama 모델의 digest를 읽어 버전을 채운다(LCY-06)."""
+        try:
+            return model_registry.refresh_ollama_versions(conn, user["id"])
+        except Exception as exc:  # noqa: BLE001 — 접속 실패를 사람이 읽을 메시지로
+            raise HTTPException(status_code=502, detail=f"Ollama 서버에 접속하지 못했습니다: {type(exc).__name__}") from exc
 
     @app.patch("/api/model-registry/{model_id}/max-concurrent")
     def set_model_registry_max_concurrent(

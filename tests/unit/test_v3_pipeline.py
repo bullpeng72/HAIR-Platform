@@ -141,7 +141,7 @@ def test_gc22_onboard_then_deprecate_agent_controls_visibility(client_and_conn):
     assert resp.status_code == 403
 
     _login(client, "admin1", "adminpass")
-    resp = client.post(f"/api/agent-pool/{agent_id}/onboard")
+    resp = client.post(f"/api/agent-pool/{agent_id}/onboard", json={"reason": "표준 보안 체크리스트로 점검"})
     assert resp.status_code == 200
     assert resp.json()["status"] == "active"
 

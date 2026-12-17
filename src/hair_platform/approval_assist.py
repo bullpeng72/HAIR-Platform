@@ -396,11 +396,16 @@ def agreement(conn: sqlite3.Connection, template_id: int) -> dict:
     low = by["low"]
     eligible = low["decisions"] >= AUTO_MIN_DECISIONS and (low["approval_rate"] or 0) >= AUTO_MIN_APPROVAL_RATE
     enabled = bool(_policy_on(conn, template_id))
+    # 표본 간격은 반려율에 따라 바뀐다(2026-12-17, EVD-06) — 화면이 지금 간격과 그 이유를 보여 준다.
+    try:
+        sample = sample_every(conn, template_id)
+    except sqlite3.OperationalError:
+        sample = {"every": SAMPLE_EVERY, "why": "기본"}
     return {
         "by_level": by, "auto_approved": sum(1 for r in rows if r["auto"]),
         "eligible": eligible, "enabled": enabled, "active": enabled and eligible,
         "requirement": {"min_decisions": AUTO_MIN_DECISIONS, "min_approval_rate": AUTO_MIN_APPROVAL_RATE,
-                        "lookback_days": AUTO_LOOKBACK_DAYS, "sample_every": SAMPLE_EVERY},
+                        "lookback_days": AUTO_LOOKBACK_DAYS, "sample_every": sample["every"], "sample_why": sample["why"]},
         # 수치 근거 검사의 헛걸림 비율(결재자 확인 기준, 전체 — 2026-12-02)
         "numeric_review": numeric_review_stats(conn, AUTO_LOOKBACK_DAYS),
     }
@@ -424,6 +429,10 @@ def set_policy(conn: sqlite3.Connection, actor_id: int, template_id: int, enable
     before = bool(_policy_on(conn, template_id))
     if enabled and not agreement(conn, template_id)["eligible"]:
         raise ValueError("auto_approval_not_eligible")
+    if enabled:  # 베팅 단계 — 가치 가설 카드가 있어야 한다(2026-12-17, VAL-01·03)
+        from hair_platform import value_hypothesis
+
+        value_hypothesis.require_complete(conn, template_id, "낮은 위험 자동 승인 켜기")
     if before == enabled:
         return agreement(conn, template_id)
     conn.execute("UPDATE pipeline_templates SET auto_approve_low_risk = ? WHERE id = ?", (1 if enabled else 0, template_id))
@@ -493,6 +502,29 @@ def numeric_review_stats(conn: sqlite3.Connection, days: int = 90) -> dict:
             "false_alarm_rate": round(correct / total, 3) if total else None}
 
 
+def _irreversible(conn: sqlite3.Connection, stage) -> bool:
+    """영향이 크거나 되돌리기 어려운 결과(EVD-05) — 자동 승인·표본 검토 대상에서 늘 뺀다.
+    - 개인에게 중대한 결정을 확정하는 파이프라인('자동화된 결정', PPL-05)
+    - 고위험(risk_tier='high')으로 매긴 에이전트가 맡는 단계(금지선의 고위험 에이전트 포함)
+    - 법무·인사·재무 업무(`HIGH_RISK_DOMAINS`) — 위험 점수는 '최근 모두 승인'이면 1점 깎여 낮음이 될 수 있어(실제로 돌려 확인,
+      2026-12-17) 점수와 상관없이 뺀다
+    밖으로 나가는 실행 동작(메일·웹훅·커밋)은 위의 실행 동작 검사에서 이미 걸린다."""
+    from hair_platform import automated_decisions
+
+    if stage["pipeline_template_id"] in automated_decisions.flagged_templates(conn):
+        return True
+    tpl = conn.execute("SELECT domain FROM pipeline_templates WHERE id = ?", (stage["pipeline_template_id"],)).fetchone()
+    if tpl is not None and tpl["domain"] in HIGH_RISK_DOMAINS:
+        return True
+    roles = [stage["lead_role_name"]] if "lead_role_name" in stage.keys() and stage["lead_role_name"] else []
+    roles += [r[0] for r in conn.execute("SELECT role_name FROM pipeline_stage_agents WHERE stage_id = ?", (stage["id"],))]
+    if not roles:
+        return False
+    marks = ",".join("?" * len(roles))
+    return conn.execute(f"SELECT 1 FROM agent_pool WHERE risk_tier = 'high' AND status != 'deprecated' AND role_name IN ({marks}) LIMIT 1",  # noqa: S608
+                        roles).fetchone() is not None
+
+
 def auto_approval_check(conn: sqlite3.Connection, stage, task_requires_judgment: bool, gate_scores: dict,
                         needs_human_for_gates: bool) -> dict | None:
     """사람 승인 단계를 통과한 결과를 자동 승인해도 되면 위험도 결과를, 아니면 None.
@@ -506,6 +538,8 @@ def auto_approval_check(conn: sqlite3.Connection, stage, task_requires_judgment:
     if stage_actions.get_for_stage(conn, stage["id"], active_only=True) is not None:
         return None  # 밖으로 나가는 실행 동작이 붙은 단계는 항상 사람이 승인(2026-11-27, 4단계)
     template_id = stage["pipeline_template_id"]
+    if _irreversible(conn, stage):
+        return None  # 되돌리기 어려운 결과는 건별 승인(2026-12-17, 운영 표준 EVD-05)
     if not _policy_on(conn, template_id):
         return None
     if not agreement(conn, template_id)["eligible"]:
@@ -518,9 +552,35 @@ def auto_approval_check(conn: sqlite3.Connection, stage, task_requires_judgment:
     seen = conn.execute(
         "SELECT COUNT(*) FROM approval_recommendations WHERE template_id = ? AND risk_level = 'low' AND (auto = 1 OR sampled = 1)",
         (template_id,)).fetchone()[0]
-    if (seen + 1) % SAMPLE_EVERY == 0:
+    if (seen + 1) % sample_every(conn, template_id)["every"] == 0:
         return {**risk, "sample": True}
     return risk
+
+
+SAMPLE_EVERY_MIN, SAMPLE_EVERY_MAX = 3, 10  # 표본률 1/3 ~ 1/10(2026-12-17, 운영 표준 EVD-06)
+SAMPLE_RATE_MIN_DECIDED = 10
+
+
+def sample_every(conn: sqlite3.Connection, template_id: int, days: int = 90) -> dict:
+    """표본 사후 검토 간격을 표본에서 나온 반려율에 따라 바꾼다 — 오류가 잦으면 자주(1/3), 오류가 없으면 드물게(1/10).
+    표본이 모자라면 기본(1/`SAMPLE_EVERY`)."""
+    rows = conn.execute("SELECT decided FROM approval_recommendations WHERE template_id = ? AND sampled = 1 AND decided IS NOT NULL "
+                        "AND created_at >= datetime('now', ?)", (template_id, f"-{int(days)} days")).fetchall()
+    n = len(rows)
+    rejected = sum(1 for r in rows if r[0] != "approved")
+    rate = rejected / n if n else None
+    if n < SAMPLE_RATE_MIN_DECIDED:
+        every, why = SAMPLE_EVERY, f"표본 {n}건 — {SAMPLE_RATE_MIN_DECIDED}건이 쌓일 때까지 기본"
+    elif rate >= 0.1:
+        every, why = SAMPLE_EVERY_MIN, "표본 반려 10% 이상 — 더 자주 본다"
+    elif rate >= 0.05:
+        every, why = SAMPLE_EVERY, "표본 반려 5~10% — 기본"
+    elif rate == 0 and n >= 2 * SAMPLE_RATE_MIN_DECIDED:
+        every, why = SAMPLE_EVERY_MAX, "표본 반려 없음 — 드물게 본다"
+    else:
+        every, why = 7, "표본 반려 5% 미만 — 조금 드물게"
+    return {"template_id": template_id, "every": every, "decided": n, "rejected": rejected,
+            "error_rate": round(rate, 3) if rate is not None else None, "why": why}
 
 
 def mark_sampled(conn: sqlite3.Connection, stage, run_stage_id: int, risk: dict) -> None:

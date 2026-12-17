@@ -156,6 +156,13 @@ async function renderModelRegistry(content) {
               ? "이 모델에 한 번에 보내는 호출 수 — Ollama는 기본적으로 하나씩 처리하므로 1. OLLAMA_NUM_PARALLEL을 올렸다면 그 값으로"
               : "비우면 상한 없음 — API 속도 제한(분당 호출)에 걸리면 낮추세요") +
         "</fieldset>" +
+        // 모델 버전(2026-12-17, 운영 표준 LCY-06) — 바뀌면 이 모델을 쓰는 자동 실행 에이전트는 테스트를 다시 통과할 때까지
+        // 검토 후 사용으로 돈다. Ollama는 "버전 확인"으로 digest를 읽어 채운다.
+        '<fieldset><legend>버전</legend>' +
+          field("버전 식별자", '<input type="text" data-mr-version="' + m.id + '" maxlength="120" value="' + escAttr(m.version_id || "") + '" placeholder="' + (m.provider === "ollama" ? "digest — 버전 확인으로 채움" : "스냅샷 이름(예: 날짜가 붙은 모델명)") + '">',
+            "바뀌면 이 모델을 쓰는 자동 실행 에이전트는 테스트를 다시 통과할 때까지 검토 후 사용으로 돕니다") +
+          (m.provider === "ollama" ? '<button type="button" class="small" data-mr-refresh-versions>Ollama 버전 확인</button>' : "") +
+        "</fieldset>" +
         '<fieldset><legend>샘플링</legend>' +
           (m.provider === "openai" ? "" : field("top_k", numInput(m, "top_k", o.top_k, 'min="1" step="1" placeholder="모델 기본"'), "후보 단어 수 — 비우면 모델 기본값")) +
           field("top_p", numInput(m, "top_p", o.top_p, 'min="0.01" max="1" step="0.01" placeholder="모델 기본"'), "0~1 — 비우면 모델 기본값") +
@@ -244,10 +251,14 @@ async function renderModelRegistry(content) {
     if (!box) return;
     if (!u.models.length) { box.innerHTML = '<p class="muted">아직 기록된 사용량이 없습니다.</p>'; return; }
     const fmt = n => Number(n || 0).toLocaleString();
-    box.innerHTML = table(["provider", "모델", "호출", "입력 토큰", "출력 토큰", "금액"], u.models.map(r => [
+    // 작업당 총비용(2026-12-17, 운영 표준 VAL-05) — 토큰 비용 × (1 + 재작업률) + 검토 시간 × 시급.
+    const money = v => v === null || v === undefined ? '<span class="muted">—</span>' : v.toLocaleString(undefined, { maximumFractionDigits: 4 });
+    box.innerHTML = table(["provider", "모델", "호출", "입력 토큰", "출력 토큰", "금액", "작업", "재작업률", "작업당 총비용"], u.models.map(r => [
       esc(r.provider), esc(r.model), fmt(r.calls), fmt(r.prompt_tokens), fmt(r.completion_tokens),
       r.cost === null ? '<span class="muted">단가 미입력</span>' : r.cost.toLocaleString(undefined, { maximumFractionDigits: 4 }),
-    ])) + '<p class="muted">금액 합계(단가가 입력된 모델만): ' + u.total_cost.toLocaleString(undefined, { maximumFractionDigits: 4 }) +
+      fmt(r.tasks), r.rework_rate === null || r.rework_rate === undefined ? '<span class="muted">—</span>' : Math.round(r.rework_rate * 100) + "%",
+      money(r.total_cost_per_task),
+    ])) + '<p class="muted">작업당 총비용 = 작업당 토큰 비용 × (1 + 재작업률) + 검토 10분 × 사람 1시간 비용(프로세스 성과에서 입력). 토큰이 싼 모델이 반려·검토로 더 비쌀 수 있습니다.</p>' + '<p class="muted">금액 합계(단가가 입력된 모델만): ' + u.total_cost.toLocaleString(undefined, { maximumFractionDigits: 4 }) +
       (u.unpriced_models ? ' · 단가 미입력 모델 ' + u.unpriced_models + '개는 토큰 수만 표시' : "") + "</p>";
   }).catch(() => {});
 
@@ -381,6 +392,11 @@ async function renderModelRegistry(content) {
             await api("PATCH", "/api/model-registry/" + id + "/max-concurrent", { max_concurrent: maxc });
             saved.push("동시 실행 상한");
           }
+          const verInput = content.querySelector('[data-mr-version="' + id + '"]');
+          if (verInput && verInput.value.trim() !== (m.version_id || "")) {
+            await api("PATCH", "/api/model-registry/" + id + "/version", { version_id: verInput.value.trim() || null });
+            saved.push("버전");
+          }
           const pin = panelValue(id, "price_input_per_1m"), pout = panelValue(id, "price_output_per_1m");
           if (!same(pin, m.price_input_per_1m) || !same(pout, m.price_output_per_1m)) {
             await api("PATCH", "/api/model-registry/" + id + "/pricing", { price_input_per_1m: pin, price_output_per_1m: pout });
@@ -393,6 +409,16 @@ async function renderModelRegistry(content) {
         showMsg("global-msg", (saved.length ? saved.join("·") + "은(는) 저장됐고, 나머지에서 오류: " : "") + e.message, "error");
         if (saved.length) refresh();
       }
+    };
+  });
+
+  content.querySelectorAll("[data-mr-refresh-versions]").forEach(btn => {
+    btn.onclick = async () => {
+      try {
+        const r = await withBusy(btn, "확인 중…", () => api("POST", "/api/model-registry/refresh-versions"));
+        showMsg("global-msg", r.changed.length ? "버전이 바뀐 모델: " + r.changed.join(", ") : "바뀐 버전이 없습니다.", "ok");
+        if (r.changed.length) refresh();
+      } catch (e) { showMsg("global-msg", e.message, "error"); }
     };
   });
 

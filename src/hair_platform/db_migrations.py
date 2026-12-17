@@ -611,6 +611,7 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
     from hair_platform import knowledge_freshness  # 지식 검토 주기(2026-12-01, AI Native Phase O)
 
     knowledge_freshness.ensure_schema(conn)
+    conn.executescript(knowledge_freshness.RETENTION_SCHEMA)  # 지식 티어별 보존기한(KNW-06, 2026-12-17)
     from hair_platform import knowledge_candidates  # 끝난 결과를 지식 후보로(2026-12-01, AI Native Phase P)
 
     knowledge_candidates.ensure_schema(conn)
@@ -919,6 +920,16 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
     from hair_platform import incident_postmortem  # 사고 대응 프로세스(3.5, 2026-12-16)
 
     incident_postmortem.ensure_schema(conn)
+    from hair_platform import automated_decisions  # 자동화된 결정 거부·설명 요구(2026-12-17, PPL-05)
+
+    automated_decisions.ensure_schema(conn)
+    from hair_platform import governance, operating_review  # 운영 표준 Stage D(2026-12-17)
+
+    governance.ensure_schema(conn)
+    operating_review.ensure_schema(conn)
+    from hair_platform import value_hypothesis  # 가치 가설 카드(2026-12-17, VAL-01·03)
+
+    value_hypothesis.ensure_schema(conn)
     _sync_dev_crew_pipeline_integration(conn)
     # 사용자 요청(2026-10-29, "TF팀을 teams의 확장으로, Team 온보딩
     # 라이프사이클 도입 — 기존 활성 팀은 전부 자동 active 처리") —

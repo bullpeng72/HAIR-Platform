@@ -78,6 +78,10 @@ def set_local_only(conn: sqlite3.Connection, actor_id: int, kind: str, source_id
     row = conn.execute(f"SELECT local_only FROM {table} WHERE id = ?", (source_id,)).fetchone()  # noqa: S608
     if row is None:
         raise LookupError("source_not_found")
+    if not on:  # 금지선(GOV-04, 2026-12-17) — 에이전트가 건드릴 수 없는 자료로 정한 것은 금지선을 먼저 내려야 푼다
+        from hair_platform import governance
+
+        governance.ensure_unlocked(conn, kind, source_id)
     conn.execute(f"UPDATE {table} SET local_only = ? WHERE id = ?", (1 if on else 0, source_id))  # noqa: S608
     audit.record(conn, actor_id, "local_only_updated", table, source_id, before={"local_only": bool(row[0])},
                  after={"local_only": on})

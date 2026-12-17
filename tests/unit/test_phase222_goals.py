@@ -62,6 +62,9 @@ def test_report_sums_linked_work_and_reset_clears(client_and_conn):
     conn.commit()
     goals.set_brief_goal(conn, admin, b, g["id"])
     tid = pr.create_pipeline_template(conn, admin, "주간 보고 절차")
+    from hair_platform import value_hypothesis
+
+    value_hypothesis.save(conn, admin, tid, {"value_source": "검토 시간 단축", "metric": "건당 처리 시간", "baseline": "3시간", "target": "1시간", "deadline": "2027-03-31", "stop_rule": "기한까지 2시간 못 내리면 중단", "rollback": "자동 승인 끄기"})  # 목표에 잇기 전에 가치 가설 카드(VAL-01·03)
     goals.set_template_goal(conn, admin, tid, g["id"])
     row = next(x for x in goals.report(conn)["goals"] if x["id"] == g["id"])
     assert (row["briefs"], row["tasks_done"], row["tasks_open"], row["pipelines"]) == (1, 1, 1, 1)

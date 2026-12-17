@@ -732,4 +732,4 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
     def get_morale_history_endpoint(human_id: int, user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
         from hair_platform import resource_insights
 
-        return resource_insights.morale_history(conn, human_id)
+        return resource_insights.morale_history(conn, human_id, user["id"])  # 본인·점검자만(PPL-07, 2026-12-17)

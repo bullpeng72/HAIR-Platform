@@ -101,9 +101,39 @@ def _clean(conn: sqlite3.Connection, kind: str, body: dict) -> tuple[int | None,
         payload = {"until": until.isoformat()}
     else:
         payload = {"handover_to": _int(body, "handover_to"), "agents_to": _int(body, "agents_to")}
+    if kind in ("place", "leave", "retire") and body.get("work_reduction"):
+        payload["work_reduction"] = _reduction_check(conn, human_id, body)
     if human_id is not None and payload.get("agents_to") is None and _agents(conn, human_id, kind, payload):
         agent_ownership.hand_over(conn, 0, _agents(conn, human_id, kind, payload), None)  # 새 책임자를 고르라는 오류
     return human_id, unit_id, payload, day
+
+
+REDUCTION_REASON_MIN = 10
+
+
+def _reduction_check(conn: sqlite3.Connection, human_id: int, body: dict) -> dict:
+    """업무 변경·감축(2026-12-17, 운영 표준 PPL-01) — 사람의 일을 에이전트가 넘겨받는다면, 그 에이전트가 분기 재인증을 강등 없이
+    한 번 이상 통과한 뒤여야 한다. 관련 에이전트 = 직접 고른 것(`agent_ids`) + 그 사람과 같은 역할 이름의 운영 중 에이전트.
+    못 미치면 사유(10자 이상)를 적어야 진행되고, 그 사실이 발령 내용·활동 기록에 남는다."""
+    role = conn.execute("SELECT role FROM human_pool WHERE id = ?", (human_id,)).fetchone()
+    ids = [int(x) for x in (body.get("agent_ids") or []) if isinstance(x, int) and not isinstance(x, bool)]
+    if role is not None:
+        ids += [r[0] for r in conn.execute("SELECT id FROM agent_pool WHERE status = 'active' AND lower(role_name) = lower(?)", (role[0],))]
+    agents = []
+    for aid in dict.fromkeys(ids):
+        a = conn.execute("SELECT id, COALESCE(name, role_name) AS name FROM agent_pool WHERE id = ?", (aid,)).fetchone()
+        if a is not None:
+            agents.append({"agent_id": a["id"], "name": a["name"], **agent_ownership.requalified_without_demotion(conn, a["id"])})
+    ok = bool(agents) and all(a["ok"] for a in agents)
+    out: dict = {"agents": agents, "ok": ok}
+    if not ok:
+        reason = str(body.get("reduction_override_reason") or "").strip()[:MAX_REASON]
+        if len(reason) < REDUCTION_REASON_MIN:
+            short = ", ".join(a["name"] for a in agents if not a["ok"]) or "관련 에이전트 없음"
+            raise org_structure.OrgError(f"업무 변경·감축은 일을 넘겨받을 에이전트가 분기 재인증을 강등 없이 한 번 이상 통과한 뒤에 하세요"
+                                         f"(미충족: {short}). 그래도 진행하려면 그 사유를 {REDUCTION_REASON_MIN}자 이상 적으세요")
+        out["override_reason"] = reason
+    return out
 
 
 def _agents(conn: sqlite3.Connection, human_id: int, kind: str, payload: dict) -> list[dict]:
@@ -151,6 +181,10 @@ def create(conn: sqlite3.Connection, user: sqlite3.Row, kind: str, body: dict) -
             (kind, human_id, unit_id, json.dumps(payload), day.isoformat(), reason, "waiting" if wait else "scheduled", user["id"])).lastrowid
         assert new_id is not None
         audit.record(conn, user["id"], "personnel_order_created", "personnel_order", new_id, after={"kind": kind, "human_id": human_id, "unit_id": unit_id, **payload})
+        wr = payload.get("work_reduction")
+        if wr and not wr["ok"]:  # PPL-01 — 재인증 전에 낸 업무 감축은 따로 남긴다(분기 점검·감사가 찾는다)
+            audit.record(conn, user["id"], "personnel_reduction_before_requalification", "personnel_order", new_id,
+                         after={"agents": [a["agent_id"] for a in wr["agents"] if not a["ok"]], "reason": wr.get("override_reason")})
         if not wait and day <= _today():
             _apply(conn, _get(conn, new_id), user)
     return describe(conn, _get(conn, new_id))
@@ -292,6 +326,12 @@ def _retire(conn: sqlite3.Connection, actor: sqlite3.Row, human_id: int, handove
             conn.execute("UPDATE user_sessions SET revoked_at = ?, revoked_reason = 'deactivated' WHERE user_id = ? AND revoked_at IS NULL",
                          (time.time(), uid))
             audit.record(conn, actor["id"], "user_status_updated", "user", uid, before={"is_active": bool(account["is_active"])}, after={"is_active": False})
+            from hair_platform import agent_ownership
+
+            agent_ownership.demote_orphaned(conn, actor["id"])  # ACC-02 — 인계가 빠진 에이전트가 있으면
+            from hair_platform import knowledge_freshness
+
+            knowledge_freshness.apply_leaver_policy(conn, actor["id"], uid)  # 떠난 사람이 남긴 지식(KNW-07)
     org_structure.refresh(conn, touched)
     return {"availability": h["availability"]}
 
@@ -315,6 +355,9 @@ def _summary(conn: sqlite3.Connection, payload: dict) -> str:
         out.append(f"{payload['until']}까지")
     if payload.get("on") is False:
         out.append("해제")
+    wr = payload.get("work_reduction")
+    if wr:
+        out.append("업무 변경·감축 — " + ("관련 에이전트 재인증 충족" if wr["ok"] else f"⚠ 재인증 미충족(사유: {wr.get('override_reason') or ''})"))
     return ", ".join(out)
 
 

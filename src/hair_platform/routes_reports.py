@@ -118,6 +118,20 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             "offset": offset,
         }
 
+    @app.get("/api/admin/export-all")
+    def export_all_portable(user: sqlite3.Row = Depends(require_role(Role.ADMIN))):
+        """통째로 내보내기(2026-12-17, 운영 표준 VAL-06) — 결정 기록·지식·스킬·평가 이력·레지스트리·감사 기록을 JSON Lines zip으로.
+        내보낸 사실도 감사 기록에 남긴다."""
+        from fastapi.responses import Response
+
+        from hair_platform import audit, portable_export
+
+        data, counts = portable_export.build(conn)
+        audit.record(conn, user["id"], "data_exported_all", "platform", None, after={"files": counts, "bytes": len(data)})
+        conn.commit()
+        return Response(content=data, media_type="application/zip",
+                        headers={"Content-Disposition": 'attachment; filename="hair-export.zip"'})
+
     @app.get("/api/audit-log/export.csv")
     def export_audit_log(
         actor_id: int | None = None,
@@ -574,7 +588,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         """자원 분석(2026-11-27, Resource Management Phase D) — 역할별 사람 vs AI, 채워지지 않은 수요, 스킬 수요·공급, 팀, 업무 분배."""
         from hair_platform import resource_insights
 
-        return resource_insights.overview(conn)
+        return resource_insights.overview(conn, user["id"])  # 사기 점검 개인 결과는 본인·점검자만(PPL-07)
 
     @app.get("/api/dashboard")
     def get_dashboard(

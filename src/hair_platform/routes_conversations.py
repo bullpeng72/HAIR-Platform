@@ -921,6 +921,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                 title=payload.title,
                 note=payload.note,
                 allow_code=payload.allow_code,
+                contains_personal_traits=payload.contains_personal_traits,
             )
         except (ValueError, PermissionError) as exc:
             raise _knowledge_submission_http_error(exc) from None

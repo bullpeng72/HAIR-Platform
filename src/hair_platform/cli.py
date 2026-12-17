@@ -77,6 +77,7 @@ _EPILOG_TOP = """\
   hair backup --list                      백업 목록
   hair restore backups/hair-backup-….tar.gz   백업으로 되돌리기(서버를 끄고 실행 — 지금 데이터는 옆에 남겨 둠)
   hair eval                               평가 요약 — 팀 평균 점수·확인할 점 정확도·사람 판정 일치(읽기만)
+  hair export-all --out export.zip        열린 형식으로 통째로 내보내기(JSON Lines zip — 다른 시스템으로 옮길 때)
   hair reindex-vectors                    지식 베이스 벡터 색인을 DB에 맞춰 다시 만들기(비용 없음)
 
 환경변수 목록·지금 값: hair check · 설정: hair init
@@ -351,7 +352,9 @@ def _build_parser() -> argparse.ArgumentParser:
             "  - 대화·업로드 문서·지식 조각(VectorDB)·지식 등록 요청\n"
             "  - AI 에이전트 만들기 작업·팀/파이프라인 실행 이력(실행 버전·피드백·비교 실행)·실행 작업\n"
             "  - 사람 작업 단계의 할 일·파일, 도구 실행 요청·호출 기록, 로컬 전용 표시, OpenTelemetry 내보내기 기록\n"
-            "  - 아낀 시간 재배치 메모, 사고 포스트모템(킬스위치 발동 건의 함정 분류·재발 방지 기록)\n"
+            "  - 아낀 시간 재배치 메모, 사고 포스트모템(킬스위치 발동 건의 함정 분류·재발 방지 기록)·사고 대응 단계 기록·역할표\n"
+            "  - 자동화된 결정 거부·설명 요구, 월간 포트폴리오 결정, 결정권 매트릭스·겸임자 근거 확인 기록,\n"
+            "    지워지는 자료(지식 문서·메일함·사내 DB·캘린더)에 걸린 금지선\n"
             "  - 프로세스 학습(배운 점·좋은 예시·변경 기록)·결재 도우미 추천·업무 안내서 확인·자동화 후보 숨김·지식 후보·\n"
             "    지식 패턴 확인 기록(거짓 조직기억 방지)\n"
             "  - 부재·결재 위임·스킬 수준·작업 시간 기록·배정 못 한 기록, 에이전트 시험 실행 기록, 사기·역량유지 분기 점검\n"
@@ -368,7 +371,9 @@ def _build_parser() -> argparse.ArgumentParser:
             "    되돌린다(관리자가 만든 에이전트는 상태 유지). 에이전트 시험 문항과 에이전트·스킬 변경 기록도 남긴다.\n"
             "  - 조직 정책(사번 형식·결과물 언어·알림 설정·AI 배정 결재·발표자료 기본값)·플랫폼 기본/보조/백업 모델·검색 설정\n"
             "  - 평가 기준 설정(Gate별 통과 기준·SLA·평가 프로필·LLM 채점)·AI 사용 한도·사람 1시간 비용·결재 에스컬레이션 설정\n"
-            "  - 직급 체계(직급·직책)·세션 서명 키·보호 팀"
+            "  - 직급 체계(직급·직책)·세션 서명 키·보호 팀\n"
+            "  - 가치 가설 카드·자동화된 결정 표시, 지식 티어별 보존기한·퇴사자 지식 정책, 도구·에이전트 금지선,\n"
+            "    외부 도구 출처 검토·벤더 계약 확인·조직 확인 항목(운영 표준 거버넌스 설정)"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
@@ -411,6 +416,23 @@ def _build_parser() -> argparse.ArgumentParser:
     p_backup.add_argument("--dest", help="저장 폴더(기본: HAIR_BACKUP_DIR 또는 DB 옆 backups/)")
     p_backup.add_argument("--list", action="store_true", help="백업 목록만 보기")
     p_backup.set_defaults(func=_cmd_backup)
+
+    # 통째로 내보내기(2026-12-17, 운영 표준 VAL-06 — `portable_export.py`)
+    p_export = sub.add_parser(
+        "export-all",
+        help="열린 형식으로 통째로 내보내기(결정 기록·지식·스킬·평가 이력·에이전트 목록·감사 기록 → JSON Lines zip)",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        description=(
+            "다른 도구가 읽을 수 있는 형식(JSON Lines + 스킬 마크다운 + README)으로 한 zip에 모은다. 비밀번호·키·토큰 열은 뺀다.\n"
+            "hair backup(이 플랫폼으로 되돌리기 위한 DB 사본)과 다르다.\n\n"
+            "예시:\n"
+            "  hair export-all\n"
+            "  hair export-all --out /tmp/hair-export.zip\n"
+        ),
+    )
+    p_export.add_argument("-d", "--db-path", default="hair.db", help="SQLite DB 파일 경로(기본: hair.db)")
+    p_export.add_argument("--out", default="hair-export.zip", help="저장할 zip 경로(기본: hair-export.zip)")
+    p_export.set_defaults(func=_cmd_export_all)
 
     p_restore = sub.add_parser(
         "restore",
@@ -678,6 +700,27 @@ def _fmt_size(n: float) -> str:
             return f"{n:.0f}B" if unit == "B" else f"{n:.1f}{unit}"
         n /= 1024
     return f"{n:.1f}GB"
+
+
+def _cmd_export_all(args: argparse.Namespace) -> int:
+    from pathlib import Path
+
+    from hair_platform import db, portable_export
+
+    if not os.path.exists(args.db_path):
+        print(f"DB 파일이 없습니다: {args.db_path}")
+        return 1
+    conn = db.get_connection(args.db_path)
+    try:
+        data, counts = portable_export.build(conn)
+    finally:
+        conn.close()
+    out = Path(args.out).expanduser()
+    out.write_bytes(data)
+    print(f"내보내기 완료: {out} ({_fmt_size(len(data))})")
+    for name, n in counts.items():
+        print(f"  {name}: {n}")
+    return 0
 
 
 def _cmd_backup(args: argparse.Namespace) -> int:

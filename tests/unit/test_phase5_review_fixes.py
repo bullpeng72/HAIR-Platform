@@ -68,7 +68,7 @@ def test_gc43_pool_search_filters_apply_to_agents_too(client_and_conn):
     ).fetchone()["id"]
 
     _login(client, "admin1", "adminpass")
-    resp = client.post(f"/api/agent-pool/{agent_id}/onboard")
+    resp = client.post(f"/api/agent-pool/{agent_id}/onboard", json={"reason": "표준 보안 체크리스트로 점검"})
     assert resp.status_code == 200
 
     # role 필터에 안 맞으면 이 Agent가 결과에 나오면 안 된다(수정 전엔 버그로 나왔다).
@@ -95,7 +95,7 @@ def test_gc44_org_chart_attributes_agent_assignment_to_requester(ai_approval_req
     ).fetchone()["id"]
 
     _login(client, "admin1", "adminpass")
-    client.post(f"/api/agent-pool/{agent_id}/onboard")
+    assert client.post(f"/api/agent-pool/{agent_id}/onboard", json={"reason": "표준 보안 체크리스트로 점검"}).status_code == 200
 
     _login(client, "manager1", "managerpass")
     resp = client.post(

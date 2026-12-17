@@ -25,6 +25,16 @@ RETENTION_DAYS = 365
 INBOUND_PAYLOAD_DAYS = 30
 
 
+def apply_knowledge_retention(conn: sqlite3.Connection) -> dict:
+    """지식 티어별 보존기한(2026-12-17, KNW-06) — `knowledge_freshness.apply_retention`. 기동 때 `purge_expired`와 함께 돈다."""
+    from hair_platform import knowledge_freshness
+
+    try:
+        return knowledge_freshness.apply_retention(conn)
+    except sqlite3.OperationalError:
+        return {"expired": [], "review": []}
+
+
 def purge_expired(
     conn: sqlite3.Connection, now: datetime | None = None
 ) -> dict[str, int]:

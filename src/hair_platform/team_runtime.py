@@ -26,10 +26,14 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 
 from hair_platform import diagnostics  # 삼킨 오류 기록
-from hair_platform import agent_evaluation, agent_runtime, data_policy, llm, llm_usage, model_output, plan_merge, progress
+from hair_platform import agent_evaluation, agent_runtime, data_policy, llm, llm_usage, model_output, plan_merge, progress, run_context
 from hair_platform import presentation_deck  # 발표 조건(2026-12-08)
 
 PROCESSES = ("sequential", "hierarchical")
+# 팀 실행 상한(2026-12-17, 운영 표준 SEC-06 — 단계·재시도·비용에 상한). 참여자 수와 한 번의 팀 실행이 쓰는 토큰.
+# 재시도는 참여자마다 한 번(`_call`)으로 이미 묶여 있다. 토큰 상한은 순차 릴레이에서 다음 차례로 넘어가기 전에 본다.
+MAX_TEAM_AGENTS = 12
+TEAM_TOKEN_CAP = 400_000
 _EMPTY_RETRY_NOTE = "\n\n[다시 작성] 직전 시도의 결과가 비어 있었습니다. 위 요청에 대한 결과물 본문을 빠짐없이 작성하세요."
 # 결과물 품질 바닥선(2026-12-02, #14 후속) — 예전 CrewAI 경로의 출력 검사(guardrail)가 하던 재작성을 직접 호출 엔진에서
 # 한다. 검사 자체는 `model_output`(평가·대화와 같은 함수)이고, 한 번만 다시 시킨다.
@@ -133,7 +137,8 @@ def _token_usage(items: list[dict]) -> dict:
 
 
 def _relay(conn, agent_ids, task_descriptions, actor_id, rows, *, provider, model, expected_outputs,
-           parallel_ids: set[int], self_review: bool, on_task_complete, evidence: list[str]) -> list[dict]:
+           parallel_ids: set[int], self_review: bool, on_task_complete, evidence: list[str],
+           usage: list | None = None) -> list[dict]:
     """순차 릴레이 — `parallel_ids`가 이어진 구간은 한 차례로 묶는다."""
     groups: list[list[int]] = []
     for i, agent_id in enumerate(agent_ids):
@@ -147,7 +152,7 @@ def _relay(conn, agent_ids, task_descriptions, actor_id, rows, *, provider, mode
     def _prompt(i: int) -> str:
         prompt = task_descriptions[i] if i < len(task_descriptions) else task_descriptions[-1]
         if previous:
-            prompt += "\n\n[앞 참여자 결과 — 이어받아 당신 몫을 작성]\n" + "\n\n".join(f"### {r}\n{o}" for r, o in previous)
+            prompt += "\n\n[앞 참여자 결과 — 이어받아 당신 몫을 작성]\n" + plan_merge.AGENT_TEXT_NOTE + "\n" + "\n\n".join(f"### {r}\n{o}" for r, o in previous)
         given = expected_outputs[i] if i < len(expected_outputs) else ""
         expected = _expected(rows[agent_ids[i]], given)
         if expected:
@@ -160,12 +165,17 @@ def _relay(conn, agent_ids, task_descriptions, actor_id, rows, *, provider, mode
         role = rows[agent_id]["role_name"]
         name = rows[agent_id]["name"] if "name" in rows[agent_id].keys() else None
         progress.report(f"작성 중 — {role}")
-        draft, output = _call(own_conn, agent_id, actor_id, _prompt(i), provider, model, evidence, self_review)
+        # 앞 참여자들이 이 참여자에게 일·글을 넘겼다(SEC-06) — 그들의 등급을 넘지 않고, 받은 글은 신뢰하지 않는다.
+        with run_context.delegated(tuple(prior_ids), bool(prior_ids)):
+            draft, output = _call(own_conn, agent_id, actor_id, _prompt(i), provider, model, evidence, self_review)
         entry = {"agent_id": agent_id, "role_name": role, "name": name, "output": output, "stage": "final"}
         return ([{**entry, "output": draft, "stage": "draft"}] if draft is not None else []) + [entry]
 
     path = plan_merge._db_path(conn)
+    prior_ids: list[int] = []
     for group in groups:
+        if usage is not None and _token_usage(usage)["total_tokens"] > TEAM_TOKEN_CAP:
+            raise ValueError("team_budget_exceeded")
         if path is not None and len(group) > 1 and all(_is_cloud(conn, agent_ids[i], provider, model) for i in group):
             from hair_platform import db
 
@@ -187,6 +197,7 @@ def _relay(conn, agent_ids, task_descriptions, actor_id, rows, *, provider, mode
             if agent["stage"] == "final":
                 _notify(on_task_complete, agent)
         previous.extend((a["role_name"], a["output"]) for a in done if a["stage"] == "final")
+        prior_ids.extend(agent_ids[i] for i in group)
     return agents
 
 
@@ -219,6 +230,8 @@ def run(
         raise ValueError("agent_ids and task_descriptions must have the same length")
     if process not in PROCESSES:
         raise ValueError(f"unknown_process:{process}")
+    if len(set(agent_ids) | ({manager_agent_id} if manager_agent_id else set())) > MAX_TEAM_AGENTS:
+        raise ValueError("team_too_large")
     ids = list(agent_ids)
     if process == "hierarchical" and manager_agent_id is not None and manager_agent_id not in ids:
         ids_for_check = [*ids, manager_agent_id]
@@ -264,7 +277,7 @@ def run(
                 holder["agents"] = _relay(conn, ids, task_descriptions, actor_id, rows, provider=provider, model=model,
                                           expected_outputs=list(expected_outputs or []),
                                           parallel_ids=set(parallel_agent_ids or []), self_review=self_review,
-                                          on_task_complete=on_task_complete, evidence=evidence)
+                                          on_task_complete=on_task_complete, evidence=evidence, usage=usage)
                 finals = [a for a in holder["agents"] if a["stage"] == "final"]
                 return finals[-1]["output"] if finals else ""
 

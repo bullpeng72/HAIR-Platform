@@ -136,7 +136,8 @@ def test_someone_else_cannot_confirm_the_pending_level(client_and_conn):
 
 
 def test_owner_who_is_also_admin_can_raise_a_high_risk_agent_directly(client_and_conn):
-    """책임자 본인이 올리면 그 자체로 책임자 확인을 겸하므로 대기 없이 바로 적용한다."""
+    """관리자가 한 명뿐이면 책임자 본인이 올릴 수밖에 없다 — 이유를 받아 자기 서명 예외로 남기고 바로 적용한다(ACC-03,
+    2026-12-17). 다른 관리자가 있으면 그 사람의 서명을 기다린다(test_phase305)."""
     _client, conn = client_and_conn
     admin_id = _uid(conn, "admin1")
     aid = _agent(conn, "review", owner=admin_id, risk_tier="high")

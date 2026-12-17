@@ -161,7 +161,57 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             goals.set_template_goal(conn, user["id"], template_id, int(gid) if gid else None)
         except LookupError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from None
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from None
         return {"template_id": template_id, "goal_id": int(gid) if gid else None}
+
+    @app.get("/api/pipeline-templates/{template_id}/value-hypothesis")
+    def get_value_hypothesis(template_id: int, user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
+        """가치 가설 카드(2026-12-17, VAL-01·03) — 가치 원천·지표·기준선·목표·기한·손절 기준·되돌리는 방법."""
+        from hair_platform import value_hypothesis
+
+        return value_hypothesis.get(conn, template_id)
+
+    @app.put("/api/pipeline-templates/{template_id}/value-hypothesis")
+    def put_value_hypothesis(template_id: int, payload: dict = Body(...),  # noqa: B008
+                             user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
+        from hair_platform import value_hypothesis
+
+        try:
+            return value_hypothesis.save(conn, user["id"], template_id, payload)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from None
+
+    @app.put("/api/pipeline-templates/{template_id}/automated-decision")
+    def set_automated_decision(template_id: int, payload: dict = Body(...),  # noqa: B008
+                               user: sqlite3.Row = Depends(require_role(Role.ADMIN))):
+        """'자동화된 결정' 표시(2026-12-17, 운영 표준 PPL-05) — 개인에게 중대한 결정을 에이전트가 확정하는 파이프라인."""
+        from hair_platform import automated_decisions
+
+        try:
+            return automated_decisions.set_flag(conn, user["id"], template_id, bool(payload.get("on")), str(payload.get("note") or ""))
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from None
+
+    @app.get("/api/automated-decision-templates")
+    def list_automated_decision_templates(user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
+        from hair_platform import automated_decisions
+
+        return {"template_ids": sorted(automated_decisions.flagged_templates(conn)), "response_days": automated_decisions.RESPONSE_DAYS}
+
+    @app.post("/api/decision-objections/{objection_id}/answer")
+    def answer_decision_objection(objection_id: int, payload: dict = Body(...),  # noqa: B008
+                                  user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
+        from hair_platform import automated_decisions
+
+        try:
+            return automated_decisions.answer(conn, user["id"], objection_id, str(payload.get("response") or ""))
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from None
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from None
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from None
 
     @app.put("/api/pipeline-templates/{template_id}/results-to-knowledge")
     def set_results_to_knowledge_endpoint(template_id: int, payload: dict = Body(...),  # noqa: B008

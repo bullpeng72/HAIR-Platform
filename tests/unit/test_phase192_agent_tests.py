@@ -55,7 +55,9 @@ def test_run_scores_unonboarded_agent_and_compares_with_previous(client_and_conn
     assert first["previous"] == {"gate_pass_ratio": 0.5, "tcr": 60.0, "missing_words": ["전 분기"], "error": None}
     assert second["case_title"] == "고객 불만을 요약해 주세요"  # 제목이 없으면 요청 앞부분
     assert "_report" not in first["gate_scores"]
-    assert runs[0]["summary"] == {"cases": 2, "errors": 0, "words_ok": 2, "avg_gate_pass_ratio": 0.75, "avg_tcr": 80.0}
+    # Gate 통과 0.75는 한 번의 성공 기준(0.8)에 못 미친다 — 반복 벤치마크(EVD-03) 성공률은 0
+    assert runs[0]["summary"] == {"cases": 2, "attempts": 1, "errors": 0, "words_ok": 2, "avg_gate_pass_ratio": 0.75,
+                                  "avg_tcr": 80.0, "pass_at_1": 0.0, "pass_all_k": 0.0}
     row = conn.execute("SELECT status, last_output, llm_provider FROM agent_pool WHERE id = ?", (agent,)).fetchone()
     assert tuple(row) == ("pending_onboarding", None, None)  # 테스트는 Agent 행을 바꾸지 않는다
     assert conn.execute("SELECT COUNT(*) FROM deliverables WHERE author_type = 'agent' AND author_id = ?", (agent,)).fetchone()[0] == 0
@@ -175,7 +177,9 @@ def test_onboarding_shows_and_records_latest_test(client_and_conn):
         _start(conn, admin, agent)
     latest = {a["id"]: a for a in client.get("/api/agent-pool").json()}[agent]["latest_test"]
     assert latest["run"]["status"] == "succeeded" and latest["run"]["summary"]["avg_gate_pass_ratio"] == 0.75
-    assert client.post(f"/api/agent-pool/{agent}/onboard").status_code == 200
+    conn.execute("UPDATE agent_pool SET owner_user_id = ? WHERE id = ?", (admin, agent))  # 책임자 없이는 배치하지 않는다(ACC-02)
+    conn.commit()
+    assert client.post(f"/api/agent-pool/{agent}/onboard", json={"reason": "표준 보안 체크리스트로 점검"}).status_code == 200
     import json as _json
 
     after = _json.loads(conn.execute("SELECT after_value FROM audit_log WHERE action = 'agent_onboarded' AND subject_id = ? "

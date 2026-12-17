@@ -521,11 +521,19 @@ async function renderResourceInsights(content) {
       esc(g.members.map(m => m.name + " " + m.active + "·" + m.urgent + "·" + m.overdue).join(", ")),
       g.flags.length ? g.flags.map(f => '<div class="gate-badge gate-warn pm-signal">' + esc(f) + "</div>").join("") : '<span class="muted">-</span>']),
       { empty: "같은 역할의 사람이 2명 이상인 역할이 없습니다." }) + "</div>" +
-    "<h3>사기·역량유지(분기 점검)</h3>" + '<div class="pm-wide">' + table(["이름", "최근 체크", "번아웃 징후", "무작위 점검"], d.morale.people.map(p => [
+    "<h3>사기·역량유지(분기 점검)</h3>" +
+    // 목적 고지·팀 단위 집계(2026-12-17, 운영 표준 PPL-07) — 개인 결과는 본인과 점검한 사람만 본다.
+    '<p class="muted">📌 ' + esc(d.morale.purpose || "") + "</p>" +
+    '<div class="pm-wide">' + table(["팀", "구성원", "이번 분기 점검", "번아웃 징후", "무작위 점검 미달"], (d.morale.teams || []).map(t => [
+      esc(t.name), String(t.members), String(t.checked),
+      t.suppressed ? '<span class="muted">— (점검 ' + d.morale.min_group + "명 미만)</span>" : String(t.burnout_signs),
+      t.suppressed ? '<span class="muted">—</span>' : String(t.failed_random_check)]), { empty: "사람이 속한 활성 팀이 없습니다." }) + "</div>" +
+    '<details><summary>개인별 점검 현황(결과는 본인·점검자에게만 보임)</summary>' +
+    '<div class="pm-wide">' + table(["이름", "최근 체크", "번아웃 징후", "무작위 점검"], d.morale.people.map(p => [
       esc(p.name), p.last_checked_at ? esc(fmtTime(p.last_checked_at)) + (p.overdue ? ' <span class="gate-badge gate-warn">연체</span>' : "") : '<span class="gate-badge gate-warn sys-error">체크 안 함</span>',
-      p.burnout_signs === null ? "—" : p.burnout_signs ? '<span class="gate-badge gate-warn sys-error">있음</span>' : "없음",
-      p.random_check_passed === null ? "—" : p.random_check_passed ? "통과" : '<span class="gate-badge gate-warn">미달</span>']),
-      { empty: "등록된 사람이 없습니다." }) + "</div>" +
+      p.restricted ? '<span class="muted">🔒 점검자만</span>' : p.burnout_signs === null ? "—" : p.burnout_signs ? '<span class="gate-badge gate-warn sys-error">있음</span>' : "없음",
+      p.restricted ? '<span class="muted">🔒</span>' : p.random_check_passed === null ? "—" : p.random_check_passed ? "통과" : '<span class="gate-badge gate-warn">미달</span>']),
+      { empty: "등록된 사람이 없습니다." }) + "</div></details>" +
     '<div class="u-wrap inline u-mt-05"><label>사람 <select id="mc-human"><option value="">(고르세요)</option>' +
       d.morale.people.map(p => '<option value="' + p.human_id + '">' + escAttr(p.name) + "</option>").join("") + "</select></label>" +
     '<label><input type="checkbox" id="mc-burnout"> 번아웃 징후 있음</label>' +

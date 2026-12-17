@@ -315,7 +315,12 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         )
         released = 0
         if not payload.is_active:
-            from hair_platform import user_sessions
+            from hair_platform import agent_ownership, user_sessions
+
+            agent_ownership.demote_orphaned(conn, user["id"])  # 책임자를 잃은 자동 실행 에이전트(ACC-02)
+            from hair_platform import knowledge_freshness
+
+            knowledge_freshness.apply_leaver_policy(conn, user["id"], user_id)  # 떠난 사람이 남긴 지식(KNW-07)
 
             user_sessions.revoke_all(conn, user_id, "deactivated")  # 비활성화 즉시 세션도 끊는다(2026-12-02, #11)
         if not payload.is_active and target["is_active"]:
@@ -346,6 +351,10 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         conn.execute("UPDATE users SET role = ?, is_hr = CASE WHEN ? = 'viewer' THEN 0 ELSE is_hr END WHERE id = ?",
                      (role.value, role.value, user_id))
         audit.record(conn, user["id"], "user_role_changed", "user", user_id, before={"role": target["role"]}, after={"role": role.value})
+        if role.value == "viewer":
+            from hair_platform import agent_ownership
+
+            agent_ownership.demote_orphaned(conn, user["id"])  # 열람자는 책임자가 될 수 없다(ACC-02)
         released = 0
         if target["role"] in ("admin", "manager") and role.value not in ("admin", "manager"):
             released = resource_lifecycle.transfer_approvals(conn, user["id"], user_id, None)  # 이제 결정할 수 없는 결재를 풀어 준다

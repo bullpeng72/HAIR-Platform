@@ -714,7 +714,8 @@ def list_documents(conn: sqlite3.Connection) -> list[dict]:
         "SELECT d.id, d.filename, d.mime_type, d.uploaded_by, u.username AS uploaded_by_username, "
         "d.conversation_id, d.char_count, d.chunk_count, d.created_at, "
         "d.source_type, d.submission_id, COALESCE(d.visibility, 'all') AS visibility, "
-        "COALESCE(d.local_only, 0) AS local_only "
+        "COALESCE(d.local_only, 0) AS local_only, d.source_ref, d.last_verified_by, "
+        "(SELECT username FROM users WHERE id = d.last_verified_by) AS last_verified_by_username "
         "FROM documents d JOIN users u ON u.id = d.uploaded_by "
         "ORDER BY d.id DESC"
     ).fetchall()

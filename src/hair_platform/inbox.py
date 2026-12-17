@@ -325,6 +325,10 @@ def _collect(conn: sqlite3.Connection, user_id: int, role: str) -> list[dict]:
     from hair_platform import knowledge_candidates
 
     items.extend(knowledge_candidates.inbox_items(conn, user_id, role))
+    # 자동화된 결정에 대한 거부·설명 요구(2026-12-17, PPL-05 — `automated_decisions`)
+    from hair_platform import automated_decisions
+
+    items.extend(automated_decisions.inbox_items(conn, user_id, role))
     # 내가 맡은 사람 작업 단계(2026-11-29, AI Native 프로세스 혁신 Phase B — `human_steps`) — 가장 먼저 보이게 앞에 둔다
     from hair_platform import human_steps
 
@@ -343,7 +347,9 @@ _ORDER = {
     "assigned_to_me": ("act", 8), "low_gate_score": ("act", 9), "agent_change_worse": ("act", 10), "helper_share_request": ("act", 11), "agent_change_request": ("act", 2.9), "personnel_confirm": ("act", 2.91), "personnel_failed": ("act", 2.92), "head_without_role": ("act", 2.93), "retired_account": ("act", 2.94), "agent_without_owner": ("act", 2.95), "knowledge_review_due": ("act", 12), "knowledge_candidates": ("act", 13),
     "agent_requalification_failed": ("act", 10.1), "agent_retirement_review": ("act", 10.2), "knowledge_tier_promotion_due": ("act", 12.5),
     "agent_level_pending_confirm": ("act", 10.3), "agent_cross_check_overdue": ("act", 10.4),
-    "incident_postmortem_missing": ("act", 10.5),
+    "agent_level_pending_second_sign": ("act", 10.31), "agent_security_downgraded": ("act", 10.05),
+    "agent_halted_handover": ("act", 10.06), "incident_step_due": ("act", 10.04),
+    "incident_postmortem_missing": ("act", 10.5), "decision_objection": ("act", 10.03),
     "pipeline_waiting": ("wait", 20),
     "feedback_pending": ("info", 30), "pipeline_completed": ("info", 31), "completed": ("info", 32),
     "process_attention": ("info", 33), "process_weekly": ("info", 34), "guide_changed": ("info", 35),
@@ -418,8 +424,16 @@ def item_key(i: dict) -> str:
         return f"{t}:{i.get('agent_id')}:{i.get('at')}"
     if t == "agent_retirement_review":
         return f"{t}:{i.get('agent_id')}"
-    if t == "agent_level_pending_confirm":
+    if t in ("agent_level_pending_confirm", "agent_level_pending_second_sign"):
         return f"{t}:{i.get('agent_id')}:{i.get('level')}"
+    if t == "incident_step_due":
+        return f"{t}:{i.get('halt_audit_id')}:{i.get('step')}"
+    if t == "decision_objection":
+        return f"{t}:{i.get('objection_id')}"
+    if t == "agent_halted_handover":
+        return f"{t}:{i.get('agent_id')}"
+    if t == "agent_security_downgraded":
+        return f"{t}:{i.get('agent_id')}:{i.get('created_at')}"
     if t == "inbound_human_handoff":
         return f"{t}:{i.get('task_id')}"
     if t == "agent_cross_check_overdue":

@@ -115,6 +115,7 @@ def list_models(conn: sqlite3.Connection, provider: str | None = None) -> list[d
             "price_input_per_1m": r["price_input_per_1m"],
             "price_output_per_1m": r["price_output_per_1m"],
             "max_concurrent": r["max_concurrent"],
+            "version_id": r["version_id"] if "version_id" in r.keys() else None,  # LCY-06(2026-12-17)
             "latest_benchmark": latest_by_model.get(r["id"]),
         }
         for r in rows
@@ -331,6 +332,37 @@ def delete_model(conn: sqlite3.Connection, actor_id: int, model_id: int) -> None
     )
     conn.commit()
     _refresh_model_cache(conn)
+
+
+def set_version(conn: sqlite3.Connection, actor_id: int, model_id: int, version_id: str | None) -> bool:
+    """모델 버전 식별자(2026-12-17, 운영 표준 LCY-06) — 바뀌었으면 True. 그 모델을 쓰는 에이전트는 테스트를 다시 통과할
+    때까지 자동 실행하지 않는다(`agent_ownership.drift`가 이 기록을 본다)."""
+    version_id = (version_id or "").strip()[:120] or None
+    row = conn.execute("SELECT * FROM model_registry WHERE id = ?", (model_id,)).fetchone()
+    if row is None:
+        raise ValueError("model_not_found")
+    before = row["version_id"] if "version_id" in row.keys() else None
+    if before == version_id:
+        return False
+    conn.execute("UPDATE model_registry SET version_id = ? WHERE id = ?", (version_id, model_id))
+    audit.record(conn, actor_id, "model_version_changed", "model_registry", model_id,
+                 before={"version_id": before}, after={"version_id": version_id, "provider": row["provider"], "name": row["name"]})
+    conn.commit()
+    return True
+
+
+def refresh_ollama_versions(conn: sqlite3.Connection, actor_id: int) -> dict:
+    """Ollama 서버의 모델 digest를 읽어 버전을 채운다 — 같은 이름으로 다시 받은(pull) 모델도 digest가 바뀌므로 알아챈다.
+    접속 실패는 그대로 예외."""
+    import httpx
+
+    base_url = os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434")
+    resp = httpx.get(f"{base_url}/api/tags", timeout=10)
+    resp.raise_for_status()
+    digests = {m["name"]: str(m.get("digest") or "")[:12] for m in resp.json().get("models", [])}
+    changed = [r["name"] for r in conn.execute("SELECT id, name FROM model_registry WHERE provider = 'ollama'").fetchall()
+               if digests.get(r["name"]) and set_version(conn, actor_id, r["id"], digests[r["name"]])]
+    return {"changed": changed, "seen": len(digests)}
 
 
 def fetch_available_models(provider: str) -> list[str]:

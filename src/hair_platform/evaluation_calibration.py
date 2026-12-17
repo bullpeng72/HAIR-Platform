@@ -194,3 +194,30 @@ def calibration(conn: sqlite3.Connection, days: int = 180) -> dict:
             for g, rep in sliced["groups"].items()
         },
     }
+
+
+# ---------------------------------------------------------------- 분기 보정 점검(2026-12-17, 운영 표준 EVD-04)
+# 자동 채점은 분기마다 사람이 결재한 표본과 일치도(코헨의 카파)를 재고, 기준에 못 미치면 등급 판단의 증거에서 뺀다.
+# 표본이 모자라면(`QUARTER_MIN_SAMPLES` 미만) 판단하지 않는다 — 빼지도 믿지도 않고 "표본 부족"으로 둔다.
+KAPPA_MIN = 0.6
+QUARTER_MIN_SAMPLES = 30
+_TRUST_TTL = 300.0
+_trust_cache: dict[int, tuple[float, dict]] = {}
+
+
+def trust(conn: sqlite3.Connection, days: int = 90) -> dict:
+    import time
+
+    hit = _trust_cache.get(id(conn))
+    if hit and time.monotonic() - hit[0] < _TRUST_TTL:
+        return hit[1]
+    cal = calibration(conn, days)
+    gates = {}
+    for g, v in (cal.get("gates") or {}).items():
+        n, kappa = v.get("n") or 0, v.get("kappa")
+        gates[g] = {"n": n, "kappa": kappa, "ok": None if n < QUARTER_MIN_SAMPLES or kappa is None else kappa >= KAPPA_MIN}
+    out = {"days": days, "samples": cal["samples"], "kappa_min": KAPPA_MIN, "min_samples": QUARTER_MIN_SAMPLES, "gates": gates,
+           "excluded": sorted(g for g, v in gates.items() if v["ok"] is False),
+           "overall_ok": (gates.get("overall") or {}).get("ok")}
+    _trust_cache[id(conn)] = (time.monotonic(), out)
+    return out

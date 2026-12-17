@@ -262,8 +262,11 @@ function _pmTiles(s, withBaseline) {
     _pmTile("지금 결재 대기", String(s.waiting_for_human), "진행 중 " + s.running + "건") +
     (withBaseline ? _pmTile("AI가 맡은 작업량", s.baseline_hours_covered ? s.baseline_hours_covered.toFixed(1) + "시간" : "—",
       s.baseline_hours_covered ? "기준 시간 × 완료 건수(추정)" : "기준 시간을 넣으면 계산됩니다") : "") +
+    // 순효과(2026-12-17, 운영 표준 EVD-07) — 아낀 시간에서 사람이 검토·재작업에 쓴 시간(결재 1건 10분 추정)을 뺀다.
+    (withBaseline && s.net_hours !== null && s.net_hours !== undefined ? _pmTile("순효과(시간)", s.net_hours.toFixed(1) + "시간",
+      "아낀 " + (s.baseline_hours_covered || 0).toFixed(1) + " − 검토 " + (s.review_hours || 0).toFixed(1) + " − 재작업 " + (s.rework_hours || 0).toFixed(1) + "시간") : "") +
     (s.net_value !== null && s.net_value !== undefined ? _pmTile("추정 순절감", "$" + Math.round(s.net_value).toLocaleString(),
-      "(기준 시간 × 시간당 $" + s.hourly_cost + " − AI 비용) × 완료 건수") : "") +
+      "(기준 시간 × 시간당 $" + s.hourly_cost + " − AI 비용) × 완료 건수 − 검토·재작업 시간 비용") : "") +
     "</div>";
 }
 
@@ -636,8 +639,10 @@ function _pmPolicyHtml(p) {
     : '<button class="small" id="pm-policy-toggle" data-on="1"' + (p.eligible ? "" : " disabled") + ">낮은 위험 자동 승인 켜기</button>";
   return "<h3>결재 정책</h3>" +
     '<p class="muted">결재마다 위험도(낮음·보통·높음)와 추천을 계산해 결재 도우미에 보여 주고, 사람이 실제로 어떻게 결정했는지 함께 남깁니다(최근 ' + r.lookback_days + "일). " +
-    "'낮음' 추천을 사람이 " + r.min_decisions + "건 이상 결정했고 그중 " + Math.round(r.min_approval_rate * 100) + "% 이상 승인했으면 admin이 <b>낮은 위험 자동 승인</b>을 켤 수 있습니다. " +
-    "켜도 사람 판단 필수 업무·자동 재시도 실패·외부 데이터로 쓰기가 막힌 경우·점검기와 검토 판정이 다른 경우·근거로 재현되지 않은 숫자가 있는 경우·위험 보통/높음은 항상 사람에게 가고, 낮음 " + r.sample_every + "건마다 1건은 표본으로 사람이 봅니다. 조건이 깨지면 저절로 멈춥니다.</p>" +
+    "'낮음' 추천을 사람이 " + r.min_decisions + "건 이상 결정했고 그중 " + Math.round(r.min_approval_rate * 100) + "% 이상 승인했으면 admin이 <b>낮은 위험 자동 승인</b>을 켤 수 있습니다(가치 가설 카드를 다 채운 파이프라인만). " +
+    "켜도 사람 판단 필수 업무·자동 재시도 실패·외부 데이터로 쓰기가 막힌 경우·점검기와 검토 판정이 다른 경우·근거로 재현되지 않은 숫자가 있는 경우·위험 보통/높음, " +
+    "그리고 되돌리기 어려운 결과(법무·인사·재무 업무·자동화된 결정·고위험 에이전트 단계)는 항상 사람에게 갑니다. 낮음 " + r.sample_every + "건마다 1건은 표본으로 사람이 봅니다" +
+    (r.sample_why ? "(" + esc(r.sample_why) + " — 표본 반려율에 따라 3~10건 사이로 바뀝니다)" : "") + ". 조건이 깨지면 저절로 멈춥니다.</p>" +
     '<div class="pm-wide-sm">' + table(["추천 위험도", "사람 결정", "승인", "승인율"], rows) + "</div>" +
     '<p class="pm-policy">' + state + " 자동 승인 " + p.auto_approved + "건 " + btn + ' <span class="muted" id="pm-policy-msg"></span></p>' +
     _pmNumericReviewHtml(p.numeric_review, r.lookback_days);
@@ -999,17 +1004,18 @@ async function renderGoals(content) {
       goals.map(g => [
         "<b>" + esc(g.name) + "</b>" + (g.is_active ? "" : ' <span class="gate-badge">보관됨</span>'),
         esc(g.target_note || "—"), String(g.briefs), g.tasks_done + " / " + g.tasks_open,
-        g.pipelines + "개 (" + g.pipeline_runs + "건)", hours(g.hours_saved), _adMoney(g.net_value),
+        g.pipelines + "개 (" + g.pipeline_runs + "건)", hours(g.hours_saved) + (g.net_hours !== null && g.net_hours !== undefined ? '<div class="muted">순효과 ' + hours(g.net_hours) + "</div>" : ""), _adMoney(g.net_value),
         _adMoney(g.ai_cost) + " / " + _adMoney(g.labor_cost),
         '<button class="small" data-goal-active="' + g.id + '" data-active="' + (g.is_active ? 0 : 1) + '">' + (g.is_active ? "보관" : "다시 쓰기") + "</button>",
       ]), { empty: "아직 목표가 없습니다 — 위에 이름을 적고 <b>목표 만들기</b>를 누르세요. 그다음 업무 요청과 파이프라인을 이으면 여기에 성과가 모입니다." }) +
     "</section>" +
     '<section class="card"><h3>파이프라인을 목표에 잇기</h3>' +
-    (active.length
-      ? table(["파이프라인", "목표"], templates.filter(t => t.is_active).map(t => [esc(t.name),
-          '<select data-tpl-goal="' + t.id + '" aria-label="' + escAttr(t.name + " — 목표") + '">' + goalOpts(t.goal_id) + "</select>"]),
-          { empty: "파이프라인이 없습니다." })
-      : '<p class="muted">목표를 먼저 만들면 여기서 파이프라인을 이을 수 있습니다.</p>') +
+    // 가치 가설 카드(2026-12-17, 운영 표준 VAL-01·03) — 목표에 잇거나 자동 승인을 켜기 전에 채운다.
+    '<p class="muted">목표에 잇기(그리고 낮은 위험 자동 승인 켜기) 전에 파이프라인마다 <b>가치 가설 카드</b>를 채웁니다 — 무엇으로 가치를 내는지, 어떤 지표로 재는지, 지금 값과 목표·기한, 언제 그만둘지(손절 기준), 그만두면 어떻게 되돌리는지. 손절 기준을 바꾸면 이력이 남습니다.</p>' +
+    table(["파이프라인", "목표", "가치 가설"], templates.filter(t => t.is_active).map(t => [esc(t.name),
+      active.length ? '<select data-tpl-goal="' + t.id + '" data-prev="' + (t.goal_id || "") + '" aria-label="' + escAttr(t.name + " — 목표") + '">' + goalOpts(t.goal_id) + "</select>" : '<span class="muted">목표를 먼저 만드세요</span>',
+      '<details data-vh="' + t.id + '"><summary class="small">카드 ▾</summary><div class="vh-body muted">펼치면 불러옵니다.</div></details>']),
+      { empty: "파이프라인이 없습니다." }) +
     "</section>";
 
   document.getElementById("goal-form").addEventListener("submit", async ev => {
@@ -1028,6 +1034,37 @@ async function renderGoals(content) {
     try {
       await api("PUT", "/api/pipeline-templates/" + sel.dataset.tplGoal + "/goal", { goal_id: sel.value ? Number(sel.value) : null });
       showMsg("global-msg", "파이프라인의 목표를 바꿨습니다.", "ok");
-    } catch (e) { showMsg("global-msg", e.message, "error"); }
+    } catch (e) { showMsg("global-msg", e.message, "error"); sel.value = sel.dataset.prev || ""; }
   });
+  content.querySelectorAll("[data-vh]").forEach(box => box.addEventListener("toggle", () => { if (box.open) _loadValueHypothesis(box); }));
+}
+
+const _VH_FIELDS = [["value_source", "가치 원천", "예: 견적 작성 시간 단축"], ["metric", "지표", "예: 견적 1건 처리 시간"], ["baseline", "기준선", "예: 지금 평균 3시간(4주 측정)"],
+  ["target", "목표", "예: 1시간 이하"], ["deadline", "기한", "예: 2027-03-31"], ["stop_rule", "손절 기준", "예: 기한까지 2시간 아래로 못 내리면 중단"],
+  ["rollback", "되돌리는 방법", "예: 자동 승인 끄고 담당자 수작업으로"]];
+async function _loadValueHypothesis(box) {
+  const id = box.dataset.vh, body = box.querySelector(".vh-body");
+  try {
+    const [c, ad] = await Promise.all([api("GET", "/api/pipeline-templates/" + id + "/value-hypothesis"),
+      api("GET", "/api/automated-decision-templates").catch(() => ({ template_ids: [], response_days: 30 }))]);
+    const isAuto = ad.template_ids.includes(Number(id));
+    body.classList.remove("muted");
+    body.innerHTML = _VH_FIELDS.map(([k, label, ph]) => '<label>' + label + ' <input data-vh-field="' + k + '" maxlength="1000" value="' + escAttr(c[k] || "") + '" placeholder="' + escAttr(ph) + '"></label>').join("") +
+      '<button class="small primary" data-vh-save>저장</button> ' + (c.complete ? '<span class="gate-ok">다 채움</span>' : '<span class="muted">빠진 칸: ' + esc(c.missing.join(", ")) + "</span>") +
+      (c.stop_rule_history.length > 1 ? '<div class="muted">손절 기준 이력: ' + c.stop_rule_history.map(h => esc(h.after) + " (" + esc(h.by || "") + " · " + esc(fmtTime(h.at)) + ")").join(" → ") + "</div>" : "") +
+      // 자동화된 결정 표시(2026-12-17, 운영 표준 PPL-05) — admin만 바꾼다
+      '<div><label><input type="checkbox" data-ad-flag' + (isAuto ? " checked" : "") + (ME.role === "admin" ? "" : " disabled") +
+      '> 개인에게 중대한 결정을 에이전트가 확정하는 파이프라인(자동화된 결정)</label> <span class="muted">켜면 결과물마다 대상자가 거부·설명을 요구할 수 있고, ' +
+      ad.response_days + "일 안에 답해야 합니다.</span></div>";
+    body.querySelector("[data-ad-flag]").onchange = async ev => {
+      try { await api("PUT", "/api/pipeline-templates/" + id + "/automated-decision", { on: ev.target.checked }); showMsg("global-msg", "저장했습니다.", "ok"); }
+      catch (e) { ev.target.checked = !ev.target.checked; showMsg("global-msg", e.message, "error"); }
+    };
+    body.querySelector("[data-vh-save]").onclick = async () => {
+      const payload = {};
+      body.querySelectorAll("[data-vh-field]").forEach(i => { payload[i.dataset.vhField] = i.value; });
+      try { await api("PUT", "/api/pipeline-templates/" + id + "/value-hypothesis", payload); showMsg("global-msg", "가치 가설 카드를 저장했습니다.", "ok"); _loadValueHypothesis(box); }
+      catch (e) { showMsg("global-msg", e.message, "error"); }
+    };
+  } catch (e) { body.textContent = "불러오지 못했습니다: " + e.message; }
 }

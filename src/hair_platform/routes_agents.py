@@ -104,6 +104,26 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                         "does": pool_catalog.agent_does(conn, r["goal"], tags, 160, role_name=r["role_name"]), "skills": tags[:6], "dev": dev})
         return out
 
+    def _SCOPE_FREEZE(agent_ownership):  # noqa: N802
+        return (f"자율 등급을 올린 지 {agent_ownership.SCOPE_FREEZE_DAYS}일이 안 돼 도구를 더 붙일 수 없습니다 — 등급과 범위를 "
+                "함께 넓히지 않습니다(먼저 등급을 내리거나 기다리세요)")
+
+    def _drift(row):
+        from hair_platform import agent_ownership
+
+        if row["autonomy"] != "auto":
+            return None
+        d = agent_ownership.drift(conn, row["id"])
+        return {"since": d["since"], "reasons": d["reasons"]} if d["needed"] else None
+
+    def _probation(row):
+        from hair_platform import agent_ownership
+
+        if not ("probation_since" in row.keys() and row["probation_since"]):
+            return None
+        p = agent_ownership.probation(conn, row["id"])
+        return {k: p[k] for k in ("since", "streak", "need", "ready")}
+
     @app.get("/api/agent-pool")
     def list_agent_pool(
         user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER)),
@@ -159,6 +179,14 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                 "owner_user_id": row["owner_user_id"],  # 책임자·소속·자율 등급(2026-12-11)
                 "org_unit_id": row["org_unit_id"],
                 "autonomy": row["autonomy"],
+                # 대기 중인 등급 상향(5.2·ACC-03) — 화면의 "확인 대기"·확인 버튼이 이 값을 본다.
+                "level_pending": row["level_pending"] if "level_pending" in row.keys() else None,
+                "level_pending_by": row["level_pending_by"] if "level_pending_by" in row.keys() else None,
+                # 수습(LCY-03·04) — 수습 중이면 연속 무오류 결재 수·기준, 아니면 None.
+                "probation": _probation(row),
+                # 바뀐 뒤 재점검(LCY-06) — 자동 실행 에이전트가 테스트를 다시 통과해야 할 때만.
+                "drift": _drift(row),
+                "fallback_user_id": row["fallback_user_id"] if "fallback_user_id" in row.keys() else None,  # LCY-09
                 # 사용자 요청(2026-10-07, "AI 에이전트 관리 노출 검토") —
                 # 이 Agent가 어느 팀 소속인지 여기서 바로 보여준다(팀은
                 # "팀 관리" 탭에서 정의하지만, 관리 화면에도 연결 관계가
@@ -400,6 +428,54 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    @app.get("/api/agent-pool/{agent_id}/decisions")
+    def agent_decision_records(agent_id: int, user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
+        """에이전트에 대한 결정 기록(EVD-01, 2026-12-17) — 등급 변경·정지·해제·수습 종료·퇴역·재인증."""
+        from hair_platform import run_outcomes
+
+        if conn.execute("SELECT 1 FROM agent_pool WHERE id = ?", (agent_id,)).fetchone() is None:
+            raise HTTPException(status_code=404, detail="에이전트를 찾을 수 없습니다")
+        return {"decisions": run_outcomes.agent_decisions(conn, agent_id)}
+
+    # 사고 대응 다섯 단계(2026-12-17, 운영 표준 LCY-10) — 킬스위치 발동 한 건이 사고 한 건이다.
+    @app.get("/api/incidents/{halt_audit_id}")
+    def get_incident(halt_audit_id: int, user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER, Role.MEMBER))):
+        from hair_platform import incident_postmortem
+
+        try:
+            p = incident_postmortem.progress(conn, halt_audit_id)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail="사고 기록을 찾을 수 없습니다") from exc
+        if user["role"] == "member" and user["id"] not in {s["owner_user_id"] for s in p["steps"]}:
+            raise HTTPException(status_code=403, detail="이 사고의 대응 담당자가 아닙니다")
+        return p
+
+    @app.post("/api/incidents/{halt_audit_id}/steps/{step}")
+    def complete_incident_step(halt_audit_id: int, step: str, payload: dict = Body(...),
+                               user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER, Role.MEMBER))):
+        from hair_platform import incident_postmortem
+
+        try:
+            return incident_postmortem.complete_step(conn, user, halt_audit_id, step, str(payload.get("note") or ""))
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail="사고 기록을 찾을 수 없습니다") from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.put("/api/incident-roles")
+    def set_incident_roles(payload: dict = Body(...), user: sqlite3.Row = Depends(require_role(Role.ADMIN))):
+        """사고 대응 역할표 — 단계별 담당자를 사고 전에 정해 둔다(LCY-10)."""
+        from hair_platform import incident_postmortem
+
+        try:
+            return incident_postmortem.set_roles(conn, user, {k: (int(v) if v not in (None, "") else None) for k, v in payload.items()})
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     @app.put("/api/agent-pool/{agent_id}/risk-tier")
     def set_agent_risk_tier_endpoint(agent_id: int, payload: dict = Body(...), user: sqlite3.Row = Depends(require_role(Role.ADMIN))):
         """중앙 인벤토리의 리스크 등급(1.1, 2026-12-16) — admin만 매긴다."""
@@ -411,6 +487,10 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         row = conn.execute("SELECT id, risk_tier FROM agent_pool WHERE id = ?", (agent_id,)).fetchone()
         if row is None:
             raise HTTPException(status_code=404, detail="agent_not_found")
+        from hair_platform import governance
+
+        if tier != "high" and governance.is_locked(conn, "agent", agent_id):  # 금지선(GOV-04, 2026-12-17)
+            raise HTTPException(status_code=400, detail="red_line_locked")
         conn.execute("UPDATE agent_pool SET risk_tier = ? WHERE id = ?", (tier, agent_id))
         audit.record(conn, user["id"], "agent_risk_tier_changed", "agent_pool", agent_id, before={"risk_tier": row["risk_tier"]}, after={"risk_tier": tier})
         conn.commit()
@@ -424,6 +504,35 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
 
         try:
             return agent_ownership.halt(conn, user, agent_id, str(payload.get("reason") or ""))
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.put("/api/agent-pool/{agent_id}/fallback")
+    def set_agent_fallback(agent_id: int, payload: dict = Body(...), user: sqlite3.Row = Depends(get_current_user)):
+        """대체 담당자(LCY-09, 2026-12-17) — 멈추면 이 에이전트의 일을 넘겨받을 사람. 관리자나 책임자가."""
+        from hair_platform import agent_ownership
+
+        raw = payload.get("user_id")
+        try:
+            return agent_ownership.set_fallback(conn, user, agent_id, int(raw) if raw not in (None, "") else None)
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/agent-pool/{agent_id}/halt-drill")
+    def halt_drill_endpoint(agent_id: int, user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER, Role.MEMBER))):
+        """정지 훈련(LCY-09) — 멈춘 상태로 바꿔 실제 실행 검사가 막는지 확인하고 곧바로 되돌린다. 걸린 시간을 남긴다."""
+        from hair_platform import agent_ownership
+
+        try:
+            return agent_ownership.halt_drill(conn, user, agent_id)
         except PermissionError as exc:
             raise HTTPException(status_code=403, detail=str(exc)) from exc
         except LookupError as exc:
@@ -447,12 +556,13 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.post("/api/agent-pool/{agent_id}/resume")
-    def resume_agent_endpoint(agent_id: int, user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER, Role.MEMBER))):
-        """긴급정지 해제(2026-12-15) — 다시 자동 실행되게 하는 쪽이라 등급 올리기와 같이 관리자만."""
+    def resume_agent_endpoint(agent_id: int, payload: dict | None = Body(None),
+                              user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER, Role.MEMBER))):
+        """긴급정지 해제(2026-12-15) — 다시 자동 실행되게 하는 쪽이라 등급 올리기와 같이 관리자만(책임자 본인은 안 됨, ACC-03)."""
         from hair_platform import agent_ownership
 
         try:
-            return agent_ownership.resume(conn, user, agent_id)
+            return agent_ownership.resume(conn, user, agent_id, str((payload or {}).get("reason") or ""))
         except PermissionError as exc:
             raise HTTPException(status_code=403, detail=str(exc)) from exc
         except LookupError as exc:
@@ -513,7 +623,10 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         except LookupError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except ValueError as exc:
-            detail = {"tool_not_found": "그 도구가 지워졌습니다", "agent_not_found": "그 에이전트가 지워졌습니다"}.get(str(exc), str(exc))
+            from hair_platform import agent_ownership
+
+            detail = {"tool_not_found": "그 도구가 지워졌습니다", "agent_not_found": "그 에이전트가 지워졌습니다",
+                      "scope_freeze": _SCOPE_FREEZE(agent_ownership)}.get(str(exc), str(exc))
             raise HTTPException(status_code=409, detail=detail) from exc
 
     @app.post("/api/agent-changes/{change_id}/revert")
@@ -531,9 +644,12 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         except LookupError as exc:
             raise HTTPException(status_code=404, detail="변경 기록을 찾을 수 없습니다") from exc
         except ValueError as exc:
+            from hair_platform import agent_ownership
+
             detail = {"change_superseded": "그 뒤에 같은 항목이 다시 바뀌어 되돌릴 수 없습니다 — 최신 변경부터 되돌리세요",
                       "change_already_reverted": "이미 되돌린 변경입니다",
-                      "change_not_revertible": "되돌릴 수 없는 변경입니다"}.get(str(exc), str(exc))
+                      "change_not_revertible": "되돌릴 수 없는 변경입니다",
+                      "scope_freeze": _SCOPE_FREEZE(agent_ownership)}.get(str(exc), str(exc))
             raise HTTPException(status_code=409, detail=detail) from exc
 
     # Agent 테스트(2026-11-29, AI Agent 관점 Phase D) — 저장한 테스트 요청을 지금 설정으로 돌려 채점·비교(온보딩 전에도).
@@ -541,7 +657,8 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                     "too_many_cases": (400, "테스트 요청은 에이전트마다 20개까지입니다"),
                     "no_cases": (400, "먼저 테스트 요청을 하나 이상 저장하세요"),
                     "test_running": (409, "이미 테스트가 진행 중입니다 — 끝난 뒤 다시 실행하세요"),
-                    "agent_deprecated": (409, "오프보딩된 에이전트는 테스트할 수 없습니다")}
+                    "agent_deprecated": (409, "오프보딩된 에이전트는 테스트할 수 없습니다"),
+                    "bad_repeat": (400, "반복 횟수는 1~8회입니다")}
 
     def _test_error(exc: Exception):
         if isinstance(exc, LookupError):
@@ -582,13 +699,18 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         return {"deleted": case_id}
 
     @app.post("/api/agent-pool/{agent_id}/test-runs", status_code=202)
-    def start_agent_test_run(agent_id: int, background_tasks: BackgroundTasks,
+    def start_agent_test_run(agent_id: int, background_tasks: BackgroundTasks, payload: dict | None = Body(None),
                              user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
-        """실제 모델을 부르므로 비용이 든다. 쓰기·실행 도구는 테스트에서 실행하지 않는다."""
+        """실제 모델을 부르므로 비용이 든다. 쓰기·실행 도구는 테스트에서 실행하지 않는다. `repeat_k`(선택, 1~8) —
+        요청마다 반복할 횟수(반복 벤치마크, EVD-03 — 비용도 그만큼 늘어난다)."""
         from hair_platform import agent_tests
 
         try:
-            return {"run_id": agent_tests.start_run(conn, user["id"], agent_id, background_tasks=background_tasks)}
+            k = int((payload or {}).get("repeat_k") or 1)
+        except (TypeError, ValueError):
+            k = 0
+        try:
+            return {"run_id": agent_tests.start_run(conn, user["id"], agent_id, background_tasks=background_tasks, repeat_k=k)}
         except (LookupError, ValueError) as exc:
             raise _test_error(exc) from exc
 
@@ -718,6 +840,10 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         try:
             pool_registry.link_agent_tool(conn, user["id"], agent_id, tool_pool_id)
         except ValueError as exc:
+            from hair_platform import agent_ownership
+
+            if str(exc) == "scope_freeze":
+                raise HTTPException(status_code=409, detail=_SCOPE_FREEZE(agent_ownership)) from exc
             detail = (
                 "에이전트를 찾을 수 없습니다"
                 if str(exc) == "agent_not_found"
@@ -742,16 +868,31 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
 
     @app.post("/api/agent-pool/{agent_id}/onboard")
     def onboard_agent(
-        agent_id: int, user: sqlite3.Row = Depends(require_role(Role.ADMIN))
+        agent_id: int, payload: dict | None = Body(None), user: sqlite3.Row = Depends(require_role(Role.ADMIN))
     ):
-        """Agent 온보딩 승인(Admin 전용). 승인 후 검색에 노출된다."""
+        """Agent 온보딩 승인(Admin 전용). 승인 후 검색에 노출된다.
+
+        배치 전 하한선(2026-12-17, 운영 표준 ACC-02·SEC-01) — ① 책임자(쓰는 중인 계정)가 없으면 승인하지 않는다.
+        ② 표준 보안 시나리오를 돌려 통과하지 않았으면 승인하지 않는다. 다만 보안 점검을 다른 방식(외부 스캔·표준
+        체크리스트)으로 했다면 그 사실을 `reason`에 적어 승인할 수 있다 — 생략이 아니라 방식을 줄인 것이므로 기록에 남긴다."""
+        from hair_platform import agent_ownership, agent_tests
+
         agent = conn.execute(
             "SELECT * FROM agent_pool WHERE id = ?", (agent_id,)
         ).fetchone()
         if agent is None:
             raise HTTPException(status_code=404, detail="에이전트를 찾을 수 없습니다")
+        if not agent_ownership.can_own(conn, agent["owner_user_id"]):
+            raise HTTPException(status_code=400, detail="책임자가 없는 에이전트는 배치할 수 없습니다 — 먼저 책임자(쓰는 중인 계정)를 정하세요")
+        reason = str((payload or {}).get("reason") or "").strip()
+        sec = agent_tests.security_status(conn, agent_id)
+        if not sec["ok"] and not reason:
+            raise HTTPException(status_code=400, detail=f"배치 전 보안 점검이 끝나지 않았습니다({sec['now']}) — 테스트 탭에서 표준 보안 "
+                                                        "시나리오를 돌리거나, 다른 방식으로 점검했다면 그 내용을 이유로 적으세요")
+        # 수습부터 시작한다(2026-12-17, LCY-03·04) — 자동 실행이었다면 '검토 후 사용'으로 내려 둔다.
         conn.execute(
-            "UPDATE agent_pool SET status = 'active' WHERE id = ?", (agent_id,)
+            "UPDATE agent_pool SET status = 'active', probation_since = datetime('now'), "
+            "autonomy = CASE WHEN autonomy = 'auto' THEN 'review' ELSE autonomy END WHERE id = ?", (agent_id,)
         )
         audit.record(
             conn,
@@ -762,35 +903,41 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             agent_id,
             before={"status": agent["status"]},
             # 승인할 때의 최근 테스트(2026-11-29, AI Agent 2차 Phase C) — 무엇을 보고 승인했는지 남긴다.
-            after={"status": "active", "latest_test": _latest_test(agent_id)},
+            after={"status": "active", "latest_test": _latest_test(agent_id), "security": sec["now"],
+                   **({"security_reason": reason[:300]} if not sec["ok"] else {})},
         )
         conn.commit()
-        return {"id": agent_id, "status": "active"}
+        return {"id": agent_id, "status": "active", "probation": True}
+
+    @app.post("/api/agent-pool/{agent_id}/end-probation")
+    def end_agent_probation(agent_id: int, payload: dict | None = Body(None), user: sqlite3.Row = Depends(get_current_user)):
+        """수습 종료(LCY-03) — 사람이 결재한 결과물 연속 n건 무오류(일반 30·고위험 60)를 채운 뒤 관리자가."""
+        from hair_platform import agent_ownership
+
+        try:
+            return agent_ownership.end_probation(conn, user, agent_id, str((payload or {}).get("reason") or ""))
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail="에이전트를 찾을 수 없습니다") from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.post("/api/agent-pool/{agent_id}/deprecate")
     def deprecate_agent(
-        agent_id: int, user: sqlite3.Row = Depends(require_role(Role.ADMIN))
+        agent_id: int, payload: dict | None = Body(None), user: sqlite3.Row = Depends(require_role(Role.ADMIN))
     ):
-        """Agent 오프보딩(Admin 전용). 이후 검색에서 제외된다."""
-        agent = conn.execute(
-            "SELECT * FROM agent_pool WHERE id = ?", (agent_id,)
-        ).fetchone()
-        if agent is None:
-            raise HTTPException(status_code=404, detail="에이전트를 찾을 수 없습니다")
-        conn.execute(
-            "UPDATE agent_pool SET status = 'deprecated' WHERE id = ?", (agent_id,)
-        )
-        audit.record(
-            conn,
-            user["id"],
-            "agent_deprecated",
-            "agent_pool",
-            agent_id,
-            before={"status": agent["status"]},
-            after={"status": "deprecated"},
-        )
-        conn.commit()
-        return {"id": agent_id, "status": "deprecated"}
+        """Agent 오프보딩(Admin 전용). 이후 검색에서 제외된다. 책임자 본인은 퇴역시킬 수 없다(ACC-03)."""
+        from hair_platform import agent_ownership
+
+        try:
+            return agent_ownership.deprecate(conn, user, agent_id, str((payload or {}).get("reason") or ""))
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail="에이전트를 찾을 수 없습니다") from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.delete("/api/agent-pool/{agent_id}")
     def delete_agent_endpoint(

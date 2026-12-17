@@ -378,6 +378,50 @@ def _v26_skill_background(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE skill_pool ADD COLUMN background TEXT")
 
 
+def _v27_repeated_benchmark(conn: sqlite3.Connection) -> None:
+    """버전 27 — 반복 벤치마크(2026-12-17, 운영 표준 EVD-03). 같은 테스트 요청을 k회 반복해 1회 성공률과 k회 모두 성공한
+    비율을 함께 남긴다. `agent_test_runs.repeat_k`(기본 1 — 예전 실행은 한 번씩 돈 것), `agent_test_results.attempt`(몇 번째
+    반복인지, 기본 1)."""
+    for table, column in (("agent_test_runs", "repeat_k"), ("agent_test_results", "attempt")):
+        cols = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+        if cols and column not in cols:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} INTEGER NOT NULL DEFAULT 1")
+
+
+def _v28_probation(conn: sqlite3.Connection) -> None:
+    """버전 28 — 수습 기간(2026-12-17, 운영 표준 LCY-03·04). `agent_pool.probation_since` — 온보딩 승인으로 운영에
+    들어간 시각. 비어 있으면 수습이 끝난(또는 이 기능 전부터 운영하던) 에이전트다."""
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(agent_pool)")}
+    if cols and "probation_since" not in cols:
+        conn.execute("ALTER TABLE agent_pool ADD COLUMN probation_since TEXT")
+
+
+def _v29_model_version(conn: sqlite3.Connection) -> None:
+    """버전 29 — 모델 버전 식별자(2026-12-17, 운영 표준 LCY-06). `model_registry.version_id` — Ollama는 digest 앞부분,
+    API 모델은 스냅샷 이름. 바뀌면 그 모델을 쓰는 에이전트의 드리프트 점검을 다시 한다."""
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(model_registry)")}
+    if cols and "version_id" not in cols:
+        conn.execute("ALTER TABLE model_registry ADD COLUMN version_id TEXT")
+
+
+def _v30_fallback_owner(conn: sqlite3.Connection) -> None:
+    """버전 30 — 대체 담당자(2026-12-17, 운영 표준 LCY-09). `agent_pool.fallback_user_id` — 에이전트를 멈추면 그 업무를
+    넘겨받을 사람."""
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(agent_pool)")}
+    if cols and "fallback_user_id" not in cols:
+        conn.execute("ALTER TABLE agent_pool ADD COLUMN fallback_user_id INTEGER REFERENCES users(id)")
+
+
+def _v31_knowledge_provenance(conn: sqlite3.Connection) -> None:
+    """버전 31 — 지식 출처·검증자(2026-12-17, 운영 표준 KNW-01). `documents.last_verified_by`(마지막으로 "검토함"을 누른
+    사람)·`documents.source_ref`(원문 출처 — URL·문서 번호·담당 부서 등 자유 형식)."""
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(documents)")}
+    if cols and "last_verified_by" not in cols:
+        conn.execute("ALTER TABLE documents ADD COLUMN last_verified_by INTEGER")
+    if cols and "source_ref" not in cols:
+        conn.execute("ALTER TABLE documents ADD COLUMN source_ref TEXT")
+
+
 # (버전, 이름, 적용 함수). 번호는 1부터 빠짐없이 늘어난다 — 지운 단계의 번호를 다시 쓰지 않는다.
 MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (BASELINE_VERSION, "baseline-2026-12-02", _baseline),
@@ -406,6 +450,11 @@ MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (24, "lifecycle-completion-2026-12-16", _v24_lifecycle_completion),
     (25, "shadow-and-risk-tier-2026-12-16", _v25_shadow_and_risk_tier),
     (26, "skill-background-2026-12-16", _v26_skill_background),
+    (27, "repeated-benchmark-2026-12-17", _v27_repeated_benchmark),
+    (28, "probation-2026-12-17", _v28_probation),
+    (29, "model-version-2026-12-17", _v29_model_version),
+    (30, "fallback-owner-2026-12-17", _v30_fallback_owner),
+    (31, "knowledge-provenance-2026-12-17", _v31_knowledge_provenance),
 ]
 
 

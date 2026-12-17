@@ -795,7 +795,31 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                 status_code=403,
                 detail="이 업무의 협업 워크스페이스에 접근할 권한이 없습니다",
             )
-        return deliverables.list_deliverables(conn, task_id)
+        items = deliverables.list_deliverables(conn, task_id)
+        # 구성원용 긴급정지(2026-12-17, 운영 표준 ACC-04) — 에이전트가 쓴 결과물 카드에 "이 에이전트 긴급정지"를 보여 줄지.
+        # 권한 판단은 실제 정지(`agent_ownership.halt`)와 같은 함수를 쓴다.
+        from hair_platform import agent_ownership
+
+        agents: dict[int, dict | None] = {}
+        for d in items:
+            if d.get("author_type") != "agent" or d.get("author_id") is None:
+                continue
+            aid = d["author_id"]
+            if aid not in agents:
+                a = conn.execute("SELECT * FROM agent_pool WHERE id = ?", (aid,)).fetchone()
+                agents[aid] = None if a is None else {"agent_id": aid, "status": a["status"],
+                                                      "can_halt": agent_ownership.can_halt(conn, user, a)}
+            d["author_halt"] = agents[aid]
+        # 자동화된 결정(2026-12-17, 운영 표준 PPL-05) — 표시된 파이프라인의 결과물이면 거부·설명 요구를 카드에서 넣게 한다.
+        from hair_platform import automated_decisions
+
+        flagged = automated_decisions.flagged_templates(conn)
+        if flagged:
+            for d in items:
+                info = automated_decisions.for_deliverable(conn, d["id"])
+                if info["automated"]:
+                    d["automated_decision"] = info
+        return items
 
     @app.post("/api/tasks/{task_id}/deliverables", status_code=201)
     def create_task_deliverable(

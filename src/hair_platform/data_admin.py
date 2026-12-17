@@ -515,6 +515,16 @@ def delete_agent(conn: sqlite3.Connection, actor_id: int, agent_id: int) -> None
     row = conn.execute("SELECT * FROM agent_pool WHERE id = ?", (agent_id,)).fetchone()
     if row is None:
         raise ValueError("agent_not_found")
+    # 레지스트리 기록 보존(2026-12-17, 운영 표준 LCY-08) — 퇴역한 에이전트와 실제로 일한 적 있는 에이전트는 지우지 않는다.
+    # 지우면 활동 기록(audit_log)·결정 기록·법적 증거 패키지가 "누가 책임자였고 어떤 설정이었나"에 답할 수 없다.
+    # 아직 일을 한 적 없는 초안(잘못 만든 에이전트)만 지울 수 있고, 나머지는 퇴역(상태만 바꿈)으로 안내한다.
+    if row["status"] == "deprecated":
+        raise DeleteBlocked("퇴역한 에이전트의 기록은 지우지 않습니다 — 사고 조사·증거 패키지에 필요합니다")
+    worked = conn.execute(
+        "SELECT (SELECT COUNT(*) FROM deliverables WHERE author_type = 'agent' AND author_id = ?) + "
+        "(SELECT COUNT(*) FROM assignments WHERE resource_type = 'agent' AND resource_id = ?)", (agent_id, agent_id)).fetchone()[0]
+    if worked:
+        raise DeleteBlocked("이 에이전트는 실제로 일한 기록(결과물·배정)이 있어 지울 수 없습니다 — 더 쓰지 않으려면 퇴역시키세요")
     if confirmed_assignment_exists(conn, resource_type="agent", resource_id=agent_id):
         raise ConfirmedAssignmentError(_confirmed_detail(conn, resource_type="agent", resource_id=agent_id))
 
@@ -618,6 +628,12 @@ _FACTORY_RESET_WIPE_TABLES: tuple[str, ...] = (
     "task_time_entries",    # 작업 시간 기록(2026-11-28)
     "morale_checks",        # 사기·역량유지 분기 점검(2.8, 2026-12-15)
     "incident_postmortems",  # 사고 포스트모템(3.5, 2026-12-16) — audit_log(킬스위치 기록)와 함께 지운다
+    "incident_steps",  # 사고 대응 다섯 단계 기록(LCY-10, 2026-12-17) — 킬스위치 기록과 함께
+    "incident_roles",  # 사고 대응 역할표(LCY-10) — 사람을 가리키므로 사용자와 함께 지운다
+    "decision_objections",  # 자동화된 결정 거부·설명 요구(PPL-05, 2026-12-17) — 결과물과 함께 지운다
+    "portfolio_decisions",  # 월간 포트폴리오 다음 결정(GOV-01, 2026-12-17) — 운영 기록
+    "concurrent_role_confirmations",  # 겸임자 근거 확인 기록(ACC-06) — 사람을 가리키는 운영 기록
+    "decision_rights",  # 결정권 매트릭스(ACC-05) — 칸마다 사람(계정)을 가리킨다. 계정이 다 지워지므로 함께 비운다
     "knowledge_pattern_confirmations",  # 거짓 조직기억 방지 확인 기록(section 6, 2026-12-16) — knowledge_candidates와 함께
     # 실제 LLM 토큰 사용량 기록(2026-11-22 `llm_usage.py`) — 실행 이력과 같은 운영 데이터.
     "llm_usage",
@@ -716,6 +732,13 @@ def reset_to_factory_state(conn: sqlite3.Connection) -> dict[str, int]:
             "cost_estimate = 0.0, performance_score = NULL, "
             "owner_user_id = NULL, org_unit_id = NULL"  # 지워지는 사람·부서를 가리키던 값(2026-12-11)
         )
+        # 대체 담당자(LCY-09, 2026-12-17)도 지워지는 사람을 가리킨다 — 예전 DB에는 열이 없을 수 있다.
+        if "fallback_user_id" in {r[1] for r in conn.execute("PRAGMA table_info(agent_pool)")}:
+            conn.execute("UPDATE agent_pool SET fallback_user_id = NULL")
+        # 금지선(GOV-04) 가운데 지워지는 자료(지식 문서·메일함·사내 DB·캘린더 연동)를 가리키는 줄은 함께 지운다. 도구·에이전트
+        # 금지선은 그 대상이 남으므로 그대로 둔다(카운슬이 정한 정책).
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'red_lines'").fetchone():
+            conn.execute("DELETE FROM red_lines WHERE kind IN ('document', 'mailbox', 'database', 'calendar')")
         # 상태(2026-11-25 수정) — 예전엔 모든 Agent를 'active'로 바꿔, 온보딩 승인 전("온보딩 대기")인
         # 관리자 생성 Agent가 승인 없이 활성이 되고 관리자가 꺼 둔 Agent도 다시 켜졌다(온보딩 절차 우회).
         # 기본 Agent(`AGT-REF-…`, 플랫폼 기본 구성)만 활성으로 되돌리고, 관리자가 만든 Agent
