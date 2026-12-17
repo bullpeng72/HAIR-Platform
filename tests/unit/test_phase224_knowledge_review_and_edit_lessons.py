@@ -72,7 +72,7 @@ def test_new_document_starts_short_tier_and_promotes_to_medium_alone(client_and_
 
 def test_medium_to_long_needs_two_different_people(client_and_conn):
     client, conn = client_and_conn
-    admin, manager = _uid(conn, "admin1"), _uid(conn, "manager1")
+    admin = _uid(conn, "admin1")
     did = _doc(conn, admin, 100)
     conn.execute("UPDATE documents SET tier = 'medium', tier_promoted_at = datetime('now', '-100 days') WHERE id = ?", (did,))
     conn.commit()

@@ -130,7 +130,7 @@ def test_someone_else_cannot_confirm_the_pending_level(client_and_conn):
 
     try:
         agent_ownership.confirm_pending_level(conn, _user(conn, other), aid)
-        assert False
+        raise AssertionError("예외가 나야 합니다")
     except PermissionError:
         pass
 
@@ -225,7 +225,7 @@ def test_cross_check_rejects_the_same_person_who_acted(client_and_conn):
 
     try:
         agent_ownership.cross_check(conn, admin, aid, "agent_halted")
-        assert False
+        raise AssertionError("예외가 나야 합니다")
     except PermissionError:
         pass
 
@@ -291,7 +291,7 @@ def test_postmortem_requires_a_prior_halt(client_and_conn):
 
     try:
         incident_postmortem.create_postmortem(conn, admin, aid, "보안", "요약", "방지책")
-        assert False
+        raise AssertionError("예외가 나야 합니다")
     except LookupError:
         pass
 
@@ -304,7 +304,7 @@ def test_postmortem_rejects_unknown_category(client_and_conn):
 
     try:
         incident_postmortem.create_postmortem(conn, admin, aid, "날씨", "요약", "방지책")
-        assert False
+        raise AssertionError("예외가 나야 합니다")
     except ValueError:
         pass
 
@@ -392,7 +392,7 @@ def test_document_from_a_single_project_cannot_reach_long_tier_alone(client_and_
     try:
         knowledge_freshness.confirm_long_tier(conn, admin_row["id"], document_id)
         knowledge_freshness.confirm_long_tier(conn, manager["id"], document_id)
-        assert False
+        raise AssertionError("예외가 나야 합니다")
     except ValueError as exc:
         assert "needs_independent_project_confirmation" in str(exc)
 
