@@ -707,6 +707,35 @@ def _call_anthropic_with_tools(
     return tool_calling.merge_interim_text(interim, final) or _TOOL_CALL_LIMIT_EXCEEDED_MESSAGE
 
 
+# 추론형 OpenAI 모델의 도구 호출(2026-12-17, QA 실측) — gpt-6 계열은 서버 기본 `reasoning_effort`가 켜진 채
+# chat/completions에 function tools를 받으면 400("Function tools with reasoning_effort are not supported ...
+# set reasoning_effort to 'none'")을 돌려준다. 소프트웨어 개발 파이프라인이 6단계를 다 통과하고 마지막 단계
+# (품질 관리자, gpt-6-luna) 한 번에 run 전체가 실패했다. 그 400이면 `reasoning_effort="none"`으로 한 번 더 부르고,
+# 이 모델은 이후 처음부터 그렇게 부른다. 다른 모델(gpt-4o-mini 등)은 이 인자를 모르므로 미리 붙이지 않는다.
+_OPENAI_TOOLS_WITHOUT_REASONING: set[str] = set()
+
+
+def _rejects_tools_with_reasoning(exc: BaseException) -> bool:
+    status = getattr(exc, "status_code", None) or getattr(getattr(exc, "response", None), "status_code", None)
+    text = str(exc)
+    return status == 400 and "reasoning_effort" in text and "tools" in text.lower()
+
+
+def _openai_tool_completion(client, *, model: str, **kwargs):
+    if model in _OPENAI_TOOLS_WITHOUT_REASONING:
+        kwargs.setdefault("reasoning_effort", "none")
+    try:
+        return client.chat.completions.create(model=model, **kwargs)
+    except Exception as exc:
+        if "reasoning_effort" in kwargs or not _rejects_tools_with_reasoning(exc):
+            raise
+        _OPENAI_TOOLS_WITHOUT_REASONING.add(model)
+        import logging
+
+        logging.getLogger(__name__).info("추론 끄고 도구 호출 — openai/%s: 도구와 reasoning_effort를 함께 받지 않는 모델", model)
+        return client.chat.completions.create(model=model, reasoning_effort="none", **kwargs)
+
+
 def _call_openai_with_tools(
     model: str,
     system: str,
@@ -732,7 +761,8 @@ def _call_openai_with_tools(
     interim: list[str] = []  # 도구 호출 턴의 본문(`tool_calling.merge_interim_text()`)
     for _ in range(max_iterations):
         t0 = time.monotonic()  # 호출 시간(2026-11-29, 실행 추적)
-        resp = client.chat.completions.create(
+        resp = _openai_tool_completion(
+            client,
             model=model,
             messages=messages,
             tools=tool_schemas,
@@ -765,7 +795,8 @@ def _call_openai_with_tools(
 
     def _final() -> str:
         t0 = time.monotonic()  # 호출 시간(2026-11-29, 실행 추적)
-        resp = client.chat.completions.create(
+        resp = _openai_tool_completion(
+            client,
             model=model,
             messages=messages,
             tools=tool_schemas,

@@ -105,29 +105,75 @@ def org_chart_summary(conn: sqlite3.Connection, limit: int = 50) -> list[dict]:
         "CASE a.resource_type "
         "WHEN 'agent' THEN COALESCE(ap.name, ap.role_name) "
         "WHEN 'human' THEN hp.name "
+        "WHEN 'pipeline' THEN pt.name "
         "ELSE NULL END AS resource_name "
         "FROM assignments a "
         "JOIN tasks t ON t.id = a.task_id "
         "JOIN users ru ON ru.id = a.requested_by "
         "LEFT JOIN agent_pool ap ON a.resource_type = 'agent' AND a.resource_id = ap.id "
         "LEFT JOIN human_pool hp ON a.resource_type = 'human' AND a.resource_id = hp.id "
+        "LEFT JOIN pipeline_templates pt ON a.resource_type = 'pipeline' AND a.resource_id = pt.id "
         "WHERE a.status = 'confirmed' ORDER BY a.id DESC LIMIT ?",
         (limit,),
     ).fetchall()
     return [dict(row) for row in rows]
 
 
+def reporting_lines(conn: sqlite3.Connection, limit: int = 200) -> list[dict]:
+    """활성 사용자의 상사 → 직속 부하 관계(`users.manager_id`)를 사람이 읽을 이름과 함께 반환한다."""
+    rows = conn.execute(
+        "SELECT m.id AS manager_id, m.username AS manager_username, "
+        "u.id AS report_id, u.username AS report_username "
+        "FROM users u JOIN users m ON m.id = u.manager_id "
+        "WHERE u.is_active = 1 ORDER BY m.username, u.username LIMIT ?",
+        (limit,),
+    ).fetchall()
+    return [dict(row) for row in rows]
+
+
+_RESOURCE_LABEL = {"agent": "에이전트", "human": "사람", "pipeline": "파이프라인"}
+
+
 def context_for_prompt(conn: sqlite3.Connection) -> str:
-    """관계분석 Agent가 LLM 프롬프트에 넣을 관계 컨텍스트 텍스트를 만든다."""
+    """관계분석 Agent가 LLM 프롬프트에 넣을 관계 컨텍스트 텍스트를 만든다.
+
+    QA 실측(2026-12-17) — 예전에는 확정 배정만 원시 ID(`task#85 -> pipeline#1 (요청자 user#22)`)로
+    넣어, "kim.manager의 부하 직원은 누구?"에 모델이 "부하 없음"이라고 답했다(`users.manager_id`의
+    보고 관계는 프롬프트에 아예 없었다). 그리고 요청자를 담당자로 오인했다. 이제 보고 관계를 이름과 함께
+    먼저 넣고, 배정은 담당·요청자를 이름으로 구분해 적는다."""
+    reports = reporting_lines(conn)
     rows = org_chart_summary(conn)
-    if not rows:
+    if not reports and not rows:
         return "현재 확정된 배정 관계가 없습니다."
-    lines = [
-        f"- 배정#{r['assignment_id']}: task#{r['task_id']}({r['role_name']}) -> "
-        f"{r['resource_type']}#{r['resource_id']} (요청자 user#{r['requested_by']})"
-        for r in rows
-    ]
-    return "현재 조직의 확정된 배정 관계:\n" + "\n".join(lines)
+    sections: list[str] = []
+    if reports:
+        by_manager: dict[tuple[int, str], list[str]] = {}
+        for r in reports:
+            by_manager.setdefault((r["manager_id"], r["manager_username"]), []).append(
+                f"{r['report_username']}(user#{r['report_id']})"
+            )
+        sections.append(
+            "현재 조직의 보고 관계(상사 → 직속 부하):\n"
+            + "\n".join(f"- {name}(user#{mid}) → {', '.join(subs)}" for (mid, name), subs in by_manager.items())
+        )
+    else:
+        sections.append("현재 조직의 보고 관계: 상사가 지정된 사용자가 없습니다.")
+    if rows:
+        lines = []
+        for r in rows:
+            label = _RESOURCE_LABEL.get(r["resource_type"], r["resource_type"])
+            name = f" '{r['resource_name']}'" if r.get("resource_name") else ""
+            lines.append(
+                f"- 배정#{r['assignment_id']}: task#{r['task_id']}({r['role_name']}, 상태 {r['task_status']}) "
+                f"→ 담당 {label}{name}({r['resource_type']}#{r['resource_id']}) / "
+                f"요청자 {r['requested_by_username']}(user#{r['requested_by']})"
+            )
+        sections.append(
+            "현재 조직의 확정된 배정 관계(요청자는 업무를 맡긴 사람이지 담당자가 아님):\n" + "\n".join(lines)
+        )
+    else:
+        sections.append("현재 조직의 확정된 배정 관계: 없음")
+    return "\n\n".join(sections)
 
 
 def as_tool(conn: sqlite3.Connection):

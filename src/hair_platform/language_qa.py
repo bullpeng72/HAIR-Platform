@@ -68,12 +68,25 @@ def _is_html(text: str) -> bool:
 
 
 def _visible_segments(text: str) -> list[str]:
-    """교정 대상 후보 — 화면에 보이는 텍스트 조각(HTML 텍스트 노드 또는 줄)."""
+    """교정 대상 후보 — 화면에 보이는 텍스트 조각(HTML 텍스트 노드 또는 줄). 문제가 코드 안에만
+    있는 줄을 거르는 "검사용" 사본이라 인라인 코드를 지운다 — 반환값을 그대로 교체에 쓰면 안 된다
+    (`_raw_segments()` 참고)."""
     if _is_html(text):
         visible = _SKIP_BLOCKS_RE.sub("<x>", text)
         return [m.group(1) for m in _HTML_TEXT_NODE_RE.finditer(visible)]
     visible = _INLINE_CODE_RE.sub(" ", _FENCE_RE.sub("\n", text))
     return visible.splitlines()
+
+
+def _raw_segments(text: str) -> list[str]:
+    """`_visible_segments()`와 줄 수·순서가 같은, 인라인 코드를 지우지 않은 원문 줄 — 실제 교체는
+    항상 이걸 써야 한다(2026-12-16 실측 — "AI업계동향布里핑 스킬을... 검색 도구(`TAVILY_API_KEY`)를..."
+    처럼 인라인 코드가 있는 줄은, 검사용 사본(코드 자리가 빈 칸)을 그대로 교정해 돌려줘도 원문에는
+    그 빈 칸이 없어 `text.replace(원문 조각, 교정본)`이 조용히 실패했다 — 그런데도 "고쳤다"고
+    보고됐다: `str.replace()`가 못 바꿔도 예외를 안 내고 그대로 돌려주기 때문이다)."""
+    if _is_html(text):
+        return _visible_segments(text)  # 텍스트 노드는 원문과 같다(코드는 별도 태그로 이미 빠짐)
+    return _FENCE_RE.sub("\n", text).splitlines()
 
 
 def is_mostly_korean(text: str) -> bool:
@@ -89,10 +102,12 @@ def find_issue_segments(text: str | None) -> list[str]:
     if not text or not _ISSUE_RE.search(text) or not is_mostly_korean(text):
         return []
     seen: list[str] = []
-    for seg in _visible_segments(text):
-        seg = seg.strip()
-        if seg and _ISSUE_RE.search(seg) and seg not in seen:
-            seen.append(seg)
+    # 인라인 코드가 없는 줄에서는 두 분할 결과가 글자 그대로 같다 — `_INLINE_CODE_RE`가 줄바꿈을
+    # 포함하지 않아(`` `[^`\n]+` ``) 줄 수가 항상 같다(`strict=True`로 어긋나면 바로 드러난다).
+    for check, raw in zip(_visible_segments(text), _raw_segments(text), strict=True):
+        raw = raw.strip()
+        if raw and _ISSUE_RE.search(check) and raw not in seen:
+            seen.append(raw)
     return seen
 
 
@@ -223,7 +238,13 @@ def repair(text: str | None, call: Callable[[str, str], str]) -> tuple[str | Non
             report["remaining"] += 1
             continue
         if original != corrected:
-            out = out.replace(original, corrected)
+            # `str.replace()`는 못 바꿔도 예외 없이 원문을 그대로 돌려준다 — 실제로 바뀌었는지
+            # 확인하지 않으면 "교체 안 됨"을 "고쳤다"고 보고하게 된다(2026-12-16 실측).
+            new_out = out.replace(original, corrected)
+            if new_out == out:
+                report["remaining"] += 1
+                continue
+            out = new_out
             report["fixed"] += 1
     if errors:
         report["error"] = errors[0]

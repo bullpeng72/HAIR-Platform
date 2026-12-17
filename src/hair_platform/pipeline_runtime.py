@@ -1948,7 +1948,25 @@ def run_quality(stage_results) -> dict | None:
     if not stages:
         return None
     result = evaluate_run(stages)
-    return {k: result[k] for k in ("passed", "first_failing_stage", "still_failing", "reworks")}
+    quality = {k: result[k] for k in ("passed", "first_failing_stage", "still_failing", "reworks")}
+    # 플랫폼이 실제로 내린 단계 판정과 맞춘다(2026-12-17, QA 실측) — 검토 단계는 Gate 비율이 아니라 검토 판정·요구사항
+    # 추적성으로 통과를 정한다(A는 참고). 그래서 "내용 검증"이 두 번째 시도에서 승인(approved)됐는데도 이 요약은
+    # `passed: false, still_failing: ['내용 검증']`으로 남아, 완료된 실행이 화면에 "아직 기준 미달"로 보였다. 단계의 마지막
+    # 시도가 통과·승인이면 그 단계는 미달이 아니다(상태가 없는 행은 예전처럼 Gate 규칙만 본다).
+    last_status: dict[str, str] = {}
+    for sr in stage_results:
+        if sr["gate_scores"] and "status" in sr.keys():
+            last_status[sr["stage_name"]] = sr["status"]
+    if last_status:
+        quality["still_failing"] = [n for n in quality["still_failing"]
+                                    if last_status.get(n) not in _STAGE_PASSED_STATUSES]
+        quality["passed"] = not quality["still_failing"] and all(
+            st not in _STAGE_FAILED_STATUSES for st in last_status.values())
+    return quality
+
+
+_STAGE_PASSED_STATUSES = frozenset({"passed", "approved"})
+_STAGE_FAILED_STATUSES = frozenset({"failed", "rejected"})
 
 
 def list_pipeline_runs_for_task(conn: sqlite3.Connection, task_id: int) -> list[dict]:

@@ -36,6 +36,23 @@ def test_skips_non_korean_answers():
     assert language_qa.find_issue_segments(_KO) == []  # 문제 없음
 
 
+def test_issue_segment_on_line_with_inline_code_is_the_raw_line_not_blanked():
+    """실측(2026-12-16, "스킬, 에이전트, 파이프라인 실행 품질을 점검해줘") — 인라인 코드가 같은 줄에
+    있으면 검사용(코드 지운) 사본과 원문이 달라, `segment`가 원문에 그대로 있어야 나중에
+    `text.replace()`가 실제로 먹는다."""
+    text = _KO + "\n1. AI업계동향布里핑 스킬은 검색 도구(`TAVILY_API_KEY`)가 필요합니다."
+    segments = language_qa.find_issue_segments(text)
+    assert segments == ["1. AI업계동향布里핑 스킬은 검색 도구(`TAVILY_API_KEY`)가 필요합니다."]
+    assert segments[0] in text  # 검사용으로 지운 사본이 아니라 원문 그대로여야 교체가 먹는다
+
+    def fake_call(system, prompt):
+        return json.dumps(["1. AI업계동향브리핑 스킬은 검색 도구(`TAVILY_API_KEY`)가 필요합니다."], ensure_ascii=False)
+
+    out, report = language_qa.repair(text, fake_call)
+    assert report == {"found": 1, "fixed": 1, "remaining": 0, "error": None}
+    assert "布里핑" not in out and "`TAVILY_API_KEY`" in out  # 교정은 반영, 인라인 코드는 그대로
+
+
 def test_repair_replaces_only_flagged_segments_and_keeps_structure():
     html = f"<main class='hair-deck'><p>{_KO}</p><h2>3个月内 파일럿</h2><p>경竞争사 대비</p></main>"
     calls = []
