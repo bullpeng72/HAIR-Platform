@@ -453,7 +453,12 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         configured = llm.get_platform_default_llm(conn)
         if configured is not None:
             return {**configured, "is_explicit": True}
-        provider, model = llm.resolve_provider_and_model(None, None)
+        try:
+            provider, model = llm.resolve_provider_and_model(None, None)
+        except RuntimeError as exc:
+            # 새로 설치해 API 키도 기본 모델도 아직 없을 때(Ollama만 쓰는 곳 포함) — 이 화면이
+            # 바로 기본 모델을 고르는 곳이라 500으로 막으면 안 된다(2026-12-18 패키지 기능 점검).
+            return {"provider": None, "model": None, "is_explicit": False, "detail": str(exc)}
         return {"provider": provider, "model": model, "is_explicit": False}
 
     @app.put("/api/platform-llm-config")

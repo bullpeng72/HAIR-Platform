@@ -72,8 +72,10 @@ async function renderAgentOptimization(content) {
       '<li>"모델 목록" 탭에 등록되고 활성화된 모델만 고를 수 있습니다.</li>' +
       '</ul>'
     ) +
-    '<p>' + (platformLlm.is_explicit ? '<b>설정됨</b>' : '<span class="muted">자동판별 중(아직 명시적으로 설정 안 함)</span>') +
-    ' — provider: <b>' + esc(platformLlm.provider) + '</b>, 모델: <b>' + esc(platformLlm.model) + '</b></p>' +
+    (platformLlm.provider
+      ? '<p>' + (platformLlm.is_explicit ? '<b>설정됨</b>' : '<span class="muted">자동판별 중(아직 명시적으로 설정 안 함)</span>') +
+        ' — provider: <b>' + esc(platformLlm.provider) + '</b>, 모델: <b>' + esc(platformLlm.model) + '</b></p>'
+      : '<p class="msg error">아직 정해진 기본 모델이 없습니다(API 키 환경변수도 없음) — 아래에서 모델을 골라 저장하세요.</p>') +
     platformLlmFormHtml +
     "</section>";
 

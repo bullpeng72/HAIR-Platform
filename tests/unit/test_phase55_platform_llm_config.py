@@ -196,6 +196,20 @@ def test_platform_llm_config_endpoint_shows_autodetect_when_unset(
     assert body["provider"] == "openai"
 
 
+def test_platform_llm_config_endpoint_without_any_key_is_not_500(client_and_conn, monkeypatch):
+    """새로 설치해 API 키도 기본 모델도 없을 때(Ollama만 쓰는 곳) — 기본 모델을 고르는 바로 그 화면이
+    500으로 막히던 문제(2026-12-18 패키지 기능 점검에서 발견)."""
+    client, _conn = client_and_conn
+    for name in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "HAIR_PLATFORM_LLM_PROVIDER", "HAIR_PLATFORM_LLM_MODEL"):
+        monkeypatch.delenv(name, raising=False)
+    _login(client, "admin1", "adminpass")
+    resp = client.get("/api/platform-llm-config")
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["provider"] is None and body["model"] is None
+    assert body["is_explicit"] is False and body["detail"]
+
+
 def test_platform_llm_config_put_then_get_roundtrip(client_and_conn):
     client, conn = client_and_conn
     _login(client, "admin1", "adminpass")
