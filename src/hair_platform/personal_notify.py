@@ -29,7 +29,7 @@ _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 # 받을 일 — 인박스 항목 종류를 사람이 고르는 단위로 묶는다
 CATEGORIES: dict[str, tuple[str, tuple[str, ...]]] = {
     "human_step": ("내가 할 사람 작업(기한 지남·넘겨받음 포함)", ("human_step", "human_step_escalated")),
-    "approval": ("내 결재 대기", ("approval_pending",)),
+    "approval": ("내 결재 대기 — 에이전트 등급 올리기 서명 포함", ("approval_pending", "agent_level_pending_confirm", "agent_level_pending_second_sign")),
     "my_runs": ("내가 맡긴 실행 — 완료·실패·사람 단계 대기·기한 위험", ("pipeline_completed", "pipeline_failed", "pipeline_waiting",
                                                             "execution_failed", "run_deadline_risk")),
     "my_tasks": ("내 할 일 — 새로 배정·기한 다가옴", ("assigned_to_me", "due_soon", "brief_new", "answer_needed", "returned")),
@@ -88,6 +88,10 @@ def item_line(i: dict) -> str:
         return f"⏰ 기한 지난 사람 작업이 넘어왔습니다: {tpl} · {stage} — {i.get('assignee_name') or ''}님 작업"
     if t == "approval_pending":
         return "✋ 결재 대기: " + (role or i.get("subject_label") or f"#{i.get('approval_id')}")
+    if t in ("agent_level_pending_confirm", "agent_level_pending_second_sign"):
+        return f"✍️ 에이전트 등급 올리기 서명: {i.get('name') or ''}" + (f" — {i.get('waited_days')}영업일째 기다리는 중" if i.get("overdue") else "")
+    if t == "agent_probation_error":
+        return f"🧪 수습 중 반려 확인: {i.get('name') or ''} — {len(i.get('errors') or [])}건"
     if t == "pipeline_completed":
         return f"✅ 실행 완료: {tpl} · {role}"
     if t in ("pipeline_failed", "execution_failed"):

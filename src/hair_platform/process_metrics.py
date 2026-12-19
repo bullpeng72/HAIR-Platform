@@ -102,7 +102,7 @@ def _has_column(conn: sqlite3.Connection, table: str, column: str) -> bool:
 
 
 def _load_runs(conn: sqlite3.Connection, days: int, template_id: int | None = None,
-               since: str | None = None, until: str | None = None) -> list[dict]:
+               since: str | None = None, until: str | None = None, submitted_by: int | None = None) -> list[dict]:
     """기간 안에 시작한 실행과 그 단계 기록·결재 결정 시각·사용량을 한 번에 모은다.
     `since`/`until`(UTC "YYYY-MM-DD HH:MM:SS")을 주면 그 구간에 시작한 실행만(변경 전·후 비교)."""
     where: list[str] = []
@@ -116,6 +116,9 @@ def _load_runs(conn: sqlite3.Connection, days: int, template_id: int | None = No
     if until is not None:
         where.append("r.created_at < ?")
         params.append(until)
+    if submitted_by is not None:
+        where.append("r.task_id IN (SELECT t.id FROM tasks t JOIN briefs b ON b.id = t.brief_id WHERE b.submitted_by = ?)")
+        params.append(submitted_by)
     if template_id is not None:
         where.append("r.pipeline_template_id = ?")
         params.append(template_id)
@@ -239,6 +242,45 @@ def _run_metrics(run: dict, now: datetime) -> dict:
     }
 
 
+def _human_hours(metrics: list[dict]) -> tuple[float, float]:
+    """(검토, 재작업)에 사람이 쓴 시간 — 결재 1건 `REVIEW_MINUTES`분 추정 + 사람 작업 단계의 실제 시간."""
+    review = (sum(m["human_decisions"] for m in metrics) * REVIEW_MINUTES + sum(m["human_work_seconds"] for m in metrics) / 60) / 60
+    return review, sum(m["rejected"] for m in metrics) * REVIEW_MINUTES / 60
+
+
+def supervision_hours(conn: sqlite3.Connection, user_id: int, run_ids: set[int]) -> float:
+    """이 사람이 맡긴 실행들을 검토·재작업하는 데 든 사람 시간(개인 화면의 순효과, EVD-07 — 2026-12-19). 누가 결재했든 센다."""
+    now = _now()
+    return sum(_human_hours([_run_metrics(r, now) for r in _load_runs(conn, 0, submitted_by=user_id) if r["id"] in run_ids])) if run_ids else 0.0
+
+
+def scale_signals(conn: sqlite3.Connection) -> dict[int, dict]:
+    """확대를 검토할 때인가(VAL-04, 2026-12-19) — 파이프라인마다 최근 30일과 그 앞 30일에 편익(끝난 실행 × 기준 시간 × 인건비, 감독
+    시간을 빼기 전)이 비용(AI 사용료 + 검토·재작업 인건비)을 넘었나. `ok`는 두 달 모두 넘으면 True, 아니면 False, 기준 시간·인건비·모델
+    단가가 없어 셀 수 없으면 None. 사용료·인건비 밖의 고정비(구독·교육)는 기록이 없어 들어가지 않는다."""
+    hc, now = hourly_cost(conn), _now()
+    base = {t["id"]: t["baseline_minutes"] for t in _templates(conn)}
+    by_tpl: dict[int, list[dict]] = {}
+    for r in _load_runs(conn, 90) if hc else []:
+        by_tpl.setdefault(r["pipeline_template_id"], []).append(r)
+    out: dict[int, dict] = {}
+    for tid, minutes in base.items():
+        if not hc or not minutes:
+            out[tid] = {"ok": None, "months": []}
+            continue
+        months, partial = [], False
+        for ago in (1, 0):
+            lo, hi = now - timedelta(days=30 * (ago + 1)), now - timedelta(days=30 * ago)
+            runs = [r for r in by_tpl.get(tid, []) if r["finished_at"] and lo <= (_ts(r["finished_at"]) or now) and (ago == 0 or (_ts(r["finished_at"]) or now) < hi)]
+            done = [_run_metrics(r, now) for r in runs if r["status"] == "completed"]
+            partial = partial or any(r["cost_partial"] for r in runs)
+            months.append({"runs": len(done), "benefit": round(len(done) * minutes / 60 * hc, 2),
+                           "cost": round(sum(r["cost"] for r in runs) + sum(_human_hours(done)) * hc, 2)})
+        over = all(m["runs"] and m["benefit"] > m["cost"] for m in months)
+        out[tid] = {"ok": None if over and partial else over, "months": months}
+    return out
+
+
 def _summarize(runs: list[dict], baseline_minutes: int | None, hourly_cost: float | None = None) -> dict:
     """같은 묶음(템플릿 하나 또는 전체)의 실행들을 성과 지표로 요약한다."""
     completed = [r for r in runs if r["status"] == "completed"]
@@ -286,9 +328,7 @@ def _summarize(runs: list[dict], baseline_minutes: int | None, hourly_cost: floa
     out["value_ratio"] = (value / cost) if value is not None and cost else None
     # 순효과(EVD-07) — 완료된 실행 기준. 시간 단위로 먼저 내고, 시간당 비용이 있으면 돈으로도.
     saved_h = out["baseline_hours_covered"]
-    review_h = (sum(m["human_decisions"] for m in m_completed) * REVIEW_MINUTES
-                + sum(m["human_work_seconds"] for m in m_completed) / 60) / 60
-    rework_h = sum(m["rejected"] for m in m_completed) * REVIEW_MINUTES / 60
+    review_h, rework_h = _human_hours(m_completed)
     out["review_hours"] = round(review_h, 2)
     out["rework_hours"] = round(rework_h, 2)
     out["net_hours"] = round(saved_h - review_h - rework_h, 2) if saved_h is not None else None

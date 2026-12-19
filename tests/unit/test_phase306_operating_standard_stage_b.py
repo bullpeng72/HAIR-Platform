@@ -296,7 +296,7 @@ def test_requalification_fails_on_rework_even_with_good_evidence(client_and_conn
     (ev,) = _all_evidence_ok()
     with ev:
         result = agent_ownership.run_requalification(conn)
-    assert result and result[0]["short"] == ["재작업률(이번 분기)"]
+    assert result and result[0]["short"] == ["재작업률(이번 반기)"]
     assert conn.execute("SELECT autonomy FROM agent_pool WHERE id = ?", (aid,)).fetchone()[0] == "review"
 
 
@@ -330,7 +330,7 @@ def test_requalification_passes_and_records_the_numbers(client_and_conn):
 
     after = _json.loads(conn.execute("SELECT after_value FROM audit_log WHERE action = 'agent_requalified_passed' AND subject_id = ?",
                                      (aid,)).fetchone()[0])
-    assert after == {"재작업률(이번 분기)": "결정 없음", "표본 사후 검토": "표본 없음"}
+    assert after == {"재작업률(이번 반기)": "결정 없음", "표본 사후 검토": "표본 없음"}
 
 
 # ---------------------------------------------------------------- LCY-09 대체 담당자·정지 훈련

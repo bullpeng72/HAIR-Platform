@@ -21,13 +21,13 @@ def test_retired_matrix_is_gone_but_old_records_stay(client_and_conn):
 
 def test_oversight_settings_have_defaults_limits_and_a_record(client_and_conn):
     client, conn = client_and_conn
-    assert org_policy.oversight(conn) == {"supervision_cap_pct": 30, "sample_rate_pct": 20}
+    assert org_policy.oversight(conn) == {"supervision_cap_pct": 30, "sample_rate_pct": 10}
     _login(client, "manager1")
     assert client.put("/api/org-policy/oversight", json={"supervision_cap_pct": 40}).status_code == 403
     _login(client, "admin1")
     for bad in ({"supervision_cap_pct": 5}, {"sample_rate_pct": 101}, {"sample_rate_pct": "많이"}, {"sample_rate_pct": True}):
         assert client.put("/api/org-policy/oversight", json=bad).status_code == 400
-    assert client.put("/api/org-policy/oversight", json={"supervision_cap_pct": 40}).json() == {"supervision_cap_pct": 40, "sample_rate_pct": 20}
+    assert client.put("/api/org-policy/oversight", json={"supervision_cap_pct": 40}).json() == {"supervision_cap_pct": 40, "sample_rate_pct": 10}
     assert client.get("/api/org-policy").json()["oversight"]["supervision_cap_pct"] == 40
     assert operating_review.supervision_load(conn)["cap"] == 0.4
     assert conn.execute("SELECT COUNT(*) FROM audit_log WHERE action = 'org_policy_oversight_changed'").fetchone()[0] == 1
@@ -35,8 +35,8 @@ def test_oversight_settings_have_defaults_limits_and_a_record(client_and_conn):
     assert org_policy.oversight(conn)["supervision_cap_pct"] == 40 and org_policy.retention_days(conn) == 730
 
 
-@pytest.mark.parametrize(("rate", "start", "clean", "bad"), [(20, 5, 10, 3), (10, 10, 10, 3), (5, 20, 20, 3), (100, 1, 10, 1)])
-def test_sample_rate_sets_the_starting_interval(client_and_conn, rate, start, clean, bad):
+@pytest.mark.parametrize(("rate", "start", "bad"), [(20, 5, 3), (10, 10, 3), (5, 20, 3), (100, 1, 1)])
+def test_sample_rate_sets_the_starting_interval(client_and_conn, rate, start, bad):
     _client, conn = client_and_conn
     admin = _uid(conn, "admin1")
     tid = pr.create_pipeline_template(conn, admin, "보고")
@@ -48,7 +48,7 @@ def test_sample_rate_sets_the_starting_interval(client_and_conn, rate, start, cl
         conn.executemany("INSERT INTO approval_recommendations (run_stage_id, template_id, stage_id, risk_level, risk_score, recommended, "
                          "sampled, decided) VALUES (?, ?, 1, 'low', 0, 'approve', 1, ?)", [(base + i, tid, decided) for i in range(n)])
     decide(20, "approved", 1000)
-    assert approval_assist.sample_every(conn, tid)["every"] == clean
+    assert approval_assist.sample_every(conn, tid)["every"] == start  # 두 분기가 지나야 줄인다
     decide(5, "rejected", 2000)
     assert approval_assist.sample_every(conn, tid)["every"] == bad
 

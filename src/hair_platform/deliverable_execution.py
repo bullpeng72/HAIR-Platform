@@ -1076,13 +1076,18 @@ def list_execution_jobs(conn: sqlite3.Connection, task_id: int) -> list[dict]:
     """`GET /api/tasks/{task_id}/agent-execution-jobs` — Web UI가 폴링해
     "생성 중…"/실패 상태를 타임라인에 얹는다. 최신순(가장 최근 실행이
     맨 위)."""
+    from hair_platform import knowledge_citation
+
     rows = conn.execute(
-        "SELECT * FROM agent_execution_jobs WHERE task_id = ? "
-        "ORDER BY created_at DESC, id DESC",
+        "SELECT j.*, d.content AS _result FROM agent_execution_jobs j LEFT JOIN deliverables d ON d.id = j.deliverable_id "
+        "WHERE j.task_id = ? ORDER BY j.created_at DESC, j.id DESC",
         (task_id,),
     ).fetchall()
     jobs = [dict(r) for r in rows]
     for job in jobs:
+        # 지식을 받고도 출처를 밝히지 않은 결과에 화면이 표시를 붙인다(KNW-02, 2026-12-19). 지식을 받지 않았거나 결과가 없으면 None.
+        result = job.pop("_result")
+        job["citation"] = knowledge_citation.check(job["retrieved_context"], result) if result is not None else None
         # 사용자 요청(2026-10-13, "문서 내용에서 얻을 인사이트" → 재현
         # 가능한 감사로그) — skill_tags/mcp_servers와 같은 관례로, JSON
         # 컬럼은 저장만 하지 않고 여기서 파싱해 돌려준다(화면이 직접

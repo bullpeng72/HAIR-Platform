@@ -18,6 +18,7 @@ from hair_platform import (
     context_policy,
     conversation_memory,
     deliverables,
+    knowledge_citation,
     knowledge_access,
     language_qa,
     llm,
@@ -409,6 +410,7 @@ def _run_agent_mention_job(
             actor_id,
             "conversation_agent_mention",
         )
+        output = knowledge_citation.with_note(sink.get("retrieved_context"), output)
         _finish_job_with_message(
             conn,
             job_id,
@@ -1109,6 +1111,7 @@ def _run_default_ai_job(
         # "요청: {prompt}" 포맷(단일 프롬프트 호출부 전용)을 건드리지
         # 않는다.
         callable_tools: list = []
+        retrieved_context: str | None = None
         if skills_for_augmentation:
             query = context_policy.retrieval_query(
                 conn, conversation_id, question, policy
@@ -1313,6 +1316,7 @@ def _run_default_ai_job(
         output = language_qa.repair_output(
             conn, output, provider, model, actor_id, "conversation_default_ai"
         )
+        output = knowledge_citation.with_note(retrieved_context, output)
         _finish_job_with_message(
             conn,
             job_id,

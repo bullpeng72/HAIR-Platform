@@ -179,7 +179,7 @@ def retention_days(conn: sqlite3.Connection) -> int:
 
 # 감독 부하 상한·표본 검토율(2026-12-19, 운영 표준 "설정은 네 가지" — 나머지 둘은 금지선과 보존 기간). 예전엔 코드에 고정돼 있었다.
 # 비어 있으면 기본값. (칸, 처음 값, 최소, 최대, 이름) — 단위는 %.
-OVERSIGHT = {"supervision_cap_pct": (30, 10, 80, "감독 부하 상한"), "sample_rate_pct": (20, 5, 100, "표본 검토율")}
+OVERSIGHT = {"supervision_cap_pct": (30, 10, 80, "감독 부하 상한"), "sample_rate_pct": (10, 5, 100, "표본 검토율")}
 
 
 def oversight(conn: sqlite3.Connection) -> dict:

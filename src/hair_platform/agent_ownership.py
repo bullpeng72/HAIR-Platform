@@ -174,6 +174,16 @@ def inbox_items(conn: sqlite3.Connection, role: str, user_id: int | None = None)
         out += [{"type": "agent_halt_reason_needed", **{k: h[k] for k in ("agent_id", "name", "at", "halted_by", "halt_audit_id")}}
                 for h in halts_without_reason(conn)
                 if h["owner_user_id"] == user_id or (role == "admin" and not can_own(conn, h["owner_user_id"]))]
+    # 수습 중 반려(2026-12-19, LCY-03) — 책임자에게, 책임자가 없으면 관리자에게 원인을 묻는다. 표기만 고친 것인지는 관리자·매니저가 정한다.
+    if user_id is not None:
+        for r in conn.execute("SELECT id, COALESCE(name, role_name) AS name, owner_user_id FROM agent_pool WHERE status = 'active' "
+                              "AND probation_since IS NOT NULL").fetchall():
+            if r["owner_user_id"] != user_id and not (role == "admin" and not can_own(conn, r["owner_user_id"])):
+                continue
+            p = probation(conn, r["id"])
+            if p["open_errors"]:
+                out.append({"type": "agent_probation_error", "agent_id": r["id"], "name": r["name"], "errors": p["open_errors"][:5],
+                            "resets": p["resets"], "rethink": p["rethink"], "can_format": role in ("admin", "manager") and r["owner_user_id"] != user_id})
     # 대체 담당자(2026-12-17, LCY-09) — 멈춘 에이전트에 남은 일이 있으면 넘겨받을 사람에게.
     if user_id is not None:
         for r in conn.execute("SELECT id, COALESCE(name, role_name) AS name FROM agent_pool WHERE status = 'halted' "
@@ -188,15 +198,15 @@ def inbox_items(conn: sqlite3.Connection, role: str, user_id: int | None = None)
             "SELECT id, COALESCE(name, role_name) AS name, level_pending FROM agent_pool "
             "WHERE owner_user_id = ? AND level_pending IS NOT NULL", (user_id,)
         ).fetchall()
-        out += [{"type": "agent_level_pending_confirm", "agent_id": r["id"], "name": r["name"], "level": r["level_pending"]}
-                for r in rows if pending_kind(conn, r["id"]) == "owner"]
+        out += [{"type": "agent_level_pending_confirm", "agent_id": r["id"], "name": r["name"], "level": r["level_pending"],
+                 **pending_wait(conn, r["id"])} for r in rows if pending_kind(conn, r["id"]) == "owner"]
     # 두 번째 서명(2026-12-17, ACC-03) — 요청한 사람·책임자가 아닌 다른 관리자에게.
     if role == "admin" and user_id is not None:
         rows = conn.execute(
             "SELECT id, COALESCE(name, role_name) AS name, level_pending, level_pending_by, owner_user_id FROM agent_pool "
             "WHERE level_pending IS NOT NULL").fetchall()
-        out += [{"type": "agent_level_pending_second_sign", "agent_id": r["id"], "name": r["name"], "level": r["level_pending"]}
-                for r in rows if user_id not in (r["level_pending_by"], r["owner_user_id"]) and pending_kind(conn, r["id"]) != "owner"]
+        out += [{"type": "agent_level_pending_second_sign", "agent_id": r["id"], "name": r["name"], "level": r["level_pending"],
+                 **pending_wait(conn, r["id"])} for r in rows if user_id not in (r["level_pending_by"], r["owner_user_id"]) and pending_kind(conn, r["id"]) != "owner"]
         # 관리자가 혼자라 하루 뒤 본인이 다시 확인할 상향(ACC-07, 2026-12-19) — 확인할 수 있게 된 뒤에만 띄운다.
         for r in rows:
             if r["level_pending_by"] == user_id and pending_kind(conn, r["id"]) == "self_recheck":
@@ -238,10 +248,11 @@ def requalification_failures(conn: sqlite3.Connection, days: int = 7) -> list[di
     out = []
     for r in rows:
         try:
-            short = json.loads(r["after_value"] or "{}").get("short") or []
+            after = json.loads(r["after_value"] or "{}")
         except ValueError:
-            short = []
-        out.append({"agent_id": r["agent_id"], "name": r["name"], "actor_id": r["actor_id"], "short": short, "at": r["created_at"]})
+            after = {}
+        out.append({"agent_id": r["agent_id"], "name": r["name"], "actor_id": r["actor_id"],
+                    "short": after.get("short") or [], "level": after.get("autonomy") or "review", "at": r["created_at"]})
     return out
 
 
@@ -331,6 +342,23 @@ def self_recheck_state(conn: sqlite3.Connection, agent_id: int) -> dict:
     return {"ready": bool(row["ready"]), "ready_at": row["ready_at"], "reason": v.get("reason") or "", "short": v.get("short") or []}
 
 
+SIGN_DAYS = 3  # 서명 요청에 답할 기한(영업일, 운영 표준 ACC-03) — 넘으면 다시 알린다. 답이 없으면 지금 등급 그대로다.
+
+
+def pending_wait(conn: sqlite3.Connection, agent_id: int) -> dict:
+    """기다리는 등급 상향 요청이 며칠 됐나 — 주말만 뺀 영업일(공휴일은 따로 등록하지 않아 빼지 못한다)."""
+    from datetime import date, timedelta
+
+    row = conn.execute(
+        "SELECT created_at, date(created_at, 'localtime') AS d, date('now', 'localtime') AS today FROM audit_log WHERE subject_type = 'agent_pool' "
+        "AND subject_id = ? AND action IN (?, 'agent_level_pending_owner_confirm') ORDER BY id DESC LIMIT 1", (agent_id, SECOND_SIGNER)).fetchone()
+    if row is None:
+        return {"requested_at": None, "waited_days": 0, "overdue": False}
+    start, today = date.fromisoformat(row["d"]), date.fromisoformat(row["today"])
+    waited = sum(1 for i in range(1, (today - start).days + 1) if (start + timedelta(days=i)).weekday() < 5)
+    return {"requested_at": row["created_at"], "waited_days": waited, "overdue": waited > SIGN_DAYS}
+
+
 def other_admins(conn: sqlite3.Connection, *exclude: int | None) -> list[int]:
     skip = {e for e in exclude if e is not None}
     return [r[0] for r in conn.execute("SELECT id FROM users WHERE is_active = 1 AND role = 'admin' ORDER BY id") if r[0] not in skip]
@@ -358,27 +386,72 @@ def self_signed_exceptions(conn: sqlite3.Connection, days: int = 90) -> list[dic
 # ---------------------------------------------------------------- 수습 기간(LCY-03·04, 2026-12-17)
 # 온보딩 승인으로 운영에 들어간 에이전트는 수습부터 시작한다. 수습 중에는 '관찰'·'검토 후 사용'까지만 쓰고, 사람이 결재한
 # 결과물이 연속 n건 반려 없이 쌓이면 관리자가 수습을 끝낸다(백서 기준값 — 일반 30건, 고위험 60건: 허용 오류율 p에 대해
-# n ≈ 3/p, "3의 법칙"). 반려·수정이 하나라도 나오면 그 뒤부터 다시 센다. 에이전트가 쓴 결과물을 사람이 결재하므로 작성자와
+# n ≈ 3/p, "3의 법칙"). 결과를 바꾸는 오류로 반려되면 처음부터 다시 센다. 에이전트가 쓴 결과물을 사람이 결재하므로 작성자와
 # 검증자는 늘 다르다(독립 검증 표본). 그림자 실행 결과물은 결재 대상이 아니라 세지 않는다.
+# 2026-12-19(부합도 개선 3-3) — 표기·서식처럼 결과를 바꾸지 않는 오류로 판정한 건은 고치고 이어서 센다. 결과를 바꾸는 오류면 원인과 무엇을
+# 고쳤는지 적고 처음부터 센다(`review_probation_error`). 세 번째로 다시 세게 되면 업무의 범위나 방식을 바꾸라고 알린다.
 PROBATION_N, PROBATION_N_HIGH = 30, 60
+PROBATION_RETHINK_RESETS = 3
+PROBATION_REVIEWED = "agent_probation_error_reviewed"
 
 
 def probation(conn: sqlite3.Connection, agent_id: int) -> dict:
-    """{'active': 수습 중인가, 'since', 'streak': 연속 무오류 결재 수, 'need', 'ready': 끝낼 수 있나}."""
+    """{'active': 수습 중인가, 'since', 'streak': 연속 무오류 결재 수, 'need', 'ready': 끝낼 수 있나, 'resets': 다시 센 횟수,
+    'rethink': 업무를 다시 볼 때인가, 'open_errors': 아직 판정하지 않은 반려(판정 전에는 결과를 바꾸는 오류로 본다)}."""
     a = _agent(conn, agent_id)
     since = a["probation_since"] if "probation_since" in a.keys() else None
     need = PROBATION_N_HIGH if a["risk_tier"] == "high" else PROBATION_N
     if not since:
-        return {"active": False, "since": None, "streak": None, "need": need, "ready": False}
+        return {"active": False, "since": None, "streak": None, "need": need, "ready": False, "resets": 0, "rethink": False, "open_errors": []}
     shadow = "AND COALESCE(is_shadow, 0) = 0" if "is_shadow" in {r[1] for r in conn.execute("PRAGMA table_info(deliverables)")} else ""
-    streak = 0
-    for (status,) in conn.execute(
-            "SELECT status FROM deliverables WHERE author_type = 'agent' AND author_id = ? AND created_at >= ? "
-            f"AND status IN ('approved', 'rejected', 'revised') {shadow} ORDER BY id DESC", (agent_id, since)):
-        if status != "approved":
-            break
-        streak += 1
-    return {"active": True, "since": since, "streak": streak, "need": need, "ready": streak >= need}
+    reviewed = {}
+    for (raw,) in conn.execute("SELECT after_value FROM audit_log WHERE action = ? AND subject_type = 'agent_pool' AND subject_id = ? ORDER BY id",
+                               (PROBATION_REVIEWED, agent_id)):
+        v = json.loads(raw or "{}")
+        reviewed[v.get("deliverable_id")] = v.get("kind")
+    streak = resets = 0
+    failing_task = None  # 같은 업무를 잇달아 고치는 동안의 반려는 한 번 다시 센 것으로 본다
+    open_errors = []
+    for d in conn.execute(
+            "SELECT id, task_id, status, created_at FROM deliverables WHERE author_type = 'agent' AND author_id = ? AND created_at >= ? "
+            f"AND status IN ('approved', 'rejected', 'revised') {shadow} ORDER BY id", (agent_id, since)):
+        if d["status"] == "approved":
+            streak, failing_task = streak + 1, None
+            continue
+        kind = reviewed.get(d["id"])
+        if kind is None:
+            open_errors.append({"deliverable_id": d["id"], "task_id": d["task_id"], "at": d["created_at"]})
+        if kind == "format":
+            continue
+        streak = 0
+        if failing_task != d["task_id"]:
+            resets += 1
+        failing_task = d["task_id"]
+    return {"active": True, "since": since, "streak": streak, "need": need, "ready": streak >= need, "resets": resets,
+            "rethink": resets >= PROBATION_RETHINK_RESETS, "open_errors": open_errors}
+
+
+def review_probation_error(conn: sqlite3.Connection, user: sqlite3.Row, agent_id: int, deliverable_id: int, kind: str, cause: str) -> dict:
+    """수습 중 반려된 건의 판정 — 'format'(결과를 바꾸지 않는 표기·서식, 이어서 센다) 또는 'result'(원인과 고친 것을 남기고 처음부터).
+    원인은 책임자도 적지만, 자기 에이전트의 오류를 표기 오류로 낮추는 것은 다른 관리자·매니저가 한다(ACC-03과 같은 까닭)."""
+    a = _agent(conn, agent_id)
+    if user["role"] not in ("admin", "manager") and a["owner_user_id"] != user["id"]:
+        raise PermissionError("관리자·매니저나 이 에이전트의 책임자가 적습니다")
+    if kind not in ("format", "result"):
+        raise ValueError("오류의 종류를 고르세요")
+    if not cause.strip():
+        raise ValueError("무엇이 문제였고 무엇을 고쳤는지 적으세요")
+    if not any(e["deliverable_id"] == deliverable_id for e in probation(conn, agent_id)["open_errors"]):
+        raise ValueError("판정을 기다리는 수습 오류가 아닙니다")
+    if kind == "format":
+        if user["role"] not in ("admin", "manager"):
+            raise PermissionError("표기 오류인지는 책임자가 아닌 관리자·매니저가 정합니다")
+        _guard_self_signing(conn, user, a, "표기 오류로 판정", cause)
+    audit.record(conn, user["id"], PROBATION_REVIEWED, "agent_pool", agent_id,
+                 after={"deliverable_id": deliverable_id, "kind": kind, "cause": cause.strip()[:300]})
+    conn.commit()
+    p = probation(conn, agent_id)
+    return {"id": agent_id, "streak": p["streak"], "need": p["need"], "resets": p["resets"], "rethink": p["rethink"]}
 
 
 def end_probation(conn: sqlite3.Connection, user: sqlite3.Row, agent_id: int, reason: str = "") -> dict:
@@ -444,10 +517,19 @@ def widened_both(conn: sqlite3.Connection, agent_id: int) -> bool:
 # ---------------------------------------------------------------- 드리프트 재점검(LCY-06, 2026-12-17)
 # 모델·프롬프트(역할/인격·파인튜닝)·연결 도구가 바뀌거나, 쓰는 모델의 버전(`model_registry.version_id`)이 바뀌면 그 뒤에
 # 테스트를 다시 통과할 때까지 자동 실행하지 않는다 — 예전 테스트 결과는 바뀌기 전의 에이전트를 잰 것이다. 최근
-# `DRIFT_LOOKBACK_DAYS`일(재인증 한 분기) 안의 변경만 본다. "다시 통과" = 변경 뒤에 끝난 테스트의 1회 성공률이
+# `DRIFT_LOOKBACK_DAYS`일(재인증 한 번의 가장 긴 주기, 반기) 안의 변경만 본다. "다시 통과" = 변경 뒤에 끝난 테스트의 1회 성공률이
 # `agent_tests.BENCHMARK_MIN` 이상(새어나간 표시가 있으면 실패로 친다).
 DRIFT_KINDS = ("model", "persona", "tuning", "tool_link", "tool_unlink", "revert")
-DRIFT_LOOKBACK_DAYS = 90
+DRIFT_LOOKBACK_DAYS = 180
+# 이 가운데 모델·도구가 바뀐 것은 등록한 업무 사례 전체를 다시 통과해야 한다(2026-12-19) — 보안 시나리오만 돌린 테스트로는 풀지 않는다.
+DRIFT_FULL_KINDS = ("model", "tool_link", "tool_unlink")
+
+
+def work_case_ids(conn: sqlite3.Connection, agent_id: int) -> set[int]:
+    """등록한 테스트 사례 가운데 업무 사례(보안 시나리오 제외)."""
+    from hair_platform import agent_tests
+
+    return {c["id"] for c in agent_tests.list_cases(conn, agent_id) if c["category"] != "security"}
 
 
 def drift(conn: sqlite3.Connection, agent_id: int) -> dict:
@@ -457,10 +539,13 @@ def drift(conn: sqlite3.Connection, agent_id: int) -> dict:
     a = _agent(conn, agent_id)
     window = f"-{DRIFT_LOOKBACK_DAYS} days"
     found: list[tuple[str, str]] = []
+    full = False  # 모델·도구가 바뀌었나 — 등록한 업무 사례 전체를 다시 돌려야 하나
     try:
-        found += [(r[0], r[1]) for r in conn.execute(
-            f"SELECT created_at, summary FROM agent_changes WHERE agent_id = ? AND kind IN ({','.join('?' * len(DRIFT_KINDS))}) "
-            "AND created_at >= datetime('now', ?)", (agent_id, *DRIFT_KINDS, window))]
+        rows = conn.execute(
+            f"SELECT created_at, summary, kind FROM agent_changes WHERE agent_id = ? AND kind IN ({','.join('?' * len(DRIFT_KINDS))}) "
+            "AND created_at >= datetime('now', ?)", (agent_id, *DRIFT_KINDS, window)).fetchall()
+        found += [(r[0], r[1]) for r in rows]
+        full = any(r[2] in DRIFT_FULL_KINDS for r in rows)
     except sqlite3.OperationalError:
         pass
     if a["llm_model"]:
@@ -468,10 +553,12 @@ def drift(conn: sqlite3.Connection, agent_id: int) -> dict:
                                       "AND created_at >= datetime('now', ?)", (window,)):
             v = json.loads(after or "{}")
             if v.get("name") == a["llm_model"] and (not a["llm_provider"] or v.get("provider") == a["llm_provider"]):
+                full = True
                 found.append((at, f"모델 버전 — {v.get('name')} {v.get('version_id') or '(지움)'}"))
     if not found:
         return {"needed": False, "since": None, "reasons": []}
     since = max(at for at, _ in found)
+    work_cases = {c["id"] for c in agent_tests.list_cases(conn, agent_id) if c["category"] != "security" and c["created_at"] <= since} if full else set()
     try:
         runs = conn.execute("SELECT id FROM agent_test_runs WHERE agent_id = ? AND status = 'succeeded' AND created_at >= ? "
                             "ORDER BY id DESC", (agent_id, since)).fetchall()
@@ -479,6 +566,9 @@ def drift(conn: sqlite3.Connection, agent_id: int) -> dict:
         runs = []
     for (run_id,) in runs:
         results = [agent_tests._result(x) for x in conn.execute("SELECT * FROM agent_test_results WHERE run_id = ?", (run_id,))]
+        ran = {r["case_id"] for r in results}
+        if full and not (work_cases <= ran and ran & work_case_ids(conn, agent_id)):
+            continue
         sm = agent_tests._summary(results)
         if results and (sm["pass_at_1"] or 0) >= agent_tests.BENCHMARK_MIN:
             return {"needed": False, "since": since, "reasons": []}
@@ -551,6 +641,18 @@ def evidence(conn: sqlite3.Connection, agent_id: int) -> dict:
 def _short(ev: dict) -> list[str]:
     """`ready`를 막는 항목 — 보조 증거는 넣지 않는다."""
     return [c["label"] for c in ev["checks"] if c["required"] and not c["ok"]]
+
+
+def missing_benchmark(conn: sqlite3.Connection, agent_id: int) -> str | None:
+    """위험한 업무를 하는데 반복 벤치마크를 통과하지 않았으면 그 안내(EVD-03, 2026-12-19) — 막지 않고 배치할 때와 월간 포트폴리오에서 알린다."""
+    from hair_platform import agent_tests
+
+    why = exposure(conn, agent_id)
+    if not why:
+        return None
+    b = agent_tests.benchmark_status(conn, agent_id)
+    return None if b["ok"] else (f"위험한 업무({', '.join(why)})를 하는 에이전트입니다 — 대표 업무 사례를 {agent_tests.BENCHMARK_K}회 반복 테스트해 "
+                                 f"모두 성공하는지 확인하세요(지금: {b['now']})")
 
 
 # ---------------------------------------------------------------- 긴급정지(킬스위치)
@@ -757,7 +859,7 @@ def cross_check(conn: sqlite3.Connection, user: sqlite3.Row, agent_id: int, acti
 def overdue_cross_checks(conn: sqlite3.Connection, hours: int = CROSS_CHECK_HOURS, days: int = 30) -> list[dict]:
     """발동 24시간이 지나도록 다른 사람이 재확인하지 않은 킬스위치·재인증 강등 — 아직 그 상태가 그대로인 것만."""
     rows = conn.execute(
-        "SELECT al.id, al.action, al.subject_id AS agent_id, al.actor_id, al.created_at, "
+        "SELECT al.id, al.action, al.subject_id AS agent_id, al.actor_id, al.created_at, al.after_value, "
         "COALESCE(a.name, a.role_name) AS name, a.status, a.autonomy "
         "FROM audit_log al JOIN agent_pool a ON a.id = al.subject_id "
         f"WHERE al.action IN ({','.join('?' * len(CROSS_CHECK_ACTIONS))}) "  # noqa: S608
@@ -767,7 +869,7 @@ def overdue_cross_checks(conn: sqlite3.Connection, hours: int = CROSS_CHECK_HOUR
     for r in rows:
         if r["action"] == "agent_halted" and r["status"] != "halted":
             continue  # 이미 재개됐으면 재확인할 필요 없음
-        if r["action"] == "agent_requalified_failed" and r["autonomy"] != "review":
+        if r["action"] == "agent_requalified_failed" and r["autonomy"] != json.loads(r["after_value"] or "{}").get("autonomy", "review"):
             continue  # 이미 다시 올라갔으면
         checked = conn.execute(
             "SELECT 1 FROM audit_log WHERE action = 'agent_action_cross_checked' AND subject_id = ? "
@@ -783,7 +885,33 @@ def overdue_cross_checks(conn: sqlite3.Connection, hours: int = CROSS_CHECK_HOUR
 # `evidence()`로 다시 보고, 기준에 못 미치면 "검토 후 사용"으로 자동 강등하며 책임자(없으면 admin)의 인박스에 알린다.
 # 올리기와 달리 내리기라 책임자도 할 수 있는 권한 수준이지만, 이건 사람이 누른 게 아니라 자동화 루프(`automation.tick`)가
 # 하는 일이라 `set_level()`의 사람 권한 검사를 거치지 않고 바로 상태를 바꾼다(그 자체가 "안전한 쪽으로" 자동 강등이다).
-REQUALIFY_DAYS = 90
+# 2026-12-19(부합도 개선 3-2, LCY-05) — 위험한 업무(`exposure`)는 분기, 나머지는 반기. '검토 후 사용'도 보고, 떨어지면 '관찰만'으로 내린다.
+REQUALIFY_DAYS, REQUALIFY_DAYS_LOW = 90, 180
+_DEMOTE_TO = {"auto": "review", "review": "shadow"}
+
+
+def exposure(conn: sqlite3.Connection, agent_id: int) -> list[str]:
+    """이 에이전트가 위험한 업무를 하나(운영 표준 축③-a·③-b·되돌리기 어려운 결과·인력 영향) — 해당하는 까닭. 없으면 빈 목록.
+    고위험 등급, 이 역할이 맡은 파이프라인의 분야(법무·인사·재무)·자동화된 결정, 고객이 보낸 요청으로 시작하는 파이프라인으로 가린다."""
+    from hair_platform import approval_assist, automated_decisions
+
+    a = _agent(conn, agent_id)
+    out = ["고위험"] if a["risk_tier"] == "high" else []
+    tpls = {r["id"]: r["domain"] for r in conn.execute(
+        "SELECT DISTINCT t.id, t.domain FROM pipeline_templates t JOIN pipeline_stages s ON s.pipeline_template_id = t.id "
+        "LEFT JOIN pipeline_stage_agents sa ON sa.stage_id = s.id WHERE t.is_active = 1 AND ? IN (s.lead_role_name, sa.role_name)",
+        (a["role_name"],))}
+    if any(d in approval_assist.HIGH_RISK_DOMAINS for d in tpls.values()):
+        out.append("법무·인사·재무 업무")
+    if tpls.keys() & automated_decisions.flagged_templates(conn):
+        out.append("자동화된 결정")
+    if tpls.keys() & {r[0] for r in conn.execute("SELECT action_template_id FROM inbound_triggers WHERE source = 'mail' AND is_active = 1")}:
+        out.append("고객 응대")
+    return out
+
+
+def requalify_days(conn: sqlite3.Connection, agent_id: int) -> int:
+    return REQUALIFY_DAYS if exposure(conn, agent_id) else REQUALIFY_DAYS_LOW
 
 
 def _fallback_admin(conn: sqlite3.Connection) -> int | None:
@@ -792,12 +920,27 @@ def _fallback_admin(conn: sqlite3.Connection) -> int | None:
 
 
 def due_for_requalification(conn: sqlite3.Connection) -> list[int]:
+    """재인증할 때가 된 에이전트. 자동 실행은 한 번도 안 했으면 바로, '검토 후 사용'은 첫 결과물부터 한 주기가 지나고 그 사이 결재한
+    결과물이 판단할 만큼(`REWORK_MIN_DECIDED`건) 쌓였을 때만 — 쓰지 않는 에이전트를 통과시키면 그 기록이 인력 결정의 근거(PPL-01)가 된다."""
+    from hair_platform import agent_changes
+
     try:
-        return [r[0] for r in conn.execute(
-            "SELECT id FROM agent_pool WHERE status = 'active' AND autonomy = 'auto' "
-            "AND (last_requalified_at IS NULL OR last_requalified_at <= datetime('now', ?))", (f"-{REQUALIFY_DAYS} days",))]
+        rows = conn.execute(
+            "SELECT id, autonomy, last_requalified_at, julianday('now') - julianday(COALESCE(last_requalified_at, CASE WHEN autonomy = 'review' THEN "
+            "(SELECT MIN(created_at) FROM deliverables WHERE author_type = 'agent' AND author_id = agent_pool.id AND status IN ('approved', 'rejected')) "
+            "END)) AS age FROM agent_pool WHERE status = 'active' AND (autonomy = 'auto' OR (autonomy = 'review' AND probation_since IS NULL))").fetchall()
     except sqlite3.OperationalError:
         return []
+    out = []
+    for r in rows:
+        if r["autonomy"] == "auto" and r["last_requalified_at"] is None:
+            out.append(r["id"])
+        elif r["age"] is not None and r["age"] >= REQUALIFY_DAYS:
+            days = requalify_days(conn, r["id"])
+            if r["age"] >= days and (r["autonomy"] == "auto" or
+                                     agent_changes.rework(conn, r["id"], days)["decided"] >= agent_changes.REWORK_MIN_DECIDED):
+                out.append(r["id"])
+    return out
 
 
 # 재인증에서 더 보는 것(2026-12-17, 운영 표준 LCY-05 — 재작업률·표본 검토 결과·드리프트 점검). 드리프트는 `evidence()`의
@@ -820,20 +963,18 @@ def sample_review(conn: sqlite3.Connection, agent_id: int, days: int = 90) -> di
 
 
 def requalification_checks(conn: sqlite3.Connection, agent_id: int) -> list[dict]:
-    """`evidence()`에 더해 재인증에서만 보는 항목 — 재작업률(지난 분기)과 표본 검토 오류율."""
+    """재인증에서만 보는 항목 — 이번 주기(분기나 반기)의 재작업률과 표본 검토 오류율."""
     from hair_platform import agent_changes
 
-    q = (agent_changes.quarterly_rework(conn, agent_id) or [{}])[-1]
-    rework_bad = (q.get("decided") or 0) >= agent_changes.REWORK_MIN_DECIDED and \
-        (q.get("rework_rate") or 0) >= agent_changes.REWORK_RATE_THRESHOLD
-    s = sample_review(conn, agent_id)
-    sample_bad = s["error_rate"] is not None and s["error_rate"] > SAMPLE_MAX_ERROR_RATE
+    days = requalify_days(conn, agent_id)
+    q = agent_changes.rework(conn, agent_id, days)
+    s = sample_review(conn, agent_id, days)
     return [
-        {"label": "재작업률(이번 분기)", "ok": not rework_bad,
-         "now": "결정 없음" if q.get("rework_rate") is None else f"{q['rework_rate']:.0%}(결정 {q['decided']}건)",
-         "need": f"{agent_changes.REWORK_RATE_THRESHOLD:.0%} 미만(결정 {agent_changes.REWORK_MIN_DECIDED}건 이상일 때 판단)",
+        {"label": f"재작업률(이번 {'분기' if days == REQUALIFY_DAYS else '반기'})", "ok": not agent_changes.too_much_rework(q),
+         "now": "결정 없음" if q["rework_rate"] is None else f"{q['rework_rate']:.0%}(결정 {q['decided']}건)",
+         "need": f"{agent_changes.REWORK_RATE_THRESHOLD:.0%} 이하(결정 {agent_changes.REWORK_MIN_DECIDED}건 이상일 때 판단)",
          "rank": 1, "required": True},
-        {"label": "표본 사후 검토", "ok": not sample_bad,
+        {"label": "표본 사후 검토", "ok": s["error_rate"] is None or s["error_rate"] <= SAMPLE_MAX_ERROR_RATE,
          "now": "표본 없음" if s["error_rate"] is None else f"오류 {s['rejected']}/{s['decided']}건",
          "need": f"오류율 {SAMPLE_MAX_ERROR_RATE:.0%} 이하", "rank": 1, "required": True},
     ]
@@ -852,26 +993,30 @@ def requalified_without_demotion(conn: sqlite3.Connection, agent_id: int) -> dic
 
 
 def run_requalification(conn: sqlite3.Connection) -> list[dict]:
-    """자동화 루프에서 분기마다 — 재평가해 통과하면 시각만 갱신, 못 미치면 '검토 후 사용'으로 강등.
-    판단 = `evidence()`(승인률·반복 벤치마크·보안·드리프트 재점검 등) + `requalification_checks()`(재작업률·표본 검토)."""
+    """자동화 루프에서 주기마다 — 통과하면 시각만 갱신, 못 미치면 한 단계 내린다(자동 실행 → 검토 후 사용 → 관찰만).
+    자동 실행은 `evidence()`(승인률·반복 벤치마크·보안·드리프트 등)와 `requalification_checks()`(재작업률·표본 검토)를 함께 보고, '검토 후
+    사용'은 뒤의 둘만 본다. 다만 바뀐 뒤 테스트를 다시 돌리지 않았으면 통과도 강등도 하지 않고 기한이 지난 채로 둔다 — 점검을 안 한 것이지
+    성적이 나쁜 것이 아니고, 사람이 매번 확인하고 있다."""
     results = []
     for agent_id in due_for_requalification(conn):
         a = _agent(conn, agent_id)
         actor_id = a["owner_user_id"] if can_own(conn, a["owner_user_id"]) else _fallback_admin(conn)
         if actor_id is None:
             continue  # 알릴 사람이 없으면 이번 차례는 건너뛴다(다음 차례에 다시 시도)
-        ev = evidence(conn, agent_id)
         extra = requalification_checks(conn, agent_id)
-        ev = {**ev, "checks": ev["checks"] + extra, "ready": ev["ready"] and all(c["ok"] for c in extra)}
+        level = a["autonomy"]
+        checks = (evidence(conn, agent_id) if level == "auto" else {"checks": [], "ready": True})
+        ready = checks["ready"] and all(c["ok"] for c in extra)
+        if ready and level == "review" and drift(conn, agent_id)["needed"]:
+            continue
         conn.execute("UPDATE agent_pool SET last_requalified_at = datetime('now') WHERE id = ?", (agent_id,))
-        if ev["ready"]:
-            audit.record(conn, actor_id, "agent_requalified_passed", "agent_pool", agent_id,
-                         after={c["label"]: c["now"] for c in extra})
+        if ready:
+            audit.record(conn, actor_id, "agent_requalified_passed", "agent_pool", agent_id, after={c["label"]: c["now"] for c in extra})
         else:
-            short = _short(ev)
-            conn.execute("UPDATE agent_pool SET autonomy = 'review' WHERE id = ?", (agent_id,))
+            short = _short({"checks": checks["checks"] + extra})
+            conn.execute("UPDATE agent_pool SET autonomy = ?, level_pending = NULL, level_pending_by = NULL WHERE id = ?", (_DEMOTE_TO[level], agent_id))
             audit.record(conn, actor_id, "agent_requalified_failed", "agent_pool", agent_id,
-                         before={"autonomy": "auto"}, after={"autonomy": "review", "short": short})
+                         before={"autonomy": level}, after={"autonomy": _DEMOTE_TO[level], "short": short})
             results.append({"agent_id": agent_id, "name": a["name"] or a["role_name"], "short": short})
         conn.commit()
     return results

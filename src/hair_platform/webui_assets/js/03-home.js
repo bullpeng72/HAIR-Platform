@@ -369,16 +369,18 @@ function _homeAiValueBlock(v) {
   const money = x => "$" + (x < 10 ? x.toFixed(2) : Math.round(x).toLocaleString());
   const costText = v.cost ? money(v.cost) + (v.unpriced_calls ? " + 계산 안 됨 " + v.unpriced_calls + "건" : "")
     : v.unpriced_calls ? "계산 안 됨 " + v.unpriced_calls + "건" : "$0";
-  const hoursText = v.hours_saved ? "약 " + v.hours_saved + "시간" + (v.hours_estimated ? "(추정 " + v.hours_estimated + "시간 포함)" : "")
+  // 검토·재작업에 든 사람 시간을 뺀 순효과를 앞세운다(EVD-07, 2026-12-19) — 아낀 시간만 보이면 효과가 부풀려 보인다.
+  const hoursText = v.hours_saved ? "약 " + v.net_hours + "시간" + (v.hours_estimated ? "(추정 " + v.hours_estimated + "시간 포함)" : "")
     : v.runs_without_baseline ? "기준 시간 없음" : "—";
   const stat = (n, label) => '<div class="home-stat"><b>' + n + "</b><span>" + label + "</span></div>";
   return '<section class="card"><h3>최근 ' + v.period_days + "일 내가 AI로 얻은 것</h3>" +
     '<div class="home-stats">' +
     stat(v.ai_requests + " / " + v.requests, "AI가 맡은 내 업무 요청") +
     stat(v.chats, "AI와 나눈 대화") +
-    stat(esc(hoursText), "아낀 시간(끝난 실행 " + v.runs_completed + "건)") +
+    stat(esc(hoursText), "아낀 시간 − 검토 시간(끝난 실행 " + v.runs_completed + "건)") +
     stat(esc(costText), "쓴 AI 사용료") + "</div>" +
-    '<p class="muted">아낀 시간은 파이프라인마다 적은 기준 시간(사람이 직접 하면 걸리는 시간)으로 셉니다' +
+    '<p class="muted">아낀 시간은 파이프라인마다 적은 기준 시간(사람이 직접 하면 걸리는 시간)으로 세고, 사람이 검토·재작업한 시간(결재 1건 10분 추정)을 뺍니다' +
+    (v.hours_saved ? " — " + v.hours_saved + "시간 − " + v.review_hours + "시간" : "") +
     (v.runs_estimated ? " — 기준 시간이 없는 " + v.runs_estimated + "건은 비슷한 요청의 실제 작업 시간으로 추정했습니다" : "") +
     (v.runs_without_baseline ? " — 기준 시간도 비슷한 기록도 없는 " + v.runs_without_baseline + "건은 세지 않았습니다(파이프라인 책임자가 기준 시간을 정하면 반영)" : "") +
     (v.unpriced_calls ? " · 모델 단가가 없는 AI 호출 " + v.unpriced_calls + "건은 사용료를 계산하지 못했습니다(모델 목록에서 단가 입력)" : "") + ".</p></section>";

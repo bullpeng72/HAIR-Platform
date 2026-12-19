@@ -1,7 +1,8 @@
 /* global ME, _onboardTestHtml, agentChangeButtonsHtml, agentOverviewLink, api, bindAgentChangeButtons */
-/* global confirmModal, esc, escAttr, helpBox, postWithReason, refresh, showMsg, table */
+/* global confirmModal, esc, escAttr, fmtTime, helpBox, postWithReason, refresh, showMsg, table, textInputModal */
 /* exported AUTONOMY_LABELS, _canHr, _orderMsg, _unitOptions, bindPersonnelButtons, personnelConfirmButtonsHtml */
-/* exported renderAgentApprovals, renderAgentOwners, renderJobLevels, renderOrgUnits, renderPersonnelOrders */
+/* exported probationErrorsHtml, renderAgentApprovals, renderAgentOwners, renderJobLevels, renderOrgUnits */
+/* exported renderPersonnelOrders */
 /* ---------- 조직·직급(2026-12-11, `org_structure`) — 사람 인력 관리 화면 위의 탭. 관리자와 인사 관리자만 고친다 ---------- */
 
 function _canHr() { return ME.role === "admin" || !!ME.is_hr; }
@@ -21,7 +22,7 @@ function _orderMsg(res, done) {  // 발령이 확인을 기다리면 그렇게 �
 }
 
 async function _orgSave(call, done) {
-  try { const res = await call(); showMsg("global-msg", _orderMsg(res, done), "ok"); refresh(); }
+  try { const res = await call(); showMsg("global-msg", _orderMsg(res, done) + (res && res.warning ? " " + res.warning : ""), "ok"); refresh(); }
   catch (e) { if (e.message) showMsg("global-msg", e.message, "error"); }
 }
 
@@ -213,7 +214,7 @@ async function renderAgentOwners(content) {
       "<li><b>자율 등급</b>은 메일 보내기처럼 바깥에 쓰거나 실행하는 도구를 어디까지 혼자 쓰는지입니다. <b>초안만</b>은 쓰지 못하고, <b>관찰만(섀도)</b>은 실제 업무에 투입하되 결과가 결재선에 오르지 않아(비교용으로만 남음) 신규·변경 에이전트를 검증하는 단계이고, " +
       "<b>검토 후 사용</b>은 쓸 때마다 사람이 확인하고, <b>자동 실행</b>은 도구마다 정한 설정을 따릅니다(고위험 에이전트·고위험 도구·검토하지 않은 외부 도구로 쓰는 일은 자동 실행이어도 사람이 확인합니다). 글을 쓰고 조사하는 일은 등급과 상관없이 합니다.</li>" +
       "<li>등급은 관리자만 올립니다. 성적이 모자라면 이유를 적어야 하고, 그때와 책임자 본인이 올릴 때는 다른 관리자가 서명해야 적용됩니다. 관리자가 한 명뿐이면 한 단계씩만 올리고 하루 뒤 다시 확인해야 적용되며, 고위험은 자동 실행으로 올릴 수 없습니다. 매니저·책임자·결과물을 받는 사람은 내릴 수만 있습니다. <b>고위험</b>(AI 자산 인벤토리) 에이전트는 admin이 올려도 바로 적용되지 않고 책임자가 확인해야 끝납니다(5.2).</li>" +
-      "<li>새로 배치한 에이전트는 <b>수습</b>부터 시작합니다. 사람이 결재한 결과물이 연속 30건(고위험 60건) 반려 없이 쌓이면 관리자가 수습을 끝내고, 그전에는 자동 실행으로 올릴 수 없습니다. 반려가 나오면 처음부터 다시 셉니다.</li></ul>") +
+      "<li>새로 배치한 에이전트는 <b>수습</b>부터 시작합니다. 사람이 결재한 결과물이 연속 30건(고위험 60건) 반려 없이 쌓이면 관리자가 수습을 끝내고, 그전에는 자동 실행으로 올릴 수 없습니다. 결과를 바꾸는 오류로 반려되면 원인을 적고 처음부터 다시 세고, 표기만 고친 것이라고 관리자·매니저가 판정하면 이어서 셉니다.</li></ul>") +
     table(["에이전트", "책임자", "소속 부서", "자율 등급", "동작"], live.map(a => [
       "<b>" + agentOverviewLink(a.id, a.name || a.role_name) + '</b><div class="muted">' + esc(a.code || "") + "</div>",
       a.owner_user_id === null ? '<span class="gate-badge gate-warn">정하지 않음</span>' : userName(a.owner_user_id) ? esc(userName(a.owner_user_id)) : '<span class="gate-badge gate-warn">없어진 계정</span>',
@@ -223,7 +224,7 @@ async function renderAgentOwners(content) {
         // 수습(LCY-03·04, 2026-12-17) — 사람이 결재한 결과물 연속 n건 무오류를 채우면 관리자가 끝낸다. 그전엔 자동 실행 불가.
         (a.drift ? '<div class="gate-warn" title="' + escAttr(a.drift.reasons.join(", ")) + '">재점검 필요 — 바뀐 뒤 테스트를 다시 통과할 때까지 검토 후 사용으로 돕니다</div>' : "") +
         (a.probation ? '<div class="muted">수습 중 — 연속 무오류 결재 ' + a.probation.streak + "/" + a.probation.need + "건" +
-          (isAdmin && a.probation.ready ? ' <button class="small" data-ao-end-probation="' + a.id + '">수습 종료</button>' : "") + "</div>" : ""),
+          (isAdmin && a.probation.ready ? ' <button class="small" data-ao-end-probation="' + a.id + '">수습 종료</button>' : "") + "</div>" + probationErrorsHtml(a.id, a.probation, a.owner_user_id !== ME.id) : ""),
       '<details class="hp-edit" data-owner-row="' + a.id + '"><summary class="small">편집 ▾</summary><div class="hp-edit-body">' +
         (isAdmin ? '<label>책임자 <select id="ao-owner-' + a.id + '"><option value="">정하지 않음</option>' + names.filter(u => u.role !== "viewer").map(u => '<option value="' + u.id + '"' + (u.id === a.owner_user_id ? " selected" : "") + ">" + esc(u.username) + "</option>").join("") + "</select></label>" +
           '<label>소속 부서 <select id="ao-unit-' + a.id + '">' + _unitOptions(units, a.org_unit_id, "전사 공용") + '</select></label><button class="small" data-ao-save="' + a.id + '">저장</button>' : "") +
@@ -281,6 +282,24 @@ document.addEventListener("click", ev => {
   const b = ev.target.closest && ev.target.closest("[data-ao-end-probation]");
   if (!b) return;
   _orgSave(() => postWithReason("/api/agent-pool/" + b.dataset.aoEndProbation + "/end-probation", "수습 종료"), "수습을 끝냈습니다 — 이제 자동 실행으로 올릴 수 있습니다.");
+});
+
+// 수습 중 반려 판정(LCY-03, 2026-12-19) — 인박스 카드와 "에이전트 소속·책임자" 화면이 함께 쓴다.
+function probationErrorsHtml(agentId, p, canFormat) {
+  const btn = (e, kind, text) => '<button class="small" data-probation-error="' + agentId + '" data-deliverable="' + e.deliverable_id + '" data-kind="' + kind + '">' + text + "</button>";
+  return (p.rethink ? '<div class="gate-warn">수습을 ' + p.resets + "번 다시 세었습니다 — 업무의 범위나 방식을 바꾸는 것을 검토하세요.</div>" : "") +
+    (p.open_errors || []).slice(0, 5).map(e => '<div class="muted">반려된 결과물 #' + e.deliverable_id + " · " + esc(fmtTime(e.at)) + " " +
+      btn(e, "result", "원인 적기") + (canFormat ? " " + btn(e, "format", "표기만 고침") : "") + "</div>").join("");
+}
+document.addEventListener("click", async ev => {
+  const b = ev.target.closest && ev.target.closest("[data-probation-error]");
+  if (!b) return;
+  const format = b.dataset.kind === "format";
+  const cause = await textInputModal({ title: format ? "표기만 고친 오류" : "반려된 원인", rows: 3, okText: "남기기",
+    label: format ? "무엇을 고쳤는지 — 결과를 바꾸지 않는 표기·서식일 때만 고르세요. 무오류 건수를 이어서 셉니다."
+      : "무엇이 문제였고 무엇을 고쳤는지 — 무오류 건수를 처음부터 다시 셉니다." });
+  if (!cause) return;
+  _orgSave(() => api("POST", "/api/agent-pool/" + b.dataset.probationError + "/probation-errors/" + b.dataset.deliverable, { kind: b.dataset.kind, cause }), "남겼습니다.");
 });
 
 // 이중 확인 체계 — 킬스위치·재인증 강등 재확인(3.2, 2026-12-16). 인박스 카드에서 바로 누른다.

@@ -26,7 +26,8 @@ HIGH_RISK_DOMAINS = {"legal", "hr", "finance"}
 AUTO_MIN_DECISIONS = 20
 AUTO_MIN_APPROVAL_RATE = 0.95
 AUTO_LOOKBACK_DAYS = 90
-SAMPLE_EVERY = 5  # 자동 승인 대상 5건마다 1건은 사람이 본다(조직 설정 "표본 검토율"의 처음 값 20%와 같다)
+SAMPLE_EVERY = 10  # 자동 승인 대상 10건마다 1건은 사람이 본다(조직 설정 "표본 검토율"의 처음 값 10%와 같다)
+SAMPLE_MIN_PER_WEEK = 5  # 업무량이 적어도 회사 전체에서 한 주에 이만큼은 본다(운영 표준 EVD-06, 2026-12-19)
 
 CHECK_LABELS = {
     "A": "목표 달성", "B": "행동 무결성", "C": "신뢰성", "D": "응답 시간", "E": "보안", "F": "협업", "G": "근거 제시",
@@ -552,37 +553,42 @@ def auto_approval_check(conn: sqlite3.Connection, stage, task_requires_judgment:
     seen = conn.execute(
         "SELECT COUNT(*) FROM approval_recommendations WHERE template_id = ? AND risk_level = 'low' AND (auto = 1 OR sampled = 1)",
         (template_id,)).fetchone()[0]
-    if (seen + 1) % sample_every(conn, template_id)["every"] == 0:
+    if sampled_this_week(conn) < SAMPLE_MIN_PER_WEEK or (seen + 1) % sample_every(conn, template_id)["every"] == 0:
         return {**risk, "sample": True}
     return risk
 
 
-SAMPLE_EVERY_MIN, SAMPLE_EVERY_MAX = 3, 10  # 표본률 1/3 ~ 1/10(2026-12-17, 운영 표준 EVD-06)
+SAMPLE_EVERY_MIN = 3
+SAMPLE_CLEAN_DAYS = 180  # 두 분기 동안 표본에서 오류가 없으면 절반으로 줄인다(10% → 5%)
 SAMPLE_RATE_MIN_DECIDED = 10
 
 
+def sampled_this_week(conn: sqlite3.Connection) -> int:
+    """최근 7일 동안 사람에게 보낸 표본 수 — 파이프라인마다가 아니라 회사 전체로 센다(작은 업무마다 5건씩 보면 자동 승인이 뜻을 잃는다)."""
+    return conn.execute("SELECT COUNT(*) FROM approval_recommendations WHERE sampled = 1 AND created_at >= datetime('now', '-7 days')").fetchone()[0]
+
+
 def sample_every(conn: sqlite3.Connection, template_id: int, days: int = 90) -> dict:
-    """표본 사후 검토 간격을 표본에서 나온 반려율에 따라 바꾼다 — 오류가 잦으면 자주(1/3), 오류가 없으면 드물게(1/10).
-    표본이 모자라면 기본(조직 설정 `org_policy.oversight`의 표본 검토율). 오류가 적다고 기본보다 자주 보거나, 오류가 잦다고 기본보다
-    드물게 보지는 않는다."""
+    """표본 사후 검토 간격 — 조직 설정(`org_policy.oversight`의 표본 검토율, 처음 값 10%)에서 시작해, 오류가 잦으면(10% 이상) 3건마다
+    1건으로 늘리고, 두 분기 동안 오류가 없으면 절반으로 줄인다. 오류가 다시 나오면 설정값으로 돌아간다(EVD-06)."""
     from hair_platform import org_policy
 
     base = max(1, round(100 / org_policy.oversight(conn)["sample_rate_pct"]))
-    rows = conn.execute("SELECT decided FROM approval_recommendations WHERE template_id = ? AND sampled = 1 AND decided IS NOT NULL "
-                        "AND created_at >= datetime('now', ?)", (template_id, f"-{int(days)} days")).fetchall()
-    n = len(rows)
-    rejected = sum(1 for r in rows if r[0] != "approved")
+    rows = conn.execute("SELECT decided, created_at >= datetime('now', ?) AS recent, created_at <= datetime('now', ?) AS old "
+                        "FROM approval_recommendations WHERE template_id = ? AND sampled = 1 AND decided IS NOT NULL",
+                        (f"-{int(days)} days", f"-{SAMPLE_CLEAN_DAYS} days", template_id)).fetchall()
+    recent = [r for r in rows if r["recent"]]
+    n = len(recent)
+    rejected = sum(1 for r in recent if r["decided"] != "approved")
     rate = rejected / n if n else None
-    if n < SAMPLE_RATE_MIN_DECIDED:
-        every, why = base, f"표본 {n}건 — {SAMPLE_RATE_MIN_DECIDED}건이 쌓일 때까지 기본"
-    elif rate >= 0.1:
+    half_year = [r for r in rows if not r["old"]]
+    clean = len(half_year) >= 2 * SAMPLE_RATE_MIN_DECIDED and any(r["old"] for r in rows) and all(r["decided"] == "approved" for r in half_year)
+    if n >= SAMPLE_RATE_MIN_DECIDED and rate >= 0.1:
         every, why = min(base, SAMPLE_EVERY_MIN), "표본 반려 10% 이상 — 더 자주 본다"
-    elif rate >= 0.05:
-        every, why = base, "표본 반려 5~10% — 기본"
-    elif rate == 0 and n >= 2 * SAMPLE_RATE_MIN_DECIDED:
-        every, why = max(base, SAMPLE_EVERY_MAX), "표본 반려 없음 — 드물게 본다"
+    elif clean and base > 1:
+        every, why = base * 2, "두 분기 동안 표본 반려 없음 — 절반만 본다"
     else:
-        every, why = max(base, 7), "표본 반려 5% 미만 — 조금 드물게"
+        every, why = base, f"기본(표본 {n}건 · 반려 {rejected}건)"
     return {"template_id": template_id, "every": every, "decided": n, "rejected": rejected,
             "error_rate": round(rate, 3) if rate is not None else None, "why": why}
 

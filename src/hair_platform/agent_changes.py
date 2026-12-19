@@ -388,23 +388,23 @@ def inbox_items(conn: sqlite3.Connection, user_id: int, role: str) -> list[dict]
 # 알림을 띄운다 — `inbox_items`(위)의 `agent_without_owner`와 같은 "조건을 만족하면 즉석에서 보여주는" 방식이라
 # 새 테이블이 필요 없다.
 REWORK_QUARTER_DAYS = 90
-REWORK_RATE_THRESHOLD = 0.4
+REWORK_RATE_THRESHOLD = 0.2  # 넘으면(초과) — 운영 표준 LCY-07 기준값(2026-12-19, 예전 40%)
 REWORK_MIN_DECIDED = 5
 _RETIRE_TTL = 120.0
 _retire_cache: tuple[float, list[dict]] | None = None
 
 
-def quarterly_rework(conn: sqlite3.Connection, agent_id: int) -> list[dict]:
-    """지난 분기 → 이번 분기 순(오래된 것부터) — 재작업률은 그 분기에 결정된 결과물 중 반려된 비율."""
+def rework(conn: sqlite3.Connection, agent_id: int, days: int = REWORK_QUARTER_DAYS, ago: int = 0) -> dict:
+    """`ago`번째 전 `days`일 동안 결정된 결과물 중 반려된 비율(결정이 `REWORK_MIN_DECIDED`건 미만이면 None)."""
     now = _now()
-    out = []
-    for n_ago in (1, 0):
-        start = now - timedelta(days=REWORK_QUARTER_DAYS * (n_ago + 1))
-        end = now - timedelta(days=REWORK_QUARTER_DAYS * n_ago)
-        w = window_summary(conn, agent_id, _fmt(start), _fmt(end))
-        rate = round(1 - w["approval_rate"], 3) if w["decided"] >= REWORK_MIN_DECIDED and w["approval_rate"] is not None else None
-        out.append({"quarter_start": _fmt(start)[:10], "decided": w["decided"], "rework_rate": rate})
-    return out
+    start, end = now - timedelta(days=days * (ago + 1)), now - timedelta(days=days * ago)
+    w = window_summary(conn, agent_id, _fmt(start), _fmt(end))
+    rate = round(1 - w["approval_rate"], 3) if w["decided"] >= REWORK_MIN_DECIDED and w["approval_rate"] is not None else None
+    return {"quarter_start": _fmt(start)[:10], "decided": w["decided"], "rework_rate": rate}
+
+
+def too_much_rework(r: dict) -> bool:
+    return r["rework_rate"] is not None and r["rework_rate"] > REWORK_RATE_THRESHOLD
 
 
 def _retirement_candidates(conn: sqlite3.Connection) -> list[dict]:
@@ -415,14 +415,18 @@ def _retirement_candidates(conn: sqlite3.Connection) -> list[dict]:
         return []
     out = []
     for a in agents:
-        quarters = quarterly_rework(conn, a["id"])
-        if all(q["rework_rate"] is not None and q["rework_rate"] >= REWORK_RATE_THRESHOLD for q in quarters):
-            out.append({"agent_id": a["id"], "name": a["name"], "owner_user_id": a["owner_user_id"], "quarters": quarters})
+        quarters = [rework(conn, a["id"], ago=1), rework(conn, a["id"])]  # 지난 분기 → 이번 분기
+        if not all(too_much_rework(q) for q in quarters):
+            continue
+        third = rework(conn, a["id"], ago=2)
+        decide = too_much_rework(third)  # 3분기 연속이면 심사가 아니라 퇴역 여부를 정한다
+        out.append({"agent_id": a["id"], "name": a["name"], "owner_user_id": a["owner_user_id"],
+                    "quarters": [third, *quarters] if decide else quarters, "decide": decide})
     return out
 
 
 def retirement_candidates(conn: sqlite3.Connection) -> list[dict]:
-    """2분기 연속 재작업률(임계 40% 이상)인 에이전트 — 인박스는 20초마다 불리니 2분 동안 재사용."""
+    """2분기 연속 재작업률(20% 초과)인 에이전트 — 인박스는 20초마다 불리니 2분 동안 재사용."""
     import time
 
     global _retire_cache

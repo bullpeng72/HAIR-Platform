@@ -1,8 +1,8 @@
 /* global ME, _pmDur, _pmPct, _pmTemplateId:writable, _postmortemFormHtml, agentChangeButtonsHtml, answerCardHtml */
 /* global api, apiUpload, approvalDecisionCardHtml, bindAgentChangeButtons, bindDecisionCards, bindPersonnelButtons */
 /* global briefConfirmButton, confirmModal, esc, escAttr, fmtTime, helpBox, label, newBriefCardHtml, openDeepLink */
-/* global openTaskWorkspace, personnelConfirmButtonsHtml, qs, refresh, selectTab, showMsg, table, taskChangesButton */
-/* global textInputModal, withBusy */
+/* global openTaskWorkspace, personnelConfirmButtonsHtml, probationErrorsHtml, qs, refresh, selectTab, showMsg */
+/* global table, taskChangesButton, textInputModal, withBusy */
 /* exported INBOX_LABELS, bindResumeRunButtons, inboxBundles, inboxItemDetail, openMyNotifyDialog, renderInbox */
 /* exported runFeedbackHtml */
 /* ---------- 통합 인박스(Phase 5, 사용자 요청 2026-09-28) ---------- */
@@ -44,7 +44,8 @@ const INBOX_LABELS = {
     change_requested: "↩ 고쳐 달라는 요청",
     knowledge_review_due: "📚 검토할 때가 된 지식 문서",
     knowledge_candidates: "💡 지식으로 남길 만한 결과",
-    agent_requalification_failed: "📉 분기 재인증 미달 — 자동 강등",
+    agent_requalification_failed: "📉 재인증 미달 — 자동 강등",
+    agent_probation_error: "🧪 수습 중 반려 — 원인을 적어 주세요",
     agent_retirement_review: "🪦 퇴역 심사 대상",
     knowledge_tier_promotion_due: "📗 지식 티어 승급 검토",
     agent_level_pending_confirm: "🔐 고위험 에이전트 등급 상향 확인",
@@ -85,6 +86,11 @@ function inboxItemDetail(item) {
   const parts = [item.brief_title, item.title, item.task_role_name || item.role_name, item.resource_name, item.template_name, item.stage_name,
     item.human_step && item.human_step.stage_name];
   return parts.filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).slice(0, 2).join(" · ");
+}
+
+// 서명 요청이 얼마나 기다렸나(ACC-03, 2026-12-19) — 기한은 3영업일, 답이 없으면 지금 등급 그대로다.
+function _signWaitHtml(item) {
+  return item.overdue ? '<div class="gate-warn">' + item.waited_days + "영업일째 기다리는 중 — 기한(3영업일)이 지났습니다. 답하기 전까지 지금 등급을 유지합니다.</div>" : "";
 }
 
 async function renderInbox(content) {
@@ -227,23 +233,27 @@ async function renderInbox(content) {
     }
     if (item.type === "agent_requalification_failed") {  // 분기 재인증 미달 — 자동 강등(2.4, 2026-12-16)
       return '<div class="deliverable-card"><div><b>' + labelOf[item.type] + "</b> · " + esc(item.name) + '</div>' +
-        '<div class="muted">' + esc((item.short || []).join(", ")) + " · " + esc(fmtTime(item.at)) + '</div>' +
+        '<div class="muted">' + (item.level === "shadow" ? "'관찰만'으로 내렸습니다 · " : "'검토 후 사용'으로 내렸습니다 · ") + esc((item.short || []).join(", ")) + " · " + esc(fmtTime(item.at)) + '</div>' +
         '<button class="small" data-go-tab="agentowners">에이전트 소속·책임자에서 보기</button></div>';
     }
     if (item.type === "agent_retirement_review") {  // 재작업률 기반 퇴역 심사(2.5, 2026-12-16)
       return '<div class="deliverable-card"><div><b>' + labelOf[item.type] + "</b> · " + esc(item.name) + '</div>' +
-        '<div class="muted">' + item.quarters.map(q => esc(q.quarter_start) + ": " + Math.round((q.rework_rate || 0) * 100) + "%").join(" → ") + '</div>' +
+        '<div class="muted">' + item.quarters.map(q => esc(q.quarter_start) + ": " + Math.round((q.rework_rate || 0) * 100) + "%").join(" → ") + (item.decide ? ' · <span class="gate-warn">세 분기 연속 — 퇴역 여부를 정하세요</span>' : "") + '</div>' +
         '<button class="small" data-go-tab="agentowners">에이전트 소속·책임자에서 보기</button></div>';
     }
+    if (item.type === "agent_probation_error") {  // 수습 중 반려 판정(LCY-03, 2026-12-19)
+      return '<div class="deliverable-card"><div><b>' + labelOf[item.type] + "</b> · " + esc(item.name) + '</div>' +
+        probationErrorsHtml(item.agent_id, { open_errors: item.errors, resets: item.resets, rethink: item.rethink }, item.can_format) + "</div>";
+    }
     if (item.type === "agent_level_pending_confirm") {  // 리스크 등급별 게이트 — 책임자 확인 대기(5.2, 2026-12-16)
-      return '<div class="deliverable-card"><div><b>' + labelOf[item.type] + "</b> · " + esc(item.name) + " → " + esc(item.level) + '</div>' +
+      return '<div class="deliverable-card"><div><b>' + labelOf[item.type] + "</b> · " + esc(item.name) + " → " + esc(item.level) + '</div>' + _signWaitHtml(item) +
         '<button class="small" data-ao-confirm-level="' + item.agent_id + '">확인</button></div>';
     }
     if (item.type === "agent_level_pending_second_sign") {  // 두 번째 서명(ACC-03·EVD-02, 2026-12-17)
       return '<div class="deliverable-card"><div><b>' + labelOf[item.type] + "</b> · " + esc(item.name) + " → " + esc(item.level) + '</div>' +
         '<div class="muted">' + (item.self_recheck
           ? "관리자가 한 명이라 하루를 둔 요청입니다. 어제 적은 근거를 다시 읽고 확인하세요 — " + esc(item.reason || "") + ((item.short || []).length ? " · 모자란 기준: " + esc(item.short.join(", ")) : "")
-          : "책임자 본인이 올렸거나, 강한 증거가 모자란데 이유만으로 올린 요청입니다. 근거를 확인하고 서명하세요.") + "</div>" +
+          : "책임자 본인이 올렸거나, 강한 증거가 모자란데 이유만으로 올린 요청입니다. 근거를 확인하고 서명하세요.") + "</div>" + _signWaitHtml(item) +
         '<button class="small" data-ao-confirm-level="' + item.agent_id + '">서명하고 적용</button></div>';
     }
     if (item.type === "decision_objection") {  // 자동화된 결정 거부·설명 요구(PPL-05, 2026-12-17)
@@ -277,7 +287,7 @@ async function renderInbox(content) {
     }
     if (item.type === "agent_cross_check_overdue") {  // 이중 확인 체계(3.2, 2026-12-16)
       return '<div class="deliverable-card"><div><b>' + labelOf[item.type] + "</b> · " + esc(item.name) + " — " +
-        esc(item.action === "agent_halted" ? "긴급정지" : "분기 재인증 강등") + '</div>' +
+        esc(item.action === "agent_halted" ? "긴급정지" : "재인증 강등") + '</div>' +
         '<div class="muted">' + esc(fmtTime(item.at)) + '</div>' +
         '<button class="small" data-cross-check="' + item.agent_id + '" data-cross-check-action="' + item.action + '">재확인</button></div>';
     }

@@ -110,8 +110,13 @@ def test_sample_rate_follows_error_rate(client_and_conn):
 
     assert approval_assist.sample_every(conn, tid)["every"] == approval_assist.SAMPLE_EVERY  # 표본 부족
     sampled(20, 0, 1000)
-    assert approval_assist.sample_every(conn, tid)["every"] == 10  # 오류 없음 → 드물게
-    sampled(5, 5, 2000)
+    assert approval_assist.sample_every(conn, tid)["every"] == 10  # 두 분기가 지나기 전에는 줄이지 않는다
+    conn.execute("INSERT INTO approval_recommendations (run_stage_id, template_id, stage_id, risk_level, risk_score, recommended, sampled, "
+                 "decided, created_at) VALUES (900, ?, 1, 'low', 0.1, 'approve', 1, 'approved', datetime('now', '-200 days'))", (tid,))
+    assert approval_assist.sample_every(conn, tid)["every"] == 20  # 두 분기 동안 오류 없음 → 절반(5%)
+    sampled(1, 1, 1900)
+    assert approval_assist.sample_every(conn, tid)["every"] == 10  # 오류가 나오면 설정값으로
+    sampled(4, 4, 2000)
     r = approval_assist.sample_every(conn, tid)
     assert r["every"] == 3 and r["error_rate"] == 0.2  # 오류 잦음 → 자주
 

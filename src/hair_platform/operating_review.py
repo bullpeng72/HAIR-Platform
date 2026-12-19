@@ -80,13 +80,16 @@ def _decision_record_rate(conn: sqlite3.Connection, days: int) -> dict:
 
 
 def _knowledge_citation_rate(conn: sqlite3.Connection, days: int) -> dict:
-    """지식을 근거로 받은 실행(검색 결과가 붙은 것)의 결과물 가운데 출처(`청크#`·'출처')를 밝힌 비율(KNW-02)."""
+    """지식 검색 결과를 받은 실행의 결과물 가운데, 받은 `[청크#번호]`를 실제로 인용한 비율(KNW-02 — `knowledge_citation.check`)."""
+    from hair_platform import knowledge_citation
+
     rows = conn.execute(
-        "SELECT d.content FROM agent_execution_jobs j JOIN deliverables d ON d.id = j.deliverable_id "
+        "SELECT d.content, j.retrieved_context FROM agent_execution_jobs j JOIN deliverables d ON d.id = j.deliverable_id "
         "WHERE j.retrieved_context IS NOT NULL AND j.retrieved_context != '' AND j.created_at >= datetime('now', ?)",
         (f"-{int(days)} days",)).fetchall()
-    cited = sum(1 for r in rows if r["content"] and ("청크#" in r["content"] or "출처" in r["content"]))
-    return {"answers": len(rows), "cited": cited, "rate": _rate(cited, len(rows))}
+    checks = [c for c in (knowledge_citation.check(r["retrieved_context"], r["content"]) for r in rows) if c is not None]
+    cited = sum(1 for c in checks if c["ok"])
+    return {"answers": len(checks), "cited": cited, "rate": _rate(cited, len(checks))}
 
 
 def stage_gate_metrics(conn: sqlite3.Connection, days: int = 90) -> dict:
@@ -123,7 +126,7 @@ def _month() -> str:
 def portfolio(conn: sqlite3.Connection, days: int = 30, agent_id: int | None = None) -> dict:
     """운영 중·온보딩 대기 에이전트마다 한 줄 — 가치 카드(이 에이전트가 쓰이는 파이프라인)의 목표, 비용, 결재 결과, 위험 신호,
     재인증·퇴역 후보, 이번 달 '다음 결정'."""
-    from hair_platform import agent_changes, agent_ownership, llm_usage, value_hypothesis
+    from hair_platform import agent_changes, agent_ownership, llm_usage, process_metrics, value_hypothesis
 
     costs = {a["agent_id"]: a for a in llm_usage.work_report(conn, days, limit=10_000)["agents"]}
     retire = {r["agent_id"] for r in agent_changes.retirement_candidates(conn)}
@@ -132,6 +135,7 @@ def portfolio(conn: sqlite3.Connection, days: int = 30, agent_id: int | None = N
     decisions = {r["agent_id"]: dict(r) for r in conn.execute(
         "SELECT p.agent_id, p.decision, p.decided_at, u.username AS decided_by_name FROM portfolio_decisions p "
         "LEFT JOIN users u ON u.id = p.decided_by WHERE p.month = ?", (month,))}
+    scale = process_metrics.scale_signals(conn)  # 편익이 총비용을 두 달 연속 넘었나(VAL-04, 2026-12-19)
     with_goal = {r[0] for r in conn.execute("SELECT id FROM pipeline_templates WHERE goal_id IS NOT NULL")}
     rows = []
     # agent_id를 주면 그 에이전트 한 줄만(2026-12-18, 에이전트 한 건 개요 — 상태와 무관하게). 포트폴리오와 같은 셈법을 쓴다.
@@ -147,7 +151,7 @@ def portfolio(conn: sqlite3.Connection, days: int = 30, agent_id: int | None = N
         for t in tpls[:3]:
             c = value_hypothesis.get(conn, t)
             cards.append({"template_id": t, "metric": c.get("metric"), "baseline": c.get("baseline"), "target": c.get("target"),
-                          "deadline": c.get("deadline"), "complete": c.get("complete")})
+                          "deadline": c.get("deadline"), "complete": c.get("complete"), "scale": scale.get(t)})
         decided = conn.execute(
             "SELECT status FROM deliverables WHERE author_type = 'agent' AND author_id = ? AND status IN ('approved', 'rejected') "
             "AND created_at >= datetime('now', ?)", (a["id"], f"-{int(days)} days")).fetchall()
@@ -157,8 +161,11 @@ def portfolio(conn: sqlite3.Connection, days: int = 30, agent_id: int | None = N
             risks.append("정지됨")
         if not agent_ownership.can_own(conn, a["owner_user_id"]):
             risks.append("책임자 없음")
-        if agent_ownership.probation(conn, a["id"])["active"]:
+        prob = agent_ownership.probation(conn, a["id"])
+        if prob["active"]:
             risks.append("수습 중")
+        if prob["rethink"]:
+            risks.append(f"수습을 {prob['resets']}번 다시 셈 — 업무 범위·방식 재검토")
         if agent_ownership.widened_both(conn, a["id"]):  # 막지 않고 알린다(LCY-02, 2026-12-19)
             risks.append("등급과 범위를 함께 넓힘")
         if any(not value_hypothesis.get(conn, t)["complete"] for t in tpls if t in with_goal):
@@ -167,6 +174,9 @@ def portfolio(conn: sqlite3.Connection, days: int = 30, agent_id: int | None = N
             risks.append("바뀐 뒤 재점검 필요")
         if decided and rejected / len(decided) >= 0.3:
             risks.append(f"반려 {rejected}/{len(decided)}")
+        # 실제로 쓰이거나 수습 중인 것만 — 기본으로 깔린 채 쓰지 않는 에이전트까지 표시하면 신호가 묻힌다.
+        if (decided or prob["active"]) and agent_ownership.missing_benchmark(conn, a["id"]):
+            risks.append("위험한 업무인데 반복 테스트 없음")
         c = costs.get(a["id"]) or {}
         rows.append({"agent_id": a["id"], "name": a["name"], "owner": a["owner"], "autonomy": a["autonomy"], "status": a["status"],
                      "value_cards": cards, "cost": round(c["cost"], 4) if c.get("cost") is not None else None,

@@ -180,9 +180,9 @@ def test_requalification_only_rechecks_due_auto_agents(client_and_conn):
     _mark_defaults_fresh(conn)
     fresh = _agent(conn, "auto", owner=_uid(conn, "member1"))
     due = _agent(conn, "auto", owner=_uid(conn, "member1"))
-    _agent(conn, "review", owner=_uid(conn, "member1"))  # 자동 실행이 아니면 애초에 대상이 아니다
+    _agent(conn, "review", owner=_uid(conn, "member1"))  # 결재한 결과물이 없으면 대상이 아니다
     conn.execute("UPDATE agent_pool SET last_requalified_at = datetime('now') WHERE id = ?", (fresh,))
-    conn.execute("UPDATE agent_pool SET last_requalified_at = datetime('now', '-100 days') WHERE id = ?", (due,))
+    conn.execute("UPDATE agent_pool SET last_requalified_at = datetime('now', '-181 days') WHERE id = ?", (due,))
     conn.commit()
     assert agent_ownership.due_for_requalification(conn) == [due]
 

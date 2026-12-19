@@ -795,7 +795,12 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
     const sourceJob = jobs.find(j => j.deliverable_id === d.id && j.retrieved_context);
     const evidenceBlock = sourceJob
       ? '<details class="muted"><summary>참고한 근거(Tool/Skill 검색 결과)</summary>' +
-        '<div>' + renderContent(sourceJob.retrieved_context) + '</div></details>'
+        '<div>' + renderContent(sourceJob.retrieved_context) + '</div></details>' +
+        // 지식을 받고도 출처를 밝히지 않은 결과(KNW-02, 2026-12-19) — 받은 청크 번호와 견준 것이라 "출처"라는 낱말만으로는 통과하지 않는다.
+        (sourceJob.citation && !sourceJob.citation.ok
+          ? '<p class="gate-warn" data-no-citation="' + d.id + '">⚠ 근거로 받은 지식 ' + sourceJob.citation.given + "건의 출처 표시가 없습니다 — 원문과 견주어 확인하세요.</p>" : "") +
+        (sourceJob.citation && sourceJob.citation.unknown.length
+          ? '<p class="gate-warn">⚠ 받지 않은 출처 번호를 적었습니다: ' + sourceJob.citation.unknown.map(n => "청크#" + n).join(", ") + "</p>" : "")
       : '';
     // 사용자 요청(2026-10-13, "문서 내용에서 얻을 인사이트" → 재현 가능한
     // 감사로그) — 위 sourceJob 패턴과 같은 방식으로, 이 deliverable을

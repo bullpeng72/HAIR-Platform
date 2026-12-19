@@ -460,7 +460,7 @@ async function _loadAgentOverview(box) {
     row("위험 신호", o.risks && o.risks.length ? o.risks.map(r => '<span class="mini-badge warn">' + esc(r) + "</span>").join(" ") : '<span class="muted">없음</span>') +
     row("이번 달 결정", o.decision ? esc(o.decision.decision) + ' <span class="muted">' + esc(o.decision.decided_by_name || "") + "</span>" :
       '<span class="muted">아직 없음 — 현황 › 운영 리뷰의 월간 포트폴리오에서 적습니다</span>') +
-    (o.requalification_due ? row("재인증", '<span class="mini-badge warn">이번 분기 대상</span>') : "") +
+    (o.requalification_due ? row("재인증", '<span class="mini-badge warn">기한이 됨</span>') : "") +
     (o.retirement_candidate ? row("퇴역 심사", '<span class="mini-badge warn">후보</span>') : "") +
     "</tbody></table></div>" +
     '<p class="muted">월간 포트폴리오와 같은 계산(최근 30일)입니다. 책임자·대체 담당자는 에이전트 소속·책임자, 위험 등급은 사용자 관리의 AI 자산 인벤토리에서 바꿉니다.</p>';
@@ -765,12 +765,12 @@ async function renderAgentPool(content) {
   content.querySelectorAll("[data-reactivate-agent]").forEach(btn => {
     btn.onclick = async () => {
       if (!(await confirmModal("이 에이전트를 다시 \"활성\"으로 돌립니다 — 배정·실행·대화에 다시 나옵니다. 계속할까요?", { okText: "다시 쓰기" }))) return;
-      try { await postWithReason("/api/agent-pool/" + btn.dataset.reactivateAgent + "/onboard", "다시 쓰기"); showMsg("global-msg", "에이전트를 다시 쓸 수 있게 했습니다.", "ok"); refresh(); }
+      try { const r = await postWithReason("/api/agent-pool/" + btn.dataset.reactivateAgent + "/onboard", "다시 쓰기"); showMsg("global-msg", "에이전트를 다시 쓸 수 있게 했습니다." + (r.warning ? " " + r.warning : ""), "ok"); refresh(); }
       catch (e) { if (e.message) showMsg("global-msg", e.message, "error"); }
     };
   });
   content.querySelectorAll("[data-onboard]").forEach(btn => {
-    btn.onclick = async () => { try { await postWithReason("/api/agent-pool/" + btn.dataset.onboard + "/onboard", "온보딩 승인"); refresh(); } catch (e) { if (e.message) showMsg("global-msg", e.message, "error"); } };
+    btn.onclick = async () => { try { const r = await postWithReason("/api/agent-pool/" + btn.dataset.onboard + "/onboard", "온보딩 승인"); if (r.warning) showMsg("global-msg", "온보딩을 승인했습니다. " + r.warning, "ok"); refresh(); } catch (e) { if (e.message) showMsg("global-msg", e.message, "error"); } };
   });
   // 긴급정지(킬스위치, 2026-12-15) — 사유를 비워도 멈춘다(2026-12-19). 비우면 책임자 인박스가 이유를 묻는다.
   content.querySelectorAll("[data-halt-agent]").forEach(btn => {

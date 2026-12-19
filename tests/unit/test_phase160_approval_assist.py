@@ -102,6 +102,12 @@ def test_clean_result_is_low_risk_and_decisions_are_tracked(tpl):
     assert client.put(f"/api/process-metrics/templates/{tid}/approval-policy", json={"auto_approve_low_risk": False}).status_code == 403
 
 
+@pytest.fixture(autouse=True)
+def _weekly_minimum_met(monkeypatch):
+    """한 주 최소 표본(5건, EVD-06)은 이미 채운 것으로 — 여기서는 간격과 제외 조건을 본다."""
+    monkeypatch.setattr(approval_assist, "sampled_this_week", lambda c: approval_assist.SAMPLE_MIN_PER_WEEK)
+
+
 def _make_eligible(conn, tid, sid):
     for i in range(approval_assist.AUTO_MIN_DECISIONS):
         conn.execute("INSERT INTO approval_recommendations (run_stage_id, template_id, stage_id, risk_level, risk_score, "
@@ -129,7 +135,7 @@ def test_auto_approval_runs_through_with_sampling(tpl):
             run = pr.start_pipeline_run(conn, admin, tid, _task(conn))
             execution_graph.continue_pipeline_graph_job(conn, run, admin)
             statuses.append(conn.execute("SELECT status FROM pipeline_runs WHERE id = ?", (run,)).fetchone()[0])
-    assert statuses == ["completed"] * (approval_assist.SAMPLE_EVERY - 1) + ["paused_for_approval"]  # 5번째는 표본
+    assert statuses == ["completed"] * (approval_assist.SAMPLE_EVERY - 1) + ["paused_for_approval"]  # 10번째는 표본
     autos = conn.execute("SELECT COUNT(*) FROM approval_recommendations WHERE auto = 1").fetchone()[0]
     assert autos == approval_assist.SAMPLE_EVERY - 1
     assert conn.execute("SELECT COUNT(*) FROM audit_log WHERE action = 'pipeline_stage_auto_approved'").fetchone()[0] == autos

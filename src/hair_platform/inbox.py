@@ -365,7 +365,7 @@ _ORDER = {
     "assigned_to_me": ("act", 8), "low_gate_score": ("act", 9), "agent_change_worse": ("act", 10), "helper_share_request": ("act", 11), "agent_change_request": ("act", 2.9), "personnel_confirm": ("act", 2.91), "personnel_failed": ("act", 2.92), "head_without_role": ("act", 2.93), "retired_account": ("act", 2.94), "agent_without_owner": ("act", 2.95), "agent_owner_unassigned": ("act", 2.96), "agent_halt_reason_needed": ("act", 10.035), "knowledge_review_due": ("act", 12), "knowledge_candidates": ("act", 13),
     "agent_requalification_failed": ("act", 10.1), "agent_retirement_review": ("act", 10.2), "knowledge_tier_promotion_due": ("act", 12.5),
     "agent_level_pending_confirm": ("act", 10.3), "agent_cross_check_overdue": ("act", 10.4),
-    "agent_level_pending_second_sign": ("act", 10.31), "agent_security_downgraded": ("act", 10.05),
+    "agent_level_pending_second_sign": ("act", 10.31), "agent_security_downgraded": ("act", 10.05), "agent_probation_error": ("act", 10.15),
     "agent_halted_handover": ("act", 10.06), "incident_step_due": ("act", 10.04),
     "incident_postmortem_missing": ("act", 10.5), "decision_objection": ("act", 10.03),
     "pipeline_waiting": ("wait", 20),
@@ -379,7 +379,7 @@ AGENT_GROUPS = {
     "agent_security_downgraded": "stopped", "agent_halted_handover": "stopped", "incident_step_due": "stopped",
     "agent_halt_reason_needed": "stopped", "agent_requalification_failed": "stopped", "agent_cross_check_overdue": "stopped",
     "incident_postmortem_missing": "stopped",
-    "agent_change_worse": "watch", "agent_retirement_review": "watch", "agent_without_owner": "watch", "agent_owner_unassigned": "watch",
+    "agent_change_worse": "watch", "agent_probation_error": "watch", "agent_retirement_review": "watch", "agent_without_owner": "watch", "agent_owner_unassigned": "watch",
 }
 # "확인"으로 숨길 수 있는 것 — 결재·사람 작업·판정처럼 해야 할 일은 숨기지 않는다(주간 요약·안내서 바뀜은 원래 확인 버튼이 있다)
 DISMISSABLE = {"returned", "pipeline_completed", "completed", "process_attention", "low_gate_score", "run_deadline_risk", "pipeline_waiting",
@@ -418,6 +418,8 @@ def get_inbox(conn: sqlite3.Connection, user_id: int, role: str) -> list[dict]:
             continue
         section, rank = _ORDER.get(t, ("info", 50))
         late = bool(i.get("overdue"))
+        if late and t in ("agent_level_pending_confirm", "agent_level_pending_second_sign"):
+            rank = 2.4  # 서명 기한(3영업일)을 넘긴 요청은 결재 대기 바로 뒤로 올린다(ACC-03, 2026-12-19)
         out.append({**i, "key": key, "section": section, "priority": rank - (0.5 if late else 0), "dismissable": t in DISMISSABLE,
                     **({"agent_group": AGENT_GROUPS[t]} if t in AGENT_GROUPS else {})})
     out.sort(key=lambda x: (SECTIONS.index(x["section"]), x["priority"]))  # 같은 순위 안에서는 원래 순서(안정 정렬)
@@ -453,7 +455,9 @@ def item_key(i: dict) -> str:
     if t == "agent_retirement_review":
         return f"{t}:{i.get('agent_id')}"
     if t in ("agent_level_pending_confirm", "agent_level_pending_second_sign"):
-        return f"{t}:{i.get('agent_id')}:{i.get('level')}" + (":self" if i.get("self_recheck") else "")
+        return f"{t}:{i.get('agent_id')}:{i.get('level')}" + (":self" if i.get("self_recheck") else "") + (":late" if i.get("overdue") else "")
+    if t == "agent_probation_error":
+        return f"{t}:{i.get('agent_id')}:" + ",".join(str(e["deliverable_id"]) for e in i.get("errors") or [])
     if t == "incident_step_due":
         return f"{t}:{i.get('halt_audit_id')}:{i.get('step')}"
     if t == "decision_objection":

@@ -92,11 +92,11 @@ async function renderQuarterlyReviewSection() {
     : '<p class="muted">없습니다.</p>';
   box.innerHTML = "<h2>분기 운영 리뷰</h2>" +
     helpBox('<ul class="muted help-list"><li>분기마다 한 번 훑어보는 체크리스트입니다 — 새 회의체가 아니라, 이미 인박스·각 화면에 흩어진 신호를 한곳에 모았을 뿐입니다.</li></ul>') +
-    "<h3>분기 재인증 미달(최근 90일)</h3>" +
+    "<h3>재인증 미달(최근 90일)</h3>" +
     list(r.requalification_failures, f => "<li>" + esc(f.name) + " — " + esc((f.short || []).join(", ")) + "</li>") +
-    "<h3>퇴역 심사 대상(2분기 연속 재작업률 임계 초과)</h3>" +
+    "<h3>퇴역 심사 대상(재작업률 20% 초과가 2분기 연속)</h3>" +
     list(r.retirement_candidates, c => "<li>" + esc(c.name) + " — " +
-      c.quarters.map(q => q.quarter_start + ": " + Math.round((q.rework_rate || 0) * 100) + "%").join(" → ") + "</li>") +
+      c.quarters.map(q => q.quarter_start + ": " + Math.round((q.rework_rate || 0) * 100) + "%").join(" → ") + (c.decide ? ' <span class="gate-warn">세 분기 연속 — 퇴역 여부를 정하세요</span>' : "") + "</li>") +
     "<h3>지식 티어 승급 검토</h3>" +
     list(r.tier_promotions_due, d => "<li>" + esc(d.filename) + " — " + esc(d.tier_label) + " → " +
       esc({ medium: "중기", long: "장기" }[d.next_tier] || d.next_tier) + "(" + d.due_on + " 기한)</li>") +
@@ -150,8 +150,8 @@ async function renderQuarterlyReviewSection() {
     }
     const box3 = document.getElementById("cross-check-section");
     if (box3) box3.innerHTML = "<h2>이중 확인 체계(3.2)</h2>" +
-      helpBox('<ul class="muted help-list"><li>킬스위치 발동·분기 재인증 강등은 발동 24시간 안에 다른 사람이 재확인해야 합니다 — 한쪽이 발동하면 다른 쪽이 재확인하는 교차검증입니다.</li></ul>') +
-      list(r.overdue_cross_checks, c => "<li>" + esc(c.name) + " — " + esc(c.action === "agent_halted" ? "긴급정지" : "분기 재인증 강등") +
+      helpBox('<ul class="muted help-list"><li>킬스위치 발동·재인증 강등은 발동 24시간 안에 다른 사람이 재확인해야 합니다 — 한쪽이 발동하면 다른 쪽이 재확인하는 교차검증입니다.</li></ul>') +
+      list(r.overdue_cross_checks, c => "<li>" + esc(c.name) + " — " + esc(c.action === "agent_halted" ? "긴급정지" : "재인증 강등") +
         " <button class=\"small\" data-cross-check=\"" + c.agent_id + "\" data-cross-check-action=\"" + esc(c.action) + "\">재확인</button></li>");
     const box4 = document.getElementById("postmortem-section");
     if (box4) box4.innerHTML = "<h2>사고 포스트모템(3.5)</h2>" +
@@ -788,13 +788,20 @@ async function renderOperatingReviewSection() {
     "<h3>월간 포트폴리오 리뷰(" + esc(pf.month) + ")</h3>" +
     table(["에이전트", "책임자", "가치 카드", "비용(30일)", "결재", "위험 신호", "재인증·퇴역", "다음 결정"], pf.agents.map(a => [
       agentOverviewLink(a.agent_id, a.name) + '<div class="muted">' + esc(a.autonomy) + " · " + esc(a.status) + "</div>", esc(a.owner || "—"),
-      a.value_cards.length ? a.value_cards.map(c => esc(c.metric || "(지표 없음)") + " → " + esc(c.target || "?")).join("<br>") : '<span class="muted">없음</span>',
+      a.value_cards.length ? a.value_cards.map(c => esc(c.metric || "(지표 없음)") + " → " + esc(c.target || "?") + _scaleHtml(c.scale)).join("<br>") : '<span class="muted">없음</span>',
       a.cost === null ? "—" : "$" + a.cost + (a.cost_partial ? "+" : ""), a.decided ? a.rejected + "/" + a.decided + " 반려" : "—",
       a.risks.length ? a.risks.map(x => '<span class="gate-badge gate-warn">' + esc(x) + "</span>").join(" ") : '<span class="muted">-</span>',
       [a.requalification_due ? "재인증 기한" : "", a.retirement_candidate ? "퇴역 심사" : ""].filter(Boolean).join(" · ") || '<span class="muted">-</span>',
       (a.decision ? esc(a.decision.decision) + '<div class="muted">' + esc(a.decision.decided_by_name || "") + "</div>" : "") +
         ' <button class="small" data-portfolio-decision="' + a.agent_id + '">' + (a.decision ? "고치기" : "적기") + "</button>",
     ]), { empty: "운영 중인 에이전트가 없습니다." });
+}
+// 확대를 검토할 때인가(VAL-04, 2026-12-19) — 편익(기준 시간 × 인건비)이 비용(AI 사용료 + 검토·재작업 인건비)을 두 달 연속 넘었나.
+function _scaleHtml(s) {
+  if (!s || !s.months.length) return "";
+  const detail = s.months.map((m, i) => (i ? "최근 30일" : "그 앞 30일") + " 편익 $" + m.benefit + " / 비용 $" + m.cost + "(" + m.runs + "건)").join(" · ");
+  return s.ok ? ' <span class="gate-badge gate-ok" title="' + escAttr(detail) + '">두 달 연속 편익 &gt; 비용 — 확대 검토</span>'
+    : ' <span class="muted" title="' + escAttr(detail) + '">' + (s.ok === null ? "단가 없는 호출이 있어 판단 못 함" : "아직 두 달 연속 비용을 넘지 않음") + "</span>";
 }
 document.addEventListener("click", async ev => {
   const b = ev.target.closest && ev.target.closest("[data-portfolio-decision]");
@@ -808,7 +815,7 @@ document.addEventListener("click", async ev => {
 // 설정 네 가지(2026-12-19, 부합도 개선 2-3 — 운영 표준 "설정은 네 가지") — 금지선·감독 부하 상한·표본 검토율·기록 보존 기간. 예전엔 금지선만
 // 있고 번호(id)로 넣어야 했으며, 나머지는 코드에 고정돼 있거나 조직 정책에 떨어져 있었다.
 function _oversightHtml(lines, picks, admin) {
-  const o = ORG_POLICY.oversight || { supervision_cap_pct: 30, sample_rate_pct: 20 };
+  const o = ORG_POLICY.oversight || { supervision_cap_pct: 30, sample_rate_pct: 10 };
   const r = ORG_POLICY.retention || { days: 365, min: 90, max: 3650 };
   const num = (id, val, min, max) => '<input type="number" id="' + id + '" min="' + min + '" max="' + max + '" value="' + val + '" class="u-px-70" required' + (admin ? "" : " disabled") + ">";
   const groups = {};
@@ -829,7 +836,7 @@ function _oversightHtml(lines, picks, admin) {
         (s.candidates.length ? s.candidates.map(c => '<button type="button" class="small" data-rl-pick="' + c.kind + ":" + c.ref_id + '" data-rl-why="' + escAttr(s.label) + '">' + esc(c.name) + "</button>").join(" ") +
           (s.more ? ' <span class="muted">외 ' + s.more + "개</span>" : "") : s.set ? "" : '<span class="muted">이름이 맞는 도구·에이전트·자료가 없습니다</span>') + "</li>").join("") + "</ul></details>" : "") +
     "<h4>2·3. 감독 부하 상한과 표본 검토율</h4>" +
-    '<p class="muted">감독 부하는 한 사람이 일하는 시간 가운데 결재에 쓰는 비율입니다. 상한을 넘으면 운영 리뷰에 표시합니다. 표본 검토율은 낮은 위험 자동 승인 가운데 사람이 다시 보는 비율의 처음 값이며, 반려가 잦으면 저절로 늘고 없으면 줄어듭니다.</p>' +
+    '<p class="muted">감독 부하는 한 사람이 일하는 시간 가운데 결재에 쓰는 비율입니다. 상한을 넘으면 운영 리뷰에 표시합니다. 표본 검토율은 낮은 위험 자동 승인 가운데 사람이 다시 보는 비율의 처음 값이며, 반려가 잦으면 저절로 늘고 두 분기 동안 없으면 절반으로 줄어듭니다. 업무가 적어도 한 주에 5건은 봅니다.</p>' +
     '<form class="inline" id="oversight-form"><label>감독 부하 상한 ' + num("ov-cap", o.supervision_cap_pct, 10, 80) + "%</label> <label>표본 검토율 " + num("ov-sample", o.sample_rate_pct, 5, 100) + "%</label>" +
     (admin ? ' <button class="small" type="submit">저장</button>' : "") + "</form>" +
     "<h4>4. 기록 보존 기간</h4>" +

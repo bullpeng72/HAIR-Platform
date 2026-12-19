@@ -644,7 +644,7 @@ function _pmPolicyHtml(p) {
     "'낮음' 추천을 사람이 " + r.min_decisions + "건 이상 결정했고 그중 " + Math.round(r.min_approval_rate * 100) + "% 이상 승인했으면 admin이 <b>낮은 위험 자동 승인</b>을 켤 수 있습니다(가치 가설 카드를 다 채운 파이프라인만). " +
     "켜도 사람 판단 필수 업무·자동 재시도 실패·외부 데이터로 쓰기가 막힌 경우·점검기와 검토 판정이 다른 경우·근거로 재현되지 않은 숫자가 있는 경우·위험 보통/높음, " +
     "그리고 되돌리기 어려운 결과(법무·인사·재무 업무·자동화된 결정·고위험 에이전트 단계)는 항상 사람에게 갑니다. 낮음 " + r.sample_every + "건마다 1건은 표본으로 사람이 봅니다" +
-    (r.sample_why ? "(" + esc(r.sample_why) + " — 표본 반려율에 따라 3~10건 사이로 바뀝니다)" : "") + ". 조건이 깨지면 저절로 멈춥니다.</p>" +
+    (r.sample_why ? "(" + esc(r.sample_why) + ")" : "") + " 업무가 적어도 회사 전체에서 한 주에 5건은 봅니다" + ". 조건이 깨지면 저절로 멈춥니다.</p>" +
     '<div class="pm-wide-sm">' + table(["추천 위험도", "사람 결정", "승인", "승인율"], rows) + "</div>" +
     '<p class="pm-policy">' + state + " 자동 승인 " + p.auto_approved + "건 " + btn + ' <span class="muted" id="pm-policy-msg"></span></p>' +
     _pmNumericReviewHtml(p.numeric_review, r.lookback_days);

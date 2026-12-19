@@ -394,7 +394,7 @@ def agent_decisions(conn: sqlite3.Connection, agent_id: int, limit: int = 50) ->
     """에이전트에 대한 결정(2026-12-17, EVD-01) — 등급 변경·정지·해제·수습 종료·퇴역·재인증을 결정 기록으로 조회한다.
     누가·언제·무엇을·왜(사유가 있으면)."""
     actions = ("agent_autonomy_changed", "agent_halted", "agent_resumed", "agent_deprecated", "agent_reactivated", "agent_onboarded",
-               "agent_probation_ended", "agent_requalified_passed", "agent_requalified_failed", "agent_security_downgraded",
+               "agent_probation_ended", "agent_probation_error_reviewed", "agent_requalified_passed", "agent_requalified_failed", "agent_security_downgraded",
                "agent_owner_lost_demoted", "agent_self_signed_sole_admin", "agent_level_pending_second_signer",
                "agent_level_pending_self_recheck", "agent_halt_reason_added")
     rows = conn.execute(

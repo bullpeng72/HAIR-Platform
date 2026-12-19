@@ -140,7 +140,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         if not ("probation_since" in row.keys() and row["probation_since"]):
             return None
         p = agent_ownership.probation(conn, row["id"])
-        return {k: p[k] for k in ("since", "streak", "need", "ready")}
+        return {k: p[k] for k in ("since", "streak", "need", "ready", "resets", "rethink", "open_errors")}
 
     @app.get("/api/agent-pool")
     def list_agent_pool(
@@ -921,7 +921,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                    **({"security_reason": reason[:300]} if not sec["ok"] else {})},
         )
         conn.commit()
-        return {"id": agent_id, "status": "active", "probation": True}
+        return {"id": agent_id, "status": "active", "probation": True, "warning": agent_ownership.missing_benchmark(conn, agent_id)}
 
     @app.post("/api/agent-pool/{agent_id}/end-probation")
     def end_agent_probation(agent_id: int, payload: dict | None = Body(None), user: sqlite3.Row = Depends(get_current_user)):

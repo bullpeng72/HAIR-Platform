@@ -6,7 +6,7 @@ import sqlite3
 
 from fastapi import Body, Depends, FastAPI, HTTPException
 
-from hair_platform.auth import Role, require_role
+from hair_platform.auth import Role, get_current_user, require_role
 
 
 def _http(exc: Exception) -> HTTPException:
@@ -97,6 +97,18 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             quality = None
         return {**rows[0], "risk_tier": a["risk_tier"], "org_unit": a["org_unit"], "fallback": a["fallback"],
                 "probation": agent_ownership.probation(conn, agent_id), "quality": quality}
+
+    @app.post("/api/agent-pool/{agent_id}/probation-errors/{deliverable_id}")
+    def review_probation_error(agent_id: int, deliverable_id: int, payload: dict = Body(...), user: sqlite3.Row = Depends(get_current_user)):  # noqa: B008
+        """수습 중 반려의 판정(LCY-03, 2026-12-19) — {kind: 'format'|'result', cause}."""
+        from hair_platform import agent_ownership
+
+        try:
+            return agent_ownership.review_probation_error(conn, user, agent_id, deliverable_id, str(payload.get("kind") or ""), str(payload.get("cause") or ""))
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from None
+        except (LookupError, ValueError) as exc:
+            raise _http(exc) from None
 
     @app.put("/api/operating-review/portfolio/{agent_id}")
     def portfolio_decision(agent_id: int, payload: dict = Body(...), user: sqlite3.Row = lead):  # noqa: B008

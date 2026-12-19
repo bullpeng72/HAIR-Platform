@@ -4,7 +4,8 @@
 이번 기간(기본 30일) 내 것만 — AI 활용 현황(`ai_adoption.report`)과 같은 셈법:
 
 - AI가 맡은 내 업무 요청(파이프라인·AI 에이전트가 처리한 것) / 내 업무 요청 전체
-- 끝난 파이프라인 실행과 기준 시간으로 본 아낀 시간(기준 시간이 없는 실행은 세지 않고 따로 센다)
+- 끝난 파이프라인 실행과 기준 시간으로 본 아낀 시간(기준 시간이 없는 실행은 세지 않고 따로 센다). 검토·재작업에 든 사람 시간을 뺀
+  순효과(`net_hours`)를 앞세운다(2026-12-19, EVD-07)
 - 내가 쓴 AI 비용(가격을 모르는 호출은 따로 센다)
 """
 
@@ -30,13 +31,15 @@ def summary(conn: sqlite3.Connection, user_id: int, days: int = 30) -> dict:
     runs = hours = est_hours = 0.0
     no_baseline = estimated = 0
     suggestion: dict[int, int | None] = {}
+    counted: set[int] = set()  # 아낀 시간을 센 실행 — 검토 시간도 이 실행들 것만 뺀다
     for r in conn.execute(
-            "SELECT t.id AS template_id, t.baseline_minutes FROM pipeline_runs r JOIN tasks k ON k.id = r.task_id JOIN briefs b ON b.id = k.brief_id "
+            "SELECT r.id AS run_id, t.id AS template_id, t.baseline_minutes FROM pipeline_runs r JOIN tasks k ON k.id = r.task_id JOIN briefs b ON b.id = k.brief_id "
             "JOIN pipeline_templates t ON t.id = r.pipeline_template_id "
             "WHERE r.status = 'completed' AND r.finished_at >= ? AND b.submitted_by = ?", (since, user_id)):
         runs += 1
         if r["baseline_minutes"]:
             hours += r["baseline_minutes"] / 60
+            counted.add(r["run_id"])
             continue
         # 기준 시간이 없으면 비슷한 요청의 실측 작업 시간(중앙값, 3건 이상일 때만)으로 추정한다(2026-12-18, UX 개선 P2-13).
         # 그것도 없으면 세지 않는다 — 근거 없는 숫자를 만들지 않는다.
@@ -50,8 +53,12 @@ def summary(conn: sqlite3.Connection, user_id: int, days: int = 30) -> dict:
         if suggestion[r["template_id"]]:
             est_hours += suggestion[r["template_id"]] / 60
             estimated += 1
+            counted.add(r["run_id"])
         else:
             no_baseline += 1
+    from hair_platform import process_metrics
+
+    review = process_metrics.supervision_hours(conn, user_id, counted)
     chats = conn.execute(
         "SELECT COUNT(*) FROM conversations c WHERE c.created_by = ? AND c.created_at >= ? AND EXISTS "
         "(SELECT 1 FROM conversation_messages m WHERE m.conversation_id = c.id AND m.author_type = 'agent')",
@@ -68,5 +75,6 @@ def summary(conn: sqlite3.Connection, user_id: int, days: int = 30) -> dict:
         cost, unpriced = 0.0, 0
     return {"period_days": days, "requests": requests, "ai_requests": ai_requests, "chats": chats,
             "runs_completed": int(runs), "hours_saved": round(hours + est_hours, 1), "hours_estimated": round(est_hours, 1),
+            "review_hours": round(review, 1), "net_hours": round(hours + est_hours - review, 1),
             "runs_estimated": estimated, "runs_without_baseline": no_baseline,
             "cost": round(cost, 4), "unpriced_calls": unpriced}
