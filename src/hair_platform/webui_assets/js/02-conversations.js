@@ -3,7 +3,8 @@
 /* global _skillContextPolicies:writable, _wsBack, _wsFocus, api, apiUpload, confirmModal, deckActionsHtml, esc */
 /* global escAttr, fetchModelsByProvider, fmtTime, helpBox, isPendingDelete, knowledgeSubmitButton, label */
 /* global modelSelectHtml, modelSelectValue, qs, qualityPopoverHtml, refresh, renderContent, selectTab */
-/* global setScreenAddress, setupMentionAutocomplete, showMsg, stripOuterFence, table, wireProviderModelSelect */
+/* global setScreenAddress, setupMentionAutocomplete, showMsg, stripOuterFence, table, textInputModal */
+/* global wireProviderModelSelect */
 /* exported ATTACH_ACCEPT, _hasTable, _loadTaskConversation, _looksLikeFullHtmlDocument */
 /* exported _openConversationFromNotification, _renderConversationMessage, _showInboxCount, _showPartialOutput */
 /* exported _stopConversationPolling, renderConversationDetail, renderConversations */
@@ -796,6 +797,11 @@ function _renderConversationMessage(m, participants, conv) {
   const knowledgeBtn = conv && ME && ME.role !== "viewer"
     ? ' ' + knowledgeSubmitButton("conversation_message", m.id)
     : '';
+  // 이 답변을 쓴 에이전트 긴급정지(2026-12-19, ACC-04) — 구성원이 에이전트를 가장 자주 만나는 곳이 대화라 여기서도 멈출 수 있게.
+  const haltBtn = conv && ME && ME.role !== "viewer" && m.author_type === "agent" &&
+    (participants || []).some(p => p.participant_type === "agent" && p.participant_id === m.author_id)
+    ? ' <button type="button" class="small danger" data-halt-chat-agent="' + m.author_id + '" title="이상한 답·위험한 행동이 의심되면 먼저 멈춥니다. 다시 켜는 것은 관리자가 합니다.">⛔ 이 에이전트 긴급정지</button>'
+    : "";
   const isFullHtmlDoc = _looksLikeFullHtmlDocument(m.content);
   const contentType = isFullHtmlDoc ? "html" : undefined;
   const bodyContent = isFullHtmlDoc ? m.content : _highlightMentions(m.content, participants);
@@ -834,13 +840,25 @@ function _renderConversationMessage(m, participants, conv) {
     // 메시지마다 버튼이 많아 본문보다 먼저 눈에 띄었다(2026-11-28) — 갤러리·지식베이스로 보내기는 "⋯ 더 보기" 안으로.
     // 삭제는 밖에 둔다(2026-11-30 — "⋯" 안에 넣었더니 삭제가 사라진 줄 알았다는 보고).
     deleteBtn +
-    (saveBtn || knowledgeBtn
+    (saveBtn || knowledgeBtn || haltBtn
       ? ' <details class="msg-more"><summary aria-label="더 보기 — 결과물·지식베이스로 보내기">⋯ 더 보기</summary><span class="msg-more-menu">' +
-        saveBtn + knowledgeBtn + '</span></details>'
+        saveBtn + knowledgeBtn + haltBtn + '</span></details>'
       : '') + '</div>' +
     '<div>' + renderContent(bodyContent, contentType, editTarget, m.content) + '</div>' +
     '</div>';
 }
+
+document.addEventListener("click", async (ev) => {
+  const b = ev.target.closest && ev.target.closest("[data-halt-chat-agent]");
+  if (!b) return;
+  const reason = await textInputModal({ title: "이 에이전트 긴급정지", rows: 3, okText: "멈추기", allowEmpty: true,
+    label: "멈추는 이유(비워 두고 멈춘 뒤 나중에 적어도 됩니다) — 누르는 즉시 이 에이전트의 모든 실행이 막히고, 다른 사람이 24시간 안에 재확인합니다" });
+  if (reason === null) return;
+  try {
+    await api("POST", "/api/agent-pool/" + b.dataset.haltChatAgent + "/halt", { reason });
+    showMsg("global-msg", "에이전트를 멈췄습니다 — 관리자·책임자에게 알려졌습니다. 다시 켜는 것은 관리자가 합니다.", "ok");
+  } catch (e) { showMsg("global-msg", e.message, "error"); }
+});
 
 async function renderConversationDetail(conversationId, containerId) {
   _stopConversationPolling();

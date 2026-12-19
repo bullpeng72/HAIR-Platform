@@ -21,6 +21,34 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
     lead = Depends(require_role(Role.ADMIN, Role.MANAGER))
     admin = Depends(require_role(Role.ADMIN))
 
+    # ------------------------------------------------ 책임·정지(2026-12-19, ACC-01·04)
+    @app.post("/api/agent-pool/{agent_id}/halt-reason")
+    def add_halt_reason_endpoint(agent_id: int, payload: dict = Body(...), user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER, Role.MEMBER))):
+        """사유 없이 멈춘 긴급정지에 이유를 덧붙인다(ACC-04, 2026-12-19) — 멈춘 사람·책임자·관리자·매니저."""
+        from hair_platform import agent_ownership
+
+        try:
+            return agent_ownership.add_halt_reason(conn, user, agent_id, str(payload.get("reason") or ""))
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/agent-owners/assign-unowned")
+    def assign_unowned_agents_endpoint(payload: dict = Body(...), user: sqlite3.Row = Depends(require_role(Role.ADMIN))):
+        """책임자를 정한 적이 없는 에이전트 모두의 책임자를 한 번에 정한다(ACC-01, 2026-12-19)."""
+        from hair_platform import agent_ownership
+
+        owner = payload.get("owner_user_id")
+        if isinstance(owner, bool) or not isinstance(owner, int):
+            raise HTTPException(status_code=400, detail="책임자를 번호로 보내세요")
+        try:
+            return agent_ownership.assign_owner_to_unowned(conn, user["id"], owner)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     # ------------------------------------------------ 경영 화면(모으기만)
     @app.get("/api/operating-review/stage-gate")
     def stage_gate(user: sqlite3.Row = lead):

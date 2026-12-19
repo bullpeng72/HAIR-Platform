@@ -164,6 +164,33 @@ def set_ai_assignment_approval(conn: sqlite3.Connection, actor_id: int, mode: st
     return ai_assignment_policy()
 
 
+# 활동 기록·배정 이력 보존 기간(2026-12-19) — 예전엔 코드에 365일로 고정돼 있었다. 에이전트 결정·사고 기록은 이 기간과 상관없이 남는다
+# (`retention.purge_expired`). 분기 리뷰가 지난 90일을 읽으므로 그보다 짧게 둘 수 없다.
+DEFAULT_RETENTION_DAYS, RETENTION_MIN, RETENTION_MAX = 365, 90, 3650
+
+
+def retention_days(conn: sqlite3.Connection) -> int:
+    try:
+        row = conn.execute("SELECT retention_days FROM org_policy WHERE id = 1").fetchone()
+    except sqlite3.OperationalError:  # 버전 33 이전 DB
+        row = None
+    return row[0] if row and row[0] else DEFAULT_RETENTION_DAYS
+
+
+def set_retention_days(conn: sqlite3.Connection, actor_id: int, days) -> dict:
+    from hair_platform import audit
+
+    if isinstance(days, bool) or not str(days).strip().isdigit() or not RETENTION_MIN <= int(days) <= RETENTION_MAX:
+        raise ValueError(f"보존 기간은 {RETENTION_MIN}~{RETENTION_MAX}일 사이의 숫자로 적으세요")
+    before = retention_days(conn)
+    conn.execute("INSERT INTO org_policy (id, retention_days) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET retention_days = excluded.retention_days",
+                 (int(days),))
+    audit.record(conn, actor_id, "org_policy_retention_changed", "org_policy", 1,
+                 before={"retention_days": before}, after={"retention_days": int(days)})
+    conn.commit()
+    return {"days": int(days), "min": RETENTION_MIN, "max": RETENTION_MAX}
+
+
 def output_language() -> str:
     return _STATE.get("output_language", DEFAULT_OUTPUT_LANGUAGE)
 

@@ -530,6 +530,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             "output_language": org_policy.output_language_policy(),
             "ai_assignment": org_policy.ai_assignment_policy(),
             "run_limits": run_limits.limits(conn),
+            "retention": {"days": org_policy.retention_days(conn), "min": org_policy.RETENTION_MIN, "max": org_policy.RETENTION_MAX},
             "deck_defaults": presentation_deck.org_defaults(conn),
         }
 
@@ -562,6 +563,14 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         """구성원의 파이프라인 실행 한도(2026-12-10, `run_limits`) — 동시에 도는 수·하루 횟수. 0이면 한도 없음."""
         try:
             return run_limits.set_limits(conn, user["id"], payload)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.put("/api/org-policy/retention")
+    def set_retention_endpoint(payload: dict = Body(...), user: sqlite3.Row = Depends(require_role(Role.ADMIN))):
+        """활동 기록·배정 이력 보존 기간(2026-12-19) — 에이전트 결정·사고 기록은 기간과 상관없이 남는다."""
+        try:
+            return org_policy.set_retention_days(conn, user["id"], payload.get("days"))
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 

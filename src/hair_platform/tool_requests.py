@@ -246,11 +246,28 @@ def set_approval(conn: sqlite3.Connection, actor_id: int, tool_id: int, mode: st
     return {"id": tool_id, "approval": mode}
 
 
+def needs_person(conn: sqlite3.Connection, meta: dict, agent_ids: list[int]) -> bool:
+    """자동 실행이어도 사람이 확인해야 하는 쓰기인가(2026-12-19, EVD-05) — 영향이 크거나 되돌리기 어려운 결과는 건별 승인으로 둔다.
+    고위험 에이전트(위임한 쪽 포함), 고위험 도구, 출처를 검토하지 않은 외부 도구(MCP·직접 만든 Python)가 여기에 든다."""
+    from hair_platform.governance import EXTERNAL_TOOL_KINDS
+
+    ids = [i for i in agent_ids if i is not None]
+    if ids and conn.execute(f"SELECT 1 FROM agent_pool WHERE risk_tier = 'high' AND id IN ({','.join('?' * len(ids))})", ids).fetchone():  # noqa: S608
+        return True
+    col, key = ("t.id", meta["pool_id"]) if meta.get("pool_id") is not None else ("t.name", meta.get("pool"))
+    row = conn.execute("SELECT t.kind, t.risk_tier, p.source_ref FROM tool_pool t LEFT JOIN tool_provenance p ON p.tool_id = t.id "  # noqa: S608
+                       f"WHERE {col} = ?", (key,)).fetchone()
+    if row is None:  # Pool에 없는 도구 — 에이전트에 직접 붙인 MCP 서버는 검토 기록을 남길 곳이 없어 검토하지 않은 것으로 본다
+        return bool(meta.get("external"))
+    return row["risk_tier"] == "high" or (row["kind"] in EXTERNAL_TOOL_KINDS and row["source_ref"] is None)
+
+
 def guard(name: str, label: str, arguments: Any, ctx: dict | None = None) -> str | None:
     """도구를 실행하기 전 안전 판단(2026-11-29 공통화 — 2026-12-02 `tool_audit`에서 옮김, #4 순환 제거). 실행하면 안 되면 모델에게 돌려줄 글을
     돌려주고 그 사실을 기록한다, 실행해도 되면 None.
     1) 테스트 중 쓰기·실행 도구 → 실행 안 함  2) 외부 데이터를 읽은 실행의 쓰기·실행 도구 → 막음(사람 승인으로)
-    3) 사람 확인('ask')으로 정한 도구, 자율 등급이 '검토 후 사용'인 에이전트의 쓰기·실행 도구 → 실행 요청으로 보관(`tool_requests`)
+    3) 사람 확인('ask')으로 정한 도구, 자율 등급이 '검토 후 사용'인 에이전트의 쓰기·실행 도구, 자동 실행이어도 고위험이거나
+       검토하지 않은 외부 도구의 쓰기(`needs_person`) → 실행 요청으로 보관(`tool_requests`)
     4) 자율 등급이 '초안만'·'관찰만(섀도, 2026-12-16)'인 에이전트의 쓰기·실행 도구 → 막음."""
     from hair_platform import tool_meta
 
@@ -273,7 +290,9 @@ def guard(name: str, label: str, arguments: Any, ctx: dict | None = None) -> str
         result = tool_audit.TEST_BLOCKED_MESSAGE.format(label=label)
     elif meta.get("side_effects") and tool_audit.is_tainted(cap):
         result = tool_audit.BLOCKED_MESSAGE.format(label=label)
-    elif meta.get("approval") == "ask" or (meta.get("side_effects") and autonomy == "review"):
+    elif meta.get("approval") == "ask" or (meta.get("side_effects") and (autonomy == "review" or (
+            autonomy == "auto" and run_context.CONN is not None
+            and needs_person(run_context.CONN, meta, [cap["scope"].get("agent_id"), *run_context.DELEGATORS.get()])))):
         return hold(name, label, arguments, cap)
     elif meta.get("side_effects") and autonomy == "draft":
         result = DRAFT_MESSAGE.format(label=label)

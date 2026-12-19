@@ -328,6 +328,7 @@ function approvalActionHtml(b) {
   }
   html += "<p>어디로: <b>" + esc(a.target || "(없음)") + "</b>" + (a.subject ? " · 제목: " + esc(a.subject) : "") + " · 본문 " + a.body_chars + "자(이 결과물 그대로)</p>" +
     '<pre class="ab-diff">' + esc(a.body_excerpt) + (a.body_chars > a.body_excerpt.length ? "\n…" : "") + "</pre>" +
+    (a.ai_note ? '<p class="muted">본문 끝에 AI 고지가 붙습니다: ' + esc(a.ai_note) + "</p>" : "") +
     // 사람이 적은 값(2026-11-30) — 웹훅의 inputs로 구조 그대로 함께 간다
     (a.inputs && Object.keys(a.inputs).length ? "<p>함께 보낼 입력 값(<code>inputs</code>):</p><ul>" + Object.entries(a.inputs).map(([stage, vals]) =>
       "<li><b>" + esc(stage) + "</b>: " + Object.entries(vals).map(([k, v]) => esc(k) + " = " + esc(v === true ? "예" : v === false ? "아니오" : String(v))).join(" · ") + "</li>").join("") + "</ul>" : "");

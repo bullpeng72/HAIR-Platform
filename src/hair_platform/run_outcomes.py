@@ -395,7 +395,8 @@ def agent_decisions(conn: sqlite3.Connection, agent_id: int, limit: int = 50) ->
     누가·언제·무엇을·왜(사유가 있으면)."""
     actions = ("agent_autonomy_changed", "agent_halted", "agent_resumed", "agent_deprecated", "agent_reactivated", "agent_onboarded",
                "agent_probation_ended", "agent_requalified_passed", "agent_requalified_failed", "agent_security_downgraded",
-               "agent_owner_lost_demoted", "agent_self_signed_sole_admin", "agent_level_pending_second_signer")
+               "agent_owner_lost_demoted", "agent_self_signed_sole_admin", "agent_level_pending_second_signer",
+               "agent_level_pending_self_recheck", "agent_halt_reason_added")
     rows = conn.execute(
         f"SELECT al.id, al.action, al.actor_id, u.username, al.before_value, al.after_value, al.created_at FROM audit_log al "  # noqa: S608
         f"LEFT JOIN users u ON u.id = al.actor_id WHERE al.subject_type = 'agent_pool' AND al.subject_id = ? "

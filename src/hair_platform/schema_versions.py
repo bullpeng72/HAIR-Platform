@@ -433,6 +433,15 @@ def _v32_ui_events(conn: sqlite3.Connection) -> None:
     )
 
 
+def _v33_agent_safe_defaults(conn: sqlite3.Connection) -> None:
+    """버전 33 — 책임자가 없는 에이전트의 저장된 '자동 실행'을 '검토 후 사용'으로(운영 표준 ACC-02, 2026-12-19)와 활동 기록 보존 기간
+    설정(비어 있으면 365일). 실행 경로는 책임자가 없으면 어차피 '검토 후 사용'까지만 쓴다(`agent_ownership.level_of`) — 화면에 보이는
+    값을 실제와 맞추는 것이다."""
+    conn.execute("UPDATE agent_pool SET autonomy = 'review' WHERE autonomy = 'auto' AND owner_user_id IS NULL")
+    if "retention_days" not in {r[1] for r in conn.execute("PRAGMA table_info(org_policy)")}:
+        conn.execute("ALTER TABLE org_policy ADD COLUMN retention_days INTEGER")
+
+
 # (버전, 이름, 적용 함수). 번호는 1부터 빠짐없이 늘어난다 — 지운 단계의 번호를 다시 쓰지 않는다.
 MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (BASELINE_VERSION, "baseline-2026-12-02", _baseline),
@@ -467,6 +476,7 @@ MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (30, "fallback-owner-2026-12-17", _v30_fallback_owner),
     (31, "knowledge-provenance-2026-12-17", _v31_knowledge_provenance),
     (32, "ui-events-2026-12-18", _v32_ui_events),
+    (33, "agent-safe-defaults-2026-12-19", _v33_agent_safe_defaults),
 ]
 
 

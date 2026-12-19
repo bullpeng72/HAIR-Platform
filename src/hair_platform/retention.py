@@ -19,7 +19,11 @@ from __future__ import annotations
 import sqlite3
 from datetime import UTC, datetime, timedelta
 
-RETENTION_DAYS = 365
+# 활동 기록·배정 이력의 보존 기간은 조직 정책이다(`org_policy.retention_days`, 기본 365일 — 2026-12-19).
+# 에이전트 결정(등급·정지·해제·온보딩·퇴역·재인증·책임자·도구 연결)과 사고 기록은 보존 기간이 지나도 자동으로 지우지 않는다
+# (2026-12-19, 운영 표준 LCY-08·EVD-01). 새로 생기는 에이전트 기록은 기본으로 남기고, 결정이 아닌 실행·비용 기록만 아래에 적어 뺀다.
+_AGENT_NON_DECISIONS = ("agent_executed", "agent_test_executed", "agent_test_run_started", "agent_cost_updated",
+                        "agent_performance_recorded", "legal_evidence_package_exported")
 # 외부 입력 본문(고객 메일·웹훅, 2026-11-28) — 실행을 시작한 뒤에는 업무 요청에 이미 옮겨져 있어 원본은 필요 없다.
 # 30일 지나면 본문만 비우고 중복 방지 키·상태는 남긴다(대기 중인 것은 건드리지 않는다).
 INBOUND_PAYLOAD_DAYS = 30
@@ -38,12 +42,15 @@ def apply_knowledge_retention(conn: sqlite3.Connection) -> dict:
 def purge_expired(
     conn: sqlite3.Connection, now: datetime | None = None
 ) -> dict[str, int]:
-    """`RETENTION_DAYS`보다 오래된 `assignment_history`/`audit_log` 행을
-    지운다. 아무것도 지울 게 없으면(가장 흔한 경우 — 데모/신규 배포) DB에
+    """보존 기간(`org_policy.retention_days`, 기본 365일)보다 오래된 `assignment_history`/`audit_log` 행을
+    지운다(에이전트 결정·사고 기록은 빼고). 아무것도 지울 게 없으면(가장 흔한 경우 — 데모/신규 배포) DB에
     손도 대지 않는다. 지운 게 있으면 admin 계정 하나를 골라 그 사실 자체를
     새 감사로그 항목으로 남긴다(admin이 하나도 없으면 — 부트스트랩 이전 —
     조용히 건너뛴다, FK가 NOT NULL이라 기록할 주체가 없다)."""
-    cutoff = ((now or datetime.now(UTC)) - timedelta(days=RETENTION_DAYS)).strftime(
+    from hair_platform import org_policy
+
+    days = org_policy.retention_days(conn)
+    cutoff = ((now or datetime.now(UTC)) - timedelta(days=days)).strftime(
         "%Y-%m-%d %H:%M:%S"
     )
 
@@ -64,7 +71,9 @@ def purge_expired(
     conn.execute("DROP TRIGGER IF EXISTS audit_log_no_delete")
     try:
         audit_deleted = conn.execute(
-            "DELETE FROM audit_log WHERE created_at < ?", (cutoff,)
+            "DELETE FROM audit_log WHERE created_at < ? AND substr(action, 1, 9) != 'incident_' "  # noqa: S608 — 자리표만 잇는다
+            f"AND NOT (COALESCE(subject_type, '') = 'agent_pool' AND action NOT IN ({','.join('?' * len(_AGENT_NON_DECISIONS))}))",
+            (cutoff, *_AGENT_NON_DECISIONS),
         ).rowcount
     finally:
         conn.execute(
@@ -88,7 +97,7 @@ def purge_expired(
                 None,
                 after={
                     "cutoff": cutoff,
-                    "retention_days": RETENTION_DAYS,
+                    "retention_days": days,
                     "assignment_history_deleted": history_deleted,
                     "audit_log_deleted": audit_deleted,
                     "inbound_payloads_cleared": inbound_cleared,

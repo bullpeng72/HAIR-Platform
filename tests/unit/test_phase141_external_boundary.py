@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from hair_platform import db, llm_usage, pipeline_runtime, pool_registry, progress, tool_audit, tool_calling
+from hair_platform import db, governance, llm_usage, pipeline_runtime, pool_registry, progress, tool_audit, tool_calling
 
 
 class FakeTool:
@@ -32,6 +32,7 @@ def _tools(conn, side_effects_tool="send_mail_tool"):
     admin = conn.execute("SELECT id FROM users WHERE username = 'admin1'").fetchone()[0]
     tid = pool_registry.create_tool(conn, admin, "사내 메일 발송(MCP)", "메일을 보낸다", "mcp_remote",
                                     {"url": "https://mcp.example.com", "transport": "streamable-http"})
+    governance.review_tool(conn, admin, tid, "https://mcp.example.com")  # 출처를 검토해야 사람 확인 없이 쓴다(2026-12-19, test_phase310)
     sender = FakeTool(side_effects_tool)
     pool_registry.register_tool_meta(conn.execute("SELECT * FROM tool_pool WHERE id = ?", (tid,)).fetchone(), [sender])
     return {"mail_inbox": mail, side_effects_tool: sender}, mail, sender

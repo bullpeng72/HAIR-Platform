@@ -93,7 +93,8 @@ def test_write_tools_are_blocked_in_test_mode_only():
             return "보냄"
 
     mail = _Mail()
-    with patch.dict(pool_registry.TOOL_META, {"메일발송": {"side_effects": True}}):
+    # DB 없이 보는 테스트 — 앞 테스트가 남긴 닫힌 연결을 쓰지 않게(고위험·외부 도구 확인이 DB를 읽는다, 2026-12-19)
+    with patch("hair_platform.run_context.CONN", None), patch.dict(pool_registry.TOOL_META, {"메일발송": {"side_effects": True}}):
         with tool_audit.test_mode():
             out = tool_calling.run_tool({"메일발송": mail}, "메일발송", {})
         assert "테스트에서는 실행하지 않았습니다" in out and mail.sent == 0

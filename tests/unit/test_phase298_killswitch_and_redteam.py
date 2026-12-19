@@ -49,13 +49,11 @@ def test_halt_blocks_every_execution_path_even_test_runs(client_and_conn):
         agent_runtime.execute_agent(conn, aid, admin["id"], "일해줘", allow_inactive=True)
 
 
-def test_halt_requires_a_reason_and_an_active_agent(client_and_conn):
+def test_halt_needs_an_active_agent_but_no_reason(client_and_conn):
     _client, conn = client_and_conn
     admin = _user(conn, "admin1")
     aid = _agent(conn)
-    with pytest.raises(ValueError, match="사유"):
-        agent_ownership.halt(conn, admin, aid, "")
-    agent_ownership.halt(conn, admin, aid, "사고 의심")
+    agent_ownership.halt(conn, admin, aid, "")  # 사유는 나중에 적어도 된다(ACC-04, 2026-12-19)
     with pytest.raises(ValueError, match="활성"):  # 이미 halted
         agent_ownership.halt(conn, admin, aid, "다시")
 
@@ -103,7 +101,6 @@ def test_halt_api_endpoints(client_and_conn):
     _login(client, "viewer1")
     assert client.post(f"/api/agent-pool/{aid}/halt", json={"reason": "x"}).status_code == 403
     _login(client, "manager1")
-    assert client.post(f"/api/agent-pool/{aid}/halt", json={}).status_code == 400  # 사유 없음
     r = client.post(f"/api/agent-pool/{aid}/halt", json={"reason": "비정상 응답"})
     assert r.status_code == 200 and r.json()["status"] == "halted"
     assert client.post(f"/api/agent-pool/{aid}/resume").status_code == 403  # 매니저는 재개 못 함

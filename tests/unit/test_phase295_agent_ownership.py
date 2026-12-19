@@ -42,7 +42,7 @@ def _send(agent_id, side_effects=True, approval="auto"):
 @pytest.mark.parametrize("level, sent, says", [("draft", 0, "초안만"), ("shadow", 0, "관찰만(섀도)"), ("review", 0, "사람 확인 대기"), ("auto", 1, "보냄"), ("이상한 값", 0, "사람 확인 대기")])
 def test_the_level_decides_what_an_agent_may_do_alone(client_and_conn, level, sent, says):
     _client, conn = client_and_conn
-    got, out = _send(_agent(conn, level))
+    got, out = _send(_agent(conn, level, owner=_uid(conn, "member1")))  # 책임자가 있어야 자동 실행이 된다(test_phase310)
     assert got == sent and says in out
 
 
@@ -75,7 +75,7 @@ def test_new_agents_start_carefully_and_belong_to_someone(client_and_conn):
     aid = agent_runtime.create_agent_directly(conn, me, "새 비서", [])
     row = conn.execute("SELECT owner_user_id, autonomy FROM agent_pool WHERE id = ?", (aid,)).fetchone()
     assert tuple(row) == (me, "review")
-    assert {r[0] for r in conn.execute("SELECT autonomy FROM agent_pool WHERE id != ?", (aid,))} == {"auto"}  # 기본 에이전트는 예전 그대로
+    assert {r[0] for r in conn.execute("SELECT autonomy FROM agent_pool WHERE id != ?", (aid,))} == {"review"}  # 기본 에이전트도 책임자가 없으니 검토 후 사용(2026-12-19)
 
 
 def test_raising_and_lowering_the_level(client_and_conn):
@@ -90,8 +90,13 @@ def test_raising_and_lowering_the_level(client_and_conn):
     r = put("auto")
     # 자동 평가(LLM 채점)는 보조 증거라 막는 이유에 들지 않는다 — 사람의 승인률·보안 테스트가 막는다(EVD-02, 2026-12-17)
     assert r.status_code == 400 and "사람의 승인률" in r.json()["detail"] and "자동 평가" not in r.json()["detail"] and "책임자" not in r.json()["detail"]
-    assert put("auto", "한 달 시험 운영").status_code == 200 and put("없음").status_code == 400
-    assert "한 달 시험 운영" in conn.execute("SELECT after_value FROM audit_log WHERE action = 'agent_autonomy_changed' ORDER BY id DESC LIMIT 1").fetchone()[0]
+    assert put("auto", "한 달 시험 운영").json()["needs"] == "self_recheck" and put("없음").status_code == 400  # 관리자가 한 명 — 하루 뒤 본인이 확인
+    conn.execute("UPDATE users SET role = 'admin' WHERE username = 'manager1'")
+    conn.commit()
+    assert put("auto", "한 달 시험 운영").json()["needs"] == "other_admin"
+    _login(client, "manager1")
+    assert client.post(f"/api/agent-pool/{aid}/confirm-level").status_code == 200
+    assert "한 달 시험 운영" in conn.execute("SELECT after_value FROM audit_log WHERE action = 'agent_level_pending_second_signer' ORDER BY id DESC LIMIT 1").fetchone()[0]
     _login(client, "member1")  # 책임자 — 내릴 수만
     assert put("review").status_code == 200 and put("auto", "x").status_code == 403
     conn.execute("UPDATE agent_pool SET owner_user_id = NULL WHERE id = ?", (aid,))
@@ -130,7 +135,7 @@ def test_ownership(org):  # noqa: F811
     path = f"/api/agent-pool/{aid}/ownership"
     assert c.put(path, json={"owner_user_id": boss, "org_unit_id": org["team"]}).status_code == 200
     row = next(a for a in c.get("/api/agent-pool").json() if a["id"] == aid)
-    assert (row["owner_user_id"], row["org_unit_id"], row["autonomy"]) == (boss, org["team"], "auto")
+    assert (row["owner_user_id"], row["org_unit_id"], row["autonomy"]) == (boss, org["team"], "review")  # 책임자 없이 저장돼 있던 자동 실행은 되살아나지 않는다
     for bad in ({"owner_user_id": _uid(conn, "viewer1")}, {"org_unit_id": 9999}, {"owner_user_id": "x"}):
         assert c.put(path, json=bad).status_code == 400
     conn.execute("UPDATE agent_pool SET cost_estimate = 3 WHERE id = ?", (aid,))

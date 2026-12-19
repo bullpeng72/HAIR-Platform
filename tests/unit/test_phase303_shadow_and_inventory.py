@@ -135,17 +135,20 @@ def test_someone_else_cannot_confirm_the_pending_level(client_and_conn):
         pass
 
 
-def test_owner_who_is_also_admin_can_raise_a_high_risk_agent_directly(client_and_conn):
-    """관리자가 한 명뿐이면 책임자 본인이 올릴 수밖에 없다 — 이유를 받아 자기 서명 예외로 남기고 바로 적용한다(ACC-03,
-    2026-12-17). 다른 관리자가 있으면 그 사람의 서명을 기다린다(test_phase305)."""
+def test_lone_admin_owner_cannot_put_a_high_risk_agent_on_auto(client_and_conn):
+    """관리자가 한 명뿐이고 그 사람이 책임자면 고위험은 자동 실행으로 올리지 못한다(ACC-07, 2026-12-19 — 예전엔 이유만 적으면 됐다).
+    다른 관리자가 있으면 그 사람의 서명을 기다린다(test_phase305)."""
     _client, conn = client_and_conn
     admin_id = _uid(conn, "admin1")
     aid = _agent(conn, "review", owner=admin_id, risk_tier="high")
     admin = _user(conn, admin_id)
 
-    out = agent_ownership.set_level(conn, admin, aid, "auto", reason="성적 좋음")
-
-    assert out == {"id": aid, "autonomy": "auto"}
+    try:
+        agent_ownership.set_level(conn, admin, aid, "auto", reason="성적 좋음")
+        raise AssertionError("예외가 나야 합니다")
+    except ValueError as exc:
+        assert "고위험" in str(exc)
+    assert agent_ownership.set_level(conn, admin, _agent(conn, "draft", owner=admin_id), "shadow", reason="관찰부터")["needs"] == "self_recheck"
 
 
 def test_pending_level_reaches_only_the_owners_inbox(client_and_conn):

@@ -99,6 +99,9 @@ ACTION_OVERRIDES: dict[str, str] = {
     "document_tier_confirmed": "지식 문서 장기 티어 1차 확인",  # 3.3(2026-12-16)
     "agent_level_pending_owner_confirm": "고위험 에이전트 등급 상향 — 책임자 확인 대기",  # 5.2(2026-12-16)
     "agent_level_pending_second_signer": "에이전트 등급 상향 — 다른 관리자 서명 대기",  # ACC-03(2026-12-17)
+    "agent_level_pending_self_recheck": "에이전트 등급 상향 — 하루 뒤 본인 재확인 대기",  # ACC-07(2026-12-19)
+    "agent_halt_reason_added": "긴급정지 이유 기록",  # ACC-04(2026-12-19)
+    "org_policy_retention_changed": "활동 기록 보존 기간 변경",  # 2026-12-19
     "agent_self_signed_sole_admin": "에이전트 자기 서명 예외(관리자 한 명)",  # ACC-03(2026-12-17)
     "agent_owner_lost_demoted": "책임자를 잃어 '검토 후 사용'으로 강등",  # ACC-02(2026-12-17)
     "agent_probation_ended": "에이전트 수습 종료",  # LCY-03(2026-12-17)

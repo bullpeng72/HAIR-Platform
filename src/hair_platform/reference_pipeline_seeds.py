@@ -1077,6 +1077,11 @@ def seed(conn: sqlite3.Connection) -> None:
             ),
         )
 
+    # 기본 에이전트는 책임자 없이 깔리므로 '검토 후 사용'으로(ACC-02, 2026-12-19) — 열 기본값은 'auto'다. 새 설치에서는 이 열이 아직 없고
+    # 나중에 마이그레이션 33이 같은 일을 한다.
+    if "autonomy" in {r[1] for r in conn.execute("PRAGMA table_info(agent_pool)")}:
+        conn.execute("UPDATE agent_pool SET autonomy = 'review' WHERE autonomy = 'auto' AND owner_user_id IS NULL")
+
     # 사용자 요청(2026-11-02, "기존 대화, 업무 요청, 팀 관리 내용을 모두
     # 초기화해줘" — "자율 개발 크루"도 포함해 전부 삭제)로 이 팀의 자동
     # 재생성 로직을 제거했다. `teams`/`team_members`는 더 이상 `seed()`가

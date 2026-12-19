@@ -41,6 +41,13 @@ function orgPolicyFormHtml() {
           (o.mode === "skip" ? "결재 없이 바로 시작(결과물만 결재)" : "AI에게 맡길 때도 결재를 거친다") + "</option>").join("") +
         '</select><button class="primary" type="submit">저장</button></form>';
     })() +
+    // 활동 기록 보존 기간(2026-12-19)
+    (() => {
+      const r = ORG_POLICY.retention || { days: 365, min: 90, max: 3650 };
+      return '<h3>활동 기록 보존 기간</h3>' +
+        '<p class="muted">이 기간이 지난 활동 기록과 배정 이력은 서버를 켤 때 자동으로 지웁니다. 에이전트에 대한 결정(등급·정지·퇴역 등)과 사고 기록은 기간과 상관없이 남습니다. 줄이면 그보다 오래된 기록은 다음에 켤 때 지워지고 되돌릴 수 없습니다.</p>' +
+        '<form class="inline" id="retention-form"><label><input type="number" min="' + r.min + '" max="' + r.max + '" class="u-px-70" id="op-retention" value="' + r.days + '">일</label> <button class="primary" type="submit">저장</button></form>';
+    })() +
     // 발표자료 기본값(2026-12-08) — 할 일에 옵션이 없을 때·대화에서 만든 발표자료에 쓴다
     '<h3>발표자료 기본값</h3>' +
     '<p class="muted">HTML 발표자료의 회사 기본 테마·강조색·꼬리말·쪽 번호와 내용 조건입니다. 사용자는 업무마다 바꿀 수 있고, 이미 만든 발표자료는 "테마 바꾸기"로 바꿉니다. 바꾸면 활동 기록에 남습니다.</p>' +
@@ -544,6 +551,16 @@ async function renderAdmin(content) {
       ORG_POLICY.run_limits = await api("PUT", "/api/org-policy/run-limits", {
         member_concurrent_runs: document.getElementById("rl-concurrent").value, member_daily_runs: document.getElementById("rl-daily").value });
       showMsg("global-msg", "구성원의 실행 한도를 저장했습니다.", "ok");
+    } catch (e) { showMsg("global-msg", e.message, "error"); }
+  });
+  const retentionForm = document.getElementById("retention-form");
+  if (retentionForm) retentionForm.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const days = Number(document.getElementById("op-retention").value), now = (ORG_POLICY.retention || {}).days || 365;
+    if (days < now && !(await confirmModal("보존 기간을 " + now + "일에서 " + days + "일로 줄입니다. " + days + "일보다 오래된 활동 기록은 다음에 서버를 켤 때 지워지고 되돌릴 수 없습니다. 계속할까요?", { danger: true, okText: "줄이기" }))) return;
+    try {
+      ORG_POLICY.retention = await api("PUT", "/api/org-policy/retention", { days });
+      showMsg("global-msg", "활동 기록 보존 기간을 저장했습니다.", "ok");
     } catch (e) { showMsg("global-msg", e.message, "error"); }
   });
   const aiForm = document.getElementById("ai-assignment-form");

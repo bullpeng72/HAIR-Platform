@@ -191,6 +191,22 @@ def _content(conn: sqlite3.Connection, rs) -> str:
     return rs["output"] or ""
 
 
+def _with_ai_note(conn: sqlite3.Connection, rs, body: str) -> str:
+    """고객에게 나가는 회신 본문 끝에 AI 고지를 한 번 붙인다(2026-12-19, PPL-06·2.6) — 예전엔 결과물 화면에만 보이고 메일에는 없었다.
+    사람이 쓴 결과물·사람 작업의 답에는 붙이지 않는다(에이전트 초안을 사람이 고친 것은 여전히 AI 초안이라 붙인다)."""
+    from hair_platform import inbound
+
+    if rs["deliverable_id"]:
+        d = conn.execute("SELECT author_type FROM deliverables WHERE id = ?", (rs["deliverable_id"],)).fetchone()
+        by_agent = d is None or d["author_type"] == "agent"
+    else:
+        by_agent = conn.execute("SELECT 1 FROM human_step_tasks WHERE pipeline_run_id = ? AND stage_id = ?",
+                                (rs["pipeline_run_id"], rs["stage_id"])).fetchone() is None
+    if not by_agent or not body.strip() or inbound.AI_DISCLOSURE_NOTE in body:
+        return body
+    return body.rstrip() + "\n\n" + inbound.AI_DISCLOSURE_NOTE
+
+
 def _resolve_url(cfg: dict) -> str:
     return cfg.get("url") or os.environ.get(cfg.get("url_env") or "", "").strip()
 
@@ -220,6 +236,8 @@ def _plan(conn: sqlite3.Connection, run_stage_id: int) -> dict | None:
         if cfg.get("to_mode") == "inbound_sender":
             addr = parseaddr((origin or {}).get("from", ""))[1]
             to = [addr] if addr and _EMAIL_RE.match(addr) else []
+            noted = _with_ai_note(conn, rs, body)
+            plan.update(body=noted, ai_note=inbound.AI_DISCLOSURE_NOTE if noted != body else None)
             if not to:
                 problem = "이 실행은 메일로 시작되지 않아 회신할 보낸 사람이 없습니다"
         subject = cfg.get("subject") or ""
@@ -270,6 +288,7 @@ def preview(conn: sqlite3.Connection, run_stage_id: int) -> dict | None:
     return {"kind": plan["kind"], "kind_label": plan["kind_label"], "target": plan["target"], "subject": plan.get("subject"),
             "body_excerpt": plan["body"][:600], "body_chars": len(plan["body"]), "ready": plan["problem"] is None,
             "problem": plan["problem"], "executed": dict(done) if done else None,
+            "ai_note": plan.get("ai_note"),  # 본문 끝에 붙는 AI 고지(앞부분만 보이는 본문에서는 안 보일 수 있어 따로)
             "inputs": plan.get("inputs") if plan["kind"] == "json_webhook" else {}}  # 함께 보낼 입력 칸 값(2026-11-30)
 
 

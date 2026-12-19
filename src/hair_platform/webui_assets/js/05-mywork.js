@@ -838,7 +838,8 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
     // 구성원용 긴급정지(2026-12-17, ACC-04) — 결과물을 받는 사람이 이상한 결과를 보면 바로 멈출 수 있게.
     (d.author_halt && d.author_halt.status === "halted" ? ' <span class="gate-badge gate-warn">⛔ 이 에이전트는 멈춰 있음</span>' :
       d.author_halt && d.author_halt.can_halt && d.author_halt.status === "active"
-        ? '<button class="small danger" data-halt-author="' + d.author_halt.agent_id + '" title="이상한 결과·위험한 행동이 의심되면 조사 전에 먼저 멈춥니다. 다시 켜는 것은 관리자가 합니다.">⛔ 이 에이전트 긴급정지</button>' : "") +
+        ? '<button class="small danger" data-halt-author="' + d.author_halt.agent_id + '" title="이상한 결과·위험한 행동이 의심되면 조사 전에 먼저 멈춥니다. 다시 켜는 것은 관리자가 합니다.">⛔ 이 에이전트 긴급정지</button>' +
+          (d.author_halt.can_lower ? '<button class="small" data-lower-author="' + d.author_halt.agent_id + '" title="멈추지 않고, 메일 보내기처럼 바깥에 쓰는 일만 사람이 확인하게 합니다. 다시 올리는 것은 관리자가 합니다.">자동 실행 끄기</button>' : "") : "") +
     // 저장소에 커밋(2026-11-24, P0-3 2단계) — 결재를 마친 결과물만, admin만(저장소 등록과 같은 경계).
     // 저장소에 올리기(2026-11-28) — admin은 main 커밋·PR, 참가자(manager·member)는 PR만
     (d.status === "approved" && ME.role !== "viewer" ? '<button class="small" data-repo-commit="' + d.id + '">' + (ME.role === "admin" ? "저장소에 커밋" : "저장소에 PR 올리기") + "</button>" : "") +
@@ -1848,11 +1849,21 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
   // 결과물 형식에 "발표자료(HTML)" — 고르면 옵션 상자(2026-12-08)
   wireDeckOptions("ws-execute-content-type", taskId);
   wireDeckOptions("ws-team-crew-content-type", taskId);
+  detail.querySelectorAll("[data-lower-author]").forEach(btn => {  // 결과물을 받는 사람이 등급을 한 단계 내린다(ACC-04, 2026-12-19)
+    btn.onclick = async () => {
+      if (!(await confirmModal("이 에이전트를 '검토 후 사용'으로 내립니다 — 바깥에 쓰는 일마다 사람이 확인합니다. 다시 올리는 것은 관리자가 합니다. 계속할까요?", { okText: "내리기" }))) return;
+      try {
+        await api("PUT", "/api/agent-pool/" + btn.dataset.lowerAuthor + "/autonomy", { level: "review" });
+        showMsg("global-msg", "'검토 후 사용'으로 내렸습니다.", "ok");
+        detail.querySelectorAll('[data-lower-author="' + btn.dataset.lowerAuthor + '"]').forEach(b => b.remove());
+      } catch (e) { showMsg("global-msg", e.message, "error"); }
+    };
+  });
   detail.querySelectorAll("[data-halt-author]").forEach(btn => {
     btn.onclick = async () => {
-      const reason = await textInputModal({ title: "이 에이전트 긴급정지", rows: 3, okText: "멈추기",
-        label: "멈추는 이유(무엇이 이상했는지) — 누르는 즉시 이 에이전트의 모든 실행이 막히고, 다른 사람이 24시간 안에 재확인합니다" });
-      if (!reason) return;
+      const reason = await textInputModal({ title: "이 에이전트 긴급정지", rows: 3, okText: "멈추기", allowEmpty: true,
+        label: "멈추는 이유(비워 두고 멈춘 뒤 나중에 적어도 됩니다) — 누르는 즉시 이 에이전트의 모든 실행이 막히고, 다른 사람이 24시간 안에 재확인합니다" });
+      if (reason === null) return;
       try {
         await api("POST", "/api/agent-pool/" + btn.dataset.haltAuthor + "/halt", { reason });
         showMsg("global-msg", "에이전트를 멈췄습니다 — 관리자·책임자에게 알려졌습니다. 다시 켜는 것은 관리자가 합니다.", "ok");

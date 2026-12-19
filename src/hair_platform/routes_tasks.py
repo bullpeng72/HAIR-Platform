@@ -812,7 +812,9 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             if aid not in agents:
                 a = conn.execute("SELECT * FROM agent_pool WHERE id = ?", (aid,)).fetchone()
                 agents[aid] = None if a is None else {"agent_id": aid, "status": a["status"],
-                                                      "can_halt": agent_ownership.can_halt(conn, user, a)}
+                                                      "can_halt": agent_ownership.can_halt(conn, user, a),
+                                                      # 자동 실행일 때만 — 결과물을 받는 사람이 한 단계 내릴 수 있다(ACC-04, 2026-12-19)
+                                                      "can_lower": a["autonomy"] == "auto" and agent_ownership.can_lower(conn, user, a)}
             d["author_halt"] = agents[aid]
         # 자동화된 결정(2026-12-17, 운영 표준 PPL-05) — 표시된 파이프라인의 결과물이면 거부·설명 요구를 카드에서 넣게 한다.
         from hair_platform import automated_decisions

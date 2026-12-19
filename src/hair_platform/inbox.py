@@ -362,7 +362,7 @@ _ORDER = {
     "run_deadline_risk": ("act", 4), "due_soon": ("act", 7),
     # 실패는 결과 확인보다 먼저(2026-12-18, UX 개선 P1-5 — 실패 카드가 확인 카드 여덟 장 뒤에 묻혀 홈의 "지금 내가 할 일" 다섯 칸에 들지 못했다)
     "pipeline_failed": ("act", 1.6), "execution_failed": ("act", 1.65),
-    "assigned_to_me": ("act", 8), "low_gate_score": ("act", 9), "agent_change_worse": ("act", 10), "helper_share_request": ("act", 11), "agent_change_request": ("act", 2.9), "personnel_confirm": ("act", 2.91), "personnel_failed": ("act", 2.92), "head_without_role": ("act", 2.93), "retired_account": ("act", 2.94), "agent_without_owner": ("act", 2.95), "knowledge_review_due": ("act", 12), "knowledge_candidates": ("act", 13),
+    "assigned_to_me": ("act", 8), "low_gate_score": ("act", 9), "agent_change_worse": ("act", 10), "helper_share_request": ("act", 11), "agent_change_request": ("act", 2.9), "personnel_confirm": ("act", 2.91), "personnel_failed": ("act", 2.92), "head_without_role": ("act", 2.93), "retired_account": ("act", 2.94), "agent_without_owner": ("act", 2.95), "agent_owner_unassigned": ("act", 2.96), "agent_halt_reason_needed": ("act", 10.035), "knowledge_review_due": ("act", 12), "knowledge_candidates": ("act", 13),
     "agent_requalification_failed": ("act", 10.1), "agent_retirement_review": ("act", 10.2), "knowledge_tier_promotion_due": ("act", 12.5),
     "agent_level_pending_confirm": ("act", 10.3), "agent_cross_check_overdue": ("act", 10.4),
     "agent_level_pending_second_sign": ("act", 10.31), "agent_security_downgraded": ("act", 10.05),
@@ -443,7 +443,7 @@ def item_key(i: dict) -> str:
     if t == "agent_retirement_review":
         return f"{t}:{i.get('agent_id')}"
     if t in ("agent_level_pending_confirm", "agent_level_pending_second_sign"):
-        return f"{t}:{i.get('agent_id')}:{i.get('level')}"
+        return f"{t}:{i.get('agent_id')}:{i.get('level')}" + (":self" if i.get("self_recheck") else "")
     if t == "incident_step_due":
         return f"{t}:{i.get('halt_audit_id')}:{i.get('step')}"
     if t == "decision_objection":
@@ -466,7 +466,9 @@ def item_key(i: dict) -> str:
         return f"{t}:{i.get('brief_id')}:{i.get('run_id') or ''}"
     if t == "change_requested":
         return f"{t}:{i.get('task_id')}:{i.get('reason') or ''}"[:200]
-    if t == "agent_without_owner":
+    if t == "agent_halt_reason_needed":
+        return f"{t}:{i.get('halt_audit_id')}"
+    if t in ("agent_without_owner", "agent_owner_unassigned"):
         return f"{t}:" + ",".join(str(x) for x in i.get("ids") or [])
     if t in ("head_without_role", "retired_account"):
         return f"{t}:{i.get('target_user_id')}"

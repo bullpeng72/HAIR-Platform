@@ -368,7 +368,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
 
     @app.put("/api/agent-pool/{agent_id}/ownership")
     def set_agent_ownership(agent_id: int, payload: dict = Body(...), user: sqlite3.Row = Depends(require_role(Role.ADMIN))):
-        """책임자와 소속 부서 — null이면 관리자 책임·전사 공용."""
+        """책임자와 소속 부서 — 책임자가 null이면 '검토 후 사용'까지만, 부서가 null이면 전사 공용."""
         from hair_platform import agent_ownership
 
         ids = [payload.get("owner_user_id"), payload.get("org_unit_id")]
@@ -522,8 +522,8 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
 
     @app.post("/api/agent-pool/{agent_id}/halt")
     def halt_agent_endpoint(agent_id: int, payload: dict = Body(...), user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER, Role.MEMBER))):
-        """긴급정지(킬스위치, 2026-12-15) — 사유가 있어야 하고, 적용되는 즉시 이 에이전트의 모든 실행 경로
-        (대화·업무 실행·팀·파이프라인)가 막힌다. 권한은 자율 등급 내리기와 같다(관리자·매니저·책임자)."""
+        """긴급정지(킬스위치, 2026-12-15) — 적용되는 즉시 이 에이전트의 모든 실행 경로(대화·업무 실행·팀·파이프라인)가
+        막힌다. 열람자를 뺀 구성원 누구나 할 수 있고 사유는 선택이다(ACC-04, 2026-12-19)."""
         from hair_platform import agent_ownership
 
         try:

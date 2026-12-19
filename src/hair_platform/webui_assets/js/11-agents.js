@@ -620,9 +620,8 @@ async function renderAgentPool(content) {
       // 39행 화면에 빨간 버튼이 78개였다. 되돌리기 어려운 두 동작은 ⚙ 설정 창 맨 아래 "위험 구역"으로 옮긴다(확인 창은 그대로).
       let actions = "";
       let danger = "";
-      // 긴급정지(킬스위치, 2026-12-15, 백서 Ch07) — 멈추는 쪽은 등급 내리기와 같은 권한(관리자·매니저·책임자),
-      // 재개는 등급 올리기와 같이 관리자만. 사유를 반드시 적게 한다(결정 기록).
-      const canHalt = canExecute || a.owner_user_id === ME.id;
+      // 긴급정지(킬스위치, 2026-12-15) — 열람자를 뺀 누구나, 사유는 선택(ACC-04, 2026-12-19). 재개는 관리자만.
+      const canHalt = ME.role !== "viewer";
       if (canHalt && a.status === "active") danger += '<button class="small danger" data-halt-agent="' + a.id + '">⛔ 긴급정지</button> ';
       if (isAdmin && a.status === "halted") actions += '<button class="small primary" data-resume-agent="' + a.id + '">재개</button>';
       if (isAdmin) {
@@ -773,11 +772,11 @@ async function renderAgentPool(content) {
   content.querySelectorAll("[data-onboard]").forEach(btn => {
     btn.onclick = async () => { try { await postWithReason("/api/agent-pool/" + btn.dataset.onboard + "/onboard", "온보딩 승인"); refresh(); } catch (e) { if (e.message) showMsg("global-msg", e.message, "error"); } };
   });
-  // 긴급정지(킬스위치, 2026-12-15) — 사유를 반드시 입력해야 한다(결정 기록). 멈추는 쪽이라 확인 창도 "되돌릴 수 있다"고 안심시킨다.
+  // 긴급정지(킬스위치, 2026-12-15) — 사유를 비워도 멈춘다(2026-12-19). 비우면 책임자 인박스가 이유를 묻는다.
   content.querySelectorAll("[data-halt-agent]").forEach(btn => {
     btn.onclick = async () => {
-      const reason = await textInputModal({ title: "긴급정지", label: "사유 — 활동 기록에 남고, 나중에 사고 조사의 근거가 됩니다", okText: "긴급정지" });
-      if (!reason) return;
+      const reason = await textInputModal({ title: "긴급정지", label: "사유(비워 두고 멈춘 뒤 나중에 적어도 됩니다) — 활동 기록에 남아 사고 조사의 근거가 됩니다", okText: "긴급정지", allowEmpty: true });
+      if (reason === null) return;
       try {
         await api("POST", "/api/agent-pool/" + btn.dataset.haltAgent + "/halt", { reason });
         showMsg("global-msg", "긴급정지했습니다 — 관리자가 '재개'를 눌러야 다시 실행됩니다.", "ok");

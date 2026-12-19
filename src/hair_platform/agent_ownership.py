@@ -1,7 +1,8 @@
 """에이전트의 책임자·소속 부서·자율 등급(2026-12-11).
 
 에이전트에게는 직급·상사·결재권이 없다. 대신 그 에이전트가 한 일에 책임지는 **사람**(책임자)과 비용·관리를 맡는 **소속 부서**(비우면 전사
-공용)를 둔다. 책임자를 정하지 않은 에이전트(기본 에이전트)는 관리자가 책임진다.
+공용)를 둔다. 책임자를 정하지 않은 에이전트(기본 에이전트)는 '검토 후 사용'까지만 쓴다(ACC-02, 2026-12-19) — 관리자 인박스가 한 번에
+정하게 한다(`assign_owner_to_unowned`).
 
 자율 등급 — 바깥에 쓰거나 실행하는 도구(메일 보내기·파일 쓰기 등)를 어디까지 혼자 쓰나. `tool_requests.guard`가 실행 직전에 본다.
 - draft(초안만): 쓰지 못한다. 글로 제안만 한다.
@@ -11,14 +12,15 @@
   **실제 업무에 투입하되 그 결과로 아무것도 바뀌지 않는** 상태로 두고 사람이 비교해 보는 단계 — draft와 review 사이에
   둔다(등급을 올려 최종적으로 "카나리" 격인 review·auto로 보낸다).
 - review(검토 후 사용): 쓸 때마다 사람이 확인한다. 새로 만든 에이전트의 기본값.
-- auto(자동 실행): 도구마다 정한 설정대로. 지금까지 쓰던 에이전트는 이 등급이라 달라지지 않는다.
+- auto(자동 실행): 도구마다 정한 설정대로. 다만 고위험 에이전트·고위험 도구·검토하지 않은 외부 도구의 쓰기는 이 등급이어도
+  사람이 확인한다(EVD-05, 2026-12-19 — `tool_requests.needs_person`).
 
 올리는 것은 관리자만 하고(책임자 본인이 관리자여도 다른 관리자가 확인 — ACC-03, 2026-12-17), 성적이 모자라면 이유를 적어야 한다(단, shadow는 평가 이력이 없는 게 당연한 전제라 증거
 확인 없이 올릴 수 있다 — `auto`만 증거를 본다). 내리는 것은 매니저·책임자도 할 수 있다(안전한 쪽).
 
 긴급정지(halt, 2026-12-15) — 자율 등급과는 다른 축이다. `agent_pool.status`가 'halted'면 등급과 무관하게 모든 실행
 경로가 막힌다(`agent_runtime.execute_agent`). 사고가 의심되는 즉시 멈추는 비타협 안전장치라 멈추기는 등급 내리기와
-같은 권한이고, 풀기(다시 '활성'으로)는 등급 올리기와 같이 관리자만 한다.
+구성원 누구나 할 수 있고(열람자 제외, 2026-12-19 ACC-04), 풀기(다시 '활성'으로)는 등급 올리기와 같이 관리자만 한다.
 
 생애주기 전체(section 7, 2026-12-16, 백서 Ch09) — 발굴부터 퇴역까지 여섯 단계가 이미 구현된 조각들로 다 있다.
 새 상태값이나 새 시스템을 만들지 않고, 그 조각들이 어느 단계에 해당하는지만 여기 한 곳에 모아 둔다:
@@ -76,6 +78,8 @@ def set_ownership(conn: sqlite3.Connection, actor_id: int, agent_id: int, owner_
     if org_unit_id is not None and conn.execute("SELECT 1 FROM org_units WHERE id = ? AND is_active = 1", (org_unit_id,)).fetchone() is None:
         raise ValueError("부서를 찾을 수 없습니다")
     new = {"owner_user_id": owner_user_id, "org_unit_id": org_unit_id}
+    if owner_user_id is None or a["owner_user_id"] is None:  # 책임자를 비우거나, 없던 책임자를 처음 정할 때(ACC-02, 2026-12-19)
+        _demote_unowned(conn, actor_id, agent_id)
     conn.execute("UPDATE agent_pool SET owner_user_id = ?, org_unit_id = ? WHERE id = ?", (owner_user_id, org_unit_id, agent_id))
     audit.record(conn, actor_id, "agent_owner_changed", "agent_pool", agent_id, before={k: a[k] for k in new}, after=new)
     conn.commit()
@@ -108,6 +112,34 @@ def hand_over(conn: sqlite3.Connection, actor_id: int, agents: list[dict], to_us
         audit.record(conn, actor_id, "agent_owner_changed", "agent_pool", a["id"], before={"owner_user_id": before}, after={"owner_user_id": to_user})
 
 
+def unowned(conn: sqlite3.Connection) -> list[dict]:
+    """운영 중인데 책임자를 정한 적이 없는 에이전트 — 표준 보안 시나리오를 한 번이라도 돌렸는지도 함께."""
+    return [dict(r) for r in conn.execute(
+        "SELECT a.id, COALESCE(a.name, a.role_name) AS name, EXISTS (SELECT 1 FROM agent_test_results x JOIN agent_test_cases c "
+        "ON c.id = x.case_id WHERE c.agent_id = a.id AND c.category = 'security') AS security_run FROM agent_pool a "
+        "WHERE a.owner_user_id IS NULL AND a.status = 'active' ORDER BY a.id")]
+
+
+def assign_owner_to_unowned(conn: sqlite3.Connection, actor_id: int, owner_user_id: int) -> dict:
+    """책임자가 없는 에이전트 모두의 책임자를 한 번에 정한다(ACC-01, 2026-12-19). 이미 책임자가 있는 것은 건드리지 않고,
+    '자동 실행'으로 저장돼 있던 것은 '검토 후 사용'으로 내린다 — 책임자가 생겼다고 검증 없이 자동 실행이 되살아나지 않게."""
+    if not can_own(conn, owner_user_id):
+        raise ValueError("책임자는 쓰는 중인 계정이어야 합니다(열람자는 안 됩니다)")
+    ids = [r["id"] for r in unowned(conn)]
+    for aid in ids:
+        _demote_unowned(conn, actor_id, aid)
+        conn.execute("UPDATE agent_pool SET owner_user_id = ? WHERE id = ?", (owner_user_id, aid))
+        audit.record(conn, actor_id, "agent_owner_changed", "agent_pool", aid, before={"owner_user_id": None}, after={"owner_user_id": owner_user_id})
+    conn.commit()
+    return {"assigned": len(ids), "owner_user_id": owner_user_id}
+
+
+def _demote_unowned(conn: sqlite3.Connection, actor_id: int, agent_id: int) -> None:
+    """책임자가 없는(또는 막 비운) 에이전트의 저장된 '자동 실행'을 '검토 후 사용'으로(ACC-02). 커밋하지 않는다."""
+    if conn.execute("UPDATE agent_pool SET autonomy = 'review' WHERE id = ? AND autonomy = 'auto'", (agent_id,)).rowcount:
+        audit.record(conn, actor_id, "agent_owner_lost_demoted", "agent_pool", agent_id, before={"autonomy": "auto"}, after={"autonomy": "review"})
+
+
 def inbox_items(conn: sqlite3.Connection, role: str, user_id: int | None = None) -> list[dict]:
     """책임자의 계정이 꺼졌거나 열람자가 된 에이전트 — 관리자에게. 분기 재인증에서 떨어진 에이전트는 그 책임자에게(없으면 admin)."""
     out = []
@@ -116,6 +148,11 @@ def inbox_items(conn: sqlite3.Connection, role: str, user_id: int | None = None)
                             "WHERE a.owner_user_id IS NOT NULL AND a.status != 'deprecated' AND (u.id IS NULL OR u.is_active = 0 OR u.role = 'viewer')").fetchall()
         if rows:
             out.append({"type": "agent_without_owner", "agents": [r["name"] for r in rows], "ids": [r["id"] for r in rows]})
+        # 처음부터 책임자를 정하지 않은 에이전트(기본 에이전트)는 카드 한 장으로 모아 한 번에 정하게 한다(ACC-01, 2026-12-19).
+        none = unowned(conn)
+        if none:
+            out.append({"type": "agent_owner_unassigned", "agents": [r["name"] for r in none], "ids": [r["id"] for r in none],
+                        "security_unchecked": sum(1 for r in none if not r["security_run"])})
         # 이중 확인 체계(3.2, 2026-12-16) — 발동 24시간이 지나도록 다른 사람이 재확인하지 않은 킬스위치·재인증 강등.
         out += [{"type": "agent_cross_check_overdue", **c} for c in overdue_cross_checks(conn)]
         # 사고 대응 프로세스(3.5, 2026-12-16) — 포스트모템이 아직 없는 킬스위치 발동.
@@ -132,6 +169,11 @@ def inbox_items(conn: sqlite3.Connection, role: str, user_id: int | None = None)
     # 보안 테스트 실패로 자동 강등(2026-12-17, SEC-05) — 관리자와 그 에이전트의 책임자에게.
     out += [{"type": "agent_security_downgraded", **d} for d in security_downgrades(conn)
             if role == "admin" or (user_id is not None and d["owner_user_id"] == user_id)]
+    # 사유 없이 멈춘 에이전트(2026-12-19, ACC-04) — 책임자에게, 책임자가 없으면 관리자에게 이유를 묻는다.
+    if user_id is not None:
+        out += [{"type": "agent_halt_reason_needed", **{k: h[k] for k in ("agent_id", "name", "at", "halted_by", "halt_audit_id")}}
+                for h in halts_without_reason(conn)
+                if h["owner_user_id"] == user_id or (role == "admin" and not can_own(conn, h["owner_user_id"]))]
     # 대체 담당자(2026-12-17, LCY-09) — 멈춘 에이전트에 남은 일이 있으면 넘겨받을 사람에게.
     if user_id is not None:
         for r in conn.execute("SELECT id, COALESCE(name, role_name) AS name FROM agent_pool WHERE status = 'halted' "
@@ -154,7 +196,14 @@ def inbox_items(conn: sqlite3.Connection, role: str, user_id: int | None = None)
             "SELECT id, COALESCE(name, role_name) AS name, level_pending, level_pending_by, owner_user_id FROM agent_pool "
             "WHERE level_pending IS NOT NULL").fetchall()
         out += [{"type": "agent_level_pending_second_sign", "agent_id": r["id"], "name": r["name"], "level": r["level_pending"]}
-                for r in rows if user_id not in (r["level_pending_by"], r["owner_user_id"]) and pending_kind(conn, r["id"]) == "other_admin"]
+                for r in rows if user_id not in (r["level_pending_by"], r["owner_user_id"]) and pending_kind(conn, r["id"]) != "owner"]
+        # 관리자가 혼자라 하루 뒤 본인이 다시 확인할 상향(ACC-07, 2026-12-19) — 확인할 수 있게 된 뒤에만 띄운다.
+        for r in rows:
+            if r["level_pending_by"] == user_id and pending_kind(conn, r["id"]) == "self_recheck":
+                st = self_recheck_state(conn, r["id"])
+                if st["ready"]:
+                    out.append({"type": "agent_level_pending_second_sign", "agent_id": r["id"], "name": r["name"], "level": r["level_pending"],
+                                "self_recheck": True, "reason": st["reason"], "short": st["short"]})
     return out
 
 
@@ -211,10 +260,10 @@ def level_of(conn: sqlite3.Connection, agent_id: int | None) -> str:
     if row is None:
         return "auto"
     level = row[0] if row[0] in LEVELS else "review"
-    # 책임자가 사라진 에이전트(2026-12-17, 운영 표준 ACC-02) — 정했던 책임자의 계정이 꺼졌거나 열람자가 되면 새 책임자가
-    # 정해질 때까지 '검토 후 사용'보다 높게 쓰지 않는다. 저장된 등급을 바꾸기 전에도(`demote_orphaned`가 돌기 전에도)
-    # 실행 경로에서 먼저 막는다. 책임자를 처음부터 정하지 않은 기본 에이전트(관리자 책임)는 대상이 아니다.
-    if level == "auto" and row[1] is not None and row[2] is None:
+    # 책임자가 없는 에이전트는 자동 실행하지 않는다(2026-12-17, 운영 표준 ACC-02) — 정했던 책임자의 계정이 꺼졌거나 열람자가
+    # 된 경우뿐 아니라, 처음부터 정하지 않은 기본 에이전트도 같다(2026-12-19, 부합도 진단 1-2 — 예전엔 "관리자 책임"으로 보고
+    # 자동 실행을 허용했다). 저장된 등급을 바꾸기 전에도(`demote_orphaned`가 돌기 전에도) 실행 경로에서 먼저 막는다.
+    if level == "auto" and row[2] is None:
         return "review"
     if level == "auto" and row[3]:  # 수습 중에는 자동 실행하지 않는다(LCY-04)
         return "review"
@@ -257,13 +306,29 @@ def is_frontline(conn: sqlite3.Connection, user_id: int, agent_id: int, days: in
 # 분기 리뷰에서 다시 본다(`self_signed_exceptions` — 결재의 유일 승인자 예외와 같은 방식).
 SELF_SIGNED = "agent_self_signed_sole_admin"
 SECOND_SIGNER = "agent_level_pending_second_signer"
+# 관리자가 혼자일 때(ACC-07, 2026-12-19) — 요청하고 이만큼 지난 뒤 본인이 근거를 다시 읽고 확인해야 적용한다.
+SELF_RECHECK = "agent_level_pending_self_recheck"
+SELF_RECHECK_HOURS = 24
 
 
 def pending_kind(conn: sqlite3.Connection, agent_id: int) -> str:
-    """대기 중인 등급 상향을 누가 끝내나 — 'other_admin'(두 번째 서명) 또는 'owner'(고위험 에이전트의 책임자 확인)."""
-    row = conn.execute("SELECT action FROM audit_log WHERE subject_type = 'agent_pool' AND subject_id = ? AND action IN (?, ?) "
-                       "ORDER BY id DESC LIMIT 1", (agent_id, SECOND_SIGNER, "agent_level_pending_owner_confirm")).fetchone()
-    return "other_admin" if row is not None and row[0] == SECOND_SIGNER else "owner"
+    """대기 중인 등급 상향을 누가 끝내나 — 'other_admin'(두 번째 서명)·'self_recheck'(관리자가 혼자라 하루 뒤 본인)·
+    'owner'(고위험 에이전트의 책임자 확인)."""
+    row = conn.execute("SELECT action FROM audit_log WHERE subject_type = 'agent_pool' AND subject_id = ? AND action IN (?, ?, ?) "
+                       "ORDER BY id DESC LIMIT 1", (agent_id, SECOND_SIGNER, SELF_RECHECK, "agent_level_pending_owner_confirm")).fetchone()
+    return {SECOND_SIGNER: "other_admin", SELF_RECHECK: "self_recheck"}.get(row[0] if row is not None else "", "owner")
+
+
+def self_recheck_state(conn: sqlite3.Connection, agent_id: int) -> dict:
+    """혼자 올린 요청의 상태 — {'ready': 지금 확인할 수 있나, 'ready_at': 확인할 수 있는 시각(UTC), 'reason', 'short'}."""
+    row = conn.execute(
+        "SELECT after_value, datetime(created_at, ?) AS ready_at, datetime(created_at, ?) <= datetime('now') AS ready FROM audit_log "
+        "WHERE subject_type = 'agent_pool' AND subject_id = ? AND action = ? ORDER BY id DESC LIMIT 1",
+        (f"+{SELF_RECHECK_HOURS} hours", f"+{SELF_RECHECK_HOURS} hours", agent_id, SELF_RECHECK)).fetchone()
+    if row is None:
+        return {"ready": False, "ready_at": None, "reason": "", "short": []}
+    v = json.loads(row["after_value"] or "{}")
+    return {"ready": bool(row["ready"]), "ready_at": row["ready_at"], "reason": v.get("reason") or "", "short": v.get("short") or []}
 
 
 def other_admins(conn: sqlite3.Connection, *exclude: int | None) -> list[int]:
@@ -486,7 +551,13 @@ def _short(ev: dict) -> list[str]:
 # ---------------------------------------------------------------- 긴급정지(킬스위치)
 
 def can_halt(conn: sqlite3.Connection, user: sqlite3.Row, agent: sqlite3.Row) -> bool:
-    """긴급정지 권한 — 관리자·매니저·책임자, 그리고 이 에이전트의 결과물을 받는 현업 담당자(ACC-04). 열람자는 안 된다."""
+    """긴급정지 권한 — 열람자를 뺀 모든 구성원(ACC-04, 2026-12-19). 잘못 멈춘 손해보다 늦게 멈춘 손해가 크다. 누가 멈췄는지 남고,
+    다시 켜는 것은 관리자만 한다."""
+    return user["role"] != "viewer"
+
+
+def can_lower(conn: sqlite3.Connection, user: sqlite3.Row, agent: sqlite3.Row) -> bool:
+    """등급 내리기 권한 — 관리자·매니저·책임자와 이 에이전트의 결과물을 받는 사람(ACC-04, 2026-12-19). 열람자는 안 된다."""
     if user["role"] in ("admin", "manager"):
         return True
     if user["role"] == "viewer":
@@ -494,19 +565,16 @@ def can_halt(conn: sqlite3.Connection, user: sqlite3.Row, agent: sqlite3.Row) ->
     return agent["owner_user_id"] == user["id"] or is_frontline(conn, user["id"], agent["id"])
 
 
-def halt(conn: sqlite3.Connection, user: sqlite3.Row, agent_id: int, reason: str) -> dict:
+def halt(conn: sqlite3.Connection, user: sqlite3.Row, agent_id: int, reason: str = "") -> dict:
     """사고가 의심되면 즉시 멈춘다(백서 Ch07 "비타협 하한선") — 실행 중인 모든 경로(대화·업무·팀·파이프라인)가
-    다음 호출부터 막힌다. 멈추는 쪽은 "안전한 쪽"이라 등급 내리기와 같은 권한(관리자·매니저·책임자)이고,
-    사유는 필수다(결정 기록 — 무엇을·왜 멈췄는지가 나중에 남아야 한다)."""
+    다음 호출부터 막힌다. 구성원 누구나 멈출 수 있고 사유는 나중에 적어도 된다(2026-12-19, ACC-04 — "정지 버튼은 어떤 경우에도
+    막지 않는다"). 사유가 비어 있으면 책임자에게(없으면 관리자에게) 이유를 적어 달라는 카드가 간다(`add_halt_reason`)."""
     a = _agent(conn, agent_id)
-    # 현업 담당자(2026-12-17, ACC-04) — 이 에이전트의 결과물을 요청하거나 결재한 구성원도 멈출 수 있다(멈춤 우선, 공리 ④).
     # 멈춘 뒤에는 다른 사람이 24시간 안에 재확인한다(`cross_check`).
     if not can_halt(conn, user, a):
-        raise PermissionError("긴급정지는 관리자·매니저·책임자나 이 에이전트의 결과물을 받는 담당자만 할 수 있습니다")
+        raise PermissionError("열람자는 긴급정지할 수 없습니다")
     if a["status"] != "active":
         raise ValueError("실행 중(활성)인 에이전트만 긴급정지할 수 있습니다")
-    if not reason.strip():
-        raise ValueError("긴급정지 사유를 적어야 합니다")
     conn.execute("UPDATE agent_pool SET status = 'halted' WHERE id = ?", (agent_id,))
     # 넘겨받을 사람(LCY-09) — 멈춘 에이전트에 남은 일을 대체 담당자가 인박스에서 본다(`inbox_items`).
     work = open_work(conn, agent_id)
@@ -515,6 +583,34 @@ def halt(conn: sqlite3.Connection, user: sqlite3.Row, agent_id: int, reason: str
                  after={"status": "halted", "reason": reason.strip()[:300], "fallback_user_id": fallback, "open_work": len(work)})
     conn.commit()
     return {"id": agent_id, "status": "halted", "handover": {"fallback_user_id": fallback, "open_work": work}}
+
+
+def halts_without_reason(conn: sqlite3.Connection) -> list[dict]:
+    """사유 없이 멈춘 채 아직 이유가 적히지 않은 에이전트(2026-12-19, ACC-04) — 지금 멈춰 있는 것만."""
+    rows = conn.execute(
+        "SELECT al.id AS halt_audit_id, al.subject_id AS agent_id, al.created_at AS at, al.after_value, u.username AS halted_by, "
+        "a.owner_user_id, COALESCE(a.name, a.role_name) AS name FROM agent_pool a JOIN audit_log al ON al.id = (SELECT MAX(x.id) FROM "
+        "audit_log x WHERE x.action = 'agent_halted' AND x.subject_type = 'agent_pool' AND x.subject_id = a.id) "
+        "LEFT JOIN users u ON u.id = al.actor_id WHERE a.status = 'halted' AND NOT EXISTS (SELECT 1 FROM audit_log r WHERE "
+        "r.action = 'agent_halt_reason_added' AND r.subject_type = 'agent_pool' AND r.subject_id = a.id AND r.id > al.id)").fetchall()
+    return [{k: r[k] for k in r.keys() if k != "after_value"} for r in rows
+            if not (json.loads(r["after_value"] or "{}").get("reason") or "").strip()]
+
+
+def add_halt_reason(conn: sqlite3.Connection, user: sqlite3.Row, agent_id: int, reason: str) -> dict:
+    """사유 없이 멈춘 정지에 이유를 덧붙인다 — 멈춘 사람·책임자·관리자·매니저가. 활동 기록은 고치지 않고 새 줄로 남긴다."""
+    a = _agent(conn, agent_id)
+    h = next((x for x in halts_without_reason(conn) if x["agent_id"] == agent_id), None)
+    if h is None:
+        raise ValueError("이유를 기다리는 긴급정지가 없습니다")
+    if user["role"] not in ("admin", "manager") and user["id"] != a["owner_user_id"] and user["username"] != h["halted_by"]:
+        raise PermissionError("멈춘 사람·책임자나 관리자·매니저가 이유를 적습니다")
+    if not reason.strip():
+        raise ValueError("이유를 적으세요")
+    audit.record(conn, user["id"], "agent_halt_reason_added", "agent_pool", agent_id,
+                 after={"reason": reason.strip()[:300], "halt_audit_id": h["halt_audit_id"]})
+    conn.commit()
+    return {"id": agent_id, "halt_audit_id": h["halt_audit_id"], "reason": reason.strip()[:300]}
 
 
 # ---------------------------------------------------------------- 대체 담당자·정지 훈련(LCY-09, 2026-12-17)
@@ -783,13 +879,15 @@ def set_level(conn: sqlite3.Connection, user: sqlite3.Row, agent_id: int, level:
     up = _RANK[level] > _RANK.get(a["autonomy"], 0)
     if up and user["role"] != "admin":
         raise PermissionError("자율 등급은 관리자만 올릴 수 있습니다")
-    if not up and user["role"] not in ("admin", "manager") and a["owner_user_id"] != user["id"]:
-        raise PermissionError("관리자·매니저나 책임자만 등급을 내릴 수 있습니다")
+    if not up and not can_lower(conn, user, a):
+        raise PermissionError("관리자·매니저·책임자나 이 에이전트의 결과물을 받는 사람만 등급을 내릴 수 있습니다")
     short: list[str] = []
     if up and level == "auto":
         # 자동 실행은 운영(활성) 상태에서만(2026-12-17, LCY-04) — 온보딩 전에 미리 올려 두면 승인하는 순간 바로 자동으로 돈다.
         if a["status"] != "active":
             raise ValueError("운영 중(활성)인 에이전트만 자동 실행으로 올릴 수 있습니다 — 먼저 온보딩을 승인하세요")
+        if not can_own(conn, a["owner_user_id"]):  # 사유로도 넘을 수 없다(ACC-02, 2026-12-19)
+            raise ValueError("책임자가 없는 에이전트는 자동 실행으로 올릴 수 없습니다 — 먼저 책임자(쓰는 중인 계정)를 정하세요")
         p = probation(conn, agent_id)
         if p["active"]:
             raise ValueError(f"수습 중인 에이전트는 자동 실행으로 올릴 수 없습니다 — 사람이 결재한 결과물 연속 {p['need']}건 무오류 뒤 "
@@ -806,11 +904,12 @@ def set_level(conn: sqlite3.Connection, user: sqlite3.Row, agent_id: int, level:
                          after={"level": level, "reason": reason.strip()[:300], "short": short, "self": a["owner_user_id"] == user["id"]})
             conn.commit()
             return {"id": agent_id, "autonomy": a["autonomy"], "pending": level, "needs": "other_admin"}
-        # 다른 관리자가 없다 — 예외로 남기고 아래의 보통 절차(고위험이면 책임자 확인)를 그대로 탄다.
-        if a["owner_user_id"] == user["id"]:
-            _guard_self_signing(conn, user, a, "등급 상향", reason)
-        else:
+        # 다른 관리자가 없다(ACC-07, 2026-12-19) — 고위험이고 책임자가 따로 있으면 아래에서 그 책임자가 두 번째 사람이 된다.
+        # 그것도 아니면 혼자 정하는 셈이라, 한 칸씩만 올리고 하루 뒤 본인이 다시 확인해야 적용한다.
+        if a["risk_tier"] == "high" and a["owner_user_id"] and a["owner_user_id"] != user["id"]:
             audit.record(conn, user["id"], SELF_SIGNED, "agent_pool", agent_id, after={"action": "기준 미달 상향", "reason": reason.strip()[:300], "short": short})
+        else:
+            return _request_self_recheck(conn, user, a, level, reason, short)
     # 리스크 등급별 게이트(5.2, 2026-12-16) — 고위험 에이전트는 admin 혼자 올릴 수 없다. 책임자가 있고 admin
     # 본인이 책임자가 아니면, 바로 올리지 않고 대기시킨 뒤 책임자가 `confirm_pending_level()`로 확인해야 끝난다
     # (책임자 본인이 올리는 경우는 위의 두 번째 서명으로 이미 다른 관리자에게 갔다 — ACC-03).
@@ -826,18 +925,51 @@ def set_level(conn: sqlite3.Connection, user: sqlite3.Row, agent_id: int, level:
     return {"id": agent_id, "autonomy": level}
 
 
+def _request_self_recheck(conn: sqlite3.Connection, user: sqlite3.Row, a: sqlite3.Row, level: str, reason: str, short: list[str]) -> dict:
+    """관리자가 혼자일 때의 등급 상향 요청(ACC-07) — 되돌리기 어려운 결과를 내는 고위험 에이전트는 자동 실행으로 올리지 않는다."""
+    if level == "auto" and a["risk_tier"] == "high":
+        raise ValueError("고위험 에이전트는 관리자 혼자 자동 실행으로 올릴 수 없습니다 — 다른 관리자가 있어야 합니다")
+    if _RANK[level] - _RANK.get(a["autonomy"], 0) > 1:
+        nxt = next(k for k, r in _RANK.items() if r == _RANK.get(a["autonomy"], 0) + 1)
+        raise ValueError(f"관리자가 혼자일 때는 한 번에 한 단계만 올릴 수 있습니다 — 먼저 '{LEVELS[nxt]}'(으)로 올리세요")
+    if not reason.strip():
+        raise ValueError(f"다른 관리자가 없어 혼자 올립니다 — 이유를 적으세요({SELF_RECHECK_HOURS}시간 뒤 다시 확인하면 적용됩니다)")
+    conn.execute("UPDATE agent_pool SET level_pending = ?, level_pending_by = ? WHERE id = ?", (level, user["id"], a["id"]))
+    audit.record(conn, user["id"], SELF_RECHECK, "agent_pool", a["id"], after={"level": level, "reason": reason.strip()[:300], "short": short})
+    conn.commit()
+    return {"id": a["id"], "autonomy": a["autonomy"], "pending": level, "needs": "self_recheck", **self_recheck_state(conn, a["id"])}
+
+
 def confirm_pending_level(conn: sqlite3.Connection, user: sqlite3.Row, agent_id: int) -> dict:
     """고위험 에이전트의 등급 상향을 책임자가 확인해 끝낸다(5.2). `set_level()`이 admin 단독 상향을 대기시켜 둔
     것을 여기서 적용한다 — 새 승인 로직을 만들지 않고 `level_pending` 한 쌍만 쓴다."""
     a = _agent(conn, agent_id)
     if not a["level_pending"]:
         raise ValueError("대기 중인 등급 상향이 없습니다")
-    if pending_kind(conn, agent_id) == "other_admin":
-        if user["role"] != "admin" or user["id"] in (a["level_pending_by"], a["owner_user_id"]):
-            raise PermissionError("요청한 사람·책임자가 아닌 다른 관리자만 확인할 수 있습니다")
-        if a["status"] != "active" and a["level_pending"] == "auto":
+    if a["level_pending"] == "auto":  # 요청한 뒤 사정이 바뀌었을 수 있다 — 확인하는 순간 다시 본다
+        if a["status"] != "active":
             raise ValueError("운영 중(활성)인 에이전트만 자동 실행으로 올릴 수 있습니다")
+        if not can_own(conn, a["owner_user_id"]):
+            raise ValueError("책임자가 없는 에이전트는 자동 실행으로 올릴 수 없습니다 — 먼저 책임자(쓰는 중인 계정)를 정하세요")
+        if probation(conn, agent_id)["active"]:
+            raise ValueError("수습 중인 에이전트는 자동 실행으로 올릴 수 없습니다")
+    kind = pending_kind(conn, agent_id)
+    second_admin = user["role"] == "admin" and user["id"] not in (a["level_pending_by"], a["owner_user_id"])
+    if kind == "other_admin" or (kind == "self_recheck" and second_admin):  # 기다리는 사이 다른 관리자가 생기면 그 사람이 바로 서명
+        if not second_admin:
+            raise PermissionError("요청한 사람·책임자가 아닌 다른 관리자만 확인할 수 있습니다")
         confirmed = {"confirmed_by_second_admin": True}
+    elif kind == "self_recheck":
+        if user["role"] != "admin" or user["id"] != a["level_pending_by"]:
+            raise PermissionError("요청한 관리자만 다시 확인할 수 있습니다")
+        if other_admins(conn, user["id"], a["owner_user_id"]):
+            raise PermissionError("다른 관리자가 있습니다 — 그 사람이 확인해야 합니다")
+        st = self_recheck_state(conn, agent_id)
+        if not st["ready"]:
+            raise ValueError(f"아직 확인할 수 없습니다 — 요청하고 {SELF_RECHECK_HOURS}시간이 지난 뒤(UTC {st['ready_at']}) 근거를 다시 읽고 확인하세요")
+        # 혼자 정한 상향은 분기 리뷰에서 다시 본다
+        audit.record(conn, user["id"], SELF_SIGNED, "agent_pool", agent_id, after={"action": "등급 상향", "reason": st["reason"], "short": st["short"]})
+        confirmed = {"confirmed_by_self_recheck": True, "reason": st["reason"]}
     else:
         if a["owner_user_id"] != user["id"]:
             raise PermissionError("책임자만 확인할 수 있습니다")

@@ -2432,8 +2432,8 @@ function confirmModal(message, { danger = false, okText = "확인", cancelText =
 
 // 글 입력 창(2026-12-07, 접근성 P2-11) — 브라우저 기본 `prompt()`는 꾸밀 수 없고, 화면 읽기 프로그램·일부 앱 보기에서 바로
 // 닫히거나(null) 여러 줄을 받지 못했다. 이름 붙은 대화 상자 안의 여러 줄 입력. 취소하면 null.
-function textInputModal({ title, label: fieldLabel, placeholder = "", value = "", okText = "확인", cancelText = "취소", rows = 4 } = {}) {
-  return new Promise((resolve) => {
+function textInputModal({ title, label: fieldLabel, placeholder = "", value = "", okText = "확인", cancelText = "취소", rows = 4, allowEmpty = false } = {}) {
+  return new Promise((resolve) => {  // allowEmpty면 빈 칸으로 확인할 때 null(취소) 대신 ""
     const opener = document.activeElement;
     const overlay = document.createElement("div");
     overlay.className = "confirm-modal-overlay";
@@ -2456,10 +2456,10 @@ function textInputModal({ title, label: fieldLabel, placeholder = "", value = ""
       if (opener && opener.isConnected && typeof opener.focus === "function") opener.focus();
       resolve(value);
     };
-    overlay.querySelector("[data-text-ok]").onclick = () => settle(input.value.trim() || null);
+    overlay.querySelector("[data-text-ok]").onclick = () => settle(input.value.trim() || (allowEmpty ? "" : null));
     overlay.querySelector("[data-text-cancel]").onclick = () => settle(null);
     overlay.onclick = (ev) => { if (ev.target === overlay) settle(null); };
-    input.addEventListener("keydown", (ev) => { if (ev.key === "Enter" && (ev.ctrlKey || ev.metaKey)) settle(input.value.trim() || null); });
+    input.addEventListener("keydown", (ev) => { if (ev.key === "Enter" && (ev.ctrlKey || ev.metaKey)) settle(input.value.trim() || (allowEmpty ? "" : null)); });
     document.addEventListener("keydown", onKey);
     input.focus();
   });

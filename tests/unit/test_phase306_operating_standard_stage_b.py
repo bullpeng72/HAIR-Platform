@@ -177,7 +177,7 @@ def test_end_probation_needs_the_streak_and_another_admin(client_and_conn, monke
 
 def test_agents_running_before_probation_existed_are_not_on_probation(client_and_conn):
     _client, conn = client_and_conn
-    aid = _agent(conn, level="auto")
+    aid = _agent(conn, level="auto", owner=_uid(conn, "member1"))
     assert agent_ownership.probation(conn, aid)["active"] is False and agent_ownership.level_of(conn, aid) == "auto"
 
 
@@ -224,7 +224,7 @@ def test_raised_level_freezes_new_tools_for_a_while(client_and_conn):
 def test_change_caps_auto_until_a_passing_test(client_and_conn):
     client, conn = client_and_conn
     admin = _uid(conn, "admin1")
-    aid = _agent(conn, level="auto")
+    aid = _agent(conn, level="auto", owner=_uid(conn, "member1"))
     assert agent_ownership.level_of(conn, aid) == "auto"
     agent_changes.record(conn, admin, aid, "persona", {"goal": "옛 목표"}, {"goal": "새 목표"})
     conn.commit()
@@ -247,8 +247,8 @@ def test_change_caps_auto_until_a_passing_test(client_and_conn):
 def test_model_version_change_triggers_recheck_for_agents_on_that_model(client_and_conn):
     client, conn = client_and_conn
     mid = conn.execute("INSERT INTO model_registry (provider, name) VALUES ('ollama', 'qwen-test')").lastrowid
-    on_model = _agent(conn, level="auto", name="그 모델")
-    other = _agent(conn, level="auto", name="다른 모델")
+    on_model = _agent(conn, level="auto", owner=_uid(conn, "member1"), name="그 모델")
+    other = _agent(conn, level="auto", owner=_uid(conn, "member1"), name="다른 모델")
     conn.execute("UPDATE agent_pool SET llm_provider = 'ollama', llm_model = 'qwen-test' WHERE id = ?", (on_model,))
     conn.commit()
     _login(client, "admin1")
@@ -429,7 +429,7 @@ def _score_passthrough(label, fn, **kw):
 
 def test_delegated_agent_never_exceeds_its_delegator(client_and_conn):
     _client, conn = client_and_conn
-    strong, weak = _agent(conn, level="auto", name="실행자"), _agent(conn, level="draft", name="리드")
+    strong, weak = _agent(conn, level="auto", owner=_uid(conn, "member1"), name="실행자"), _agent(conn, level="draft", name="리드")
     assert _send(strong)[0] == 1  # 혼자일 때는 자동 실행
     with run_context.delegated((weak,), False):
         sent, out = _send(strong)

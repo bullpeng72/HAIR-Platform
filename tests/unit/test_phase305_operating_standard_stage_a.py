@@ -101,9 +101,14 @@ def test_owner_admin_cannot_raise_their_own_agent_alone(client_and_conn):
     a, b, c, d = _strong_evidence()
     _login(client, "admin1")
     with a, b, c, d:
-        # 다른 관리자가 없으면 이유를 받아 예외로 남기고 적용한다
+        # 다른 관리자가 없으면 이유를 받고, 하루 뒤 본인이 다시 확인해야 적용한다(ACC-07, 2026-12-19)
         assert client.put(f"/api/agent-pool/{aid}/autonomy", json={"level": "auto"}).status_code == 400
-        assert client.put(f"/api/agent-pool/{aid}/autonomy", json={"level": "auto", "reason": "관리자 1명"}).status_code == 200
+        assert client.put(f"/api/agent-pool/{aid}/autonomy", json={"level": "auto", "reason": "관리자 1명"}).json()["needs"] == "self_recheck"
+    assert tuple(_level(conn, aid)) == ("review", "auto")
+    conn.execute("INSERT INTO audit_log (actor_id, action, subject_type, subject_id, after_value, created_at) SELECT actor_id, action, subject_type, "
+                 "subject_id, after_value, datetime('now', '-25 hours') FROM audit_log WHERE action = 'agent_level_pending_self_recheck'")
+    conn.commit()
+    assert client.post(f"/api/agent-pool/{aid}/confirm-level").status_code == 200
     assert _level(conn, aid)[0] == "auto"
     ex = agent_ownership.self_signed_exceptions(conn)
     assert ex and ex[0]["agent_id"] == aid and ex[0]["reason"] == "관리자 1명"
@@ -186,12 +191,12 @@ def test_losing_the_owner_caps_the_agent_at_review(client_and_conn):
     client, conn = client_and_conn
     member = _uid(conn, "member1")
     aid = _agent(conn, level="auto", owner=member)
-    default = _agent(conn, level="auto", owner=None)  # 처음부터 관리자 책임인 기본 에이전트는 그대로
+    default = _agent(conn, level="auto", owner=None)  # 처음부터 책임자를 정하지 않은 기본 에이전트도 같다(2026-12-19)
     assert agent_ownership.level_of(conn, aid) == "auto"
     conn.execute("UPDATE users SET is_active = 0 WHERE id = ?", (member,))
     conn.commit()
     assert agent_ownership.level_of(conn, aid) == "review"  # 저장값이 바뀌기 전에도 실행 경로에서 막는다
-    assert agent_ownership.level_of(conn, default) == "auto"
+    assert agent_ownership.level_of(conn, default) == "review"
     conn.execute("UPDATE users SET is_active = 1 WHERE id = ?", (member,))
     conn.commit()
     _login(client, "admin1")
@@ -206,7 +211,8 @@ def test_the_person_receiving_the_results_can_stop_the_agent(client_and_conn):
     client, conn = client_and_conn
     aid = _agent(conn, level="auto", owner=_uid(conn, "manager1"))
     _login(client, "member1")
-    assert client.post(f"/api/agent-pool/{aid}/halt", json={"reason": "이상한 답"}).status_code == 403
+    assert client.post(f"/api/agent-pool/{aid}/halt", json={"reason": "이상한 답"}).status_code == 200  # 결과물을 받지 않은 구성원도(2026-12-19)
+    conn.execute("UPDATE agent_pool SET status = 'active' WHERE id = ?", (aid,))
     _deliverable(conn, _uid(conn, "member1"), aid)
     assert client.post(f"/api/agent-pool/{aid}/halt", json={"reason": "이상한 답"}).status_code == 200
     assert conn.execute("SELECT status FROM agent_pool WHERE id = ?", (aid,)).fetchone()[0] == "halted"

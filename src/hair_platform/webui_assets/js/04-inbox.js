@@ -37,6 +37,8 @@ const INBOX_LABELS = {
     head_without_role: "🪪 결재 권한이 없는 부서장",
     retired_account: "🔒 퇴사했는데 켜져 있는 계정",
     agent_without_owner: "🤖 책임자가 없어진 에이전트",
+    agent_owner_unassigned: "🤖 책임자를 정하지 않은 에이전트",
+    agent_halt_reason_needed: "⛔ 멈춘 이유를 적어 주세요",
     result_confirm: "✅ 결과가 나왔습니다 — 확인해 주세요",
     change_requested: "↩ 고쳐 달라는 요청",
     knowledge_review_due: "📚 검토할 때가 된 지식 문서",
@@ -216,7 +218,9 @@ async function renderInbox(content) {
     }
     if (item.type === "agent_level_pending_second_sign") {  // 두 번째 서명(ACC-03·EVD-02, 2026-12-17)
       return '<div class="deliverable-card"><div><b>' + labelOf[item.type] + "</b> · " + esc(item.name) + " → " + esc(item.level) + '</div>' +
-        '<div class="muted">책임자 본인이 올렸거나, 강한 증거가 모자란데 이유만으로 올린 요청입니다. 근거를 확인하고 서명하세요.</div>' +
+        '<div class="muted">' + (item.self_recheck
+          ? "관리자가 한 명이라 하루를 둔 요청입니다. 어제 적은 근거를 다시 읽고 확인하세요 — " + esc(item.reason || "") + ((item.short || []).length ? " · 모자란 기준: " + esc(item.short.join(", ")) : "")
+          : "책임자 본인이 올렸거나, 강한 증거가 모자란데 이유만으로 올린 요청입니다. 근거를 확인하고 서명하세요.") + "</div>" +
         '<button class="small" data-ao-confirm-level="' + item.agent_id + '">서명하고 적용</button></div>';
     }
     if (item.type === "decision_objection") {  // 자동화된 결정 거부·설명 요구(PPL-05, 2026-12-17)
@@ -282,6 +286,18 @@ async function renderInbox(content) {
     if (item.type === "agent_without_owner") {
       return '<div class="deliverable-card"><div><b>' + labelOf[item.type] + "</b> · " + esc(item.agents.slice(0, 5).join(", ")) + (item.agents.length > 5 ? " 외 " + (item.agents.length - 5) + "개" : "") + "</div>" +
         '<div class="actions"><button class="small" data-goto-owners="1">책임자 정하기</button></div></div>';
+    }
+    if (item.type === "agent_owner_unassigned") {  // 처음부터 책임자를 정하지 않은 에이전트(ACC-01, 2026-12-19) — 한 번에 정한다
+      return '<div class="deliverable-card"><div><b>' + labelOf[item.type] + "</b> · " + item.ids.length + "개 — " + esc(item.agents.slice(0, 5).join(", ")) + (item.agents.length > 5 ? " 외 " + (item.agents.length - 5) + "개" : "") + "</div>" +
+        '<div class="muted">책임자가 없으면 메일 보내기처럼 바깥에 쓰는 일은 늘 사람이 확인합니다.' +
+        (item.security_unchecked ? " 보안 점검을 한 번도 하지 않은 에이전트가 " + item.security_unchecked + "개입니다(⚙ 설정 → 테스트)." : "") + "</div>" +
+        '<div class="actions"><select id="unowned-owner" aria-label="책임자"><option value="">책임자 고르기</option></select>' +
+        '<button class="small primary" data-assign-unowned="1">모두에게 정하기</button><button class="small" data-goto-owners="1">하나씩 정하기</button></div></div>';
+    }
+    if (item.type === "agent_halt_reason_needed") {  // 사유 없이 멈춘 에이전트(ACC-04, 2026-12-19)
+      return '<div class="deliverable-card"><div><b>' + labelOf[item.type] + "</b> · " + esc(item.name) + '</div>' +
+        '<div class="muted">' + esc(item.halted_by || "") + "님이 " + esc(fmtTime(item.at)) + "에 멈췄습니다. 무엇이 이상했는지 확인해 남기세요.</div>" +
+        '<div class="actions"><button class="small primary" data-halt-reason="' + item.agent_id + '">이유 적기</button></div></div>';
     }
     if (item.type === "retired_account") {
       return '<div class="deliverable-card"><div><b>' + labelOf[item.type] + "</b> · " + esc(item.person) + "</div>" +
@@ -460,6 +476,33 @@ async function renderInbox(content) {
   bindAgentChangeButtons(content);
   bindPersonnelButtons(content);
   content.querySelectorAll("[data-goto-owners]").forEach(b => { b.onclick = () => selectTab("agentowners"); });
+  const ownerPick = content.querySelector("#unowned-owner");
+  if (ownerPick) {
+    api("GET", "/api/users/names").then(names => {
+      ownerPick.innerHTML += names.filter(u => u.role !== "viewer").map(u => '<option value="' + u.id + '">' + esc(u.username) + (u.id === ME.id ? " (나)" : "") + "</option>").join("");
+    }).catch(e => showMsg("global-msg", e.message, "error"));
+  }
+  content.querySelectorAll("[data-assign-unowned]").forEach(b => {
+    b.onclick = async () => {
+      if (!ownerPick.value) { showMsg("global-msg", "책임자를 먼저 고르세요.", "error"); return; }
+      try {
+        const r = await api("POST", "/api/agent-owners/assign-unowned", { owner_user_id: Number(ownerPick.value) });
+        showMsg("global-msg", "에이전트 " + r.assigned + "개의 책임자를 정했습니다. 부서마다 나누려면 '에이전트 소속·책임자'에서 바꾸세요.", "ok");
+        refresh();
+      } catch (e) { showMsg("global-msg", e.message, "error"); }
+    };
+  });
+  content.querySelectorAll("[data-halt-reason]").forEach(b => {
+    b.onclick = async () => {
+      const reason = await textInputModal({ title: "멈춘 이유", label: "무엇이 이상했는지 — 활동 기록에 남습니다", okText: "남기기", rows: 3 });
+      if (!reason) return;
+      try {
+        await api("POST", "/api/agent-pool/" + b.dataset.haltReason + "/halt-reason", { reason });
+        showMsg("global-msg", "이유를 남겼습니다.", "ok");
+        refresh();
+      } catch (e) { showMsg("global-msg", e.message, "error"); }
+    };
+  });
   content.querySelectorAll("[data-promote-helper]").forEach(btn => {
     btn.onclick = async () => {
       if (!(await confirmModal("이 도우미로 에이전트를 만듭니다(온보딩 승인 대기로 시작 — AI 에이전트 관리에서 승인하면 모두가 씁니다). 계속할까요?"))) return;

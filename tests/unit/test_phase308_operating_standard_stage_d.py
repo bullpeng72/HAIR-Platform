@@ -250,10 +250,10 @@ def test_member_sees_halt_button_on_agent_deliverable_and_can_halt(client_and_co
     task = conn.execute("SELECT task_id FROM deliverables WHERE id = ?", (did,)).fetchone()[0]
     _login(client, "member1")
     items = client.get(f"/api/tasks/{task}/deliverables").json()
-    assert items[0]["author_halt"] == {"agent_id": agent, "status": "active", "can_halt": True}
+    assert items[0]["author_halt"] == {"agent_id": agent, "status": "active", "can_halt": True, "can_lower": False}
     assert client.post(f"/api/agent-pool/{agent}/halt", json={"reason": "엉뚱한 금액을 계속 씀"}).status_code == 200
     assert client.get(f"/api/tasks/{task}/deliverables").json()[0]["author_halt"]["status"] == "halted"
-    # 관련 없는 사람 — 다른 에이전트의 결과물을 받은 적 없는 열람자
+    # 결과물을 받은 적 없는 사람 — 구성원은 멈출 수 있고 열람자는 안 된다
     agent2 = conn.execute("SELECT id FROM agent_pool WHERE status = 'active' AND id != ? ORDER BY id LIMIT 1", (agent,)).fetchone()[0]
     did2 = _deliverable(conn, _uid(conn, "admin1"), agent2)
     task2 = conn.execute("SELECT task_id FROM deliverables WHERE id = ?", (did2,)).fetchone()[0]
@@ -262,7 +262,7 @@ def test_member_sees_halt_button_on_agent_deliverable_and_can_halt(client_and_co
     viewer = conn.execute("SELECT * FROM users WHERE username = 'viewer1'").fetchone()
     other = conn.execute("SELECT * FROM users WHERE username = 'member1'").fetchone()
     a2 = conn.execute("SELECT * FROM agent_pool WHERE id = ?", (agent2,)).fetchone()
-    assert agent_ownership.can_halt(conn, viewer, a2) is False and agent_ownership.can_halt(conn, other, a2) is False
+    assert agent_ownership.can_halt(conn, viewer, a2) is False and agent_ownership.can_halt(conn, other, a2) is True  # 열람자만 빼고 누구나(2026-12-19)
     assert task2
 
 

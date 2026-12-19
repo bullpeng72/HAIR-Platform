@@ -15,6 +15,7 @@ function _orderMsg(res, done) {  // 발령이 확인을 기다리면 그렇게 �
   if (res && res.order && res.order.status === "waiting") return "발령을 냈습니다 — 다른 관리자나 인사 관리자가 확인하면 적용됩니다.";
   // 리스크 등급별 게이트(5.2, 2026-12-16) — 고위험 에이전트 등급 상향은 책임자 확인 전까지 적용되지 않는다.
   if (res && res.pending && res.needs === "other_admin") return "책임자가 아닌 다른 관리자가 서명해야 적용됩니다 — 그 관리자의 인박스에 올렸습니다.";
+  if (res && res.pending && res.needs === "self_recheck") return "관리자가 한 명이라 하루 뒤에 적용할 수 있습니다 — 내일 인박스에서 근거를 다시 읽고 확인하세요.";
   if (res && res.pending) return "고위험 에이전트라 바로 올리지 않고 책임자 확인을 기다립니다.";
   return done;
 }
@@ -206,25 +207,25 @@ async function renderAgentOwners(content) {
   const unitName = id => { const u = units.find(x => x.id === id); return u ? u.path.split("/").join(" › ") : "전사 공용"; };
   const live = agents.filter(a => a.status !== "deprecated");
   content.innerHTML = '<section class="card"><h2>에이전트 소속·책임자</h2>' + helpBox('<ul class="muted help-list">' +
-      "<li><b>책임자</b>는 그 에이전트가 한 일에 책임지는 사람입니다. 기본 에이전트는 정하지 않으면 관리자가 책임지지만, 새 에이전트는 책임자가 있어야 온보딩 승인됩니다. 책임자가 퇴사하면 새 책임자를 정해야 퇴사 발령이 끝나고, 책임자 계정이 꺼지면 자동 실행 에이전트는 '검토 후 사용'으로 내려갑니다.</li>" +
+      "<li><b>책임자</b>는 그 에이전트가 한 일에 책임지는 사람입니다. 책임자가 없으면 '검토 후 사용'까지만 쓰고 자동 실행으로 올릴 수 없습니다. 새 에이전트는 책임자가 있어야 온보딩 승인됩니다. 책임자가 퇴사하면 새 책임자를 정해야 퇴사 발령이 끝나고, 책임자 계정이 꺼지면 자동 실행 에이전트는 '검토 후 사용'으로 내려갑니다.</li>" +
       "<li><b>대체 담당자</b>는 이 에이전트를 멈추면 남은 일을 넘겨받을 사람이고, <b>정지 훈련</b>은 잠깐 멈춰 실제로 실행이 막히는지 확인한 뒤 바로 되돌립니다(분기마다 한 번 권장).</li>" +
       "<li><b>소속 부서</b>는 비용과 관리를 맡는 부서입니다. 다른 부서도 그 에이전트를 쓸 수 있습니다.</li>" +
       "<li><b>자율 등급</b>은 메일 보내기처럼 바깥에 쓰거나 실행하는 도구를 어디까지 혼자 쓰는지입니다. <b>초안만</b>은 쓰지 못하고, <b>관찰만(섀도)</b>은 실제 업무에 투입하되 결과가 결재선에 오르지 않아(비교용으로만 남음) 신규·변경 에이전트를 검증하는 단계이고, " +
-      "<b>검토 후 사용</b>은 쓸 때마다 사람이 확인하고, <b>자동 실행</b>은 도구마다 정한 설정을 따릅니다. 글을 쓰고 조사하는 일은 등급과 상관없이 합니다.</li>" +
-      "<li>등급은 관리자만 올립니다. 성적이 모자라면 이유를 적어야 하고, 그때와 책임자 본인이 올릴 때는 다른 관리자가 서명해야 적용됩니다. 매니저는 내릴 수만 있습니다. <b>고위험</b>(AI 자산 인벤토리) 에이전트는 admin이 올려도 바로 적용되지 않고 책임자가 확인해야 끝납니다(5.2).</li>" +
+      "<b>검토 후 사용</b>은 쓸 때마다 사람이 확인하고, <b>자동 실행</b>은 도구마다 정한 설정을 따릅니다(고위험 에이전트·고위험 도구·검토하지 않은 외부 도구로 쓰는 일은 자동 실행이어도 사람이 확인합니다). 글을 쓰고 조사하는 일은 등급과 상관없이 합니다.</li>" +
+      "<li>등급은 관리자만 올립니다. 성적이 모자라면 이유를 적어야 하고, 그때와 책임자 본인이 올릴 때는 다른 관리자가 서명해야 적용됩니다. 관리자가 한 명뿐이면 한 단계씩만 올리고 하루 뒤 다시 확인해야 적용되며, 고위험은 자동 실행으로 올릴 수 없습니다. 매니저·책임자·결과물을 받는 사람은 내릴 수만 있습니다. <b>고위험</b>(AI 자산 인벤토리) 에이전트는 admin이 올려도 바로 적용되지 않고 책임자가 확인해야 끝납니다(5.2).</li>" +
       "<li>새로 배치한 에이전트는 <b>수습</b>부터 시작합니다. 사람이 결재한 결과물이 연속 30건(고위험 60건) 반려 없이 쌓이면 관리자가 수습을 끝내고, 그전에는 자동 실행으로 올릴 수 없습니다. 반려가 나오면 처음부터 다시 셉니다.</li></ul>") +
     table(["에이전트", "책임자", "소속 부서", "자율 등급", "동작"], live.map(a => [
       "<b>" + agentOverviewLink(a.id, a.name || a.role_name) + '</b><div class="muted">' + esc(a.code || "") + "</div>",
-      a.owner_user_id === null ? '<span class="muted">관리자</span>' : userName(a.owner_user_id) ? esc(userName(a.owner_user_id)) : '<span class="gate-badge gate-warn">없어진 계정</span>',
+      a.owner_user_id === null ? '<span class="gate-badge gate-warn">정하지 않음</span>' : userName(a.owner_user_id) ? esc(userName(a.owner_user_id)) : '<span class="gate-badge gate-warn">없어진 계정</span>',
       esc(unitName(a.org_unit_id)), esc(AUTONOMY_LABELS[a.autonomy] || a.autonomy) +
         (a.level_pending ? '<div class="muted">→ ' + esc(AUTONOMY_LABELS[a.level_pending] || a.level_pending) + " 확인 대기" +
-          ((a.owner_user_id === ME.id || (isAdmin && a.level_pending_by !== ME.id && a.owner_user_id !== ME.id)) ? ' <button class="small" data-ao-confirm-level="' + a.id + '">확인</button>' : "") + "</div>" : "") +
+          ((a.owner_user_id === ME.id || isAdmin) ? ' <button class="small" data-ao-confirm-level="' + a.id + '">확인</button>' : "") + "</div>" : "") +
         // 수습(LCY-03·04, 2026-12-17) — 사람이 결재한 결과물 연속 n건 무오류를 채우면 관리자가 끝낸다. 그전엔 자동 실행 불가.
         (a.drift ? '<div class="gate-warn" title="' + escAttr(a.drift.reasons.join(", ")) + '">재점검 필요 — 바뀐 뒤 테스트를 다시 통과할 때까지 검토 후 사용으로 돕니다</div>' : "") +
         (a.probation ? '<div class="muted">수습 중 — 연속 무오류 결재 ' + a.probation.streak + "/" + a.probation.need + "건" +
           (isAdmin && a.probation.ready ? ' <button class="small" data-ao-end-probation="' + a.id + '">수습 종료</button>' : "") + "</div>" : ""),
       '<details class="hp-edit" data-owner-row="' + a.id + '"><summary class="small">편집 ▾</summary><div class="hp-edit-body">' +
-        (isAdmin ? '<label>책임자 <select id="ao-owner-' + a.id + '"><option value="">관리자</option>' + names.filter(u => u.role !== "viewer").map(u => '<option value="' + u.id + '"' + (u.id === a.owner_user_id ? " selected" : "") + ">" + esc(u.username) + "</option>").join("") + "</select></label>" +
+        (isAdmin ? '<label>책임자 <select id="ao-owner-' + a.id + '"><option value="">정하지 않음</option>' + names.filter(u => u.role !== "viewer").map(u => '<option value="' + u.id + '"' + (u.id === a.owner_user_id ? " selected" : "") + ">" + esc(u.username) + "</option>").join("") + "</select></label>" +
           '<label>소속 부서 <select id="ao-unit-' + a.id + '">' + _unitOptions(units, a.org_unit_id, "전사 공용") + '</select></label><button class="small" data-ao-save="' + a.id + '">저장</button>' : "") +
         '<label>자율 등급 <select id="ao-level-' + a.id + '">' + Object.keys(AUTONOMY_LABELS).filter(k => isAdmin || rank[k] <= rank[a.autonomy]).map(k => '<option value="' + k + '"' + (k === a.autonomy ? " selected" : "") + ">" + AUTONOMY_LABELS[k] + "</option>").join("") + "</select></label>" +
         (isAdmin ? '<label>올리는 이유(기준에 못 미칠 때) <input id="ao-why-' + a.id + '" maxlength="300"></label>' : "") +
