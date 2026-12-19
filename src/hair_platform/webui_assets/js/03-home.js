@@ -1,5 +1,5 @@
 /* global INBOX_LABELS, ME, _dueCell, _meIsDeveloper, api, approvalDecisionCardHtml, bindDecisionCards */
-/* global bindResumeRunButtons, briefConfirmButton, briefProgressBadge, esc, escAttr, inboxItemDetail */
+/* global bindResumeRunButtons, briefConfirmButton, briefProgressBadge, esc, escAttr, inboxBundles, inboxItemDetail */
 /* global openTaskWorkspace, qs, refresh, renderConversationDetail, renderTaskList, scrollMotion, selectTab */
 /* global showMsg, workTitleText */
 /* exported _renderAgentDirectory, renderHome */
@@ -194,6 +194,9 @@ const HOME_MY_TURN_MAX = 5;
 
 function _homeMyTurnPart(act) {
   if (!act.length) return "";
+  const total = act.length;  // 건수는 인박스와 같게, 줄은 에이전트 알림을 묶음마다 하나로(2026-12-19)
+  act = inboxBundles(act);
+  const rest = act.slice(HOME_MY_TURN_MAX).reduce((n, i) => n + (i.items ? i.items.length : 1), 0);
   const rows = act.slice(0, HOME_MY_TURN_MAX).map(i => {
     const what = (INBOX_LABELS[i.type] || i.type) + (inboxItemDetail(i) ? " — " + inboxItemDetail(i) : "");
     const late = i.overdue ? ' <span class="gate-badge gate-warn">기한 지남</span>' : "";
@@ -219,9 +222,9 @@ function _homeMyTurnPart(act) {
     return "<li><span>" + (i.type === "pipeline_failed" ? "⚠ " : "") + esc(what) + late + why + "</span>" + action + "</li>" +
       (i.type === "approval_pending" ? '<li class="my-turn-slot" data-myturn-slot="' + i.approval_id + '" hidden></li>' : "");
   }).join("");
-  return '<h4>지금 내가 할 일 ' + act.length + "건</h4>" +
+  return '<h4>지금 내가 할 일 ' + total + "건</h4>" +
     '<ul class="my-turn-list">' + rows + "</ul>" +
-    (act.length > HOME_MY_TURN_MAX ? '<p><button class="small" data-go="inbox">나머지 ' + (act.length - HOME_MY_TURN_MAX) + "건 — 인박스에서 보기</button></p>" : "");
+    (rest ? '<p><button class="small" data-go="inbox">나머지 ' + rest + "건 — 인박스에서 보기</button></p>" : "");
 }
 
 function _bindHomeMyTurn(content) {

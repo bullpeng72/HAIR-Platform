@@ -119,6 +119,7 @@ ACTION_OVERRIDES: dict[str, str] = {
     "automated_decision_flag_set": "'자동화된 결정' 표시 변경",  # PPL-05(2026-12-17)
     "personnel_reduction_before_requalification": "재인증 전 업무 변경·감축 발령",  # PPL-01(2026-12-17)
     "portfolio_decision_recorded": "월간 포트폴리오 다음 결정 기록",  # GOV-01(2026-12-17)
+    "org_policy_oversight_changed": "감독 부하 상한·표본 검토율 변경",  # 2026-12-19
     "decision_rights_set": "결정권 매트릭스 변경",  # ACC-05
     "concurrent_role_confirmed": "겸임자 근거 제3자 확인",  # ACC-06
     "red_line_added": "금지선 지정",  # GOV-04

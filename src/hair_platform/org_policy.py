@@ -177,6 +177,40 @@ def retention_days(conn: sqlite3.Connection) -> int:
     return row[0] if row and row[0] else DEFAULT_RETENTION_DAYS
 
 
+# 감독 부하 상한·표본 검토율(2026-12-19, 운영 표준 "설정은 네 가지" — 나머지 둘은 금지선과 보존 기간). 예전엔 코드에 고정돼 있었다.
+# 비어 있으면 기본값. (칸, 처음 값, 최소, 최대, 이름) — 단위는 %.
+OVERSIGHT = {"supervision_cap_pct": (30, 10, 80, "감독 부하 상한"), "sample_rate_pct": (20, 5, 100, "표본 검토율")}
+
+
+def oversight(conn: sqlite3.Connection) -> dict:
+    try:
+        row = conn.execute("SELECT supervision_cap_pct, sample_rate_pct FROM org_policy WHERE id = 1").fetchone()
+    except sqlite3.OperationalError:  # 버전 34 이전 DB
+        row = None
+    return {k: (row[i] if row is not None and row[i] else OVERSIGHT[k][0]) for i, k in enumerate(OVERSIGHT)}
+
+
+def set_oversight(conn: sqlite3.Connection, actor_id: int, values: dict) -> dict:
+    from hair_platform import audit
+
+    before = oversight(conn)
+    after = dict(before)
+    for key, (_default, lo, hi, name) in OVERSIGHT.items():
+        if key not in values:
+            continue
+        v = values[key]
+        if isinstance(v, bool) or not str(v).strip().isdigit() or not lo <= int(v) <= hi:
+            raise ValueError(f"{name}은 {lo}~{hi}% 사이의 숫자로 적으세요")
+        after[key] = int(v)
+    if after != before:
+        conn.execute("INSERT INTO org_policy (id, supervision_cap_pct, sample_rate_pct) VALUES (1, ?, ?) ON CONFLICT(id) DO UPDATE SET "
+                     "supervision_cap_pct = excluded.supervision_cap_pct, sample_rate_pct = excluded.sample_rate_pct",
+                     (after["supervision_cap_pct"], after["sample_rate_pct"]))
+        audit.record(conn, actor_id, "org_policy_oversight_changed", "org_policy", 1, before=before, after=after)
+        conn.commit()
+    return after
+
+
 def set_retention_days(conn: sqlite3.Connection, actor_id: int, days) -> dict:
     from hair_platform import audit
 

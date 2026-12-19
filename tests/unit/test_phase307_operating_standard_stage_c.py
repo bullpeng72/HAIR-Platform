@@ -1,6 +1,6 @@
 """운영 표준 Stage C(2026-12-17) — 가치·지식·사람.
 
-- VAL-01·03 가치 가설 카드 — 목표에 잇거나 자동 승인을 켜기 전에 다 채워야 하고, 손절 기준을 바꾸면 이력이 남는다.
+- VAL-01·03 가치 가설 카드 — 목표에 이을 때 빈칸을 알리고 자동 승인을 켜기 전에는 다 채워야 하며, 손절 기준을 바꾸면 이력이 남는다.
 """
 
 from __future__ import annotations
@@ -15,18 +15,18 @@ CARD = {"value_source": "검토 시간 단축", "metric": "건당 처리 시간"
 
 # ---------------------------------------------------------------- VAL-01·03 가치 가설 카드
 
-def test_betting_needs_a_complete_value_card(client_and_conn):
+def test_linking_a_goal_reports_an_incomplete_value_card(client_and_conn):
     client, conn = client_and_conn
     admin = _uid(conn, "admin1")
     tid = pr.create_pipeline_template(conn, admin, "견적 자동화")
     g = goals.create_goal(conn, admin, "견적 시간 단축")
     _login(client, "manager1")
     r = client.put(f"/api/pipeline-templates/{tid}/goal", json={"goal_id": g["id"]})
-    assert r.status_code == 400 and "가치 가설 카드" in r.json()["detail"] and "손절 기준" in r.json()["detail"]
+    assert r.status_code == 200 and "손절 기준" in r.json()["value_card_missing"]  # 막지 않고 알린다(2026-12-19)
     half = client.put(f"/api/pipeline-templates/{tid}/value-hypothesis", json={"value_source": "시간", "metric": "건당 시간"}).json()
     assert not half["complete"] and "기준선" in half["missing"]
     assert client.put(f"/api/pipeline-templates/{tid}/value-hypothesis", json=CARD).json()["complete"] is True
-    assert client.put(f"/api/pipeline-templates/{tid}/goal", json={"goal_id": g["id"]}).status_code == 200
+    assert client.put(f"/api/pipeline-templates/{tid}/goal", json={"goal_id": g["id"]}).json()["value_card_missing"] == []
     assert client.put(f"/api/pipeline-templates/{tid}/goal", json={"goal_id": None}).status_code == 200  # 끊기는 언제나
 
 

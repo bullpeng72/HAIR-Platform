@@ -126,10 +126,6 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                         "does": pool_catalog.agent_does(conn, r["goal"], tags, 160, role_name=r["role_name"]), "skills": tags[:6], "dev": dev})
         return out
 
-    def _SCOPE_FREEZE(agent_ownership):  # noqa: N802
-        return (f"자율 등급을 올린 지 {agent_ownership.SCOPE_FREEZE_DAYS}일이 안 돼 도구를 더 붙일 수 없습니다 — 등급과 범위를 "
-                "함께 넓히지 않습니다(먼저 등급을 내리거나 기다리세요)")
-
     def _drift(row):
         from hair_platform import agent_ownership
 
@@ -647,10 +643,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         except LookupError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except ValueError as exc:
-            from hair_platform import agent_ownership
-
-            detail = {"tool_not_found": "그 도구가 지워졌습니다", "agent_not_found": "그 에이전트가 지워졌습니다",
-                      "scope_freeze": _SCOPE_FREEZE(agent_ownership)}.get(str(exc), str(exc))
+            detail = {"tool_not_found": "그 도구가 지워졌습니다", "agent_not_found": "그 에이전트가 지워졌습니다"}.get(str(exc), str(exc))
             raise HTTPException(status_code=409, detail=detail) from exc
 
     @app.post("/api/agent-changes/{change_id}/revert")
@@ -668,12 +661,9 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         except LookupError as exc:
             raise HTTPException(status_code=404, detail="변경 기록을 찾을 수 없습니다") from exc
         except ValueError as exc:
-            from hair_platform import agent_ownership
-
             detail = {"change_superseded": "그 뒤에 같은 항목이 다시 바뀌어 되돌릴 수 없습니다 — 최신 변경부터 되돌리세요",
                       "change_already_reverted": "이미 되돌린 변경입니다",
-                      "change_not_revertible": "되돌릴 수 없는 변경입니다",
-                      "scope_freeze": _SCOPE_FREEZE(agent_ownership)}.get(str(exc), str(exc))
+                      "change_not_revertible": "되돌릴 수 없는 변경입니다"}.get(str(exc), str(exc))
             raise HTTPException(status_code=409, detail=detail) from exc
 
     # Agent 테스트(2026-11-29, AI Agent 관점 Phase D) — 저장한 테스트 요청을 지금 설정으로 돌려 채점·비교(온보딩 전에도).
@@ -864,17 +854,17 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         try:
             pool_registry.link_agent_tool(conn, user["id"], agent_id, tool_pool_id)
         except ValueError as exc:
-            from hair_platform import agent_ownership
-
-            if str(exc) == "scope_freeze":
-                raise HTTPException(status_code=409, detail=_SCOPE_FREEZE(agent_ownership)) from exc
             detail = (
                 "에이전트를 찾을 수 없습니다"
                 if str(exc) == "agent_not_found"
                 else "도구를 찾을 수 없습니다"
             )
             raise HTTPException(status_code=404, detail=detail) from exc
-        return {"agent_id": agent_id, "tool_pool_id": tool_pool_id}
+        from hair_platform import agent_ownership
+
+        warning = (f"자율 등급을 올린 지 {agent_ownership.SCOPE_FREEZE_DAYS}일 안에 도구를 더 붙였습니다 — 문제가 생기면 원인을 가리기 "
+                   "어려우니 결과를 눈여겨보세요(월간 포트폴리오에 표시됩니다)") if agent_ownership.widened_both(conn, agent_id) else None
+        return {"agent_id": agent_id, "tool_pool_id": tool_pool_id, "warning": warning}
 
     @app.delete("/api/agent-pool/{agent_id}/tools/{tool_pool_id}")
     def unlink_agent_tool_endpoint(

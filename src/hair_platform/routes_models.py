@@ -531,6 +531,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             "ai_assignment": org_policy.ai_assignment_policy(),
             "run_limits": run_limits.limits(conn),
             "retention": {"days": org_policy.retention_days(conn), "min": org_policy.RETENTION_MIN, "max": org_policy.RETENTION_MAX},
+            "oversight": org_policy.oversight(conn),
             "deck_defaults": presentation_deck.org_defaults(conn),
         }
 
@@ -571,6 +572,14 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         """활동 기록·배정 이력 보존 기간(2026-12-19) — 에이전트 결정·사고 기록은 기간과 상관없이 남는다."""
         try:
             return org_policy.set_retention_days(conn, user["id"], payload.get("days"))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.put("/api/org-policy/oversight")
+    def set_oversight_endpoint(payload: dict = Body(...), user: sqlite3.Row = Depends(require_role(Role.ADMIN))):
+        """감독 부하 상한·표본 검토율(%)(2026-12-19)."""
+        try:
+            return org_policy.set_oversight(conn, user["id"], payload)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 

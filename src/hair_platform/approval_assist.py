@@ -26,7 +26,7 @@ HIGH_RISK_DOMAINS = {"legal", "hr", "finance"}
 AUTO_MIN_DECISIONS = 20
 AUTO_MIN_APPROVAL_RATE = 0.95
 AUTO_LOOKBACK_DAYS = 90
-SAMPLE_EVERY = 5  # 자동 승인 대상 5건마다 1건은 사람이 본다
+SAMPLE_EVERY = 5  # 자동 승인 대상 5건마다 1건은 사람이 본다(조직 설정 "표본 검토율"의 처음 값 20%와 같다)
 
 CHECK_LABELS = {
     "A": "목표 달성", "B": "행동 무결성", "C": "신뢰성", "D": "응답 시간", "E": "보안", "F": "협업", "G": "근거 제시",
@@ -563,22 +563,26 @@ SAMPLE_RATE_MIN_DECIDED = 10
 
 def sample_every(conn: sqlite3.Connection, template_id: int, days: int = 90) -> dict:
     """표본 사후 검토 간격을 표본에서 나온 반려율에 따라 바꾼다 — 오류가 잦으면 자주(1/3), 오류가 없으면 드물게(1/10).
-    표본이 모자라면 기본(1/`SAMPLE_EVERY`)."""
+    표본이 모자라면 기본(조직 설정 `org_policy.oversight`의 표본 검토율). 오류가 적다고 기본보다 자주 보거나, 오류가 잦다고 기본보다
+    드물게 보지는 않는다."""
+    from hair_platform import org_policy
+
+    base = max(1, round(100 / org_policy.oversight(conn)["sample_rate_pct"]))
     rows = conn.execute("SELECT decided FROM approval_recommendations WHERE template_id = ? AND sampled = 1 AND decided IS NOT NULL "
                         "AND created_at >= datetime('now', ?)", (template_id, f"-{int(days)} days")).fetchall()
     n = len(rows)
     rejected = sum(1 for r in rows if r[0] != "approved")
     rate = rejected / n if n else None
     if n < SAMPLE_RATE_MIN_DECIDED:
-        every, why = SAMPLE_EVERY, f"표본 {n}건 — {SAMPLE_RATE_MIN_DECIDED}건이 쌓일 때까지 기본"
+        every, why = base, f"표본 {n}건 — {SAMPLE_RATE_MIN_DECIDED}건이 쌓일 때까지 기본"
     elif rate >= 0.1:
-        every, why = SAMPLE_EVERY_MIN, "표본 반려 10% 이상 — 더 자주 본다"
+        every, why = min(base, SAMPLE_EVERY_MIN), "표본 반려 10% 이상 — 더 자주 본다"
     elif rate >= 0.05:
-        every, why = SAMPLE_EVERY, "표본 반려 5~10% — 기본"
+        every, why = base, "표본 반려 5~10% — 기본"
     elif rate == 0 and n >= 2 * SAMPLE_RATE_MIN_DECIDED:
-        every, why = SAMPLE_EVERY_MAX, "표본 반려 없음 — 드물게 본다"
+        every, why = max(base, SAMPLE_EVERY_MAX), "표본 반려 없음 — 드물게 본다"
     else:
-        every, why = 7, "표본 반려 5% 미만 — 조금 드물게"
+        every, why = max(base, 7), "표본 반려 5% 미만 — 조금 드물게"
     return {"template_id": template_id, "every": every, "decided": n, "rejected": rejected,
             "error_rate": round(rate, 3) if rate is not None else None, "why": why}
 

@@ -1,8 +1,5 @@
 """거버넌스 장치(2026-12-17, 운영 표준 Stage D).
 
-- 결정권 매트릭스(ACC-05) — 백서 12장 표의 결정마다 R(실행)·A(최종 책임, 1인)·C(협의)·I(통보)를 사람 이름으로 채운다. 빈칸을 경고한다.
-- 겸임 확인(ACC-06) — QA(배치 승인·등급 올리기의 R)와 포트폴리오 오너(배치 승인의 A)를 한 사람이 맡으면, 분기마다 다른 사람이
-  재인증·퇴역 근거를 확인했다는 기록을 남긴다.
 - 금지선(GOV-04) — 반드시 사람이 승인할 도구(approval='ask'), 에이전트가 건드릴 수 없는 자료(local_only), 고위험 에이전트(risk_tier=
   'high')를 카운슬(admin)이 정한다. 금지선에 오른 대상은 현장 화면의 설정 변경으로 풀 수 없고(`ensure_unlocked`), admin이 사유를 적고
   금지선을 먼저 내려야 한다. 누가 언제 정하고 내렸는지 남는다.
@@ -14,20 +11,6 @@ from __future__ import annotations
 
 import json
 import sqlite3
-
-DECISIONS: list[tuple[str, str]] = [
-    ("candidate", "업무를 에이전트화 후보로 올리기"),
-    ("deploy", "에이전트 배치 승인"),
-    ("level_up", "자율성 등급 올리기"),
-    ("level_down", "자율성 등급 내리기·긴급 정지"),
-    ("resume", "정지 해제·재개"),
-    ("retire", "퇴역"),
-    ("knowledge_long", "지식을 장기 티어로 승급"),
-    ("red_line", "금지선 정책 변경"),
-    ("workforce", "인력 재배치·감축"),
-]
-CELLS = {"R": "실행", "A": "최종 책임(1인)", "C": "협의", "I": "통보"}
-OPTIONAL_CELLS = {("level_down", "C")}  # 백서 표에서 '없음(사후 보고)'인 칸
 
 VENDOR_ITEMS: list[tuple[str, str]] = [
     ("liability", "책임·면책 범위"),
@@ -44,6 +27,7 @@ EXTERNAL_TOOL_KINDS = ("mcp_stdio", "mcp_remote", "custom_python")
 # `data_policy.SOURCE_TABLES`와 같은 값 — 그 모듈이 이 모듈의 `ensure_unlocked`를 불러 순환을 피해 여기 둔다
 _SOURCE_TABLES = {"document": "documents", "mailbox": "mail_inboxes", "database": "data_connections", "calendar": "calendar_feeds"}
 
+# 결정권 매트릭스·겸임 확인(ACC-05·06)은 백서에서 폐지돼 화면과 기능을 뺐다(2026-12-19). 두 표는 예전에 적은 자료를 보존하려고 남긴다.
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS decision_rights (
     decision TEXT NOT NULL,
@@ -98,86 +82,6 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
     conn.executescript(SCHEMA)
 
 
-def _names(conn: sqlite3.Connection, ids: list[int]) -> dict[int, str]:
-    if not ids:
-        return {}
-    return {r[0]: r[1] for r in conn.execute(f"SELECT id, username FROM users WHERE id IN ({','.join('?' * len(ids))})", ids)}  # noqa: S608
-
-
-def _quarter() -> str:
-    from datetime import date
-
-    d = date.today()
-    return f"{d.year}-Q{(d.month - 1) // 3 + 1}"
-
-
-# ---------------------------------------------------------------- ACC-05·06 결정권 매트릭스·겸임
-
-def matrix(conn: sqlite3.Connection) -> dict:
-    stored = {(r["decision"], r["cell"]): json.loads(r["user_ids"] or "[]") for r in conn.execute("SELECT * FROM decision_rights")}
-    active = {r[0] for r in conn.execute("SELECT id FROM users WHERE is_active = 1")}
-    names = _names(conn, sorted({u for ids in stored.values() for u in ids}))
-    rows, blanks = [], []
-    for key, label in DECISIONS:
-        cells = {}
-        for cell in CELLS:
-            ids = [u for u in stored.get((key, cell), []) if u in active]
-            cells[cell] = [{"user_id": u, "username": names.get(u)} for u in ids]
-            if not ids and (key, cell) not in OPTIONAL_CELLS:
-                blanks.append({"decision": key, "label": label, "cell": cell})
-        rows.append({"decision": key, "label": label, "cells": cells})
-    qa = {u for k in ("deploy", "level_up") for u in stored.get((k, "R"), []) if u in active}
-    owner = {u for u in stored.get(("deploy", "A"), []) if u in active}
-    holders = sorted(qa & owner)
-    quarter = _quarter()
-    confirmed = {r["holder_id"]: dict(r) for r in conn.execute(
-        "SELECT c.holder_id, c.note, c.created_at, u.username AS confirmed_by_name FROM concurrent_role_confirmations c "
-        "LEFT JOIN users u ON u.id = c.confirmed_by WHERE c.quarter = ?", (quarter,))}
-    hn = _names(conn, holders)
-    concurrent = [{"user_id": h, "username": hn.get(h), "confirmation": confirmed.get(h)} for h in holders]
-    return {"rows": rows, "cells": CELLS, "blanks": blanks, "concurrent": concurrent, "quarter": quarter}
-
-
-def set_cell(conn: sqlite3.Connection, actor_id: int, decision: str, cell: str, user_ids: list) -> dict:
-    from hair_platform import audit
-
-    if decision not in dict(DECISIONS) or cell not in CELLS:
-        raise ValueError("bad_decision_cell")
-    ids = list(dict.fromkeys(int(u) for u in user_ids if isinstance(u, int) and not isinstance(u, bool)))
-    if cell == "A" and len(ids) > 1:
-        raise ValueError("accountable_must_be_one")
-    known = {r[0] for r in conn.execute(f"SELECT id FROM users WHERE is_active = 1 AND id IN ({','.join('?' * len(ids))})", ids)} if ids else set()  # noqa: S608
-    if set(ids) - known:
-        raise ValueError("unknown_user")
-    before = conn.execute("SELECT user_ids FROM decision_rights WHERE decision = ? AND cell = ?", (decision, cell)).fetchone()
-    conn.execute("INSERT INTO decision_rights (decision, cell, user_ids, updated_by) VALUES (?, ?, ?, ?) ON CONFLICT(decision, cell) "
-                 "DO UPDATE SET user_ids = excluded.user_ids, updated_by = excluded.updated_by, updated_at = datetime('now')",
-                 (decision, cell, json.dumps(ids), actor_id))
-    audit.record(conn, actor_id, "decision_rights_set", "decision_rights", None,
-                 before={"decision": decision, "cell": cell, "user_ids": json.loads(before[0]) if before else []},
-                 after={"decision": decision, "cell": cell, "user_ids": ids})
-    conn.commit()
-    return matrix(conn)
-
-
-def confirm_concurrent(conn: sqlite3.Connection, actor_id: int, holder_id: int, note: str) -> dict:
-    """겸임자의 재인증·퇴역 근거를 다른 사람이 이번 분기에 확인했다는 기록(ACC-06)."""
-    from hair_platform import audit
-
-    if holder_id == actor_id:
-        raise PermissionError("self_confirm_forbidden")
-    text = (note or "").strip()
-    if len(text) < 10:
-        raise ValueError("confirmation_note_too_short")
-    if holder_id not in {c["user_id"] for c in matrix(conn)["concurrent"]}:
-        raise ValueError("not_concurrent_holder")
-    conn.execute("INSERT INTO concurrent_role_confirmations (quarter, holder_id, confirmed_by, note) VALUES (?, ?, ?, ?)",
-                 (_quarter(), holder_id, actor_id, text[:1000]))
-    audit.record(conn, actor_id, "concurrent_role_confirmed", "users", holder_id, after={"quarter": _quarter(), "note": text[:200]})
-    conn.commit()
-    return matrix(conn)
-
-
 # ---------------------------------------------------------------- GOV-04 금지선
 
 def red_lines(conn: sqlite3.Connection) -> list[dict]:
@@ -191,6 +95,49 @@ def red_lines(conn: sqlite3.Connection) -> list[dict]:
         name = _target_name(conn, r["kind"], r["ref_id"])
         out.append({"kind": r["kind"], "kind_label": RED_LINE_KINDS.get(r["kind"], r["kind"]), "ref_id": r["ref_id"], "name": name,
                     "note": r["note"], "set_by_name": r["set_by_name"], "set_at": r["set_at"]})
+    return out
+
+
+# 회사마다 처음에 정해 두기를 권하는 금지선(2026-12-19, 운영 표준 "설정은 네 가지"의 처음 값) — 이름에 이 낱말이 든 도구·에이전트·자료를
+# 후보로 보인다. 저절로 올리지는 않는다(이름만 보고 고른 것이라 사람이 확인한다).
+RED_LINE_STARTERS: list[tuple[str, str, tuple[str, ...]]] = [
+    ("payment", "지급", ("지급", "송금", "결제", "정산", "payment", "payout")),
+    ("contract", "계약", ("계약", "법무", "contract", "legal")),
+    ("hiring", "채용·해고", ("채용", "해고", "인사", "감축", "hiring", "recruit")),
+    ("customer", "고객에게 나가는 확정 안내", ("고객", "견적", "환불", "메일 발송", "메일발송", "customer", "refund")),
+    ("privacy", "개인정보", ("개인정보", "주민", "급여", "인적사항", "privacy")),
+]
+
+
+def red_line_targets(conn: sqlite3.Connection) -> list[dict]:
+    """금지선에 올릴 수 있는 대상의 이름 — 번호(id) 대신 이름으로 고른다. 이미 오른 것은 뺀다."""
+    locked = {(r["kind"], r["ref_id"]) for r in red_lines(conn)}
+    queries = [("tool", "SELECT id, name FROM tool_pool WHERE is_active = 1 ORDER BY name"),
+               ("agent", "SELECT id, COALESCE(name, role_name) AS name FROM agent_pool WHERE status != 'deprecated' ORDER BY name")]
+    queries += [(k, f"SELECT id, {'filename' if k == 'document' else 'name'} AS name FROM {t} ORDER BY 2") for k, t in _SOURCE_TABLES.items()]  # noqa: S608
+    out = []
+    for kind, sql in queries:
+        try:
+            rows = conn.execute(sql).fetchall()
+        except sqlite3.OperationalError:
+            continue
+        out += [{"kind": kind, "kind_label": RED_LINE_KINDS[kind], "ref_id": r["id"], "name": r["name"] or f"#{r['id']}"}
+                for r in rows if (kind, r["id"]) not in locked]
+    return out
+
+
+def red_line_starters(conn: sqlite3.Connection, targets: list[dict] | None = None, limit: int = 5) -> list[dict]:
+    """추천 항목마다 — 이미 올린 수와 이름으로 찾은 후보."""
+    targets = red_line_targets(conn) if targets is None else targets
+    lines = red_lines(conn)
+
+    def hit(x: dict, words: tuple[str, ...]) -> bool:
+        return any(w in (x["name"] or "").lower() for w in words)
+
+    out = []
+    for key, label, words in RED_LINE_STARTERS:
+        found = [t for t in targets if hit(t, words)]
+        out.append({"key": key, "label": label, "set": sum(1 for x in lines if hit(x, words)), "candidates": found[:limit], "more": max(0, len(found) - limit)})
     return out
 
 

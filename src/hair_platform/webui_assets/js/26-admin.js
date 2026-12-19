@@ -41,13 +41,6 @@ function orgPolicyFormHtml() {
           (o.mode === "skip" ? "결재 없이 바로 시작(결과물만 결재)" : "AI에게 맡길 때도 결재를 거친다") + "</option>").join("") +
         '</select><button class="primary" type="submit">저장</button></form>';
     })() +
-    // 활동 기록 보존 기간(2026-12-19)
-    (() => {
-      const r = ORG_POLICY.retention || { days: 365, min: 90, max: 3650 };
-      return '<h3>활동 기록 보존 기간</h3>' +
-        '<p class="muted">이 기간이 지난 활동 기록과 배정 이력은 서버를 켤 때 자동으로 지웁니다. 에이전트에 대한 결정(등급·정지·퇴역 등)과 사고 기록은 기간과 상관없이 남습니다. 줄이면 그보다 오래된 기록은 다음에 켤 때 지워지고 되돌릴 수 없습니다.</p>' +
-        '<form class="inline" id="retention-form"><label><input type="number" min="' + r.min + '" max="' + r.max + '" class="u-px-70" id="op-retention" value="' + r.days + '">일</label> <button class="primary" type="submit">저장</button></form>';
-    })() +
     // 발표자료 기본값(2026-12-08) — 할 일에 옵션이 없을 때·대화에서 만든 발표자료에 쓴다
     '<h3>발표자료 기본값</h3>' +
     '<p class="muted">HTML 발표자료의 회사 기본 테마·강조색·꼬리말·쪽 번호와 내용 조건입니다. 사용자는 업무마다 바꿀 수 있고, 이미 만든 발표자료는 "테마 바꾸기"로 바꿉니다. 바꾸면 활동 기록에 남습니다.</p>' +
@@ -107,14 +100,13 @@ async function renderQuarterlyReviewSection() {
     "<h3>지식 티어 승급 검토</h3>" +
     list(r.tier_promotions_due, d => "<li>" + esc(d.filename) + " — " + esc(d.tier_label) + " → " +
       esc({ medium: "중기", long: "장기" }[d.next_tier] || d.next_tier) + "(" + d.due_on + " 기한)</li>") +
-    // 운영 표준 Stage D(2026-12-17) — 자동 채점 보정(EVD-04)·표본률(EVD-06)·결정권 빈칸(ACC-05)·검토 안 된 외부 도구(SEC-04)·벤더 위험(GOV-05)
+    // 운영 표준 Stage D(2026-12-17) — 자동 채점 보정(EVD-04)·표본률(EVD-06)·검토 안 된 외부 도구(SEC-04)·벤더 위험(GOV-05)
     "<h3>자동 채점 보정(사람 판정과 일치도)</h3>" + (r.calibration && r.calibration.gates ? table(["기준", "표본", "카파", "판단"],
       Object.entries(r.calibration.gates).map(([g, v]) => [esc(g), String(v.n), v.kappa === null ? "—" : v.kappa.toFixed(2),
         v.ok === null ? '<span class="muted">표본 ' + r.calibration.min_samples + "건 미만</span>" : v.ok ? '<span class="gate-ok">기준 충족</span>' : '<span class="gate-warn">미달 — 증거에서 뺌</span>']),
       { empty: "사람이 결재한 평가 결과가 없습니다." }) : '<p class="muted">계산할 수 없습니다.</p>') +
     '<p class="muted">같은 계산(최근 90일)의 Gate별 일치율·놓친 반려·권장 기준은 <button class="small" data-go="evalconfig">평가 기준 › 사람 판정과 비교</button>에 있습니다.</p>' +
     "<h3>표본 사후 검토 간격</h3>" + list(r.sample_rates || [], s => "<li>파이프라인 #" + s.template_id + " — " + s.every + "건마다 1건 · " + esc(s.why) + "</li>") +
-    "<h3>결정권 매트릭스 빈칸</h3>" + list(r.decision_matrix_blanks || [], b => "<li>" + esc(b.label) + " — " + esc(b.cell) + "</li>") +
     "<h3>출처·검토가 없는 외부 도구</h3>" + list(r.unreviewed_tools || [], t => "<li>" + esc(t.name) + " (" + esc(t.kind) + ")</li>") +
     "<h3>벤더 계약 위험</h3>" + list(r.vendor_risks || [], v => "<li>" + esc(v.provider) + " — " + esc(v.item) + " · " + esc(v.why) + "</li>") +
     "<h3>조직이 아직 확인하지 않은 항목</h3>" + list(r.org_checks_open || [], c => "<li>" + esc(c.clause) + " — " + esc(c.title) + "</li>") +
@@ -553,16 +545,6 @@ async function renderAdmin(content) {
       showMsg("global-msg", "구성원의 실행 한도를 저장했습니다.", "ok");
     } catch (e) { showMsg("global-msg", e.message, "error"); }
   });
-  const retentionForm = document.getElementById("retention-form");
-  if (retentionForm) retentionForm.addEventListener("submit", async (ev) => {
-    ev.preventDefault();
-    const days = Number(document.getElementById("op-retention").value), now = (ORG_POLICY.retention || {}).days || 365;
-    if (days < now && !(await confirmModal("보존 기간을 " + now + "일에서 " + days + "일로 줄입니다. " + days + "일보다 오래된 활동 기록은 다음에 서버를 켤 때 지워지고 되돌릴 수 없습니다. 계속할까요?", { danger: true, okText: "줄이기" }))) return;
-    try {
-      ORG_POLICY.retention = await api("PUT", "/api/org-policy/retention", { days });
-      showMsg("global-msg", "활동 기록 보존 기간을 저장했습니다.", "ok");
-    } catch (e) { showMsg("global-msg", e.message, "error"); }
-  });
   const aiForm = document.getElementById("ai-assignment-form");
   if (aiForm) aiForm.addEventListener("submit", async (ev) => {
     ev.preventDefault();
@@ -823,21 +805,84 @@ document.addEventListener("click", async ev => {
   catch (e) { showMsg("global-msg", e.message, "error"); }
 });
 
+// 설정 네 가지(2026-12-19, 부합도 개선 2-3 — 운영 표준 "설정은 네 가지") — 금지선·감독 부하 상한·표본 검토율·기록 보존 기간. 예전엔 금지선만
+// 있고 번호(id)로 넣어야 했으며, 나머지는 코드에 고정돼 있거나 조직 정책에 떨어져 있었다.
+function _oversightHtml(lines, picks, admin) {
+  const o = ORG_POLICY.oversight || { supervision_cap_pct: 30, sample_rate_pct: 20 };
+  const r = ORG_POLICY.retention || { days: 365, min: 90, max: 3650 };
+  const num = (id, val, min, max) => '<input type="number" id="' + id + '" min="' + min + '" max="' + max + '" value="' + val + '" class="u-px-70" required' + (admin ? "" : " disabled") + ">";
+  const groups = {};
+  picks.targets.forEach(t => { (groups[t.kind_label] = groups[t.kind_label] || []).push(t); });
+  return "<h3>설정 네 가지</h3>" +
+    '<p class="muted">사람이 정하는 기준은 이 네 가지뿐입니다. 회사 전체에 하나씩만 두고, 나머지 기준값은 정해진 값을 씁니다.</p>' +
+    "<h4>1. 금지선</h4>" +
+    helpBox('<ul class="muted help-list"><li>꼭 사람이 볼 결과와 에이전트가 건드릴 수 없는 자료를 관리자가 정합니다. 올리면 바로 적용됩니다: 도구는 사람 승인 필수, 에이전트는 고위험, 자료는 로컬 모델 전용.</li>' +
+      "<li>오른 대상은 다른 설정 화면에서 풀 수 없습니다. 풀려면 사유를 적고 여기서 내려야 합니다.</li></ul>") +
+    table(["종류", "대상", "이유", "정한 사람", "동작"], lines.map(l => [esc(l.kind_label), esc(l.name || "#" + l.ref_id), esc(l.note), esc((l.set_by_name || "") + " · " + fmtTime(l.set_at)),
+      admin ? '<button class="small danger" data-red-line-remove="' + esc(l.kind) + ":" + l.ref_id + '">내리기</button>' : "-"]), { empty: "정한 금지선이 없습니다." }) +
+    (admin ? '<form class="inline" id="red-line-form"><select id="rl-target" aria-label="금지선에 올릴 대상" required><option value="">대상 고르기</option>' +
+      Object.entries(groups).map(([k, ts]) => '<optgroup label="' + escAttr(k) + '">' + ts.map(t => '<option value="' + t.kind + ":" + t.ref_id + '">' + esc(t.name) + "</option>").join("") + "</optgroup>").join("") +
+      '</select><input id="rl-note" class="u-w-14" placeholder="정한 이유(예: 지급은 사람이 확인)" aria-label="정한 이유" minlength="5" required>' +
+      '<button class="small" type="submit">금지선에 올리기</button></form>' +
+      '<details id="rl-starters"><summary>처음에 정해 두기를 권하는 항목</summary><p class="muted">이름에 관련 낱말이 든 것을 찾은 후보입니다. 맞는지 확인하고 올리세요.</p><ul class="help-list">' +
+      picks.starters.map(s => "<li><b>" + esc(s.label) + "</b> " + (s.set ? '<span class="gate-ok">' + s.set + "개 정함</span> " : "") +
+        (s.candidates.length ? s.candidates.map(c => '<button type="button" class="small" data-rl-pick="' + c.kind + ":" + c.ref_id + '" data-rl-why="' + escAttr(s.label) + '">' + esc(c.name) + "</button>").join(" ") +
+          (s.more ? ' <span class="muted">외 ' + s.more + "개</span>" : "") : s.set ? "" : '<span class="muted">이름이 맞는 도구·에이전트·자료가 없습니다</span>') + "</li>").join("") + "</ul></details>" : "") +
+    "<h4>2·3. 감독 부하 상한과 표본 검토율</h4>" +
+    '<p class="muted">감독 부하는 한 사람이 일하는 시간 가운데 결재에 쓰는 비율입니다. 상한을 넘으면 운영 리뷰에 표시합니다. 표본 검토율은 낮은 위험 자동 승인 가운데 사람이 다시 보는 비율의 처음 값이며, 반려가 잦으면 저절로 늘고 없으면 줄어듭니다.</p>' +
+    '<form class="inline" id="oversight-form"><label>감독 부하 상한 ' + num("ov-cap", o.supervision_cap_pct, 10, 80) + "%</label> <label>표본 검토율 " + num("ov-sample", o.sample_rate_pct, 5, 100) + "%</label>" +
+    (admin ? ' <button class="small" type="submit">저장</button>' : "") + "</form>" +
+    "<h4>4. 기록 보존 기간</h4>" +
+    '<p class="muted">이 기간이 지난 활동 기록과 배정 이력은 서버를 켤 때 자동으로 지웁니다. 에이전트에 대한 결정(등급·정지·퇴역 등)과 사고 기록은 기간과 상관없이 남습니다. 줄이면 그보다 오래된 기록은 다음에 켤 때 지워지고 되돌릴 수 없습니다.</p>' +
+    '<form class="inline" id="retention-form"><label>' + num("op-retention", r.days, r.min, r.max) + "일</label>" + (admin ? ' <button class="small" type="submit">저장</button>' : "") + "</form>";
+}
+
+function bindOversightForms() {
+  const on = (id, fn) => {
+    const form = document.getElementById(id);
+    if (form) form.addEventListener("submit", async ev => {
+      ev.preventDefault();
+      try { await fn(); } catch (e) { showMsg("global-msg", e.message, "error"); }
+    });
+  };
+  const val = id => document.getElementById(id).value;
+  on("red-line-form", async () => {
+    const [kind, id] = val("rl-target").split(":");
+    if (!id) { showMsg("global-msg", "금지선에 올릴 대상을 고르세요.", "error"); return; }
+    await api("POST", "/api/red-lines", { kind, ref_id: Number(id), note: val("rl-note") });
+    showMsg("global-msg", "금지선에 올렸습니다.", "ok");
+    renderGovernanceSection();
+  });
+  document.querySelectorAll("[data-rl-pick]").forEach(b => b.onclick = () => {  // 바로 올리지 않고 위 양식을 채운다 — 이름만 보고 찾은 후보라 사람이 확인한다
+    document.getElementById("rl-target").value = b.dataset.rlPick;
+    document.getElementById("rl-note").value = b.dataset.rlWhy + " — 사람이 확인";
+    document.getElementById("rl-note").focus();
+  });
+  on("oversight-form", async () => {
+    ORG_POLICY.oversight = await api("PUT", "/api/org-policy/oversight", { supervision_cap_pct: val("ov-cap"), sample_rate_pct: val("ov-sample") });
+    showMsg("global-msg", "감독 부하 상한과 표본 검토율을 저장했습니다.", "ok");
+  });
+  on("retention-form", async () => {
+    const days = Number(val("op-retention")), now = (ORG_POLICY.retention || {}).days || 365;
+    if (days < now && !(await confirmModal("보존 기간을 " + now + "일에서 " + days + "일로 줄입니다. " + days + "일보다 오래된 활동 기록은 다음에 서버를 켤 때 지워지고 되돌릴 수 없습니다. 계속할까요?", { danger: true, okText: "줄이기" }))) return;
+    ORG_POLICY.retention = await api("PUT", "/api/org-policy/retention", { days });
+    showMsg("global-msg", "활동 기록 보존 기간을 저장했습니다.", "ok");
+  });
+}
+
 async function renderGovernanceSection() {
   const box = document.getElementById("governance-section");
   if (!box) return;
-  let m, lines, tools, vend, users, checks;
+  let lines, tools, vend, checks, picks;
   try {
-    [m, lines, tools, vend, users, checks] = await Promise.all([api("GET", "/api/decision-rights"), api("GET", "/api/red-lines"),
-      api("GET", "/api/tool-provenance"), api("GET", "/api/vendor-contracts"), api("GET", "/api/users"), api("GET", "/api/org-checks")]);
+    [lines, tools, vend, checks, picks, ORG_POLICY] = await Promise.all([api("GET", "/api/red-lines"), api("GET", "/api/tool-provenance"),
+      api("GET", "/api/vendor-contracts"), api("GET", "/api/org-checks"), api("GET", "/api/red-lines/targets").catch(() => ({ targets: [], starters: [] })),
+      api("GET", "/api/org-policy")]);
   } catch (e) { box.innerHTML = "<h2>거버넌스</h2><p class=\"muted\">" + esc(e.message) + "</p>"; return; }
   const admin = ME.role === "admin";
-  const active = users.filter(u => u.is_active);
-  const cellSel = (row, cell) => '<select ' + (cell === "A" ? "" : "multiple ") + 'data-dr-decision="' + row.decision + '" data-dr-cell="' + cell + '" aria-label="' + escAttr((row.label || row.decision) + " — " + ({ R: "실행", A: "최종 책임", C: "협의", I: "통보" }[cell] || cell)) + '"' + (admin ? "" : " disabled") + ">" +
-    (cell === "A" ? '<option value="">(비어 있음)</option>' : "") +
-    active.map(u => '<option value="' + u.id + '"' + (row.cells[cell].some(x => x.user_id === u.id) ? " selected" : "") + ">" + esc(u.username) + "</option>").join("") + "</select>";
   const ST = { done: '<span class="gate-ok">확인함</span>', not_applicable: '<span class="muted">해당 없음</span>' };
-  box.innerHTML = "<h2>거버넌스 — 결정권·금지선·도구 출처·벤더 계약</h2>" +
+  box.innerHTML = "<h2>거버넌스 — 설정 네 가지·조직 확인·도구 출처·벤더 계약</h2>" +
+    _oversightHtml(lines, picks, admin) +
     // 조직이 확인할 몫(2026-12-17) — 소프트웨어가 대신할 수 없는 조항. 확인·해당 없음 판단을 메모와 함께 남긴다.
     "<h3>조직이 확인할 몫</h3>" +
     helpBox('<ul class="muted help-list"><li>본인 승인 금지·수습 중 자동 실행 금지처럼 이 플랫폼이 자동으로 지키는 조항과 달리, 아래는 사람이 확인해야 합니다. 확인했거나 해당이 없다면 무엇을 봤는지 적어 두세요.</li></ul>') +
@@ -845,21 +890,6 @@ async function renderGovernanceSection() {
       c.status ? ST[c.status] + '<div class="muted">' + esc(c.note || "") + (c.auto ? " (자동)" : " · " + esc(c.checked_by_name || "")) + "</div>" : '<span class="gate-warn">확인 전</span>',
       admin && !c.auto ? '<button class="small" data-org-check="' + c.key + '" data-status="done">확인함</button> <button class="small" data-org-check="' + c.key +
         '" data-status="not_applicable">해당 없음</button>' + (c.status ? ' <button class="small" data-org-check="' + c.key + '" data-status="clear">되돌리기</button>' : "") : "-"])) +
-    "<h3>결정권 매트릭스</h3>" +
-    helpBox('<ul class="muted help-list"><li>R 실행 · A 최종 책임(한 사람) · C 협의 · I 통보. 빈칸 ' + m.blanks.length + "개 — 분기마다 빈칸이 없는지 확인합니다.</li>" +
-      "<li>배치 승인·등급 올리기를 실행(R)하는 사람이 배치 승인의 최종 책임(A)도 맡으면 겸임입니다 — 분기마다 다른 사람이 재인증·퇴역 근거를 확인합니다.</li></ul>") +
-    table(["결정", "R 실행", "A 최종 책임", "C 협의", "I 통보"], m.rows.map(r => [esc(r.label), cellSel(r, "R"), cellSel(r, "A"), cellSel(r, "C"), cellSel(r, "I")])) +
-    (m.concurrent.length ? "<p><b>겸임(" + esc(m.quarter) + ")</b>: " + m.concurrent.map(c => esc(c.username) + " — " +
-      (c.confirmation ? '<span class="gate-ok">' + esc(c.confirmation.confirmed_by_name || "") + " 확인</span>" :
-        '<span class="gate-warn">이번 분기 확인 없음</span> <button class="small" data-concurrent-confirm="' + c.user_id + '">근거 확인 기록</button>')).join(" · ") + "</p>" : "") +
-    "<h3>금지선</h3>" +
-    helpBox('<ul class="muted help-list"><li>반드시 사람이 승인할 도구, 에이전트가 건드릴 수 없는 자료, 고위험 에이전트를 카운슬(관리자)이 정합니다. 오른 대상은 설정 화면에서 풀 수 없고, 관리자가 사유를 적고 금지선을 먼저 내려야 합니다.</li></ul>') +
-    table(["종류", "대상", "이유", "정한 사람", "동작"], lines.map(l => [esc(l.kind_label), esc(l.name || "#" + l.ref_id), esc(l.note), esc((l.set_by_name || "") + " · " + fmtTime(l.set_at)),
-      admin ? '<button class="small danger" data-red-line-remove="' + esc(l.kind) + ":" + l.ref_id + '">내리기</button>' : "-"]), { empty: "정한 금지선이 없습니다." }) +
-    (admin ? '<form class="inline" id="red-line-form"><select id="rl-kind" aria-label="금지선 대상 종류"><option value="tool">사람 승인 필수 도구</option><option value="agent">고위험 에이전트</option>' +
-      '<option value="document">지식 문서</option><option value="mailbox">메일함</option><option value="database">사내 DB</option><option value="calendar">캘린더</option></select>' +
-      '<input id="rl-id" type="number" min="1" class="u-w-6" placeholder="id" required><input id="rl-note" class="u-w-14" placeholder="정한 이유(예: 카운슬 12월 결정)" required>' +
-      '<button class="small primary" type="submit">금지선에 올리기</button></form>' : "") +
     "<h3>외부 도구 출처·검토</h3>" +
     table(["도구", "종류", "출처", "검토", "동작"], tools.map(t => [esc(t.name), esc(t.kind), t.source_ref ? esc(t.source_ref) : '<span class="gate-warn">미확인</span>',
       t.reviewed ? esc((t.reviewed_by_name || "") + " · " + fmtTime(t.reviewed_at)) : "-",
@@ -872,20 +902,7 @@ async function renderGovernanceSection() {
       admin ? '<button class="small" data-vendor-save="' + esc(v.provider) + '">저장</button>' : "-"]), { empty: "외부 모델 공급자가 없습니다." }) +
     "<h4>위험 목록</h4>" + (vend.risks.length ? "<ul class=\"muted help-list\">" + vend.risks.map(r => "<li>" + esc(r.provider) + " — " + esc(r.item) + " · " + esc(r.why) + "</li>").join("") + "</ul>" : '<p class="muted">없습니다.</p>');
 
-  box.querySelectorAll("[data-dr-decision]").forEach(sel => sel.onchange = async () => {
-    const ids = Array.from(sel.selectedOptions).map(o => o.value).filter(Boolean).map(Number);
-    try { await api("PUT", "/api/decision-rights", { decision: sel.dataset.drDecision, cell: sel.dataset.drCell, user_ids: ids }); renderGovernanceSection(); }
-    catch (e) { showMsg("global-msg", e.message, "error"); }
-  });
-  const form = document.getElementById("red-line-form");
-  if (form) form.addEventListener("submit", async ev => {
-    ev.preventDefault();
-    try {
-      await api("POST", "/api/red-lines", { kind: document.getElementById("rl-kind").value, ref_id: Number(document.getElementById("rl-id").value),
-        note: document.getElementById("rl-note").value });
-      showMsg("global-msg", "금지선에 올렸습니다.", "ok"); renderGovernanceSection();
-    } catch (e) { showMsg("global-msg", e.message, "error"); }
-  });
+  bindOversightForms();
   box.querySelectorAll("[data-vendor-save]").forEach(b => b.onclick = async () => {
     const p = b.dataset.vendorSave;
     const pick = attr => Array.from(box.querySelectorAll("[" + attr + "]")).filter(i => i.getAttribute(attr) === p && i.checked).map(i => i.value);
@@ -896,9 +913,9 @@ async function renderGovernanceSection() {
 document.addEventListener("click", async ev => {
   const t = ev.target.closest && ev.target;
   if (!t || !t.closest) return;
-  const rm = t.closest("[data-red-line-remove]"), cc = t.closest("[data-concurrent-confirm]"), tr = t.closest("[data-tool-review]");
+  const rm = t.closest("[data-red-line-remove]"), tr = t.closest("[data-tool-review]");
   const oc = t.closest("[data-org-check]");
-  if (!rm && !cc && !tr && !oc) return;
+  if (!rm && !tr && !oc) return;
   try {
     if (oc) {
       let note = "";
@@ -913,10 +930,6 @@ document.addEventListener("click", async ev => {
       if (!reason) return;
       const [kind, id] = rm.dataset.redLineRemove.split(":");
       await api("POST", "/api/red-lines/" + kind + "/" + id + "/remove", { reason });
-    } else if (cc) {
-      const note = await textInputModal({ title: "겸임자 근거 확인", label: "확인한 재인증·퇴역 근거", okText: "기록", rows: 3 });
-      if (!note) return;
-      await api("POST", "/api/decision-rights/concurrent/" + cc.dataset.concurrentConfirm + "/confirm", { note });
     } else {
       const src = await textInputModal({ title: "도구 출처 확인·검토", label: "출처(배포처 URL·저장소·만든 곳)", okText: "검토 완료", rows: 2 });
       if (!src) return;

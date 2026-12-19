@@ -158,12 +158,12 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
 
         gid = payload.get("goal_id")
         try:
-            goals.set_template_goal(conn, user["id"], template_id, int(gid) if gid else None)
+            missing = goals.set_template_goal(conn, user["id"], template_id, int(gid) if gid else None)
         except LookupError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from None
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from None
-        return {"template_id": template_id, "goal_id": int(gid) if gid else None}
+        return {"template_id": template_id, "goal_id": int(gid) if gid else None, "value_card_missing": missing}
 
     @app.get("/api/pipeline-templates/{template_id}/value-hypothesis")
     def get_value_hypothesis(template_id: int, user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):

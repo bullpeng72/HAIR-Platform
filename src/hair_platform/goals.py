@@ -95,19 +95,18 @@ def set_brief_goal(conn: sqlite3.Connection, actor_id: int, brief_id: int, goal_
     conn.commit()
 
 
-def set_template_goal(conn: sqlite3.Connection, actor_id: int, template_id: int, goal_id: int | None) -> None:
-    from hair_platform import audit
+def set_template_goal(conn: sqlite3.Connection, actor_id: int, template_id: int, goal_id: int | None) -> list[str]:
+    """파이프라인을 목표에 잇는다. 가치 가설 카드에 빈칸이 있으면 막지 않고 그 이름을 돌려준다(화면이 알리고 월간 포트폴리오에
+    표시된다 — 2026-12-19, VAL-01·03. 예전엔 막았다). 낮은 위험 자동 승인 켜기는 지금도 카드를 다 채워야 한다."""
+    from hair_platform import audit, value_hypothesis
 
     if conn.execute("SELECT 1 FROM pipeline_templates WHERE id = ?", (template_id,)).fetchone() is None:
         raise LookupError("pipeline_template_not_found")
     _check_goal(conn, goal_id)
-    if goal_id is not None:  # 베팅 단계 — 가치 가설 카드가 있어야 한다(2026-12-17, VAL-01·03)
-        from hair_platform import value_hypothesis
-
-        value_hypothesis.require_complete(conn, template_id, "회사 목표에 잇기")
     conn.execute("UPDATE pipeline_templates SET goal_id = ? WHERE id = ?", (goal_id, template_id))
     audit.record(conn, actor_id, "goal_linked", "pipeline_template", template_id, after={"goal_id": goal_id})
     conn.commit()
+    return value_hypothesis.get(conn, template_id)["missing"] if goal_id is not None else []
 
 
 def report(conn: sqlite3.Connection, days: int = 90) -> dict:

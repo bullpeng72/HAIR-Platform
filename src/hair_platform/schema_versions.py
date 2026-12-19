@@ -442,6 +442,14 @@ def _v33_agent_safe_defaults(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE org_policy ADD COLUMN retention_days INTEGER")
 
 
+def _v34_oversight_settings(conn: sqlite3.Connection) -> None:
+    """버전 34 — 감독 부하 상한·표본 검토율 설정(2026-12-19, 운영 표준 "설정은 네 가지"). 비어 있으면 기본값(`org_policy.OVERSIGHT`)."""
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(org_policy)")}
+    for name in ("supervision_cap_pct", "sample_rate_pct"):
+        if name not in cols:
+            conn.execute(f"ALTER TABLE org_policy ADD COLUMN {name} INTEGER")
+
+
 # (버전, 이름, 적용 함수). 번호는 1부터 빠짐없이 늘어난다 — 지운 단계의 번호를 다시 쓰지 않는다.
 MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (BASELINE_VERSION, "baseline-2026-12-02", _baseline),
@@ -477,6 +485,7 @@ MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (31, "knowledge-provenance-2026-12-17", _v31_knowledge_provenance),
     (32, "ui-events-2026-12-18", _v32_ui_events),
     (33, "agent-safe-defaults-2026-12-19", _v33_agent_safe_defaults),
+    (34, "oversight-settings-2026-12-19", _v34_oversight_settings),
 ]
 
 

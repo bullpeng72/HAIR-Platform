@@ -401,7 +401,7 @@ def end_probation(conn: sqlite3.Connection, user: sqlite3.Row, agent_id: int, re
 
 # ---------------------------------------------------------------- 등급과 범위를 함께 넓히지 않는다(LCY-02, 2026-12-17)
 # 범위 = 연결 도구 + MCP 서버. 둘 중 하나를 넓힌 지 `SCOPE_FREEZE_DAYS`일 안에는 등급을 올리는 데 이유·두 번째 서명이 필요하고
-# (`evidence()`의 전제 항목), 등급을 올린 지 그 기간 안에는 새 도구를 붙이지 않는다(`pool_registry.link_agent_tool`).
+# (`evidence()`의 전제 항목), 등급을 올린 지 그 기간 안에 새 도구를 붙이면 막지 않고 알린다(`widened_both` — 2026-12-19 전에는 막았다).
 # 바뀐 범위에서 낸 결과를 본 뒤에 등급을 판단하라는 뜻이다 — 한 번에 하나씩 바꿔야 문제가 생겼을 때 원인을 가린다.
 SCOPE_FREEZE_DAYS = 14
 
@@ -434,6 +434,11 @@ def level_raised_recently(conn: sqlite3.Connection, agent_id: int, days: int = S
         if _RANK.get(a, 0) > _RANK.get(b, 0):
             return True
     return False
+
+
+def widened_both(conn: sqlite3.Connection, agent_id: int) -> bool:
+    """최근 14일 안에 등급도 올리고 범위도 넓혔나 — 막지 않고 도구를 붙일 때와 월간 포트폴리오에서 알린다."""
+    return level_raised_recently(conn, agent_id) and bool(scope_widened(conn, agent_id))
 
 
 # ---------------------------------------------------------------- 드리프트 재점검(LCY-06, 2026-12-17)

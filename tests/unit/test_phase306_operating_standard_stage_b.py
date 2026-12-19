@@ -1,7 +1,7 @@
 """운영 표준 Stage B(2026-12-17) — 생애주기의 '측정'. 백서 9장의 정량 기준을 코드로.
 
 - EVD-03 반복 벤치마크 — 대표 과제마다 k회 반복해 1회 성공률과 k회 모두 성공한 비율을 함께 남기고, 등급 판단에는 뒤의 값을.
-- LCY-02 등급과 범위를 함께 넓히지 않는다 — 범위를 넓힌 지 14일 안의 등급 상향, 등급을 올린 지 14일 안의 새 도구.
+- LCY-02 등급과 범위를 함께 넓히지 않는다 — 범위를 넓힌 지 14일 안의 등급 상향, 등급을 올린 지 14일 안의 새 도구(알림).
 - LCY-06 드리프트 — 모델·프롬프트·도구·모델 버전이 바뀌면 테스트를 다시 통과할 때까지 자동 실행하지 않는다.
 - LCY-05 재인증 — 재작업률·표본 사후 검토 오류율도 본다.
 - LCY-09 대체 담당자·정지 훈련 — 멈추면 남은 일을 넘겨받을 사람에게 알리고, 실제로 막히는지 평소에 훈련한다.
@@ -203,7 +203,7 @@ def test_widened_scope_holds_back_a_level_raise(client_and_conn):
     assert agent_ownership.scope_widened(conn, aid) == []
 
 
-def test_raised_level_freezes_new_tools_for_a_while(client_and_conn):
+def test_new_tool_after_a_raise_warns_but_is_not_blocked(client_and_conn):
     client, conn = client_and_conn
     aid = _agent(conn, level="draft", owner=_uid(conn, "member1"))
     old = _tool(conn, "예전 도구")
@@ -211,12 +211,13 @@ def test_raised_level_freezes_new_tools_for_a_while(client_and_conn):
     conn.commit()
     _login(client, "admin1")
     assert client.put(f"/api/agent-pool/{aid}/autonomy", json={"level": "review"}).status_code == 200
-    r = client.post(f"/api/agent-pool/{aid}/tools/{_tool(conn)}")
-    assert r.status_code == 409 and "함께 넓히지 않습니다" in r.json()["detail"]
-    assert client.post(f"/api/agent-pool/{aid}/tools/{old}").status_code == 201  # 이미 붙은 도구는 넓히는 게 아니다
-    # 등급을 다시 내리면 도구를 붙일 수 있다
+    assert client.post(f"/api/agent-pool/{aid}/tools/{old}").json()["warning"] is None  # 이미 붙은 도구는 넓히는 게 아니다
+    r = client.post(f"/api/agent-pool/{aid}/tools/{_tool(conn)}")  # 막지 않고 알린다(2026-12-19)
+    assert r.status_code == 201 and "14일 안에" in r.json()["warning"]
+    risks = lambda: client.get(f"/api/agent-pool/{aid}/overview").json()["risks"]  # noqa: E731
+    assert "등급과 범위를 함께 넓힘" in risks()
     assert client.put(f"/api/agent-pool/{aid}/autonomy", json={"level": "draft"}).status_code == 200
-    assert client.post(f"/api/agent-pool/{aid}/tools/{_tool(conn, '새 도구 2')}").status_code == 201
+    assert "등급과 범위를 함께 넓힘" not in risks()
 
 
 # ---------------------------------------------------------------- LCY-06 드리프트 재점검

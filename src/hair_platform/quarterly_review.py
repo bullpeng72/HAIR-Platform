@@ -39,8 +39,7 @@ def overview(conn: sqlite3.Connection) -> dict:
 
 
 def _stage_d(conn: sqlite3.Connection) -> dict:
-    """운영 표준 Stage D(2026-12-17) — 자동 채점 보정(EVD-04)·표본률(EVD-06)·결정권 매트릭스 빈칸과 겸임(ACC-05·06)·
-    금지선(GOV-04)·검토되지 않은 외부 도구(SEC-04)·벤더 계약 위험(GOV-05)."""
+    """운영 표준 Stage D(2026-12-17) — 자동 채점 보정(EVD-04)·표본률(EVD-06)·금지선(GOV-04)·검토되지 않은 외부 도구(SEC-04)·벤더 계약 위험(GOV-05)."""
     from hair_platform import approval_assist, evaluation_calibration, governance
 
     try:
@@ -48,12 +47,9 @@ def _stage_d(conn: sqlite3.Connection) -> dict:
     except Exception as exc:  # noqa: BLE001 — 평가 도구가 없거나 계산이 안 되면 그 사실만
         calibration = {"error": str(exc)[:200]}
     policies = [r[0] for r in conn.execute("SELECT id FROM pipeline_templates WHERE auto_approve_low_risk = 1")]
-    m = governance.matrix(conn)
     return {
         "calibration": calibration,
         "sample_rates": [approval_assist.sample_every(conn, t) for t in policies],
-        "decision_matrix_blanks": m["blanks"],
-        "concurrent_roles": m["concurrent"],
         "red_lines": governance.red_lines(conn),
         "unreviewed_tools": [t for t in governance.tool_provenance(conn) if not t["reviewed"]],
         "vendor_risks": governance.vendors(conn)["risks"],

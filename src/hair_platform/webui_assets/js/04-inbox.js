@@ -3,7 +3,8 @@
 /* global briefConfirmButton, confirmModal, esc, escAttr, fmtTime, helpBox, label, newBriefCardHtml, openDeepLink */
 /* global openTaskWorkspace, personnelConfirmButtonsHtml, qs, refresh, selectTab, showMsg, table, taskChangesButton */
 /* global textInputModal, withBusy */
-/* exported INBOX_LABELS, bindResumeRunButtons, inboxItemDetail, openMyNotifyDialog, renderInbox, runFeedbackHtml */
+/* exported INBOX_LABELS, bindResumeRunButtons, inboxBundles, inboxItemDetail, openMyNotifyDialog, renderInbox */
+/* exported runFeedbackHtml */
 /* ---------- 통합 인박스(Phase 5, 사용자 요청 2026-09-28) ---------- */
 
 // 항목 종류 이름(2026-12-07 — 홈의 "지금 내가 할 일"도 같은 이름을 쓴다)
@@ -55,7 +56,29 @@ const INBOX_LABELS = {
     agent_cross_check_overdue: "🔁 24시간 내 재확인되지 않은 조치",
     incident_postmortem_missing: "📝 포스트모템이 없는 킬스위치",
     decision_objection: "🙋 자동화된 결정에 대한 거부·설명 요구",
+    agents_sign: "✍️ 에이전트 — 서명할 것",
+    agents_stopped: "⛔ 에이전트 — 멈추거나 내려간 것",
+    agents_watch: "👀 에이전트 — 살펴볼 것",
 };
+
+// 에이전트 카드 14종을 세 묶음으로(2026-12-19, 부합도 개선 2-4) — 묶음은 그 안에서 가장 급한 카드 자리에 한 번 나온다.
+function inboxBundles(items) {
+  const at = {}, out = [];
+  items.forEach(i => {
+    if (!i.agent_group) { out.push(i); return; }
+    const type = "agents_" + i.agent_group;
+    if (!at[type]) { at[type] = { type, section: i.section, items: [] }; out.push(at[type]); }
+    at[type].items.push(i);
+  });
+  // 묶음끼리는 늘 멈춘 것 → 서명할 것 → 살펴볼 것 순서(책임자 카드가 먼저 떠 멈춘 에이전트를 가렸다)
+  const slots = out.map((x, n) => x.items ? n : -1).filter(n => n >= 0);
+  ["agents_stopped", "agents_sign", "agents_watch"].filter(k => at[k]).forEach((k, n) => { out[slots[n]] = at[k]; });
+  out.filter(b => b.items).forEach(b => {
+    const names = b.items.map(i => i.agent_id ? (i.name || i.agent_name || i.role_name) : "책임자 정하기").filter((v, n, a) => v && a.indexOf(v) === n);
+    b.title = names.slice(0, 2).join(", ") + (names.length > 2 ? " 외 " + (names.length - 2) : "");
+  });
+  return out;
+}
 
 // 항목 한 줄 설명(홈 "지금 내가 할 일"용) — 무엇에 관한 일인지 이름만.
 function inboxItemDetail(item) {
@@ -234,7 +257,7 @@ async function renderInbox(content) {
       return '<div class="deliverable-card"><div><b>' + labelOf[item.type] + "</b> · " + esc(item.name) + " · " + esc(item.step_label) + '</div>' +
         '<div class="muted">정지 ' + esc(fmtTime(item.halted_at)) + " · 정지 전 30일 동안 승인돼 나간 결과물 " + item.impact + "건" +
         (item.scope_overdue ? ' · <span class="gate-warn">영향 범위 산정 24시간 초과</span>' : "") + "</div>" +
-        '<div class="actions"><button class="small primary" data-incident-step="' + item.halt_audit_id + '" data-step="' + esc(item.step) + '" data-step-label="' + escAttr(item.step_label) + '">' +
+        '<div class="actions"><button class="small" data-incident-step="' + item.halt_audit_id + '" data-step="' + esc(item.step) + '" data-step-label="' + escAttr(item.step_label) + '">' +
         esc(item.step_label) + " 완료 기록</button></div></div>";
     }
     if (item.type === "agent_halted_handover") {  // 대체 담당자(LCY-09, 2026-12-17)
@@ -292,12 +315,12 @@ async function renderInbox(content) {
         '<div class="muted">책임자가 없으면 메일 보내기처럼 바깥에 쓰는 일은 늘 사람이 확인합니다.' +
         (item.security_unchecked ? " 보안 점검을 한 번도 하지 않은 에이전트가 " + item.security_unchecked + "개입니다(⚙ 설정 → 테스트)." : "") + "</div>" +
         '<div class="actions"><select id="unowned-owner" aria-label="책임자"><option value="">책임자 고르기</option></select>' +
-        '<button class="small primary" data-assign-unowned="1">모두에게 정하기</button><button class="small" data-goto-owners="1">하나씩 정하기</button></div></div>';
+        '<button class="small" data-assign-unowned="1">모두에게 정하기</button><button class="small" data-goto-owners="1">하나씩 정하기</button></div></div>';
     }
     if (item.type === "agent_halt_reason_needed") {  // 사유 없이 멈춘 에이전트(ACC-04, 2026-12-19)
       return '<div class="deliverable-card"><div><b>' + labelOf[item.type] + "</b> · " + esc(item.name) + '</div>' +
         '<div class="muted">' + esc(item.halted_by || "") + "님이 " + esc(fmtTime(item.at)) + "에 멈췄습니다. 무엇이 이상했는지 확인해 남기세요.</div>" +
-        '<div class="actions"><button class="small primary" data-halt-reason="' + item.agent_id + '">이유 적기</button></div></div>';
+        '<div class="actions"><button class="small" data-halt-reason="' + item.agent_id + '">이유 적기</button></div></div>';
     }
     if (item.type === "retired_account") {
       return '<div class="deliverable-card"><div><b>' + labelOf[item.type] + "</b> · " + esc(item.person) + "</div>" +
@@ -377,10 +400,19 @@ async function renderInbox(content) {
   if (filter !== "all" && !counts[filter]) filter = "all";
   const wrap = item => '<div class="inbox-item" data-inbox-section="' + (item.section || "info") + '">' + cardOf(item) +
     (item.dismissable ? '<button type="button" class="small inbox-dismiss" data-inbox-dismiss="' + escAttr(item.key) + '" title="이 알림을 숨깁니다 — 상태가 바뀌면 다시 뜹니다">확인 · 숨기기</button>' : "") + "</div>";
+  // 같은 에이전트의 알림은 카드 하나로(2026-12-19) — 안의 버튼은 그대로
+  const bundleHtml = b => {
+    const by = new Map();
+    b.items.forEach((i, n) => { const k = i.agent_id ? "a" + i.agent_id : "x" + n; by.set(k, (by.get(k) || []).concat([i])); });
+    return '<div class="inbox-agents" data-agent-group="' + b.type + '"><h4>' + labelOf[b.type] + ' <span class="muted">' + by.size + "</span></h4>" +
+      Array.from(by.values()).map(list => list.length === 1 ? wrap(list[0])
+        : '<div class="deliverable-card agent-bundle" data-agent-bundle="' + list[0].agent_id + '"><b>' + esc(list[0].name || list[0].agent_name || list[0].role_name) + '</b> <span class="muted">알림 ' + list.length + "건</span>" +
+          list.map(wrap).join("") + "</div>").join("") + "</div>";
+  };
   const cards = ["act", "wait", "info"].filter(sec => counts[sec]).map(sec =>
     '<div class="inbox-section" data-section="' + sec + '"' + (filter !== "all" && filter !== sec ? " hidden" : "") + '><h3 class="inbox-section-title">' +
     SECTION_LABEL[sec] + ' <span class="muted">' + counts[sec] + "</span></h3>" +
-    (sec === "act" ? '<p class="muted">홈의 "지금 내가 할 일"과 같은 목록입니다 — 여기서는 카드에서 바로 처리합니다.</p>' : "") + items.filter(i => (i.section || "info") === sec).map(wrap).join("") + "</div>").join("");
+    (sec === "act" ? '<p class="muted">홈의 "지금 내가 할 일"과 같은 목록입니다 — 여기서는 카드에서 바로 처리합니다.</p>' : "") + inboxBundles(items.filter(i => (i.section || "info") === sec)).map(x => x.items ? bundleHtml(x) : wrap(x)).join("") + "</div>").join("");
   const chips = items.length ? '<div class="inbox-chips" role="group" aria-label="인박스 걸러 보기">' +
     [["all", "전체", items.length], ["act", "지금 내가 할 일", counts.act], ["wait", "기다리는 중", counts.wait], ["info", "알림·요약", counts.info]]
       .map(([k, l, n]) => '<button type="button" class="small' + (filter === k ? " active" : "") + '" data-inbox-filter="' + k + '" aria-pressed="' + (filter === k) + '"' +

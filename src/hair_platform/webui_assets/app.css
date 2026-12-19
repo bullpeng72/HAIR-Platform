@@ -1283,3 +1283,6 @@ li > a:only-child, a.small { display: inline-flex; align-items: center; min-heig
 /* 코드 블록 대비(2026-12-19, 접근성 점검) — atom-one-dark의 주석(2.3:1)·빨강(4.4:1)이 어두운 바탕에서 4.5:1에 못 미쳤다 */
 .hljs-comment, .hljs-quote { color: #9aa3b2 !important; }
 .hljs-name, .hljs-subst, .hljs-section, .hljs-selector-tag, .hljs-deletion, .hljs-tag { color: #ef8a92 !important; }
+/* 인박스 에이전트 묶음(2026-12-19) — 같은 에이전트의 알림을 카드 하나에 */
+.agent-bundle .inbox-item { border-top: 1px solid var(--color-border); margin-top: 8px; padding-top: 8px; }
+.agent-bundle .deliverable-card { border: 0; padding: 0; margin: 0; background: none; box-shadow: none; }

@@ -372,6 +372,15 @@ _ORDER = {
     "feedback_pending": ("info", 30), "pipeline_completed": ("info", 31), "completed": ("info", 32),
     "process_attention": ("info", 33), "process_weekly": ("info", 34), "guide_changed": ("info", 35),
 }
+# 에이전트 관련 카드의 묶음(2026-12-19, 부합도 개선 2-4) — 14종이 흩어져 있어 화면이 세 묶음으로 모으고, 같은 에이전트 것은 카드 하나로
+# 합친다. 항목 자체(종류·키·순서)는 그대로라 메일·브라우저 알림은 달라지지 않는다.
+AGENT_GROUPS = {
+    "agent_level_pending_confirm": "sign", "agent_level_pending_second_sign": "sign", "agent_change_request": "sign",
+    "agent_security_downgraded": "stopped", "agent_halted_handover": "stopped", "incident_step_due": "stopped",
+    "agent_halt_reason_needed": "stopped", "agent_requalification_failed": "stopped", "agent_cross_check_overdue": "stopped",
+    "incident_postmortem_missing": "stopped",
+    "agent_change_worse": "watch", "agent_retirement_review": "watch", "agent_without_owner": "watch", "agent_owner_unassigned": "watch",
+}
 # "확인"으로 숨길 수 있는 것 — 결재·사람 작업·판정처럼 해야 할 일은 숨기지 않는다(주간 요약·안내서 바뀜은 원래 확인 버튼이 있다)
 DISMISSABLE = {"returned", "pipeline_completed", "completed", "process_attention", "low_gate_score", "run_deadline_risk", "pipeline_waiting",
                "feedback_pending"}
@@ -409,7 +418,8 @@ def get_inbox(conn: sqlite3.Connection, user_id: int, role: str) -> list[dict]:
             continue
         section, rank = _ORDER.get(t, ("info", 50))
         late = bool(i.get("overdue"))
-        out.append({**i, "key": key, "section": section, "priority": rank - (0.5 if late else 0), "dismissable": t in DISMISSABLE})
+        out.append({**i, "key": key, "section": section, "priority": rank - (0.5 if late else 0), "dismissable": t in DISMISSABLE,
+                    **({"agent_group": AGENT_GROUPS[t]} if t in AGENT_GROUPS else {})})
     out.sort(key=lambda x: (SECTIONS.index(x["section"]), x["priority"]))  # 같은 순위 안에서는 원래 순서(안정 정렬)
     return out
 

@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import sqlite3
 
-SUPERVISION_CAP = 0.30  # 감독 부하 상한 — 가용 시간의 30%(운영 표준 기준값 표, PPL-08)
 DEFAULT_WEEKLY_HOURS = 40.0
 RECORD_SAMPLE = 200  # 결정 기록률은 최근 승인 결과물 이만큼으로 센다
 
@@ -37,9 +36,10 @@ def _rate(part: int, whole: int) -> float | None:
 
 def supervision_load(conn: sqlite3.Connection, days: int = 7) -> dict:
     """감독자별 최근 `days`일 결재 건수 × 건당 검토 시간(`process_metrics.REVIEW_MINUTES`) ÷ 가용 시간(주당 근무시간, 없으면 40).
-    상한(가용 시간의 30%)을 넘으면 '승인 강도를 낮출 증거 쌓기 또는 감독자 추가'를 안내한다."""
-    from hair_platform import process_metrics
+    상한(조직 설정, 처음 값은 가용 시간의 30%)을 넘으면 '승인 강도를 낮출 증거 쌓기 또는 감독자 추가'를 안내한다."""
+    from hair_platform import org_policy, process_metrics
 
+    cap = org_policy.oversight(conn)["supervision_cap_pct"] / 100  # 처음 값 30%(운영 표준 기준값 표, PPL-08)
     rows = conn.execute(
         "SELECT a.actor_id, u.username, COUNT(*) AS n FROM audit_log a JOIN users u ON u.id = a.actor_id "
         "WHERE a.action IN ('approval_approved', 'approval_rejected') AND a.created_at >= datetime('now', ?) "
@@ -52,13 +52,13 @@ def supervision_load(conn: sqlite3.Connection, days: int = 7) -> dict:
         available = weekly * days / 7
         hours = r["n"] * process_metrics.REVIEW_MINUTES / 60
         ratio = round(hours / available, 3) if available else None
-        over = ratio is not None and ratio > SUPERVISION_CAP
+        over = ratio is not None and ratio > cap
         out.append({"user_id": r["actor_id"], "username": r["username"], "decisions": r["n"], "review_hours": round(hours, 1),
                     "available_hours": round(available, 1), "ratio": ratio, "over_cap": over,
                     "advice": ("감독 부하가 상한을 넘었습니다 — 표본 검토 오류가 낮은 업무는 승인 강도를 낮출 증거(EVD-05·06)를 쌓거나, "
                                "감독자를 늘리세요") if over else None})
     ratios = [x["ratio"] for x in out if x["ratio"] is not None]
-    return {"days": days, "cap": SUPERVISION_CAP, "review_minutes": process_metrics.REVIEW_MINUTES, "supervisors": out,
+    return {"days": days, "cap": cap, "review_minutes": process_metrics.REVIEW_MINUTES, "supervisors": out,
             "max_ratio": max(ratios) if ratios else None, "over_cap": sum(1 for x in out if x["over_cap"])}
 
 
@@ -132,6 +132,7 @@ def portfolio(conn: sqlite3.Connection, days: int = 30, agent_id: int | None = N
     decisions = {r["agent_id"]: dict(r) for r in conn.execute(
         "SELECT p.agent_id, p.decision, p.decided_at, u.username AS decided_by_name FROM portfolio_decisions p "
         "LEFT JOIN users u ON u.id = p.decided_by WHERE p.month = ?", (month,))}
+    with_goal = {r[0] for r in conn.execute("SELECT id FROM pipeline_templates WHERE goal_id IS NOT NULL")}
     rows = []
     # agent_id를 주면 그 에이전트 한 줄만(2026-12-18, 에이전트 한 건 개요 — 상태와 무관하게). 포트폴리오와 같은 셈법을 쓴다.
     only = "id = ?" if agent_id is not None else "status IN ('active', 'halted', 'pending_onboarding')"
@@ -158,6 +159,10 @@ def portfolio(conn: sqlite3.Connection, days: int = 30, agent_id: int | None = N
             risks.append("책임자 없음")
         if agent_ownership.probation(conn, a["id"])["active"]:
             risks.append("수습 중")
+        if agent_ownership.widened_both(conn, a["id"]):  # 막지 않고 알린다(LCY-02, 2026-12-19)
+            risks.append("등급과 범위를 함께 넓힘")
+        if any(not value_hypothesis.get(conn, t)["complete"] for t in tpls if t in with_goal):
+            risks.append("목표에 이었는데 가치 카드가 빔")
         if agent_ownership.drift(conn, a["id"])["needed"]:
             risks.append("바뀐 뒤 재점검 필요")
         if decided and rejected / len(decided) >= 0.3:

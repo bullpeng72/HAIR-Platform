@@ -107,38 +107,20 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         except (LookupError, ValueError) as exc:
             raise _http(exc) from None
 
-    # ------------------------------------------------ 결정권 매트릭스·겸임(ACC-05·06)
-    @app.get("/api/decision-rights")
-    def get_decision_rights(user: sqlite3.Row = lead):
-        from hair_platform import governance
-
-        return governance.matrix(conn)
-
-    @app.put("/api/decision-rights")
-    def put_decision_rights(payload: dict = Body(...), user: sqlite3.Row = admin):  # noqa: B008
-        from hair_platform import governance
-
-        try:
-            return governance.set_cell(conn, user["id"], str(payload.get("decision") or ""), str(payload.get("cell") or ""),
-                                       list(payload.get("user_ids") or []))
-        except ValueError as exc:
-            raise _http(exc) from None
-
-    @app.post("/api/decision-rights/concurrent/{holder_id}/confirm")
-    def confirm_concurrent(holder_id: int, payload: dict = Body(...), user: sqlite3.Row = lead):  # noqa: B008
-        from hair_platform import governance
-
-        try:
-            return governance.confirm_concurrent(conn, user["id"], holder_id, str(payload.get("note") or ""))
-        except (PermissionError, ValueError) as exc:
-            raise _http(exc) from None
-
     # ------------------------------------------------ 금지선(GOV-04)
     @app.get("/api/red-lines")
     def get_red_lines(user: sqlite3.Row = lead):
         from hair_platform import governance
 
         return governance.red_lines(conn)
+
+    @app.get("/api/red-lines/targets")
+    def get_red_line_targets(user: sqlite3.Row = admin):
+        """이름으로 고를 대상과 처음에 정해 두기를 권하는 항목(2026-12-19)."""
+        from hair_platform import governance
+
+        targets = governance.red_line_targets(conn)
+        return {"targets": targets, "starters": governance.red_line_starters(conn, targets)}
 
     @app.post("/api/red-lines")
     def add_red_line(payload: dict = Body(...), user: sqlite3.Row = admin):  # noqa: B008

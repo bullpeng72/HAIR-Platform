@@ -949,7 +949,7 @@ async function renderAgentPool(content) {
       if (!toolId) { showMsg("global-msg", "연결할 도구를 선택하세요.", "error"); return; }
       try {
         const res = await api("POST", "/api/agent-pool/" + id + "/tools/" + toolId);
-        showMsg("global-msg", res.pending_request_id ? "관리자에게 확인을 요청했습니다 — 승인하면 도구가 연결됩니다." : "도구를 연결했습니다.", "ok");
+        showMsg("global-msg", res.pending_request_id ? "관리자에게 확인을 요청했습니다 — 승인하면 도구가 연결됩니다." : "도구를 연결했습니다." + (res.warning ? " " + res.warning : ""), "ok");
         refresh();
       } catch (e) { showMsg("global-msg", e.message, "error"); }
     };

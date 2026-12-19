@@ -64,27 +64,6 @@ def test_decision_record_rate_counts_complete_records(client_and_conn):
     assert r["complete"] >= 1 and r["deliverables"] >= 2 and bare
 
 
-# ---------------------------------------------------------------- ACC-05·06 결정권 매트릭스·겸임
-
-def test_decision_matrix_blanks_and_concurrent_confirmation(client_and_conn):
-    client, conn = client_and_conn
-    admin, mgr = _uid(conn, "admin1"), _uid(conn, "manager1")
-    _login(client, "admin1")
-    m = client.get("/api/decision-rights").json()
-    assert len(m["blanks"]) == 9 * 4 - 1  # 처음엔 모두 빈칸('내리기·정지'의 협의만 '없음'이 맞다)
-    assert client.put("/api/decision-rights", json={"decision": "deploy", "cell": "A", "user_ids": [admin, mgr]}).status_code == 400
-    client.put("/api/decision-rights", json={"decision": "deploy", "cell": "A", "user_ids": [mgr]})
-    m = client.put("/api/decision-rights", json={"decision": "level_up", "cell": "R", "user_ids": [mgr]}).json()
-    assert [c["user_id"] for c in m["concurrent"]] == [mgr] and m["concurrent"][0]["confirmation"] is None
-    _login(client, "manager1")
-    assert client.post(f"/api/decision-rights/concurrent/{mgr}/confirm", json={"note": "본인 확인입니다 열 자 이상"}).status_code == 403
-    _login(client, "admin1")
-    m = client.post(f"/api/decision-rights/concurrent/{mgr}/confirm", json={"note": "재인증 3건·퇴역 1건 근거를 대표가 확인"}).json()
-    assert m["concurrent"][0]["confirmation"]["confirmed_by_name"] == "admin1"
-    _login(client, "manager1")
-    assert client.put("/api/decision-rights", json={"decision": "deploy", "cell": "R", "user_ids": [mgr]}).status_code == 403
-
-
 # ---------------------------------------------------------------- GOV-04 금지선
 
 def test_red_lines_lock_and_require_explicit_removal(client_and_conn):
@@ -180,7 +159,7 @@ def test_tool_provenance_and_vendor_risks(client_and_conn):
     assert tool not in [t["id"] for t in q["unreviewed_tools"]]
 
 
-@pytest.mark.parametrize("path", ["/api/red-lines", "/api/decision-rights", "/api/vendor-contracts", "/api/tool-provenance"])
+@pytest.mark.parametrize("path", ["/api/red-lines", "/api/vendor-contracts", "/api/tool-provenance"])
 def test_member_cannot_read_governance(client_and_conn, path):
     client, _conn = client_and_conn
     _login(client, "member1")
@@ -229,7 +208,7 @@ def test_factory_reset_clears_people_and_data_red_lines(client_and_conn):
     doc = conn.execute("INSERT INTO documents (filename, uploaded_by) VALUES ('규정.md', ?)", (admin,)).lastrowid
     conn.execute("UPDATE agent_pool SET fallback_user_id = ? WHERE id = ?", (member, agent))
     conn.commit()
-    governance.set_cell(conn, admin, "deploy", "A", [admin])
+    conn.execute("INSERT INTO decision_rights (decision, cell, user_ids) VALUES ('deploy', 'A', ?)", (f"[{admin}]",))  # 예전에 적은 자료
     governance.add_red_line(conn, admin, "tool", tool, "카운슬 결정")
     governance.add_red_line(conn, admin, "document", doc, "카운슬 결정")
     data_admin.reset_to_factory_state(conn)

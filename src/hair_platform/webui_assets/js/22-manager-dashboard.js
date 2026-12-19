@@ -1012,8 +1012,8 @@ async function renderGoals(content) {
       ]), { empty: "아직 목표가 없습니다 — 위에 이름을 적고 <b>목표 만들기</b>를 누르세요. 그다음 업무 요청과 파이프라인을 이으면 여기에 성과가 모입니다." }) +
     "</section>" +
     '<section class="card"><h3>파이프라인을 목표에 잇기</h3>' +
-    // 가치 가설 카드(2026-12-17, 운영 표준 VAL-01·03) — 목표에 잇거나 자동 승인을 켜기 전에 채운다.
-    '<p class="muted">목표에 잇기(그리고 낮은 위험 자동 승인 켜기) 전에 파이프라인마다 <b>가치 가설 카드</b>를 채웁니다 — 무엇으로 가치를 내는지, 어떤 지표로 재는지, 지금 값과 목표·기한, 언제 그만둘지(손절 기준), 그만두면 어떻게 되돌리는지. 손절 기준을 바꾸면 이력이 남습니다.</p>' +
+    // 가치 가설 카드(2026-12-17, 운영 표준 VAL-01·03) — 빈칸이 있어도 목표에 이을 수 있고 알리기만 한다(2026-12-19). 자동 승인은 다 채워야 켠다.
+    '<p class="muted">파이프라인마다 <b>가치 가설 카드</b>를 채웁니다(낮은 위험 자동 승인은 다 채워야 켤 수 있습니다) — 무엇으로 가치를 내는지, 어떤 지표로 재는지, 지금 값과 목표·기한, 언제 그만둘지(손절 기준), 그만두면 어떻게 되돌리는지. 손절 기준을 바꾸면 이력이 남습니다.</p>' +
     table(["파이프라인", "목표", "가치 가설"], templates.filter(t => t.is_active).map(t => [esc(t.name),
       active.length ? '<select data-tpl-goal="' + t.id + '" data-prev="' + (t.goal_id || "") + '" aria-label="' + escAttr(t.name + " — 목표") + '">' + goalOpts(t.goal_id) + "</select>" : '<span class="muted">목표를 먼저 만드세요</span>',
       '<details data-vh="' + t.id + '"><summary class="small">카드 ▾</summary><div class="vh-body muted">펼치면 불러옵니다.</div></details>']),
@@ -1034,8 +1034,10 @@ async function renderGoals(content) {
   });
   content.querySelectorAll("[data-tpl-goal]").forEach(sel => sel.onchange = async () => {
     try {
-      await api("PUT", "/api/pipeline-templates/" + sel.dataset.tplGoal + "/goal", { goal_id: sel.value ? Number(sel.value) : null });
-      showMsg("global-msg", "파이프라인의 목표를 바꿨습니다.", "ok");
+      const r = await api("PUT", "/api/pipeline-templates/" + sel.dataset.tplGoal + "/goal", { goal_id: sel.value ? Number(sel.value) : null });
+      sel.dataset.prev = sel.value;
+      const empty = r.value_card_missing || [];
+      showMsg("global-msg", "파이프라인의 목표를 바꿨습니다." + (empty.length ? " 가치 가설 카드에 빈칸이 있습니다 — " + empty.join(", ") + "." : ""), "ok");
     } catch (e) { showMsg("global-msg", e.message, "error"); sel.value = sel.dataset.prev || ""; }
   });
   content.querySelectorAll("[data-vh]").forEach(box => box.addEventListener("toggle", () => { if (box.open) _loadValueHypothesis(box); }));

@@ -624,12 +624,6 @@ def link_agent_tool(
         is None
     ):
         raise ValueError("tool_not_found")
-    from hair_platform import agent_ownership
-
-    # 등급과 범위를 함께 넓히지 않는다(2026-12-17, LCY-02) — 이미 붙어 있으면 넓히는 게 아니다.
-    already = conn.execute("SELECT 1 FROM agent_tool_links WHERE agent_id = ? AND tool_pool_id = ?", (agent_id, tool_pool_id)).fetchone()
-    if already is None and agent_ownership.level_raised_recently(conn, agent_id):
-        raise ValueError("scope_freeze")
     cur = conn.execute(
         "INSERT OR IGNORE INTO agent_tool_links (agent_id, tool_pool_id) VALUES (?, ?)",
         (agent_id, tool_pool_id),

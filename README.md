@@ -205,7 +205,7 @@ AI 에이전트 전환 백서의 원칙(증거 없이 범위를 넓히지 않는
     (`hair export-all`), 지식 출처·검증자·티어별 보존기한, 지식 네 지표, 개인에게 중대한 '자동화된 결정'의 거부·설명 요구,
     사기 점검은 팀 단위 집계(3명 미만은 숨김).
   - **경영 화면·거버넌스**(설정 → 운영 관리) — 단계 전환 다섯 지표, 6개 축, 감독 부하(가용 시간의 30% 상한), 월간 포트폴리오,
-    결정권 매트릭스(R·A·C·I, 최종 책임은 한 사람), 금지선(현장 설정으로 못 푸는 사람 승인 필수 도구·로컬 전용 자료·고위험
+    설정 네 가지(금지선·감독 부하 상한·표본 검토율·기록 보존 기간), 금지선(현장 설정으로 못 푸는 사람 승인 필수 도구·로컬 전용 자료·고위험
     에이전트), 외부 도구 출처 검토, 벤더 계약 일곱 항목, 조직이 직접 확인할 항목(망분리·노사협의 등).
   - **자동 승인의 한계** — 법무·인사·재무 업무, 자동화된 결정, 고위험 에이전트 단계는 자동 승인 정책을 켜도 늘 사람이 한 건씩
     승인합니다. 표본 사후 검토 간격은 반려율에 따라 3~10건마다 1건으로 바뀝니다.
@@ -559,7 +559,7 @@ constraints.txt             # 테스트를 통과한 의존성 조합
 - **에이전트 관리** — `agent_optimizer`, `agent_changes`(변경 기록), `agent_tests`, `id_scheme`, `data_policy`(로컬 전용·개인정보 가리기),
   `asset_inventory`(AI 자산 중앙 인벤토리·리스크 등급), `incident_postmortem`(사고 포스트모템), `legal_evidence`(법적 증거 패키지),
   `quarterly_review`(분기 운영 리뷰 한 화면), `operating_review`(경영 화면 — 단계 전환 지표·6개 축·감독 부하·포트폴리오),
-  `governance`(결정권 매트릭스·금지선·도구 출처·벤더 계약·조직 확인 항목), `value_hypothesis`(가치 가설 카드),
+  `governance`(금지선·도구 출처·벤더 계약·조직 확인 항목), `value_hypothesis`(가치 가설 카드),
   `automated_decisions`(자동화된 결정 거부·설명 요구), `portable_export`(전체 내보내기)
 - **파이프라인** — `pipeline_runtime`, `execution_graph`(LangGraph), `stage_runner`, `plan_merge`, `human_steps`,
   `stage_edits`(단계 결과물 사람이 고치기), `run_versions`, `pipeline_drafting`, `pipeline_transfer`
