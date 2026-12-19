@@ -27,15 +27,29 @@ def summary(conn: sqlite3.Connection, user_id: int, days: int = 30) -> dict:
             "FROM briefs b WHERE b.submitted_by = ? AND b.created_at >= ?", (user_id, since)):
         requests += 1
         ai_requests += 1 if b["via_ai"] else 0
-    runs = hours = 0.0
-    no_baseline = 0
+    runs = hours = est_hours = 0.0
+    no_baseline = estimated = 0
+    suggestion: dict[int, int | None] = {}
     for r in conn.execute(
-            "SELECT t.baseline_minutes FROM pipeline_runs r JOIN tasks k ON k.id = r.task_id JOIN briefs b ON b.id = k.brief_id "
+            "SELECT t.id AS template_id, t.baseline_minutes FROM pipeline_runs r JOIN tasks k ON k.id = r.task_id JOIN briefs b ON b.id = k.brief_id "
             "JOIN pipeline_templates t ON t.id = r.pipeline_template_id "
             "WHERE r.status = 'completed' AND r.finished_at >= ? AND b.submitted_by = ?", (since, user_id)):
         runs += 1
         if r["baseline_minutes"]:
             hours += r["baseline_minutes"] / 60
+            continue
+        # 기준 시간이 없으면 비슷한 요청의 실측 작업 시간(중앙값, 3건 이상일 때만)으로 추정한다(2026-12-18, UX 개선 P2-13).
+        # 그것도 없으면 세지 않는다 — 근거 없는 숫자를 만들지 않는다.
+        if r["template_id"] not in suggestion:
+            from hair_platform import run_outcomes
+
+            try:
+                suggestion[r["template_id"]] = run_outcomes.baseline_suggestion(conn, r["template_id"])["minutes"]
+            except sqlite3.OperationalError:
+                suggestion[r["template_id"]] = None
+        if suggestion[r["template_id"]]:
+            est_hours += suggestion[r["template_id"]] / 60
+            estimated += 1
         else:
             no_baseline += 1
     chats = conn.execute(
@@ -53,5 +67,6 @@ def summary(conn: sqlite3.Connection, user_id: int, days: int = 30) -> dict:
     except sqlite3.OperationalError:
         cost, unpriced = 0.0, 0
     return {"period_days": days, "requests": requests, "ai_requests": ai_requests, "chats": chats,
-            "runs_completed": int(runs), "hours_saved": round(hours, 1), "runs_without_baseline": no_baseline,
+            "runs_completed": int(runs), "hours_saved": round(hours + est_hours, 1), "hours_estimated": round(est_hours, 1),
+            "runs_estimated": estimated, "runs_without_baseline": no_baseline,
             "cost": round(cost, 4), "unpriced_calls": unpriced}

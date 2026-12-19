@@ -134,7 +134,7 @@ def test_agent_owners_and_settings_tabs(login, live_server):
         _tab(page, "agentpool")
         page.click(f"[data-open-agent-settings='{agent}']")
         tabs = page.locator("#agent-settings-overlay [data-as-tab]").all_inner_texts()
-        assert tabs == ["기본", "능력", "품질", "운영"]
+        assert tabs == ["개요", "기본", "능력", "품질", "운영"]  # 개요(2026-12-18) — 책임자·자율·비용·품질·위험 한곳에
         for t in tabs:
             page.click(f"#agent-settings-overlay [data-as-tab='{t}']")
             assert page.locator("#agent-settings-overlay .as-section:visible").count() >= 1, t

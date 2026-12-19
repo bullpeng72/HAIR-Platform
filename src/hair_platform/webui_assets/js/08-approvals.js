@@ -11,14 +11,14 @@ async function renderApprovals(content) {
     html += helpBox(
       '<ul class="muted help-list">' +
       '<li>결재는 <b>직속 상사 한 명</b>이 합니다(조직도 "상사" 지정). 사람·팀 배정은 맡을 사람·팀 리더의 상사가 결재합니다. <b>중요한 업무</b>로 정한 일은 파이프라인 최종본까지 상사 모두가 차례로 결재합니다.</li>' +
-      '<li>상사가 지정 안 돼 있으면(예: 관리자 본인 요청) 특정 승인자 없이 1단계만 만들어져 admin/manager 누구나 처리할 수 있습니다.</li>' +
-      '<li>본인이 요청한 건은 본인이 승인할 수 없습니다(자기 승인 방지) — "내 승인 대기함"에는 애초에 안 뜹니다. 단, 그 결재를 결정할 수 있는 다른 admin·manager가 한 명도 없으면(예: admin 한 명뿐인 설치) 멈추지 않도록 본인 대기함에 "결정할 다른 결재권자가 없음"으로 뜨고 직접 결정합니다(활동 기록에 따로 남음).</li>' +
+      '<li>상사가 지정 안 돼 있으면(예: 관리자 본인 요청) 특정 결재권자 없이 1단계만 만들어져 admin/manager 누구나 처리할 수 있습니다.</li>' +
+      '<li>본인이 요청한 건은 본인이 승인할 수 없습니다(자기 승인 방지) — "내 결재 대기함"에는 애초에 안 뜹니다. 단, 그 결재를 결정할 수 있는 다른 admin·manager가 한 명도 없으면(예: admin 한 명뿐인 설치) 멈추지 않도록 본인 대기함에 "결정할 다른 결재권자가 없음"으로 뜨고 직접 결정합니다(활동 기록에 따로 남음).</li>' +
       '</ul>'
     );
     inbox = await api("GET", qs("/api/approvals", { scope: "inbox" }));
     // 결재 판단 카드(2026-12-07, UX P0-4) — 오래 기다린 것부터. 한 카드에서 보고 바로 결정한다.
     const ordered = [...inbox].sort((x, y) => String(x.pending_since || "9").localeCompare(String(y.pending_since || "9")) || x.id - y.id);
-    html += '<section class="card"><h2>내 승인 대기함 <span class="muted">' + inbox.length + "건</span></h2>" +
+    html += '<section class="card"><h2>내 결재 대기함 <span class="muted">' + inbox.length + "건</span></h2>" +
       // 저위험 한꺼번에 승인(2026-12-07, UX 개선 P0-4b) — 결재 도우미가 위험 낮음으로 본 것만 센다
       (ordered.length > 1 ? '<div class="bulk-approve-bar" id="bulk-approve-bar" hidden><button type="button" class="small" id="bulk-approve-btn"></button> ' +
         '<span class="muted">결재 도우미가 위험 낮음으로 본 결과물·단계만(숫자 확인·승인 뒤 실행 동작이 있으면 빠짐)</span></div>' : "") +
@@ -44,7 +44,7 @@ async function renderApprovals(content) {
       '<li><b>파이프라인 단계를 반려</b>하면 <b>어느 단계부터 고칠지</b> 고릅니다 — 지금 단계만 다시, 또는 앞 단계(예: 코드 리뷰 → 구현)로 되돌려 고친 뒤 뒤 단계를 이어서 진행합니다.</li>' +
       '</ul>'
     ) +
-    approvalTable(_groupApprovalChains(mine), false, "approver") +
+    _mineApprovalsHtml(_groupApprovalChains(mine)) +
     '<div id="approval-content-detail" class="u-mt-075"></div>' +
     "</section>" +
     (isDecider ? '<div id="delegation-slot"></div>' : "");
@@ -417,7 +417,7 @@ document.addEventListener("click", async (ev) => {
 // 등 애초에 리뷰할 본문이 없는 유형) "-"를 보여준다.
 // 사용자 요청(2026-11-03, "결재 내 승인 대기의 경우 요청자가, 내가
 // 요청한 건의 경우 결재권자가 표시되도록 개선") — 화면마다 궁금한
-// "사람"이 다르다: "내 승인 대기함"은 누가 이걸 요청했는지(요청자),
+// "사람"이 다르다: "내 결재 대기함"은 누가 이걸 요청했는지(요청자),
 // "내가 요청한 건"은 누가 처리하는지/했는지(결재권자). `personColumn`
 // 으로 어느 쪽을 보여줄지 고른다.
 function approvalTable(rows, withActions, personColumn) {
@@ -436,7 +436,9 @@ function approvalTable(rows, withActions, personColumn) {
       : isKnowledge && a.resource_name
         ? '<span class="muted">-</span>'
         : '<span class="muted">(지워진 ' + esc(label(a.subject_type)) + " #" + a.subject_id + ")</span>";
-    const resourceCell = isKnowledge && a.resource_name
+    // 파이프라인 단계는 "파이프라인 — 3단계 (최종 검토 판정)" 한 번만(2026-12-18, 화면 중복 점검 — 내부 이름 pipeline_run_stage가
+    // 그대로 보였고 단계 이름이 두 번 나왔다)
+    const resourceCell = (isKnowledge || a.subject_type === "pipeline_run_stage") && a.resource_name
       ? esc(a.resource_name)
       : a.resource_name
         ? esc(a.subject_label || label(a.subject_type)) + ": " + esc(label(a.resource_type)) + " " + esc(a.resource_name)
@@ -502,7 +504,7 @@ async function _renderDelegations(slot) {
     '<label>대결자 <select id="dg-delegate">' + opts + '</select></label> <input type="date" id="dg-from" value="' + today + '" aria-label="시작">' +
     '<input type="date" id="dg-to" value="' + today + '" aria-label="끝"> <input id="dg-why" placeholder="사유(선택)" maxlength="200">' +
     '<button class="small" id="dg-add">위임 추가</button> <span class="muted" id="dg-msg"></span></div>' +
-    (isAdmin ? '<h3>오래 머문 결재 넘기기</h3><p class="muted">지정 승인자에게 정한 날수보다 오래 머문 결재를 그 승인자의 상사(없으면 admin·manager 누구나)에게 자동으로 넘깁니다(활동 기록 <code>approval_escalated</code>). 비우면 끔.</p>' +
+    (isAdmin ? '<h3>오래 머문 결재 넘기기</h3><p class="muted">지정 결재권자에게 정한 날수보다 오래 머문 결재를 그 결재권자의 상사(없으면 admin·manager 누구나)에게 자동으로 넘깁니다(활동 기록 <code>approval_escalated</code>). 비우면 끔.</p>' +
       '<div class="inline"><input class="u-w-5" type="number" id="dg-esc" min="1" max="60" value="' + (d.escalation_days || "") + '" placeholder="끔"> 일 ' +
       '<button class="small" id="dg-esc-save">저장</button> <span class="muted">지금: ' + (d.escalation_days ? d.escalation_days + "일" : "끔") + "</span></div>" +
       // 사람 작업 넘김(2026-11-29) — 기본 24시간(결재 넘기기와 달리 맡은 사람을 바꾸지 않고 넘겨받은 사람에게도 보인다)
@@ -539,6 +541,16 @@ async function _renderDelegations(slot) {
 }
 
 
+
+/* 끝난 파이프라인 단계 결재는 접어 둔다(2026-12-18, UX 개선 — 화면 중복 점검). 구성원이 맡긴 파이프라인은 단계마다 결재가 저절로
+   올라가 "내가 요청한 건"이 직접 올린 적 없는 줄로 가득했다. 그 기록은 업무 한 건 화면의 진행 이력에도 있다. 대기·반려는 그대로 보인다. */
+function _mineApprovalsHtml(rows) {
+  const doneStage = r => r.subject_type === "pipeline_run_stage" && !["pending", "waiting", "rejected"].includes(r.status);
+  const main = rows.filter(r => !doneStage(r)), folded = rows.filter(doneStage);
+  return (main.length || !folded.length ? approvalTable(main, false, "approver") : '<p class="muted">기다리거나 반려된 결재가 없습니다.</p>') +
+    (folded.length ? '<details class="u-mt-06"><summary>끝난 파이프라인 단계 결재 ' + folded.length + "건(업무 화면의 진행 이력에도 있습니다)</summary>" +
+      approvalTable(folded, false, "approver") + "</details>" : "");
+}
 
 /* 내가 요청한 건 — 한 건의 여러 단계를 한 줄로(2026-11-28, 신입·일반 사용자 관점). 예전엔 2단계 결재가 "대기중"과
    "대기(이전 단계)" 두 줄로 따로 보여 같은 요청인지 알기 어려웠다. 지금 차례(대기 중인 단계, 없으면 반려된 단계, 그것도

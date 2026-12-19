@@ -698,7 +698,7 @@ _PIPELINE_STAGE_STATUS_LABEL = {
 }
 _PIPELINE_RUN_STATUS_LABEL = {
     "running": "진행 중",
-    "paused_for_approval": "사람 승인 대기",
+    "paused_for_approval": "사람 결재 대기",
     "completed": "완료",
     "failed": "실패",
     "cancelled": "취소됨",

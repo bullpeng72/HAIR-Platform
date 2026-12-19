@@ -14,7 +14,8 @@ def test_agent_recommendations_explain_matched_words_and_what_agent_does(client_
     whys = [a["why"] for a in agents]
     assert len(set(whys)) == len(whys)  # 예전엔 모두 같은 문장
     for a in agents:
-        assert a["matched"] and "요청과 맞는 낱말:" in a["why"]
+        # 2026-12-18(UX 개선 P0-4) — 근거를 사람 말로: "요청의 '매출·요약'이(가) 이 에이전트의 역할과 겹칩니다."
+        assert a["matched"] and "이 에이전트의" in a["why"] and "겹칩니다" in a["why"]
         assert all(w in a["why"] for w in a["matched"])
     assert r["tip"] and "📎" in r["tip"]  # 자료가 필요한 일 — 한 번만(결과 위)
     assert all("tip" not in x for x in r["recommendations"])

@@ -195,12 +195,15 @@ def recommend(conn: sqlite3.Connection, text: str, role: str, intent: str | None
             continue
         hits = list(dict.fromkeys(s["role_hits"] + s["skill_hits"]))[:4]
         does = pool_catalog.agent_does(conn, s["goal"], s["skills"], role_name=role_name)
-        why = (f"요청과 맞는 낱말: {'·'.join(hits)}" + (" (역할 이름·목표)" if s["role_hits"] else " (스킬)") + "."
-               if hits else "이 에이전트의 역할·스킬이 요청과 맞습니다.")
+        # 근거를 사람 말로(2026-12-18, UX 개선 P0-4) — "요청과 맞는 낱말: 다음·메일·보낼"은 왜 맞는지 말하지 않았다.
+        where = "역할" if s["role_hits"] else "스킬"
+        why = (f"요청의 '{'·'.join(hits)}'이(가) 이 에이전트의 {where}과 겹칩니다." if hits else "이 에이전트의 역할·스킬이 요청과 맞습니다.")
         if does:
             why += f" 하는 일: {does}."
+        # 역할·목표와는 겹치지 않고 스킬 낱말만 겹친 것은 약한 근거다 — 대화 기본 AI(1점)보다 뒤에 둔다. 무료·즉시라는 설계는 그대로.
+        weak = not s["role_hits"] and s["score"] < 4
         recs.append({
-            "kind": "agent", "score": 6 - i,
+            "kind": "agent", "score": (0.5 - i * 0.1) if weak else 6 - i,
             "title": f"@{role_name}에게 맡기기",
             "why": why + " — 대화에서 바로 결과를 받고, 필요하면 업무 요청으로 전환해 결재를 붙일 수 있습니다.",
             "agent_id": agent["id"], "role_name": role_name, "allowed": True, "matched": hits, "does": does,

@@ -1,20 +1,20 @@
 /* global MENU_HINTS, ROLE_NAMES, _focusIsInOpenDialog, _openConversationFromNotification, _showInboxCount */
 /* global _stopConversationPolling, _wsUnfocus, api, confirmLeaveUnsaved, confirmModal, esc, escAttr */
-/* global flushPendingDeletes, openMyAccount, qs, rememberRecentTab, renderAdmin, renderAgentApprovals */
-/* global renderAgentOptimization, renderAgentOwners, renderAgentPool, renderAiAdoption, renderApprovals */
-/* global renderAssignmentMap, renderAudit, renderBoard, renderBriefs, renderCollabWorkspace, renderContent */
+/* global flushPendingDeletes, openMyAccount, openTaskWorkspace, qs, rememberRecentTab, renderAdmin */
+/* global renderAgentApprovals, renderAgentOptimization, renderAgentOwners, renderAgentPool, renderAiAdoption */
+/* global renderApprovals, renderAssignmentMap, renderAudit, renderBoard, renderBriefs, renderContent */
 /* global renderConversations, renderCost, renderCrewBuilder, renderDashboard, renderEvaluationConfig */
 /* global renderFairness, renderGallery, renderGoals, renderHome, renderHumanPool, renderInbox, renderIntegrations */
 /* global renderJobLevels, renderJobs, renderKnowledgeBase, renderManual, renderMatch, renderModelRegistry */
-/* global renderMyWork, renderOrgChart, renderOrgUnits, renderPerformance, renderPersonnelOrders, renderPipelines */
-/* global renderPoolRegistry, renderProcessMetrics, renderResourceInsights, renderResourcePlanning, renderSearch */
-/* global renderSystemStatus, renderTaskList, renderTeams, scrollMotion, showMsg, startMentionNotificationPolling */
-/* global startWorkIndicator, stopMentionNotificationPolling, withBusy */
+/* global renderMyWork, renderOpsReview, renderOrgChart, renderOrgUnits, renderPerformance, renderPersonnelOrders */
+/* global renderPipelines, renderPoolRegistry, renderProcessMetrics, renderResourceInsights, renderResourcePlanning */
+/* global renderSearch, renderSystemStatus, renderTaskList, renderTeams, scrollMotion, showMsg */
+/* global startMentionNotificationPolling, startWorkIndicator, stopMentionNotificationPolling, withBusy */
 /* exported LABELS, ME, ORG_POLICY, STATUS_GROUPS, TABS, _focusScreenTitle, _queueKnowledgeButtons */
 /* exported _sortTableByColumn, boot, contentTypeSelectHtml, currentTab, empIdHint, empIdInputAttrs */
 /* exported fetchModelsByProvider, helpBox, initSkillPicker, knowledgeSubmitButton, label, modelSelectHtml */
-/* exported modelSelectValue, openDeepLink, openKnowledgeSubmitModal, refresh, selectTab, skillDatalistHtml */
-/* exported skillPickerHtml, statusBadge, table, wireProviderModelSelect */
+/* exported modelSelectValue, openDeepLink, openKnowledgeSubmitModal, refresh, selectTab, setScreenAddress */
+/* exported skillDatalistHtml, skillPickerHtml, statusBadge, table, wireProviderModelSelect */
 /* ---------- 지식베이스 등록(제출 → admin 결재 → 등록) ---------- */
 // 사용자 요청(2026-11-20, "지식 베이스는 admin 담당자가 문서로 등록하는
 // 경우와 대화 및 업무배정을 통해 생성된 산출물 중 '지식베이스로 보내기'
@@ -263,7 +263,13 @@ function helpBox(innerHtml) {
   // 한 줄 미리 보기(2026-11-30, 사용성 Phase D) — 접힌 "도움말"만 보여서 무엇을 하는 화면인지 펼쳐야 알았다. 첫 항목을 짧게 보인다.
   const m = String(innerHtml).match(/<li[^>]*>([\s\S]*?)<\/li>/) || String(innerHtml).match(/<p[^>]*>([\s\S]*?)<\/p>/);
   const plain = m ? m[1].replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim() : "";
-  const preview = plain ? '<span class="help-preview"> · ' + esc(plain.length > 70 ? plain.slice(0, 68) + "…" : plain) + "</span>" : "";
+  // 첫 문장을 통째로(2026-12-18, UX 개선 P2-14) — 예전엔 70자에서 잘라 "위의 걸러 보기로 한…"처럼 말이 끊겼다.
+  // 첫 문장(…다./…요.) 또는 " — " 앞까지 중 짧은 것, 그래도 110자가 넘으면 낱말 경계에서 자른다.
+  const sentence = (plain.match(/^(.*?(?:다|요)\.)(?:\s|$)/) || [])[1];
+  const dash = plain.indexOf(" — ") > 0 ? plain.slice(0, plain.indexOf(" — ")) : "";
+  let lead = [sentence, dash].filter(Boolean).sort((a, b) => a.length - b.length)[0] || plain;
+  if (lead.length > 110) lead = lead.slice(0, 108).replace(/\s+\S*$/, "") + "…";
+  const preview = lead ? '<span class="help-preview"> · ' + esc(lead) + "</span>" : "";
   return '<details class="help-box"><summary class="help-summary">도움말' + preview + "</summary>" + innerHtml + "</details>";
 }
 
@@ -723,6 +729,8 @@ const TABS = [
   { id: "processmetrics", label: "프로세스 성과", group: "admin", roles: ["admin", "manager"], render: renderProcessMetrics },
   { id: "aiadoption", label: "AI 활용 현황", group: "admin", roles: ["admin", "manager"], render: renderAiAdoption },  // 2026-11-29, AI Native Phase C
   { id: "goals", label: "목표별 성과", group: "admin", roles: ["admin", "manager"], render: renderGoals },  // 2026-12-01, AI Native Phase N
+  // 운영 리뷰(2026-12-18, UX 개선 — 화면 중복 점검) — 경영 화면·분기 운영 리뷰가 계정 관리 화면(사용자 관리) 안에 있었다
+  { id: "opsreview", label: "운영 리뷰", group: "admin", roles: ["admin", "manager"], render: renderOpsReview },
   // 자원 운용(2026-11-27, Resource Management Phase B) — 사람별 4주 활용도·기한·인원 부족·역할별 수요.
   { id: "resourceplanning", label: "자원 운용", group: "admin", roles: ["admin", "manager"], render: renderResourcePlanning },
   // 자원 분석(2026-11-27, Resource Management Phase D) — 역할별 사람 vs AI·채워지지 않은 수요·스킬 갭·팀·업무 분배.
@@ -768,9 +776,8 @@ async function boot() {
     buildNav();
     // 첫 화면은 홈(2026-11-27, 사용성 평가 1번) — 이용 가이드·홈 안내가 "홈 → AI에게 일 맡기기"부터 시작하라고 하는데
     // 예전엔 메뉴 첫 탭(빈 "대화" 표)에 떨어졌다.
-    const allowed = TABS.filter(t => t.roles.includes(ME.role));
     // 알림의 "바로 열기" 링크(#approval-12 등)로 들어왔으면 그 항목부터(2026-12-01, AI Native Phase L)
-    if (!(await openDeepLink(location.hash))) selectTab((allowed.find(t => t.id === "home") || allowed[0]).id);
+    if (!(await openDeepLink(location.hash))) selectTab(_defaultTabId());
     startMentionNotificationPolling();
   } catch (e) {
     ME = null;
@@ -833,10 +840,20 @@ const SUB_TABS = [
   { tabs: [["orgchart", "조직도"], ["assignmentmap", "업무 배정 현황"]] },  // 조직도는 조직을, 배정 그림은 따로(2026-12-11)
   // 현황을 질문 셋으로(2026-12-07, UX 개선 P1-5) — 열두 개 화면이 한 메뉴에 나란히 있어 무엇을 보러 어디로 갈지 몰랐다.
   // 메뉴에는 질문 셋만 두고, 같은 질문에 답하는 화면은 그 화면 위 탭으로 묶는다(`NAV_STATUS_GROUPS`).
-  { tabs: [["dashboard", "대시보드"], ["processmetrics", "프로세스 성과"], ["goals", "목표별 성과"]] },
+  { tabs: [["dashboard", "대시보드"], ["processmetrics", "프로세스 성과"], ["goals", "목표별 성과"], ["opsreview", "운영 리뷰"]] },
   { tabs: [["aiadoption", "AI 활용 현황"], ["cost", "비용"]] },
   { tabs: [["resourceplanning", "자원 운용"], ["resourceinsights", "자원 분석"], ["performance", "성과 리뷰"], ["fairness", "공정성 지표"]] },
 ];
+// 화면 이름이 세 번(메뉴·화면 위 탭·첫 제목) 나오지 않게(2026-12-18, UX 개선 P2-14) — 화면 위 탭이 이미 이름을 보이면 같은 이름의
+// 첫 제목은 화면 낭독기에만 남기고(제목 구조는 그대로), 제목과 한 줄 설명뿐인 머리 카드(홈)는 통째로 화면에서 뺀다.
+function _hideRepeatedTitle(content) {
+  const active = content.querySelector(".sub-tabs [aria-selected=\"true\"]");
+  const h = content.querySelector("section.card h2");
+  if (!active || !h || h.textContent.trim() !== active.textContent.replace(/\d+$/, "").trim()) return;
+  const card = h.closest("section.card");
+  const onlyTitle = card && Array.from(card.children).every(el => el === h || (el.tagName === "P" && el.classList.contains("muted")));
+  (onlyTitle ? card : h).classList.add("sr-only");
+}
 function _subTabGroup(id) { return SUB_TABS.find(g => g.tabs.some(([t]) => t === id)) || null; }
 // 묶음에서 이 역할이 열 수 있는 첫 화면 — 메뉴는 그 화면을 가리킨다(구성원은 "사람·자원" 중 성과 리뷰만 본다)
 function _subTabEntry(id) {
@@ -896,10 +913,10 @@ const NAV_HINTS = {
   gallery: "AI·사람이 만든 결과물(보고서·문서) 모아 보기",
 };
 const NAV_WORK = ["home", "conversations", "mywork", "gallery"];  // 나머지 일하는 화면은 그 화면 위 탭(SUB_TABS)
-const NAV_STATUS = ["dashboard", "processmetrics", "aiadoption", "goals", "resourceplanning", "resourceinsights", "performance", "cost", "fairness", "audit", "orgchart", "search"];
+const NAV_STATUS = ["dashboard", "processmetrics", "aiadoption", "goals", "opsreview", "resourceplanning", "resourceinsights", "performance", "cost", "fairness", "audit", "orgchart", "search"];
 // 현황 메뉴 — 질문 셋 + 찾기·기록(2026-12-07, UX 개선 P1-5). 묶음의 나머지 화면은 그 화면 위 탭(SUB_TABS).
 const NAV_STATUS_GROUPS = [
-  { label: "일 흐름", hint: "일이 잘 흐르나 — 대시보드·프로세스 성과·목표별 성과", tabs: ["dashboard", "processmetrics", "goals"] },
+  { label: "일 흐름", hint: "일이 잘 흐르나 — 대시보드·프로세스 성과·목표별 성과·운영 리뷰", tabs: ["dashboard", "processmetrics", "goals", "opsreview"] },
   { label: "AI 가치", hint: "AI가 값을 하나 — AI 활용 현황·비용", tabs: ["aiadoption", "cost"] },
   { label: "사람·자원", hint: "사람과 자원은 괜찮나 — 자원 운용·자원 분석·성과 리뷰·공정성 지표", tabs: ["resourceplanning", "resourceinsights", "performance", "fairness"] },
 ];
@@ -1160,6 +1177,8 @@ async function selectTab(id, opts) {
   try {
     await tab.render(content);
     if (content.isConnected) clampLongNotes(content);
+    // 화면 주소(2026-12-18, UX 개선 P0-1) — 옮겨 온 화면을 주소에 남겨 뒤로 가기·새로고침·링크 공유가 앱 안에서 되게
+    if (isTabSwitch && content.isConnected && !(opts && opts.keepAddress)) setScreenAddress("#tab-" + id);
     // 화면 사용 합계(2026-12-07, UX 개선 P2-13) — 화면을 옮겨 왔을 때만, 실패해도 화면과 무관
     if (isTabSwitch) api("POST", "/api/ux/screen-view", { screen: id }).catch(() => {});
     const sub = _subTabsHtml(id);
@@ -1167,6 +1186,7 @@ async function selectTab(id, opts) {
       content.insertAdjacentHTML("afterbegin", sub);
       _showInboxCount();
       content.querySelectorAll("[data-sub-tab]").forEach(b => b.onclick = () => { if (b.dataset.subTab !== id) selectTab(b.dataset.subTab); });
+      _hideRepeatedTitle(content);
     }
   } catch (e) {
     if (content.isConnected) {  // 이미 다른 화면으로 옮겼으면 앞 화면의 오류는 보이지 않는다
@@ -1226,14 +1246,46 @@ document.getElementById("skip-link").addEventListener("click", ev => {
   _focusScreenTitle(document.getElementById("content"), { ring: true });
 });
 
+// 화면 주소와 뒤로 가기(2026-12-18, UX 개선 P0-1) — 예전엔 화면을 옮겨도 주소가 그대로라 브라우저 "뒤로"가 앱 밖(빈 페이지)으로
+// 나갔고, 알림 링크(#task-12)로 열면 주소를 바로 지워 지금 보는 화면을 새로고침·공유할 수 없었다. 이제 화면·업무·대화를 열 때마다
+// 알림 링크와 같은 형식(#tab-briefs, #task-92, #brief-50, #conversation-7)으로 주소를 남기고, "뒤로"는 앱 안의 앞 화면으로 간다.
+let _urlQuiet = 0;            // 뒤로 가기·바로 열기 링크로 화면을 여는 동안은 주소를 새로 쌓지 않는다
+let _urlReady = false;        // 첫 화면은 기록을 쌓지 않고 바꾼다(뒤로 가면 로그인 전 페이지로)
+let _urlLastTabPushAt = 0;
+function setScreenAddress(hash) {
+  if (_urlQuiet > 0 || location.hash === hash) return;
+  const isTab = hash.startsWith("#tab-");
+  // 메뉴를 옮기자마자 그 안의 업무를 연 것(홈의 "결과 보기" 등)은 한 번의 이동이다 — 뒤로 가면 홈으로
+  const replace = !_urlReady || (!isTab && Date.now() - _urlLastTabPushAt < 1500);
+  try { history[replace ? "replaceState" : "pushState"](null, "", location.pathname + location.search + hash); } catch (e) { return; }
+  if (isTab && !replace) _urlLastTabPushAt = Date.now();
+  _urlReady = true;
+}
+function _defaultTabId() {
+  const allowed = TABS.filter(t => t.roles.includes(ME.role));
+  return (allowed.find(t => t.id === "home") || allowed[0]).id;
+}
+window.addEventListener("popstate", async () => {
+  if (!ME) return;
+  _urlQuiet++;
+  try {
+    if (!location.hash) await selectTab(_defaultTabId());
+    // 열 수 없는 주소(없는 화면·권한 없는 화면)는 화면을 그대로 두고 주소만 지금 화면으로 되돌린다
+    else if (!(await openDeepLink(location.hash))) history.replaceState(null, "", location.pathname + location.search + "#tab-" + currentTab);
+  } finally { _urlQuiet--; }
+});
+
 // 바로 열기 링크(2026-12-01, AI Native Phase L) — 메일·Slack 알림의 `<HAIR 주소>/#approval-12`. 번호만 들어 있고 권한은
-// 각 화면이 늘 하던 대로 본다(볼 수 없는 항목이면 평소처럼 막히거나 목록에 없다). 연 뒤에는 주소의 #을 지워 새로고침이 다시 열지 않게.
+// 각 화면이 늘 하던 대로 본다(볼 수 없는 항목이면 평소처럼 막히거나 목록에 없다). 2026-12-18부터는 연 뒤에도 주소를 남긴다(위).
 const _DEEP_LINK = /^#(approval|task|conversation|brief|tab)-([A-Za-z0-9_-]{1,40})$/;
 async function openDeepLink(hash) {
   const m = String(hash || "").match(_DEEP_LINK);
   if (!m || !ME) return false;
-  const kind = m[1], ident = m[2];
-  try { history.replaceState(null, "", location.pathname + location.search); } catch (e) { /* 주소를 못 바꿔도 열기는 한다 */ }
+  _urlQuiet++;
+  try { return await _openDeepLink(m[1], m[2]); }
+  finally { _urlQuiet--; _urlReady = true; }
+}
+async function _openDeepLink(kind, ident) {
   if (kind === "tab") {
     if (!TABS.some(t => t.id === ident && t.roles.includes(ME.role))) return false;
     await selectTab(ident);
@@ -1244,14 +1296,10 @@ async function openDeepLink(hash) {
   if (kind === "conversation") { await _openConversationFromNotification(id); return true; }
   if (kind === "brief") {
     if ((await selectTab("briefs")) === false) return true;
-    renderTaskList(id);
+    await renderTaskList(id);
     return true;
   }
-  if (kind === "task") {
-    if ((await selectTab("mywork")) === false) return true;
-    renderCollabWorkspace(id, "mywork-detail");
-    return true;
-  }
+  if (kind === "task") { await openTaskWorkspace(id); return true; }
   // 결재 — 결재 화면에서 그 줄을 찾아 보이고 초점을 둔다. 없으면(이미 처리됐거나 내 결재가 아님) 그렇다고 알린다.
   if ((await selectTab("approvals")) === false) return true;
   const btn = document.querySelector('#content [data-decide="' + id + '"]');
@@ -1262,7 +1310,7 @@ async function openDeepLink(hash) {
   btn.focus({ preventScroll: true });
   return true;
 }
-window.addEventListener("hashchange", () => { if (ME) openDeepLink(location.hash); });
+// 주소의 #만 바뀌는 이동(링크 누르기·주소창에 직접 입력)도 popstate로 온다 — 위 처리 하나로 충분하다.
 
 function refresh() { if (currentTab) selectTab(currentTab, { preserveScroll: true }); }
 

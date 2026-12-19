@@ -1,25 +1,30 @@
-/* global ATTACH_ACCEPT, GATE_SHORT_NAMES, ME, QUALITY_CHECK_LABELS, QUALITY_DETAIL_ROLES, STATUS_GROUPS, _fmtCost */
-/* global _fmtMs, _fmtTokens, _hasPathedCode, _hasTable, _homeWizardLink, _loadTaskConversation */
-/* global _renderAdhocCrewForm, _renderMarkdown, _showPartialOutput, answerCardHtml, api, apiUpload */
-/* global approvalDecisionCardHtml, automatedDecisionHtml, bindDecisionCards, briefConfirmButton */
+/* global ATTACH_ACCEPT, GATE_SHORT_NAMES, ME, QUALITY_CHECK_LABELS, QUALITY_DETAIL_ROLES, STATUS_GROUPS, TABS */
+/* global _briefTaskCount, _fmtCost, _fmtMs, _fmtTokens, _hasPathedCode, _hasTable, _homeWizardLink */
+/* global _loadTaskConversation, _renderAdhocCrewForm, _renderMarkdown, _showPartialOutput, answerCardHtml, api */
+/* global apiUpload, approvalDecisionCardHtml, automatedDecisionHtml, bindDecisionCards, briefConfirmButton */
 /* global confirmLeaveUnsaved, confirmModal, contentTypeForRun, contentTypeSelectHtml, crewAdvancedOptionsHtml */
 /* global crewAdvancedOptionsPayload, currentTab, decideApproval, deckActionsHtml, downloadDeliverable, esc */
 /* global escAttr, fetchModelsByProvider, fmtTime, helpBox, knowledgeSubmitButton, label, modelSelectHtml */
 /* global modelSelectValue, pickReturnStageModal, qs, qualityCheckStatus, qualitySummaryHtml, renderContent */
-/* global renderTaskList, renderTextDiff, runFeedbackHtml, scrollMotion, selectTab, showMsg, statusBadge, table */
-/* global taskChangesButton, textInputModal, wireCrewAdvancedOptions, wireDeckOptions, wireProviderModelSelect */
-/* global withBusy, workTitleHtml */
+/* global renderTaskList, renderTextDiff, runFeedbackHtml, scrollMotion, selectTab, setScreenAddress, showMsg */
+/* global statusBadge, table, taskChangesButton, textInputModal, wireCrewAdvancedOptions, wireDeckOptions */
+/* global wireProviderModelSelect, withBusy, workTitleHtml */
 /* exported _dueCell, _renderSkillLevels, _wsBack, _wsFocus, _wsUnfocus, openTaskWorkspace, pollExecutionJob */
 /* exported renderBoard, renderCollabWorkspace, renderGallery, renderMyWork, setupMentionAutocomplete */
 /* ---------- 내 업무(협업 워크스페이스, 사용자 요청 2026-09-28) ---------- */
 
 async function renderMyWork(content) {
-  const rows = await api("GET", "/api/my-work");
+  const all = await api("GET", "/api/my-work");
+  // 내가 낸 요청을 AI·파이프라인에 맡긴 일은 "맡긴 일"에 이미 있다(2026-12-18, UX 개선 — 화면 중복 점검: 구성원이 맡긴 8건이
+  // 이 표에도 그대로 나와 두 탭이 같았다). 여기는 내가 직접 하거나, 남의 요청을 AI에 맡겨 내가 챙길 일만.
+  const rows = all.filter(r => !r.delegated_own_request);
+  const delegated = all.length - rows.length;
   content.innerHTML =
     '<section class="card"><h2>맡은 일</h2>' +
+    (delegated ? '<p class="muted">내가 낸 업무 요청 ' + delegated + '건은 <button type="button" class="small" data-sub-go="briefs">맡긴 일</button>에서 봅니다.</p>' : "") +
     helpBox(
       '<ul class="muted help-list">' +
-      '<li>확정된 배정 중 내가 직접 할 일(사람 배정 당사자)이거나 내가 AI에게 맡긴 일(AI 에이전트·파이프라인 배정을 요청한 사람)이거나, 내가 속한 팀이 배정된 일(팀 리더/팀원)만 보입니다.</li>' +
+      '<li>내가 직접 하거나 내 팀이 맡은 일이 보입니다. 확정된 배정 중 내가 직접 할 일(사람 배정 당사자)이거나 남의 요청을 내가 AI에게 맡긴 일(AI 에이전트·파이프라인 배정을 요청한 사람)이거나, 내가 속한 팀이 배정된 일(팀 리더/팀원)만 보입니다. 내가 낸 요청은 "맡긴 일"에 있습니다.</li>' +
       '<li>"열기"를 누르면 그 업무의 협업 워크스페이스(지금 할 일·결과물)가 열립니다. "← 목록으로"를 누르면 돌아옵니다.</li>' +
       '</ul>'
     ) +
@@ -48,15 +53,16 @@ async function renderMyWork(content) {
       // running·paused_for_approval)을 deliverable 상태보다 먼저
       // 보여준다 — 지금 뭔가 돌고 있다는 신호가 최우선.
       r.active_job === "running" ? '<span class="gate-badge gate-warn">⏳ 실행 중</span>'
-        : r.active_job === "paused_for_approval" ? '<span class="gate-badge gate-warn">🕐 승인 대기 중</span>'
+        : r.active_job === "paused_for_approval" ? '<span class="gate-badge gate-warn">🕐 결재 대기 중</span>'
         : r.latest_status ? statusBadge(r.latest_status) : '<span class="muted">아직 없음</span>',
       r.task_status === "done" ? '<span class="gate-badge gate-ok">✓ 완료</span>' : r.has_final_result ? '<span class="gate-badge gate-ok">결과 나옴</span>' : '<span class="muted">-</span>',
       r.deliverable_count,
       r.latest_deliverable_at ? esc(fmtTime(r.latest_deliverable_at)) : "-",
       '<button class="small" data-open-workspace="' + r.task_id + '">열기</button>',
-    ]), { empty: "아직 맡은 일이 없습니다. 내가 맡긴 일과 나·내 팀에 배정된 일이 여기에 모입니다. " + _homeWizardLink() + "" }) +
+    ]), { empty: "아직 맡은 일이 없습니다. 나·내 팀에 배정된 일이 여기에 모입니다." + (delegated ? "" : " " + _homeWizardLink()) }) +
     '<div id="mywork-detail"></div></section>' + '<div id="myabs-slot"></div>';
 
+  content.querySelectorAll("[data-sub-go]").forEach(b => { b.onclick = () => selectTab(b.dataset.subGo); });
   content.querySelectorAll("[data-open-workspace]").forEach(btn => {
     btn.onclick = () => renderCollabWorkspace(Number(btn.dataset.openWorkspace));
   });
@@ -140,18 +146,22 @@ async function _renderGalleryFiltered(content, filters) {
         '<span class="gate-badge ' + (GALLERY_STATUS_BADGE[r.status] || "gate-warn") + '">' + esc(label(r.status)) + '</span>' +
         '<span class="muted">#' + r.id + '</span>' +
         '</div>' +
-        '<p><b>' + esc(r.task_role_name) + '</b> (할 일 #' + r.task_id + ')</p>' +
-        '<p class="muted">' + esc(fmtTime(r.created_at)) + '</p>' +
+        // 제목은 무슨 일이었는지, 누르면 그 업무 한 건으로(2026-12-18, UX 개선 P1-9) — 예전엔 파이프라인 이름뿐이고 원래 요청으로 갈 길이 없었다
+        '<p><b>' + esc(r.brief_title || r.task_role_name) + '</b></p>' +
+        '<p class="muted">' + (r.brief_title ? esc(r.task_role_name) + " · " : "") + esc(fmtTime(r.created_at)) + '</p>' +
         '<p>' + esc(r.preview || "(내용 없음)") + '</p>' +
         '<div class="gallery-card-actions">' +
-        '<a href="/deliverables/' + r.id + '/view" target="_blank" rel="noopener">새 탭에서 보기</a>' +
-        // 발표자료(2026-12-08) — 갤러리에서도 PowerPoint로 받기·테마 바꾸기(권한은 서버가 다시 본다)
+        '<button type="button" class="small" data-gallery-task="' + r.task_id + '">업무 보기</button> ' +
+        // 발표자료(2026-12-08) — 갤러리에서도 PowerPoint로 받기·테마 바꾸기(권한은 서버가 다시 본다). 사용자가 보이게 해 달라고 한 것이라 밖에 둔다.
         deckActionsHtml({ kind: "deliverable", id: r.id, isDeck: !!r.is_deck, look: r.deck_look, contentType: r.content_type,
           canRetheme: ME.role !== "viewer", withPptx: true, refresh: "gallery" }) +
-        // 승인된 산출물만 지식베이스 후보(2026-11-20) — 업무 결재와 지식
-        // 결재는 별개라, 업무에서 승인 안 된 초안은 보내지 못한다.
+        // 드물게 쓰는 것은 "⋯ 더 보기"로(2026-12-18, UX 개선 9번) — 대화 메시지와 같은 방식. 승인된 산출물만 지식베이스 후보(2026-11-20) —
+        // 업무 결재와 지식 결재는 별개라, 업무에서 승인 안 된 초안은 보내지 못한다.
+        ' <details class="row-menu"><summary aria-label="' + escAttr((r.brief_title || r.task_role_name || "결과물") + " 더 보기") + '">⋯</summary><div class="row-menu-pop">' +
+        '<a href="/deliverables/' + r.id + '/view" target="_blank" rel="noopener">새 탭에서 보기</a>' +
         (r.status === "approved" && ME.role !== "viewer" ? " " + knowledgeSubmitButton("deliverable", r.id) : "") +
         (canDelete ? ' <button class="small danger" data-gallery-delete="' + r.id + '">삭제</button>' : '') +
+        "</div></details>" +
         '</div>' +
         '</div>';
     }).join("") + '</div>') +
@@ -180,6 +190,7 @@ async function _renderGalleryFiltered(content, filters) {
     _galleryOffset += _GALLERY_LIMIT;
     _renderGalleryFiltered(content, filters);
   };
+  content.querySelectorAll("[data-gallery-task]").forEach(btn => { btn.onclick = () => openTaskWorkspace(Number(btn.dataset.galleryTask)); });
   content.querySelectorAll("[data-gallery-delete]").forEach(btn => {
     btn.onclick = async () => {
       if (!(await confirmModal("이 결과물을 삭제할까요? 되돌릴 수 없습니다."))) return;
@@ -242,7 +253,7 @@ async function _renderBoardScope(content, scope, canSeeAll) {
     const progressBadgeHtml = (t) => t.active_job === "running"
       ? '<span class="gate-badge gate-warn">⏳ 실행 중</span>'
       : t.active_job === "paused_for_approval"
-      ? '<span class="gate-badge gate-warn">🕐 승인 대기 중</span>'
+      ? '<span class="gate-badge gate-warn">🕐 결재 대기 중</span>'
       : t.has_final_result
       ? '<span class="gate-badge gate-ok">✓ 승인됨</span>'
       : "";
@@ -552,11 +563,18 @@ function _runQualityHtml(run) {
 }
 
 // 그 업무의 진행 화면으로 바로(2026-12-10) — 홈 실행 직후·작업 목록의 "업무 열기".
+// 업무 한 건(2026-12-18, UX 개선 P0-3) — 요청만 하고 일은 AI·남에게 맡긴 사람은 "업무 › 맡긴 일"의 업무 한 건 화면에서 연다.
+// 예전엔 누가 열든 "맡은 일"로 메뉴가 바뀌어, 요청한 사람이 자기 요청을 찾으러 다시 "맡긴 일"로 가야 했다.
 async function openTaskWorkspace(taskId) {
+  let t = null;
+  try { t = await api("GET", "/api/tasks/" + taskId); } catch (e) { /* 볼 수 없으면 작업 화면이 그 이유를 보여 준다 */ }
+  if (t && t.is_requester && !t.does_it_myself && TABS.some(x => x.id === "briefs" && x.roles.includes(ME.role))) {
+    if ((await selectTab("briefs")) === false) return;
+    if (currentTab === "briefs") await renderTaskList(t.brief_id, { openTask: taskId });
+    return;
+  }
   if ((await selectTab("mywork")) === false) return;
   await renderCollabWorkspace(taskId);
-  const box = document.getElementById("mywork-detail");
-  if (box) box.scrollIntoView({ block: "start", behavior: scrollMotion() });
 }
 
 // 진행 화면 안에서 단계 결재(2026-12-10) — 예전엔 "결재 메뉴에서 처리하세요"라고만 해, 결재 화면을 찾아갔다 돌아와야 했다.
@@ -596,7 +614,9 @@ async function _wsBack(briefId) {
   _wsUnfocus();
   const onBriefs = currentTab === "briefs";
   await selectTab(currentTab, { preserveScroll: true, force: true });
-  if (onBriefs && briefId && document.getElementById("brief-detail")) renderTaskList(briefId);
+  // 할 일이 여럿인 업무 요청에서 들어왔으면 그 업무 한 건 화면으로, 아니면 목록으로(주소도 함께)
+  if (onBriefs && briefId && document.getElementById("brief-detail") && _briefTaskCount[briefId] > 1) renderTaskList(briefId);
+  else setScreenAddress("#tab-" + currentTab);
 }
 // 어디쯤 왔나 — 요청 → 담당 → 작업 → 검토 → 완료
 function _wsStepsHtml(t, assigned, worked, reviewing) {
@@ -1000,7 +1020,7 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
   // 버튼은 숨기고(서버도 같은 이유로 409를 던진다) 진행상황 타임라인만
   // 보여준다 — 승인 대기 중이면 결재함으로 가라는 안내를 덧붙인다.
   const PIPELINE_RUN_STATUS_LABEL = {
-    running: "진행 중", paused_for_approval: "승인 대기", completed: "완료",
+    running: "진행 중", paused_for_approval: "결재 대기", completed: "완료",
     failed: "실패", cancelled: "취소",
   };
   const PIPELINE_STAGE_BADGE_CLASS = {
@@ -1009,7 +1029,7 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
   };
   const PIPELINE_STAGE_LABEL = {
     running: "진행 중", passed: "통과", approved: "승인됨",
-    failed_retrying: "재시도 중", escalated: "승인 대기(반복 실패)", rejected: "반려됨",
+    failed_retrying: "재시도 중", escalated: "결재 대기(반복 실패)", rejected: "반려됨",
   };
   const latestPipelineRun = pipelineRuns[0];
   const pipelineRunActive = latestPipelineRun &&
@@ -1184,7 +1204,7 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
       '<button class="small" id="ws-execute-pipeline-btn"' + (permission.pipeline === false
         ? ' disabled title="파이프라인 실행은 이 할 일의 참가자와 admin·manager만 할 수 있습니다"' : "") + '>파이프라인 실행(비용 발생)</button>' +
       // 실행 엔진 고르기는 없앴다(2026-12-01) — LangGraph 하나(서버가 다시 시작돼도 중단 지점부터 이어 감).
-      '<p class="muted">선택한 파이프라인의 1단계부터 순서대로 진행됩니다 — "사람 승인 필요"로 표시된 단계가 아니면 품질 점검을 통과하면 자동으로 다음 단계로 넘어갑니다.</p>'
+      '<p class="muted">선택한 파이프라인의 1단계부터 순서대로 진행됩니다 — "사람 결재 필요"로 표시된 단계가 아니면 품질 점검을 통과하면 자동으로 다음 단계로 넘어갑니다.</p>'
     // 사용자 요청(2026-11-17, "Human Agency Scale... 코파일럿... 실행
     // 중단 요청" → "구현 시작") — 진행 중인 실행에 "중단 요청" 버튼을
     // 둔다. 이미 요청해둔 상태(`cancel_requested`)면 버튼 대신 안내
@@ -1302,7 +1322,7 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
       '<div class="stat-row"><span>총 재시도</span><span>' +
       budget.retries.total_retries + '회(파이프라인 ' + budget.retries.pipeline_stage_attempts +
       ' + 팀 ' + budget.retries.crew_run_count + ')</span></div>' +
-      '<div class="stat-row"><span>추정 비용(단가 기반)</span><span>' +
+      '<div class="stat-row"><span>예정 비용(단가 × 배정)</span><span>' +
       budget.cost.estimated_cost.toFixed(2) + '</span></div>' +
       '<div class="stat-row"><span>실제 토큰 사용량</span><span>' +
       budget.cost.token_usage.total_tokens + '</span></div>' +
@@ -1401,7 +1421,7 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
   // 있으면 위에 알리고 모든 실행 단추를 끈다(서버도 한 번에 하나만 받는다 — 눌러야 409로 알던 것).
   const confirmedOf = t => assignmentsAll.some(a => a.resource_type === t && a.status === "confirmed");
   const busyText = hasRunningJob ? "AI 에이전트·팀 실행"
-    : (pipelineRunActive ? "파이프라인 #" + latestPipelineRun.id + (latestPipelineRun.status === "paused_for_approval" ? "(승인 대기)" : "") : "");
+    : (pipelineRunActive ? "파이프라인 #" + latestPipelineRun.id + (latestPipelineRun.status === "paused_for_approval" ? "(결재 대기)" : "") : "");
   const wsNotice = (text) => '<p class="muted">' + esc(text) + "</p>";
   const workTabs = [
     { key: "write", label: "직접 작성", html: canWrite
@@ -1456,9 +1476,11 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
     items.some(d => d.status === "pending_review") || !!(latestPipelineRun && latestPipelineRun.status === "paused_for_approval" && latestPipelineRun.current_stage_seq > 1));
   // 순서(2026-12-11): 어디쯤 왔나 → 지금 할 일 → 무엇을 → 결과 → 하는 곳 → 이야기 → 나머지는 더 보기. 예전엔 일하는 칸이 기한·
   // 시간 기록·메모·조건·대화를 지나 두 화면 아래에 있었다.
+  // 업무 한 건 화면 안에 들어 있으면(2026-12-18) 돌아가기·주소는 바깥 화면이 맡는다
+  const embedded = detail.dataset.embedded === "1";
   detail.innerHTML =
-    '<div class="ws-top"><button type="button" class="small" data-ws-back="1">← 목록으로</button>' +
-    '<h3>' + esc(title) + '</h3><p class="muted">할 일 #' + esc(taskId) + " · " + esc(taskDetail.role_name || "") +
+    '<div class="ws-top' + (embedded ? " ws-top-embedded" : "") + '">' + (embedded ? "" : '<button type="button" class="small" data-ws-back="1">← 목록으로</button>') +
+    (embedded ? "" : '<h3>' + esc(title) + "</h3>") + '<p class="muted">할 일 #' + esc(taskId) + " · " + esc(taskDetail.role_name || "") +
       (confirmedNames.length ? " · 맡은 쪽 " + esc(confirmedNames.join(", ")) : "") + "</p></div>" +
     steps +
     workNowLine +
@@ -1486,8 +1508,11 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
     "</details>" +
     '<div id="ws-result"></div>';
 
-  _wsFocus(detail);
-  detail.querySelector("[data-ws-back]").onclick = () => _wsBack(taskDetail.brief_id);
+  if (!embedded) {
+    _wsFocus(detail);
+    setScreenAddress("#task-" + taskId);
+    detail.querySelector("[data-ws-back]").onclick = () => _wsBack(taskDetail.brief_id);
+  }
   const moreSection = detail.querySelector(".ws-more");
   moreSection.addEventListener("toggle", () => { if (moreSection.open) _wsMoreOpen.add(taskId); else _wsMoreOpen.delete(taskId); });
   const timelineSection = document.querySelector("#" + containerId + " .workspace-timeline-section");

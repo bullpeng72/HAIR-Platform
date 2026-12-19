@@ -612,6 +612,16 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
 
         ux_metrics.record_screen_view(conn, str(payload.get("screen") or ""), user["role"])
 
+    @app.post("/api/ux/event", status_code=204)
+    def post_ux_event(payload: dict = Body(...), user: sqlite3.Row = Depends(get_current_user)):
+        """개선 효과 기록(2026-12-18) — 메뉴 찾기로 간 화면·맡기기 추천을 받고 고른 것. 정해진 종류·값만, 합계만(누가 했는지 없음)."""
+        from hair_platform import ux_metrics
+
+        kind = str(payload.get("kind") or "")
+        if kind not in ("menu_search", "wizard_shown", "wizard_pick"):  # 실패 뒤 다시 실행은 서버가 직접 센다
+            return
+        ux_metrics.record_event(conn, kind, str(payload.get("key") or ""), user["role"])
+
     @app.get("/api/admin/ux-metrics")
     def get_ux_metrics(days: int = 30, user: sqlite3.Row = Depends(require_role(Role.ADMIN))):
         """사용 경험 지표(2026-12-07, UX 개선 P2-13) — 첫 결과까지·결재 대기·재작업률·화면 사용."""
@@ -620,8 +630,10 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         return ux_metrics.report(conn, days)
 
     @app.get("/api/admin/evaluation-calibration")
-    def get_evaluation_calibration(days: int = 180, user: sqlite3.Row = Depends(require_role(Role.ADMIN))):
-        """자동 평가(Gate) 판정과 사람의 결재(승인·반려)가 얼마나 맞는지(2026-12-07, Agent-Evaluator 1.2)."""
+    def get_evaluation_calibration(days: int = 90, user: sqlite3.Row = Depends(require_role(Role.ADMIN))):
+        """자동 평가(Gate) 판정과 사람의 결재(승인·반려)가 얼마나 맞는지(2026-12-07, Agent-Evaluator 1.2).
+        기본 90일(2026-12-18, 화면 중복 점검) — 분기 운영 리뷰의 "자동 채점 보정"(`evaluation_calibration.trust`)과 같은 기간·같은
+        계산이라 두 화면의 판단이 엇갈리지 않는다. 예전 기본은 180일이었다."""
         from hair_platform import evaluation_calibration
 
         return evaluation_calibration.calibration(conn, days)

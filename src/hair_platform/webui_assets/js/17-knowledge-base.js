@@ -15,7 +15,7 @@ const _KB_CHUNK_LIMIT = 20;
 // 지식 등록 요청 목록의 상태 필터(2026-11-20) — 화면을 다시 그려도 유지.
 let _kbSubmissionFilter = "pending";
 const _KB_SUBMISSION_FILTERS = [
-  ["pending", "승인 대기"], ["registering", "등록 중"], ["registered", "등록됨"],
+  ["pending", "결재 대기"], ["registering", "등록 중"], ["registered", "등록됨"],
   ["rejected", "반려"], ["failed", "실패"], ["withdrawn", "회수"], ["", "전체"],
 ];
 
@@ -73,7 +73,7 @@ function _kbVisibilitySelectHtml(d, teams) {
   if (ME.role === "admin" || v === "admin") opts.push(["admin", "admin만"]);
   (teams || []).forEach(t => opts.push(["team:" + t.id, "팀: " + t.name]));
   if (!opts.some(o => o[0] === v)) opts.push([v, v]);
-  return '<select data-kb-visibility="' + d.id + '"' + (locked ? " disabled" : "") + '>' +
+  return '<select data-kb-visibility="' + d.id + '" aria-label="공개 범위"' + (locked ? " disabled" : "") + '>' +
     opts.map(o => '<option value="' + escAttr(o[0]) + '"' + (o[0] === v ? " selected" : "") + ">" + esc(o[1]) + "</option>").join("") +
     "</select>" + localOnlyToggleHtml("document", d);  // 로컬 모델 전용(2026-11-29)
 }

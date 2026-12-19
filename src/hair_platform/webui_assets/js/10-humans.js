@@ -1,7 +1,8 @@
 /* global ME, _canHr, _orderMsg, _renderSkillLevels, _unitOptions, api, confirmModal, empIdHint, empIdInputAttrs */
-/* global esc, escAttr, fmtTime, helpBox, initSkillPicker, label, refresh, scrollMotion, showMsg, skillDatalistHtml */
-/* global skillPickerHtml, statusBadge, table */
-/* exported renderHumanPool, renderResourceInsights, renderResourcePlanning */
+/* global esc, escAttr, fmtTime, helpBox, initSkillPicker, label, refresh, scrollMotion, selectTab, showMsg */
+/* global skillDatalistHtml, skillPickerHtml, statusBadge, table */
+/* exported _costCategoriesHtml, _costCategoriesLine, renderHumanPool, renderResourceInsights */
+/* exported renderResourcePlanning */
 /* ---------- 사람 인력 ---------- */
 
 async function renderHumanPool(content) {
@@ -264,8 +265,9 @@ async function _renderResourceLoad(slot) {
   const absRows = absences.map(a => [esc(a.human_name), esc(a.starts_on) + " ~ " + esc(a.ends_on), esc(a.reason || ""),
     '<button class="small danger" data-rm-del="' + a.id + '">지우기</button>']);
   slot.innerHTML = '<section class="card"><h2>업무량·부재</h2>' +
+    '<p class="muted">업무 한도(건수) 기준입니다 — 매칭이 쓰는 값. 시간으로 본 활용도는 <a href="#tab-resourceplanning">자원 운용</a>에 있습니다.</p>' +
     helpBox('<ul class="muted help-list">' +
-      "<li><b>진행 중/업무 한도</b> = 확정 배정 중 아직 끝나지 않은 할 일 수 / 동시에 맡을 수 있는 할 일 수(비우면 기본 " + load.default_capacity + "). 매칭은 한도까지 남은 일이 많을수록 가용성 점수를 높게 주고, 꽉 찬 사람은 후보 뒤로 보내며 '업무 한도 초과'로 표시합니다.</li>" +
+      "<li>사람마다 지금 맡은 일이 한도에 얼마나 찼는지 봅니다. <b>진행 중/업무 한도</b> = 확정 배정 중 아직 끝나지 않은 할 일 수 / 동시에 맡을 수 있는 할 일 수(비우면 기본 " + load.default_capacity + "). 매칭은 한도까지 남은 일이 많을수록 가용성 점수를 높게 주고, 꽉 찬 사람은 후보 뒤로 보내며 '업무 한도 초과'로 표시합니다.</li>" +
       "<li><b>부재</b>(휴가·출장·교육 등)를 적어 두면 그 기간에는 매칭에서 '불가'가 되고, 2주 안에 시작하는 부재는 후보 옆에 미리 알려 줍니다. 구성원은 \"맡은 일\"에서 자기 부재를 직접 적을 수 있습니다.</li>" +
       "<li>배정 요청은 막지 않습니다 — 업무 한도를 넘기거나 부재 중인 사람에게 요청하면 경고가 뜨고 활동 기록(<code>assignment_requested_with_warning</code>)에 남습니다.</li>" +
       "<li><b>에이전트</b>는 맡은 할 일 수와, 로컬 모델(Ollama)을 쓰면 지금 맡길 때 예상 대기가 매칭에 반영됩니다. 적합도는 관리자 입력이 없으면 목표 달성 평균과 사람이 그 에이전트 결과물을 승인한 비율로 자동 계산합니다(근거가 모자라면 비움).</li>" +
@@ -388,8 +390,9 @@ async function _renderResourceCosts(slot) {
       '<span class="pair"><input type="number" min="1" step="1" id="rp-bud-' + b.brief_id + '" placeholder="USD" class="u-w-55" aria-label="예산(USD)"><button class="small" data-rp-bud="' + b.brief_id + '">예산</button></span>',
     ]), { empty: "비용이 생긴 업무 요청이 없습니다." }) + "</div>" +
     (c.teams.length ? "<h4>팀별 비용</h4>" + table(["팀", "할 일", "인건비(기록)", "인건비(추정)", "AI(실측)"], c.teams.map(t => [esc(t.name), String(t.tasks), money(t.labor_logged || 0), money(t.labor_estimated), money(t.ai_cost)])) : "") +
-    _costCategoriesHtml(c.categories) +
+    _costCategoriesLine(c.categories) +
     '<p class="muted" id="rp-cost-msg"></p>';
+  slot.querySelectorAll("[data-go]").forEach(b => { b.onclick = () => selectTab(b.dataset.go); });
   slot.querySelectorAll("[data-rp-bud]").forEach(b => b.onclick = async () => {
     const raw = slot.querySelector("#rp-bud-" + b.dataset.rpBud).value.trim();
     try { await api("PUT", "/api/briefs/" + b.dataset.rpBud + "/budget", { budget_usd: raw === "" ? null : Number(raw) }); _renderResourceCosts(slot); }
@@ -398,6 +401,17 @@ async function _renderResourceCosts(slot) {
 }
 
 // 비용 7범주(1.4, 2026-12-15, 백서 Ch10) — 측정 안 되는 범주는 0으로 보여주지 않고 "측정 안 함"을 그대로 보여준다.
+// 다른 화면에서는 한 줄과 기준 화면 링크만(2026-12-18, 화면 중복 점검 — 같은 표가 자원 운용·분기 운영 리뷰 두 곳에 있었다)
+function _costCategoriesLine(cats) {
+  if (!cats) return "";
+  const vals = Object.values(cats);
+  const measured = vals.filter(c => c.amount !== null && c.amount !== undefined);
+  const sum = measured.reduce((a, c) => a + c.amount, 0);
+  return '<p class="muted">비용 7범주 — 측정한 ' + measured.length + "개 범주 합계 $" + (sum >= 100 ? Math.round(sum).toLocaleString() : sum.toFixed(2)) +
+    (vals.length - measured.length ? " · 측정 안 함 " + (vals.length - measured.length) + "개" : "") +
+    ' <button class="small" data-go="cost">범주별로 보기(현황 › 비용)</button></p>';
+}
+
 function _costCategoriesHtml(cats) {
   if (!cats) return "";
   const money = v => "$" + (v >= 100 ? Math.round(v).toLocaleString() : v.toFixed(2));
@@ -434,7 +448,7 @@ async function _renderHandover(box, humanId) {
     "<h4>맡고 있는 할 일</h4>" + table(["할 일", "역할", "상태", "대신 맡을 후보(매칭 1순위, 본인 제외)", ""], workRows, { empty: "끝나지 않은 배정이 없습니다." }) +
     '<p class="muted">교체 요청은 평소 배정처럼 결재를 거치고, 확정되면 원래 배정을 대신합니다.</p>' +
     "<h4>팀 소속</h4>" + (h.teams.length ? "<ul>" + h.teams.map(t => "<li>" + esc(t.name) + (t.role_label ? " — " + esc(t.role_label) : "") + "</li>").join("") + "</ul><p class=\"muted\">\"팀 관리\"에서 구성원을 바꾸세요.</p>" : '<p class="muted">없음</p>') +
-    "<h4>이 사람이 승인자인 대기 결재 " + h.approvals.length + "건</h4>" +
+    "<h4>이 사람이 결재권자인 대기 결재 " + h.approvals.length + "건</h4>" +
     (h.approvals.length && h.human.user_id ? '<div class="inline"><select id="ho-to"><option value="">admin·manager 누구나</option>' +
       users.filter(u => u.id !== h.human.user_id).map(u => '<option value="' + u.id + '">' + esc(u.username) + "</option>").join("") +
       '</select> <button class="small" id="ho-transfer">모두 넘기기</button></div>' : '<p class="muted">없음</p>') +

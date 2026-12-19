@@ -1,8 +1,9 @@
 /* global ME, ORG_POLICY, _homeWizardLink, _wsBack, _wsFocus, api, confirmModal, currentTab, esc, escAttr, fmtTime */
 /* global helpBox, initSkillPicker, label, openTaskWorkspace, refresh, renderAssignPicker, renderCollabWorkspace */
-/* global scrollMotion, selectTab, showMsg, skillDatalistHtml, skillPickerHtml, statusBadge, table, textInputModal */
-/* exported _aiNeedsApproval, briefConfirmButton, briefProgressBadge, newBriefCardHtml, renderBriefs */
-/* exported renderTaskList, taskChangesButton */
+/* global runFeedbackHtml, scrollMotion, selectTab, setScreenAddress, showMsg, skillDatalistHtml, skillPickerHtml */
+/* global statusBadge, table, textInputModal */
+/* exported _aiNeedsApproval, _briefTaskCount, briefConfirmButton, briefProgressBadge, newBriefCardHtml */
+/* exported renderBriefs, renderTaskList, taskChangesButton */
 /* ---------- 업무 요청/할 일 ---------- */
 
 // 업무 요청의 진행(2026-12-10, 서버 `brief_flow.progress_map`) — [이름, 배지 색]
@@ -12,9 +13,20 @@ function briefProgressBadge(p) {
   const [name, cls] = BRIEF_PROGRESS[p] || [p, "gate-info"];
   return '<span class="gate-badge ' + cls + '">' + esc(name) + "</span>";
 }
+// 상태 한 줄(2026-12-18, UX 개선 8번) — 목록의 진행 배지와 같은 다섯 단계를 업무 한 건 화면 머리에도. 지금 단계만 칠하고
+// 지난 단계는 "지남"으로. 돌려받음·거둠은 흐름 밖이라 배지 하나로 둔다. 결재 단계는 결재가 없는 일이면 건너뛴 채로 지나간다.
+const BRIEF_PHASES = ["waiting", "in_progress", "approval", "confirm", "done"];
+function briefPhaseLine(p) {
+  const at = BRIEF_PHASES.indexOf(p);
+  if (at < 0) return briefProgressBadge(p);
+  return '<ol class="brief-stepper brief-phases" aria-label="업무 진행 — 지금 ' + escAttr(BRIEF_PROGRESS[p][0]) + '">' + BRIEF_PHASES.map((k, i) =>
+    '<li class="step step-' + (i < at || p === "done" ? "done" : i === at ? "part" : "todo") + '"' + (i === at ? ' aria-current="step"' : "") +
+    '><span class="step-dot"></span>' + (i === at ? "<b>" + esc(BRIEF_PROGRESS[k][0]) + "</b>" : esc(BRIEF_PROGRESS[k][0])) + "</li>").join("") + "</ol>";
+}
 function _briefPlainText(t) { return String(t || "").replace(/\s*\[추천 실행 방식\].*$/s, ""); }
-function briefConfirmButton(briefId) {
-  return briefId ? '<button type="button" class="small" data-brief-confirm="' + briefId + '">확인했습니다 — 완료</button>' : "";
+function briefConfirmButton(briefId, runId) {
+  return briefId ? '<button type="button" class="small" data-brief-confirm="' + briefId + '"' + (runId ? ' data-confirm-run="' + runId + '"' : "") +
+    ">확인했습니다 — 완료</button>" : "";
 }
 function taskChangesButton(taskId) {
   return taskId ? '<button type="button" class="small" data-task-changes="' + taskId + '">고쳐 주세요</button>' : "";
@@ -67,7 +79,12 @@ document.addEventListener("click", async (ev) => {
         refresh();
       }
     } else if (d.briefConfirm) {
-      await post("/api/briefs/" + d.briefConfirm + "/confirm", null, "업무를 완료로 닫았습니다.");
+      await api("POST", "/api/briefs/" + d.briefConfirm + "/confirm", {});
+      showMsg("global-msg", "업무를 완료로 닫았습니다.", "ok");
+      await selectTab(currentTab, { preserveScroll: true });
+      // 확인한 뒤에 한 번만 묻는다(2026-12-18, UX 개선 P1-6) — 예전엔 확인 카드마다 평가 단추가 함께 있었다
+      const box = document.getElementById("content");
+      if (d.confirmRun && box) box.insertAdjacentHTML("afterbegin", '<section class="card after-confirm">' + runFeedbackHtml(d.confirmRun, null) + "</section>");
     } else if (d.taskChanges) {
       const reason = await textInputModal({ title: "고쳐 주세요", label: "무엇을 어떻게 고칠까요? — 맡은 쪽에 전달됩니다", okText: "보내기", rows: 4 });
       if (reason) await post("/api/tasks/" + d.taskChanges + "/request-changes", { reason }, "고칠 점을 보냈습니다 — 새 결과가 나오면 다시 알려 드립니다.");
@@ -112,7 +129,7 @@ async function renderBriefs(content) {
       '<textarea id="brief-text" placeholder="맡길 일을 문장으로 적으세요. 예: 2027년 상반기 신입 개발자 채용 공고 2건 작성(백엔드·프론트엔드)&#10;필요한 역할을 이미 안다면 한 줄에 하나씩 적어도 됩니다(예: 백엔드 개발자 1명)." rows="3" style="flex:1;min-width:240px"></textarea>' +
       '<button class="primary" type="submit">등록</button></form></details>';
   }
-  html += "</section><section class=\"card\"><h2>업무 요청 목록</h2>" + (supervisor ? "" : '<p class="muted">올린 요청은 상사에게 전달됩니다. 추천 파이프라인이 있으면 기다리지 않고 바로 실행할 수 있습니다.</p>') +
+  html += "</section><section class=\"card\"><h2>" + (supervisor ? "업무 요청 목록" : "내가 맡긴 일") + "</h2>" + (supervisor ? "" : '<p class="muted">올린 요청은 상사에게 전달됩니다. 추천 파이프라인이 있으면 기다리지 않고 바로 실행할 수 있습니다.</p>') +
     helpBox(
       '<ul class="muted help-list">' +
       '<li><b>접수 대기</b>(아직 시작 전 — 요청한 사람이 고치거나 거둘 수 있음) → <b>진행 중</b>·<b>결재 대기</b> → <b>확인 필요</b>(결과가 나옴 — 요청한 사람이 확인하면 <b>완료</b>, 고쳐 달라고 하면 다시 <b>진행 중</b>).</li>' +
@@ -406,7 +423,7 @@ function _briefStepperHtml(tasks) {
     return '<li class="step step-' + state + '"><span class="step-dot"></span>' + label +
       (total === null ? "" : " <b>" + done + "/" + total + "</b>") + "</li>";
   };
-  return '<ol class="brief-stepper" aria-label="업무 진행 단계">' +
+  return '<p class="muted pm-note">할 일별 진행</p><ol class="brief-stepper" aria-label="할 일별 진행">' +
     step("요청", 0, null) +
     '<li class="step step-' + (n ? "done" : "todo") + '"><span class="step-dot"></span>할 일 <b>' + n + "</b></li>" +
     step("배정", assigned, n) + step("결과물", produced, n) + step("결재", approved, n) + "</ol>";
@@ -426,7 +443,7 @@ function _taskNextAction(t) {
         (t.has_final_result ? "결과 보기" : "진행 보기") + "(읽기 전용)</button>"
       : '<button class="small' + (primary ? " primary" : "") + '" data-task-workspace="' + t.id + '">' + label + "</button>";
   if (t.has_final_result) return (t.status === "done" ? '<span class="gate-badge gate-ok">✓ 완료</span> ' : "") + ws("결과 보기");
-  if (t.active_job === "paused_for_approval") return ws("승인할 단계 보기", true);
+  if (t.active_job === "paused_for_approval") return ws("결재할 단계 보기", true);
   if (t.active_job) return ws("진행 보기");
   if (t.latest_status === "pending_review") return ws("결과물 검토·결재", true);
   if (t.deliverable_count > 0) return ws("결과물 보기");
@@ -436,16 +453,50 @@ function _taskNextAction(t) {
     : '<span class="muted">배정 전 — 매니저가 배정합니다</span>';
 }
 
-async function renderTaskList(briefId) {
+// 업무 한 건 화면(2026-12-18, UX 개선 P0-2·P0-3) — 예전엔 "진행 보기"가 긴 요청 목록 아래(약 1,000px)에 열리고 화면은
+// 그대로라 눌러도 안 열린 것처럼 보였다. 이제 작업 화면처럼 이것만 보이고, 요청 원문을 맨 위에 둔다. 할 일이 하나뿐이고
+// 이미 누군가 맡았으면 그 작업 화면(결과·확인·고쳐 달라)을 바로 아래에 펼친다 — 요청한 사람이 화면 하나에서 끝낸다.
+const _briefTaskCount = {};
+async function renderTaskList(briefId, opts) {
+  briefId = Number(briefId);
   const detail = document.getElementById("brief-detail");
+  if (!detail) return;
   const isAdmin = ME.role === "admin";
-  const tasks = await api("GET", "/api/briefs/" + briefId + "/tasks");
+  const [tasks, brief] = await Promise.all([
+    api("GET", "/api/briefs/" + briefId + "/tasks"),
+    api("GET", "/api/briefs/" + briefId).catch(() => null),
+  ]);
+  // 기다리는 사이 화면을 다시 그렸으면(옛 상자) 그리지 않는다 — 늦게 끝난 열기가 새 목록을 가리지 않게(2026-12-19)
+  if (!detail.isConnected) return;
+  _briefTaskCount[briefId] = tasks.length;
+  const text = _briefPlainText(brief && brief.raw_text);
+  const head = '<div class="ws-top"><button type="button" class="small" data-brief-back>← 목록으로</button>' +
+    "<h3>" + esc((text.split("\n")[0] || "업무 요청 #" + briefId).slice(0, 80)) + "</h3>" +
+    '<p class="muted">업무 요청 #' + briefId + (brief && brief.submitted_by_name ? " · 요청 " + esc(brief.submitted_by_name) : "") +
+      " · 할 일 " + tasks.length + "개</p>" + (brief && brief.progress ? briefPhaseLine(brief.progress) : "") + "</div>" +
+    (text.length > 80 || text.includes("\n") ? '<details class="brief-full"><summary>요청 원문 전체</summary><p class="u-prewrap">' + esc(text) + "</p></details>" : "");
+  const startedOne = t => t.can_open_workspace && (t.assigned_count > 0 || t.deliverable_count > 0 || t.active_job);
+  const picked = opts && opts.openTask ? tasks.find(t => t.id === Number(opts.openTask)) : null;
+  const openOne = picked && picked.can_open_workspace ? picked : tasks.length === 1 && startedOne(tasks[0]) ? tasks[0] : null;
+  const bindHead = () => {
+    _wsFocus(detail);
+    setScreenAddress("#brief-" + briefId);
+    detail.querySelector("[data-brief-back]").onclick = () => _wsBack();
+  };
   if (!tasks.length) {  // 빈 표 대신 지금 어떤 상태인지(2026-12-10)
-    detail.innerHTML = "<h3>업무 요청 #" + esc(briefId) + '</h3><p class="muted">아직 시작 전입니다 — ' +
-      (["admin", "manager"].includes(ME.role) ? "\"담당 정하기\"로 맡길 곳을 고르세요." : "상사가 확인하면 시작합니다. 추천 파이프라인이 있으면 위 목록에서 바로 실행할 수 있습니다.") + "</p>";
+    detail.innerHTML = head + '<p class="muted">아직 시작 전입니다 — ' +
+      (["admin", "manager"].includes(ME.role) ? "\"담당 정하기\"로 맡길 곳을 고르세요." : "상사가 확인하면 시작합니다. 추천 파이프라인이 있으면 목록에서 바로 실행할 수 있습니다.") + "</p>";
+    bindHead();
     return;
   }
-  detail.innerHTML = "<h3>업무 요청 #" + esc(briefId) + " — 진행</h3>" + _briefStepperHtml(tasks) +
+  if (openOne && tasks.length === 1) {  // 할 일 하나 — 진행 표 없이 그 작업 화면을 바로
+    // 원문은 아래 업무 화면의 "요청 내용"에 그대로 있다 — 머리글에서 한 번 더 펼치지 않는다
+    detail.innerHTML = head.replace(/<details class="brief-full">[\s\S]*?<\/details>/, "") + '<div id="task-detail" data-embedded="1"></div>';
+    bindHead();
+    await renderCollabWorkspace(openOne.id, "task-detail");
+    return;
+  }
+  detail.innerHTML = head + _briefStepperHtml(tasks) +
     // 사용자 요청(2026-09-29, "각 업무의 결과물을 어떻게 확인하는지...
     // 분석하고 부족한 기능을 개선해줘") — 이전엔 이 화면에서 할 일의
     // 결과물 진행 상태를 전혀 알 수 없어(id/역할/스킬/인원뿐), 확인하려면
@@ -458,7 +509,7 @@ async function renderTaskList(briefId) {
       // "실행 중"을 바로 볼 수 있어야 "내 업무" 탭까지 따로 찾아가지
       // 않아도 된다(renderMyWork()의 같은 로직, 백엔드 집계도 공유).
       t.active_job === "running" ? '<span class="gate-badge gate-warn">⏳ 실행 중</span>'
-        : t.active_job === "paused_for_approval" ? '<span class="gate-badge gate-warn">🕐 승인 대기 중</span>'
+        : t.active_job === "paused_for_approval" ? '<span class="gate-badge gate-warn">🕐 결재 대기 중</span>'
         : t.latest_status ? statusBadge(t.latest_status) : '<span class="muted">아직 없음</span>',
       t.status === "done" ? '<span class="gate-badge gate-ok">✓ 완료</span>' : t.has_final_result ? '<span class="gate-badge gate-ok">결과 나옴</span>' : '<span class="muted">-</span>',
       _taskNextAction(t),
@@ -480,6 +531,8 @@ async function renderTaskList(briefId) {
       '</ul>'
     ) +
     '<div id="task-detail"></div>';
+  bindHead();
+  if (openOne) renderCollabWorkspace(openOne.id, "task-detail");
   detail.querySelectorAll("[data-delete-task]").forEach(btn => {
     btn.onclick = async () => {
       if (!(await confirmModal("이 할 일과 그 배정·결과물(산출물 평가 이력 포함)을 전부 지웁니다(되돌릴 수 없음). 계속할까요?"))) return;

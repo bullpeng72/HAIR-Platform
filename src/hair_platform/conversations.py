@@ -199,7 +199,50 @@ def list_conversations_for_user(conn: sqlite3.Connection, actor_id: int) -> list
         """,
         (actor_id,),
     ).fetchall()
-    return [dict(r) for r in rows]
+    out = [dict(r) for r in rows]
+    _add_list_summary(conn, actor_id, out)
+    return out
+
+
+def _add_list_summary(conn: sqlite3.Connection, actor_id: int, convs: list[dict]) -> None:
+    """목록 한 줄 요약(2026-12-18, UX 개선 P2-11) — 마지막 메시지 미리보기·마지막 활동·참여자·안 읽은 수.
+    예전 목록은 제목·시작일뿐이라 어느 대화였는지 열어 봐야 알았다. 최근 순서도 마지막 활동 기준으로 바꾼다."""
+    if not convs:
+        return
+    from hair_platform.deliverables import _preview_text  # 결과물 카드와 같은 정리(마크다운 기호·&nbsp; 걷어 내기)
+
+    ids = [c["id"] for c in convs]
+    marks = ",".join("?" * len(ids))
+    last = {r["conversation_id"]: r for r in conn.execute(
+        f"SELECT m.conversation_id, m.content, m.created_at, m.author_type, m.author_id FROM conversation_messages m "
+        f"WHERE m.id IN (SELECT MAX(id) FROM conversation_messages WHERE conversation_id IN ({marks}) GROUP BY conversation_id)", ids)}
+    unread = {r[0]: r[1] for r in conn.execute(
+        f"SELECT cm.conversation_id, COUNT(*) FROM conversation_messages cm JOIN conversation_participants cp "
+        f"ON cp.conversation_id = cm.conversation_id AND cp.participant_type = 'human' AND cp.participant_id = ? "
+        f"WHERE cm.conversation_id IN ({marks}) AND cm.id > COALESCE(cp.last_read_message_id, 0) "
+        f"AND NOT (cm.author_type = 'human' AND cm.author_id = ?) GROUP BY cm.conversation_id", [actor_id, *ids, actor_id])}
+    names: dict[int, list[str]] = {}
+    me = _username(conn, actor_id)
+    for r in conn.execute(
+        f"SELECT p.conversation_id, p.participant_type, COALESCE(u.username, a.role_name, t.name) AS name FROM conversation_participants p "
+        f"LEFT JOIN users u ON p.participant_type = 'human' AND u.id = p.participant_id "
+        f"LEFT JOIN agent_pool a ON p.participant_type = 'agent' AND a.id = p.participant_id "
+        f"LEFT JOIN teams t ON p.participant_type = 'team' AND t.id = p.participant_id "
+        f"WHERE p.conversation_id IN ({marks}) ORDER BY p.id", ids):
+        if r["name"] and not (r["participant_type"] == "human" and r["name"] == me):
+            names.setdefault(r["conversation_id"], []).append(r["name"])
+    for c in convs:
+        m = last.get(c["id"])
+        c["last_message"] = _preview_text(m["content"], 90) if m else ""
+        c["last_at"] = m["created_at"] if m else c.get("created_at")
+        c["unread"] = unread.get(c["id"], 0)
+        c["others"] = names.get(c["id"], [])
+    convs.sort(key=lambda c: (c["last_at"] or "", c["id"]), reverse=True)
+
+
+def _username(conn: sqlite3.Connection, user_id: int) -> str | None:
+    row = conn.execute("SELECT username FROM users WHERE id = ?", (user_id,)).fetchone()
+    return row["username"] if row else None
 
 
 def _cascade_delete_conversation(

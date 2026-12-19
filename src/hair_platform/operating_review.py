@@ -120,7 +120,7 @@ def _month() -> str:
     return date.today().strftime("%Y-%m")
 
 
-def portfolio(conn: sqlite3.Connection, days: int = 30) -> dict:
+def portfolio(conn: sqlite3.Connection, days: int = 30, agent_id: int | None = None) -> dict:
     """운영 중·온보딩 대기 에이전트마다 한 줄 — 가치 카드(이 에이전트가 쓰이는 파이프라인)의 목표, 비용, 결재 결과, 위험 신호,
     재인증·퇴역 후보, 이번 달 '다음 결정'."""
     from hair_platform import agent_changes, agent_ownership, llm_usage, value_hypothesis
@@ -133,9 +133,11 @@ def portfolio(conn: sqlite3.Connection, days: int = 30) -> dict:
         "SELECT p.agent_id, p.decision, p.decided_at, u.username AS decided_by_name FROM portfolio_decisions p "
         "LEFT JOIN users u ON u.id = p.decided_by WHERE p.month = ?", (month,))}
     rows = []
+    # agent_id를 주면 그 에이전트 한 줄만(2026-12-18, 에이전트 한 건 개요 — 상태와 무관하게). 포트폴리오와 같은 셈법을 쓴다.
+    only = "id = ?" if agent_id is not None else "status IN ('active', 'halted', 'pending_onboarding')"
     for a in conn.execute("SELECT id, COALESCE(name, role_name) AS name, autonomy, status, owner_user_id, "
                           "(SELECT username FROM users WHERE id = owner_user_id) AS owner FROM agent_pool "
-                          "WHERE status IN ('active', 'halted', 'pending_onboarding') ORDER BY id").fetchall():
+                          f"WHERE {only} ORDER BY id", (agent_id,) if agent_id is not None else ()).fetchall():
         # 이 에이전트의 역할 이름으로 배정되는 파이프라인 단계(`pipeline_stage_agents.role_name`)
         tpls = [r[0] for r in conn.execute(
             "SELECT DISTINCT s.pipeline_template_id FROM pipeline_stage_agents sa JOIN pipeline_stages s ON s.id = sa.stage_id "

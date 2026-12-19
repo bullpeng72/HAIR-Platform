@@ -1,7 +1,7 @@
 /* global INBOX_LABELS, ME, _dueCell, _meIsDeveloper, api, approvalDecisionCardHtml, bindDecisionCards */
-/* global briefConfirmButton, briefProgressBadge, esc, escAttr, inboxItemDetail, openTaskWorkspace, qs, refresh */
-/* global renderCollabWorkspace, renderConversationDetail, renderTaskList, scrollMotion, selectTab, showMsg */
-/* global workTitleText */
+/* global bindResumeRunButtons, briefConfirmButton, briefProgressBadge, esc, escAttr, inboxItemDetail */
+/* global openTaskWorkspace, qs, refresh, renderConversationDetail, renderTaskList, scrollMotion, selectTab */
+/* global showMsg, workTitleText */
 /* exported _renderAgentDirectory, renderHome */
 /* ---------- 홈(2026-11-23, P2-8) — 처리할 일 + AI에게 일을 맡기는 방법 + (admin) 관리 점검 ---------- */
 async function renderHome(content) {
@@ -34,7 +34,7 @@ async function renderHome(content) {
   ].filter(w => w.show).map(w =>
     '<div class="home-way"><h3>' + esc(w.title) + '</h3><p class="muted">' + esc(w.when) + "</p><p>" + esc(w.how) + "</p>" +
     '<button class="small" data-go="' + w.tab + '">' + esc(w.go) + "</button>" +
-    (w.dir ? ' <button class="small" data-agent-dir>🤖 누구에게 맡길까?</button>' : "") + "</div>"
+"</div>"
   ).join("");
   const checks = [];
   if (cfg && cfg.length) checks.push('기본 구성과 다른 곳 ' + cfg.length + '건 — <button class="small" data-go="admin">사용자 관리에서 점검</button>');
@@ -43,19 +43,16 @@ async function renderHome(content) {
   (health && health.warnings || []).forEach(w => checks.push((w.startsWith("아직") ? "" : "⚠ ") + esc(w) + ' <button class="small" data-go="integrations">연동 설정</button>'));  // 작업 프로세스(2026-11-26, P1-6 2단계)
   if (codeRun && !codeRun.mode) checks.push("개발 결과물의 테스트를 실행하지 않습니다 — 격리 실행 환경(Docker)이 없어 테스트 결과가 늘 \"미평가\"입니다. 서버에 Docker를 설치하세요(위험을 알고 로컬 실행을 허용하려면 HAIR_ALLOW_LOCAL_CODE_RUN=1).");
     if (usage && usage.unpriced_models) checks.push("단가가 없는 모델 " + usage.unpriced_models + '개 — 실제 비용을 보려면 <button class="small" data-go="modelregistry">모델 목록</button>에서 단가 입력');
-  // 할 일·결재가 있으면 "오늘 내 일"을 맨 위에, 없으면 "AI에게 일 맡기기" 다음에(2026-11-28)
-  const hasToday = (myWork || []).some(w => w.task_status !== "done" && !w.has_final_result) || count("approval_pending") > 0 ||
-    inbox.some(i => i.section === "act");
   const firstDay = _homeFirstDayBlock(started);
   content.innerHTML =
     // 맡은 일이 있으면 "오늘 내 일"이 먼저, 첫날 점검표는 그 다음(2026-11-28)
     // 제목도 다른 화면처럼 흰 상자 안에(2026-11-30, 사용자 보고 — "홈" 글자만 상자 밖에 나와 있었다)
     '<section class="card home-title"><h2>홈</h2><p class="muted">오늘 내 일과 AI에게 일 맡기기</p></section>' +
-    (hasToday ? today : "") + firstDay +
+    // 맡기는 칸을 첫 화면 맨 위에(2026-12-18, UX 개선 P1-7) — 예전엔 할 일·첫날 점검표 아래 약 1,200px에 있어 처음 보는 화면 밖이었다.
     // AI에게 일 맡기기 마법사(2026-11-24, P2-8) — 한 문장으로 적으면 방법을 골라 주고 바로 시작한다.
     (role !== "viewer"
-      ? '<section class="card"><h3>AI에게 일 맡기기</h3>' +
-        '<p class="muted">어떤 일인지 한두 문장으로 적으면, 빠른 질문·특정 AI 에이전트·여러 단계 파이프라인·정기 실행 중 맞는 방법을 이유와 함께 추천하고 바로 시작합니다.</p>' +
+      ? '<section class="card home-ask"><h3>AI에게 일 맡기기</h3>' +
+        '<p class="muted">한두 문장으로 적으면 맞는 방법을 이유와 함께 추천하고 바로 시작합니다.</p>' +
         // 2026-11-25(사용자 보고 — 입력창이 한쪽에 치우치고 버튼이 입력창에 붙어 어긋남): `.inline`이 flex가 아니라
         // `flex:1`이 안 먹었다. 입력창은 카드 너비 전체, 버튼은 그 아래 오른쪽에 따로 둔다(Ctrl/⌘+Enter로도 추천).
         // 원하는 결과(2026-12-07, UX 개선 P0-2b) — 방법이 아니라 받고 싶은 결과로 고른다(안 고르면 글로만 판단)
@@ -65,14 +62,16 @@ async function renderHome(content) {
         "</div>" +
         '<div class="wizard-box"><textarea id="wizard-text" rows="3" placeholder="예: 3분기 부서 예산 집행 실적을 분석해 경영진 보고서를 써 줘 / 매주 월요일 지난주 실적 보고서 / 유지보수 계약서 손해배상 조항 검토"></textarea>' +
         '<div class="wizard-actions"><span class="muted">Ctrl(⌘)+Enter로도 추천받을 수 있습니다</span><button class="primary" id="wizard-go">추천 받기</button></div></div>' +
-        '<div id="wizard-result"></div></section>'
+        '<div id="wizard-result"></div><p id="wizard-live" class="sr-only" aria-live="polite"></p></section>'
       : "") +
-    (hasToday ? "" : today) +
+    today + firstDay +
     // "AI 처리 현황"(결재 대기·실패·미달 건수)은 없앴다(2026-12-11) — 위 "지금 내가 할 일"과 같은 것을 숫자로 한 번 더 보였다.
     _homeAiValueBlock(aiValue) +
-    '<section class="card"><h3>AI에게 일을 맡기는 방법</h3><div class="home-ways">' + ways + "</div>" +
-    '<div id="home-agent-dir"></div>' +
-    '<p class="muted">자세한 절차는 <button class="small" data-go="manual">이용 가이드</button>에 있습니다.</p></section>' +
+    // 방법 설명은 접어 둔다(2026-12-18, UX 개선 P1-7 — 같은 설명이 첫날 점검표·입력 칸·이 카드에 세 번 나왔다)
+    '<section class="card"><p><button class="small" data-agent-dir>🤖 누구에게 맡길까?</button> ' +
+    '<span class="muted">어떤 AI 에이전트가 무슨 일을 하는지 찾아 바로 대화합니다.</span></p><div id="home-agent-dir"></div>' +
+    '<details class="home-ways-more"><summary>AI에게 일을 맡기는 방법 — 네 가지 자세히</summary><div class="home-ways">' + ways + "</div>" +
+    '<p class="muted">자세한 절차는 <button class="small" data-go="manual">이용 가이드</button>에 있습니다.</p></details></section>' +
     (role === "admin" ? '<section class="card"><h3>관리 점검</h3>' +
       (checks.length ? "<ul>" + checks.map(c => "<li>" + c + "</li>").join("") + "</ul>" : '<p class="muted">확인할 항목이 없습니다.</p>') +
       "</section>" : "");
@@ -92,10 +91,8 @@ async function renderHome(content) {
     _renderAgentDirectory(slot);
   }));
   _bindHomeMyTurn(content);
-  content.querySelectorAll("[data-open-task]").forEach(btn => btn.addEventListener("click", async () => {
-    await selectTab("mywork");
-    renderCollabWorkspace(Number(btn.dataset.openTask));
-  }));
+  bindResumeRunButtons(content);
+  content.querySelectorAll("[data-open-task]").forEach(btn => btn.addEventListener("click", () => openTaskWorkspace(Number(btn.dataset.openTask))));
   const wizardBtn = document.getElementById("wizard-go");
   if (wizardBtn) wizardBtn.onclick = () => _runWizard(content);
   const wizardText = document.getElementById("wizard-text");
@@ -122,13 +119,22 @@ async function _runWizard(content) {
   box.innerHTML = (rec.tip ? '<p class="wizard-tip">💡 ' + esc(rec.tip) + "</p>" : "") +
     '<div class="u-mt-06 home-ways">' + rec.recommendations.map((r, i) =>
     '<div class="home-way"' + (r.recommended ? ' style="border-color:#2563eb"' : "") + ">" +
-    "<h3>" + icon[r.kind] + " " + esc(r.title) + (r.recommended ? ' <span class="badge-adminonly" style="background:#2563eb">추천</span>' : "") + "</h3>" +
+    "<h3>" + '<span aria-hidden="true">' + icon[r.kind] + "</span> " + esc(r.title) + (r.recommended ? ' <span class="badge-adminonly" style="background:#2563eb">추천</span>' : "") + "</h3>" +
     "<p>" + esc(r.why) + "</p>" + (r.note ? '<p class="muted">' + esc(r.note) + "</p>" : "") +
     (r.allowed ? '<button class="small' + (r.recommended ? " primary" : "") + '" data-wizard-pick="' + i + '">' + actionLabel(r) + "</button>" : "") +
     "</div>"
   ).join("") + "</div>";
+  // 추천 수락률(2026-12-18, 개선 효과 기록) — 추천을 받았고, 고른 것이 맨 앞 추천이었나. 합계만.
+  const top = rec.recommendations.find(x => x.recommended) || rec.recommendations[0];
+  if (top) api("POST", "/api/ux/event", { kind: "wizard_shown", key: ["chat", "agent", "pipeline", "brief", "schedule"].includes(top.kind) ? top.kind : "other" }).catch(() => {});
+  // 결과가 나왔다는 것을 화면 낭독기에 알리고, 키보드로 맡긴 사람은 바로 고를 수 있게 추천 버튼으로 옮긴다(2026-12-19, 접근성 점검)
+  const live = document.getElementById("wizard-live");
+  if (live) live.textContent = "추천 " + rec.recommendations.length + "가지" + (top ? " — 맨 앞 추천: " + top.title : "");
+  const firstPick = box.querySelector("[data-wizard-pick].primary") || box.querySelector("[data-wizard-pick]");
+  if (firstPick && document.activeElement && document.activeElement.id === "wizard-go") firstPick.focus();
   box.querySelectorAll("[data-wizard-pick]").forEach(b => b.onclick = async () => {
     const r = rec.recommendations[Number(b.dataset.wizardPick)];
+    api("POST", "/api/ux/event", { kind: "wizard_pick", key: r === top ? "first" : "other" }).catch(() => {});
     b.disabled = true;
     try { await _startWizardPick(r, text); } catch (e) { showMsg("global-msg", e.message, "error"); b.disabled = false; }
   });
@@ -200,13 +206,17 @@ function _homeMyTurnPart(act) {
     } else if (i.type === "brief_new" && i.brief_id) {  // 새 업무 요청은 바로 담당 정하기로(2026-12-11)
       action = '<button class="small" data-brief-split="' + i.brief_id + '">담당 정하기</button>';
     } else if (i.type === "result_confirm") {
-      action = '<span class="actions"><button class="small" data-open-task="' + i.task_id + '">결과 보기</button>' + briefConfirmButton(i.brief_id) + "</span>";
+      action = '<span class="actions"><button class="small" data-open-task="' + i.task_id + '">결과 보기</button>' + briefConfirmButton(i.brief_id, i.run_id) + "</span>";
+    } else if (i.type === "pipeline_failed" && i.run_id && ME.role !== "viewer") {  // 실패는 이유와 함께 바로 이어서(2026-12-18, P1-5)
+      action = '<span class="actions"><button class="small" data-resume-run="' + i.run_id + '" data-resume-task="' + i.task_id + '">이어서 실행</button>' +
+        '<button class="small" data-open-task="' + i.task_id + '">업무 열기</button></span>';
     } else if (i.task_id && !String(i.type).startsWith("human_step")) {
       action = '<button class="small" data-open-task="' + i.task_id + '">업무 열기</button>';
     } else {
       action = '<button class="small" data-go="inbox">처리하기</button>';
     }
-    return "<li><span>" + esc(what) + late + "</span>" + action + "</li>" +
+    const why = i.type === "pipeline_failed" && i.reason ? '<div class="muted">' + esc(i.reason) + "</div>" : "";
+    return "<li><span>" + (i.type === "pipeline_failed" ? "⚠ " : "") + esc(what) + late + why + "</span>" + action + "</li>" +
       (i.type === "approval_pending" ? '<li class="my-turn-slot" data-myturn-slot="' + i.approval_id + '" hidden></li>' : "");
   }).join("");
   return '<h4>지금 내가 할 일 ' + act.length + "건</h4>" +
@@ -250,20 +260,23 @@ function _bindHomeMyTurn(content) {
 function _homeTodayBlock(myWork, briefs, approvalsWaiting, myTurn, waiting, notices) {
   const todayStr = new Date().toISOString().slice(0, 10);
   // 승인된 최종 결과가 있으면 끝난 일로 본다(2026-11-28 — 상태는 자동으로 '완료'가 되지 않는다)
-  const open = (myWork || []).filter(w => w.task_status !== "done" && !w.has_final_result);
+  // 내가 낸 요청을 AI에 맡긴 일은 "내가 맡은 일"이 아니다(2026-12-18, 화면 중복 점검 — 맡긴 실패 건이 "내가 맡은 일 1건"으로 보였다)
+  const open = (myWork || []).filter(w => w.task_status !== "done" && !w.has_final_result && !w.delegated_own_request);
   const seen = new Set();
   const tasks = open.filter(w => !seen.has(w.task_id) && seen.add(w.task_id)).sort((a, b) =>
     (a.due_date || "9999") < (b.due_date || "9999") ? -1 : (a.due_date || "9999") > (b.due_date || "9999") ? 1 : a.task_id - b.task_id);
   const overdue = tasks.filter(w => w.due_date && w.due_date < todayStr).length;
   const taskRows = tasks.slice(0, 6).map(w => "<li>" + esc(workTitleText(w.brief_title, w.role_name)) + " " + _dueCell(w.due_date, w.estimate_hours).replace(/<div[^>]*>.*<\/div>/, "") +
     ' <button class="small" data-open-task="' + w.task_id + '">열기</button></li>').join("");
-  const mine = (briefs || []).filter(b => b.submitted_by === ME.id).slice(0, 4);
+  // 위 "지금 내가 할 일"에 이미 나온 요청은 다시 적지 않는다(2026-12-18, 화면 중복 점검 — 같은 요청이 홈 안에서 두 번 보였다)
+  const inTurn = new Set((myTurn || []).map(i => i.brief_id || i.confirm_brief_id).filter(Boolean));
+  const mine = (briefs || []).filter(b => b.submitted_by === ME.id && !inTurn.has(b.id)).slice(0, 4);
   const briefRows = mine.map(b => "<li>" + esc((b.raw_text || "").slice(0, 40)) + ((b.raw_text || "").length > 40 ? "…" : "") +
     " — " + briefProgressBadge(b.progress) + "</li>").join("");
   const parts = [];
   const turnPart = _homeMyTurnPart(myTurn || []);  // 결재·사람 작업·실패 같은 내 차례가 먼저(2026-12-07, UX P0-1)
   if (turnPart) parts.push(turnPart);
-  parts.push("<h4>내가 맡은 일 " + tasks.length + "건" + (overdue ? ' <span class="gate-badge gate-warn">기한 지남 ' + overdue + "</span>" : "") + "</h4>" +
+  if (tasks.length || !turnPart) parts.push("<h4>내가 맡은 일 " + tasks.length + "건" + (overdue ? ' <span class="gate-badge gate-warn">기한 지남 ' + overdue + "</span>" : "") + "</h4>" +
     (taskRows ? '<ul class="home-today-list">' + taskRows + "</ul>" + (tasks.length > 6 ? '<button class="small" data-go="mywork">전부 보기</button>' : "")
       : '<p class="muted">지금 맡은 일이 없습니다. 배정되면 기한과 함께 여기에 보입니다.</p>'));
   if (approvalsWaiting) parts.push('<h4>내 결재를 기다리는 건 ' + approvalsWaiting + '건</h4><button class="small primary" data-go="approvals">결재하러 가기</button>');
@@ -349,15 +362,21 @@ function _homeFirstDayBlock(started) {
 // 자기 몫을 볼 곳이 없었다. 쓴 적이 없으면 상자를 그리지 않는다(빈 0 줄로 홈을 채우지 않게).
 function _homeAiValueBlock(v) {
   if (!v || (!v.requests && !v.chats && !v.runs_completed)) return "";
-  const money = x => x ? "$" + (x < 10 ? x.toFixed(2) : Math.round(x).toLocaleString()) : "$0";
+  // "$0"·"—" 대신 무엇이 빠졌는지(2026-12-18, UX 개선 P2-13) — 단가를 모르면 "계산 안 됨", 기준 시간 없이 추정한 것은 "추정"이라고.
+  const money = x => "$" + (x < 10 ? x.toFixed(2) : Math.round(x).toLocaleString());
+  const costText = v.cost ? money(v.cost) + (v.unpriced_calls ? " + 계산 안 됨 " + v.unpriced_calls + "건" : "")
+    : v.unpriced_calls ? "계산 안 됨 " + v.unpriced_calls + "건" : "$0";
+  const hoursText = v.hours_saved ? "약 " + v.hours_saved + "시간" + (v.hours_estimated ? "(추정 " + v.hours_estimated + "시간 포함)" : "")
+    : v.runs_without_baseline ? "기준 시간 없음" : "—";
   const stat = (n, label) => '<div class="home-stat"><b>' + n + "</b><span>" + label + "</span></div>";
   return '<section class="card"><h3>최근 ' + v.period_days + "일 내가 AI로 얻은 것</h3>" +
     '<div class="home-stats">' +
     stat(v.ai_requests + " / " + v.requests, "AI가 맡은 내 업무 요청") +
     stat(v.chats, "AI와 나눈 대화") +
-    stat(v.hours_saved ? "약 " + v.hours_saved + "시간" : "—", "아낀 시간(끝난 실행 " + v.runs_completed + "건)") +
-    stat(money(v.cost), "쓴 AI 비용") + "</div>" +
+    stat(esc(hoursText), "아낀 시간(끝난 실행 " + v.runs_completed + "건)") +
+    stat(esc(costText), "쓴 AI 사용료") + "</div>" +
     '<p class="muted">아낀 시간은 파이프라인마다 적은 기준 시간(사람이 직접 하면 걸리는 시간)으로 셉니다' +
-    (v.runs_without_baseline ? " — 기준 시간이 없는 실행 " + v.runs_without_baseline + "건은 빠졌습니다" : "") +
-    (v.unpriced_calls ? " · 단가를 모르는 AI 호출 " + v.unpriced_calls + "건은 비용에서 빠졌습니다" : "") + ".</p></section>";
+    (v.runs_estimated ? " — 기준 시간이 없는 " + v.runs_estimated + "건은 비슷한 요청의 실제 작업 시간으로 추정했습니다" : "") +
+    (v.runs_without_baseline ? " — 기준 시간도 비슷한 기록도 없는 " + v.runs_without_baseline + "건은 세지 않았습니다(파이프라인 책임자가 기준 시간을 정하면 반영)" : "") +
+    (v.unpriced_calls ? " · 모델 단가가 없는 AI 호출 " + v.unpriced_calls + "건은 사용료를 계산하지 못했습니다(모델 목록에서 단가 입력)" : "") + ".</p></section>";
 }

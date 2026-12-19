@@ -1,9 +1,9 @@
 /* global ME, _conversationContextBadge, _hasPathedCode, _homeWizardLink, _meIsDeveloper */
 /* global _meIsDeveloperCache:writable, _renderAgentDirectory, _renderContextChip, _setSkillSelectDisplay */
-/* global _skillContextPolicies:writable, api, apiUpload, confirmModal, deckActionsHtml, esc, escAttr */
-/* global fetchModelsByProvider, fmtTime, helpBox, isPendingDelete, knowledgeSubmitButton, label, modelSelectHtml */
-/* global modelSelectValue, qs, qualityPopoverHtml, refresh, renderContent, selectTab, setupMentionAutocomplete */
-/* global showMsg, stripOuterFence, table, wireProviderModelSelect */
+/* global _skillContextPolicies:writable, _wsBack, _wsFocus, api, apiUpload, confirmModal, deckActionsHtml, esc */
+/* global escAttr, fetchModelsByProvider, fmtTime, helpBox, isPendingDelete, knowledgeSubmitButton, label */
+/* global modelSelectHtml, modelSelectValue, qs, qualityPopoverHtml, refresh, renderContent, selectTab */
+/* global setScreenAddress, setupMentionAutocomplete, showMsg, stripOuterFence, table, wireProviderModelSelect */
 /* exported ATTACH_ACCEPT, _hasTable, _loadTaskConversation, _looksLikeFullHtmlDocument */
 /* exported _openConversationFromNotification, _renderConversationMessage, _showInboxCount, _showPartialOutput */
 /* exported _stopConversationPolling, renderConversationDetail, renderConversations */
@@ -429,20 +429,27 @@ async function renderConversations(content) {
     ' <button type="button" class="small" id="agent-dir-toggle">🤖 누구에게 맡길까?</button>' +
     '</form>' +
     '<div id="agent-dir-slot"></div>' +
-    // 번호 칸은 빼고(사용자에게 의미 없음) 날짜는 짧게 — 휴대폰에서 제목이 한 글자씩 세로로 쪼개졌다(2026-11-28)
-    // 여러 대화 지우기(2026-11-30) — 내가 만든 대화만 고를 수 있다
-    (list.some(c => c.created_by === ME.id) ? '<div class="inline conv-bulk"><button type="button" class="small danger" id="conv-bulk-delete" disabled>선택한 대화 삭제</button>' +
-      ' <span class="muted" id="conv-bulk-count"></span></div>' : "") +
-    table(["", "제목", "시작일", "동작"], list.map(c => [
-      c.created_by === ME.id ? '<input type="checkbox" class="conv-pick" value="' + c.id + '" aria-label="' + escAttr((c.title || "(제목 없음)") + " 선택") + '">' : "",
-      esc(c.title || "(제목 없음)") + (c.linked_task_id ? ' <span class="muted">(업무 #' + c.linked_task_id + ')</span>' : ''),
-      esc((c.created_at || "").slice(0, 10)),
-      '<button class="small" data-open-conversation="' + c.id + '">열기</button> ' +
-      '<button class="small danger" data-leave-conversation="' + c.id + '" title="내 목록에서 빼기(대화는 남음)">나가기</button> ' +
+    // 목록 한 줄 요약(2026-12-18, UX 개선 P2-11) — 누구와·마지막에 무슨 말·안 읽음. 예전엔 제목·시작일과 행마다 빨간 단추 둘(나가기·삭제)이
+    // 있어 단추가 수백 개였다. 나가기·삭제는 "⋯" 안으로, 여러 개 지우기는 "고르기"를 누른 때만 고르는 칸이 보인다.
+    '<div class="conv-list">' +
+    (list.some(c => c.created_by === ME.id) ? '<div class="inline conv-bulk"><button type="button" class="small" id="conv-select-toggle" aria-pressed="false">여러 개 지우기</button>' +
+      ' <button type="button" class="small danger conv-select-only" id="conv-bulk-delete" disabled>선택한 대화 삭제</button>' +
+      ' <span class="muted conv-select-only" id="conv-bulk-count"></span></div>' : "") +
+    table(["대화", "최근 활동", ""], list.map(c => [
+      (c.created_by === ME.id ? '<input type="checkbox" class="conv-pick conv-select-only" value="' + c.id + '" aria-label="' + escAttr((c.title || "(제목 없음)") + " 선택") + '"> ' : "") +
+      '<button type="button" class="link-button conv-open" data-open-conversation="' + c.id + '">' + (c.unread ? "<b>" : "") + esc(c.title || "(제목 없음)") + (c.unread ? "</b>" : "") + "</button>" +
+      (c.unread ? ' <span class="badge-inbox-count" title="안 읽은 메시지 ' + c.unread + '개">' + c.unread + "</span>" : "") +
+      (c.linked_task_id ? ' <span class="muted">(업무 #' + c.linked_task_id + ")</span>" : "") +
+      '<div class="muted conv-line">' + ((c.others || []).length ? esc(c.others.slice(0, 3).join(", ") + (c.others.length > 3 ? " 외 " + (c.others.length - 3) : "")) + " · " : "") +
+        esc(c.last_message || "아직 메시지가 없습니다") + "</div>",
+      esc(fmtTime(c.last_at || c.created_at)),
+      '<details class="row-menu"><summary aria-label="' + escAttr((c.title || "대화") + " 더 보기") + '">⋯</summary><div class="row-menu-pop">' +
+      '<button class="small" data-leave-conversation="' + c.id + '" title="내 목록에서 빼기(대화는 남음)">나가기</button>' +
       (c.created_by === ME.id
         ? '<button class="small danger" data-delete-conversation="' + c.id + '" title="메시지·참가자까지 전부 지움">삭제</button>'
-        : '<span class="muted" title="대화는 만든 사람만 지울 수 있습니다 — 나가기로 내 목록에서 뺄 수 있습니다">만든 사람만 삭제</span>'),
-    ]), { empty: "아직 대화가 없습니다. 위에 제목(선택)을 적고 <b>새 대화 시작</b>을 누른 뒤 <b>@이름</b>으로 AI 에이전트·사람을 부르세요. " + _homeWizardLink() + "" }) +
+        : '<span class="muted">삭제는 만든 사람만</span>') + "</div></details>",
+    ]), { cap: true, empty: "아직 대화가 없습니다. 위에 제목(선택)을 적고 <b>새 대화 시작</b>을 누른 뒤 <b>@이름</b>으로 AI 에이전트·사람을 부르세요. " + _homeWizardLink() + "" }) +
+    "</div>" +
     '<div id="conversation-detail"></div>' +
     '</section>';
 
@@ -466,6 +473,12 @@ async function renderConversations(content) {
     btn.onclick = () => renderConversationDetail(Number(btn.dataset.openConversation), "conversation-detail");
   });
   const bulkBtn = content.querySelector("#conv-bulk-delete");
+  const selToggle = content.querySelector("#conv-select-toggle");
+  if (selToggle) selToggle.onclick = () => {
+    const on = content.querySelector(".conv-list").classList.toggle("selecting");
+    selToggle.setAttribute("aria-pressed", String(on));
+    selToggle.textContent = on ? "고르기 끝내기" : "여러 개 지우기";
+  };
   if (bulkBtn) {
     const picks = () => Array.from(content.querySelectorAll(".conv-pick:checked")).map(c => c.value);
     content.querySelectorAll(".conv-pick").forEach(cb => cb.onchange = () => {
@@ -872,7 +885,11 @@ async function renderConversationDetail(conversationId, containerId) {
 
   const messageCards = messages.map(m => _renderConversationMessage(m, participants, conv)).join("");
 
+  // 대화 하나만 보기(2026-12-18, UX 개선 P0-2) — 예전엔 대화 표(admin은 124줄) 아래 약 5,400px에 열리고 화면은 그대로라
+  // 눌러도 안 열린 것처럼 보였다. 대화 화면에서 열면 목록을 감추고 이것만, 업무 화면 안에 들어 있으면 그대로.
+  const standalone = containerId === "conversation-detail";
   detail.innerHTML =
+    (standalone ? '<p><button type="button" class="small" data-conv-back>← 대화 목록</button></p>' : "") +
     '<section class="card">' +
     '<h3><span id="conv-title">' + esc(conv.title || "(제목 없음)") + '</span>' +
     (conv.linked_task_id ? ' <span class="muted">업무 #' + conv.linked_task_id + ' 전용 대화</span>' : '') +
@@ -1027,6 +1044,11 @@ async function renderConversationDetail(conversationId, containerId) {
   // JS로 뒤늦게 `.value =`를 대입하면 모델 목록이 빈 문자열(기본
   // 옵션) 기준으로 만들어져 항상 비어 보이는 게 원래 버그였다.
   wireProviderModelSelect("conv-provider", "conv-model", modelsByProvider, conv.llm_model);
+  if (standalone) {
+    _wsFocus(detail);
+    setScreenAddress("#conversation-" + conversationId);
+    detail.querySelector("[data-conv-back]").onclick = () => _wsBack();
+  }
   // 처음 그린 목록을 기억한다 — 첫 6초 새로고침이 같은 목록을 다시 그리지 않게(2026-11-28)
   _convLastSig = conversationId + ":" + JSON.stringify(messages);
   document.getElementById("conv-messages").dataset.renderedConv = String(conversationId);

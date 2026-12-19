@@ -76,19 +76,27 @@ def test_optimize_apply_all_and_capped_agent_table(login, live_server):
         box.wait_for()
         assert "에이전트에 추천 설정을 적용합니다" in box.inner_text()
         page.click("[data-confirm-cancel]")  # 실제로 바꾸지는 않는다
-    _tab(page, "agentpool")
-    rows = page.locator("#content table.capped > tbody > tr")
-    total = rows.count()
-    assert total > 20
-    visible = page.evaluate("Array.from(document.querySelectorAll('#content table.capped > tbody > tr')).filter(r => r.offsetParent !== null).length")
-    pinned = page.evaluate("Array.from(document.querySelectorAll('#content table.capped > tbody > tr')).slice(20).filter(r => r.querySelector('[data-onboard]')).length")
-    assert visible == 20 + pinned
-    page.click("[data-table-more]")
-    assert page.evaluate("Array.from(document.querySelectorAll('#content table.capped > tbody > tr')).every(r => r.offsetParent !== null)")
-    assert page.get_attribute("[data-table-more]", "aria-expanded") == "true"
-    # 표 검색은 20줄 밖도 찾는다
-    page.click("[data-table-more]")
-    last = page.evaluate("document.querySelector('#content table.capped > tbody > tr:last-child td b').textContent")
-    page.fill("#content .table-filter", last)
-    assert page.locator("#content table.capped > tbody > tr", has_text=last).first.is_visible()
-    assert not page.errors  # type: ignore[attr-defined]
+    # 에이전트 표는 업무 영역별로 묶인다(2026-12-18, UX 개선 P2-12) — 한 영역이 20줄을 넘을 때만 줄인다. 파이프라인에 없는 에이전트는 "공통·기타".
+    conn = live_server["conn"]
+    for i in range(22):
+        conn.execute("INSERT OR IGNORE INTO agent_pool (role_name, skill_tags, status) VALUES (?, '[]', 'active')", (f"E2E 캡 {i:02d}",))
+    conn.commit()
+    try:
+        _tab(page, "agentpool")
+        assert page.locator("#content details.agent-group").count() >= 1
+        rows = page.locator("#content table.capped > tbody > tr")
+        assert rows.count() > 20
+        visible = page.evaluate("Array.from(document.querySelectorAll('#content table.capped > tbody > tr')).filter(r => r.offsetParent !== null).length")
+        assert visible == 20
+        page.click("[data-table-more]")
+        assert page.evaluate("Array.from(document.querySelectorAll('#content table.capped > tbody > tr')).every(r => r.offsetParent !== null)")
+        assert page.get_attribute("[data-table-more]", "aria-expanded") == "true"
+        # 표 검색은 20줄 밖도 찾는다 — 묶음마다 검색 칸이 있으므로 줄인 표의 것
+        page.click("[data-table-more]")
+        last = page.evaluate("document.querySelector('#content table.capped > tbody > tr:last-child td b').textContent")
+        page.fill("#content .table-wrap:has(table.capped) .table-filter", last)
+        assert page.locator("#content table.capped > tbody > tr", has_text=last).first.is_visible()
+        assert not page.errors  # type: ignore[attr-defined]
+    finally:  # 같은 서버를 쓰는 뒤 테스트의 에이전트가 20줄 밖으로 밀리지 않게
+        conn.execute("DELETE FROM agent_pool WHERE role_name LIKE 'E2E 캡 %'")
+        conn.commit()

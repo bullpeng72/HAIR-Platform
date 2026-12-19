@@ -1,9 +1,9 @@
 /* global ME, _pmDur, _pmPct, _pmTemplateId:writable, _postmortemFormHtml, agentChangeButtonsHtml, answerCardHtml */
 /* global api, apiUpload, approvalDecisionCardHtml, bindAgentChangeButtons, bindDecisionCards, bindPersonnelButtons */
 /* global briefConfirmButton, confirmModal, esc, escAttr, fmtTime, helpBox, label, newBriefCardHtml, openDeepLink */
-/* global personnelConfirmButtonsHtml, qs, refresh, renderCollabWorkspace, selectTab, showMsg, table */
-/* global taskChangesButton, textInputModal */
-/* exported INBOX_LABELS, inboxItemDetail, openMyNotifyDialog, renderInbox, runFeedbackHtml */
+/* global openTaskWorkspace, personnelConfirmButtonsHtml, qs, refresh, selectTab, showMsg, table, taskChangesButton */
+/* global textInputModal, withBusy */
+/* exported INBOX_LABELS, bindResumeRunButtons, inboxItemDetail, openMyNotifyDialog, renderInbox, runFeedbackHtml */
 /* ---------- 통합 인박스(Phase 5, 사용자 요청 2026-09-28) ---------- */
 
 // 항목 종류 이름(2026-12-07 — 홈의 "지금 내가 할 일"도 같은 이름을 쓴다)
@@ -99,10 +99,13 @@ async function renderInbox(content) {
     }
     if (item.type === "pipeline_failed") {
       // 파이프라인 실패·서버 재시작 중단(2026-11-25, P2-15·P1-6) — 중단된 실행은 업무에서 "이어서 실행"할 수 있다.
-      return '<div class="deliverable-card"><div class="muted">' + (item.interrupted ? "⏸ 서버 재시작으로 중단됨" : labelOf[item.type]) +
-        " · " + esc(item.template_name || "") + " · " + esc(String(item.stage_seq)) + "단계 · " + esc(item.role_name) + "</div>" +
-        (item.interrupted ? '<div class="muted">업무를 열어 "이어서 실행"을 누르면 끝난 단계는 건너뛰고 이어 갑니다.</div>' : "") +
-        '<button class="small" data-goto-task="' + item.task_id + '">업무 열기</button></div>';
+      // 왜 멈췄나 한 줄과 "이어서 실행"(2026-12-18, UX 개선 P1-5) — 예전엔 업무를 열어야 이유와 단추가 보였다.
+      return '<div class="deliverable-card"><div class="muted">' + (item.interrupted ? "⏸ 서버 재시작으로 중단됨" : "⚠ " + labelOf[item.type]) +
+        " · " + esc(item.template_name || "") + " · " + esc(String(item.stage_seq)) + "단계</div>" +
+        (item.brief_title ? "<div><b>" + esc(item.brief_title) + "</b></div>" : "") +
+        (item.reason ? "<div>" + esc(item.reason) + "</div>" : "") +
+        '<div class="actions">' + (ME.role !== "viewer" ? '<button class="small" data-resume-run="' + item.run_id + '" data-resume-task="' + item.task_id + '">이어서 실행</button>' : "") +
+        '<button class="small" data-goto-task="' + item.task_id + '">업무 열기</button></div></div>';
     }
     // 새로 맡은 일·기한(2026-11-28)
     // 파이프라인 완료·결재 대기(2026-11-28)
@@ -265,9 +268,12 @@ async function renderInbox(content) {
         '<div class="muted">부서장이지만 계정 유형이 매니저가 아니어서 결재가 윗사람에게 갑니다.</div><div class="actions"><button class="small" data-make-manager="' + item.target_user_id + '">매니저로 바꾸기</button></div></div>';
     }
     if (item.type === "result_confirm") {  // 결과 확인(2026-12-11)
+      // 결과 미리보기와 두 가지 결정만(2026-12-18, UX 개선 P1-6) — 예전엔 카드 한 장에 단추가 일곱 개였다. "쓸 만했나요"는 확인한 뒤
+      // 인박스 알림(feedback_pending)과 업무 화면에서 묻는다.
       return '<div class="deliverable-card"><div><b>' + labelOf[item.type] + "</b> · " + esc(item.brief_title) + "</div>" +
-        '<div class="actions"><button class="small" data-goto-task="' + item.task_id + '">결과 보기</button>' + briefConfirmButton(item.brief_id) + taskChangesButton(item.task_id) + "</div>" +
-        (item.run_id ? runFeedbackHtml(item.run_id, null) : "") + "</div>";
+        (item.preview ? '<p class="muted result-preview">' + esc(item.preview) + "</p>" : "") +
+        '<div class="actions">' + briefConfirmButton(item.brief_id, item.run_id) + taskChangesButton(item.task_id) +
+        '<button class="small" data-goto-task="' + item.task_id + '">결과 전체 보기</button></div></div>';
     }
     if (item.type === "change_requested") {
       return '<div class="deliverable-card"><div><b>' + labelOf[item.type] + "</b> · " + esc(item.role_name) + '</div><p class="u-prewrap">' + esc(item.reason || "") + "</p>" +
@@ -475,9 +481,20 @@ async function renderInbox(content) {
     btn.onclick = () => { _pmTemplateId = Number(btn.dataset.openProcess); selectTab("processmetrics"); };
   });
   content.querySelectorAll("[data-goto-task]").forEach(btn => {
+    btn.onclick = () => openTaskWorkspace(Number(btn.dataset.gotoTask));
+  });
+  bindResumeRunButtons(content);
+}
+
+// 실패한 파이프라인 이어서 실행(2026-12-18, UX 개선 P1-5) — 인박스·홈 카드에서 바로. 끝나면 그 업무 화면으로 가 진행을 보여 준다.
+function bindResumeRunButtons(root) {
+  root.querySelectorAll("[data-resume-run]").forEach(btn => {
     btn.onclick = async () => {
-      await selectTab("mywork");
-      renderCollabWorkspace(Number(btn.dataset.gotoTask));
+      try {
+        await withBusy(btn, "다시 시작하는 중…", () => api("POST", "/api/pipeline-runs/" + btn.dataset.resumeRun + "/resume"));
+        showMsg("global-msg", "이어서 실행합니다 — 진행은 업무 화면에서 볼 수 있습니다.", "ok");
+        openTaskWorkspace(Number(btn.dataset.resumeTask));
+      } catch (e) { showMsg("global-msg", e.message, "error"); }
     };
   });
 }

@@ -1,5 +1,5 @@
-/* global ME, _onboardTestHtml, agentChangeButtonsHtml, api, bindAgentChangeButtons, confirmModal, esc, escAttr */
-/* global helpBox, postWithReason, refresh, showMsg, table */
+/* global ME, _onboardTestHtml, agentChangeButtonsHtml, agentOverviewLink, api, bindAgentChangeButtons */
+/* global confirmModal, esc, escAttr, helpBox, postWithReason, refresh, showMsg, table */
 /* exported AUTONOMY_LABELS, _canHr, _orderMsg, _unitOptions, bindPersonnelButtons, personnelConfirmButtonsHtml */
 /* exported renderAgentApprovals, renderAgentOwners, renderJobLevels, renderOrgUnits, renderPersonnelOrders */
 /* ---------- 조직·직급(2026-12-11, `org_structure`) — 사람 인력 관리 화면 위의 탭. 관리자와 인사 관리자만 고친다 ---------- */
@@ -214,7 +214,7 @@ async function renderAgentOwners(content) {
       "<li>등급은 관리자만 올립니다. 성적이 모자라면 이유를 적어야 하고, 그때와 책임자 본인이 올릴 때는 다른 관리자가 서명해야 적용됩니다. 매니저는 내릴 수만 있습니다. <b>고위험</b>(AI 자산 인벤토리) 에이전트는 admin이 올려도 바로 적용되지 않고 책임자가 확인해야 끝납니다(5.2).</li>" +
       "<li>새로 배치한 에이전트는 <b>수습</b>부터 시작합니다. 사람이 결재한 결과물이 연속 30건(고위험 60건) 반려 없이 쌓이면 관리자가 수습을 끝내고, 그전에는 자동 실행으로 올릴 수 없습니다. 반려가 나오면 처음부터 다시 셉니다.</li></ul>") +
     table(["에이전트", "책임자", "소속 부서", "자율 등급", "동작"], live.map(a => [
-      "<b>" + esc(a.name || a.role_name) + '</b><div class="muted">' + esc(a.code || "") + "</div>",
+      "<b>" + agentOverviewLink(a.id, a.name || a.role_name) + '</b><div class="muted">' + esc(a.code || "") + "</div>",
       a.owner_user_id === null ? '<span class="muted">관리자</span>' : userName(a.owner_user_id) ? esc(userName(a.owner_user_id)) : '<span class="gate-badge gate-warn">없어진 계정</span>',
       esc(unitName(a.org_unit_id)), esc(AUTONOMY_LABELS[a.autonomy] || a.autonomy) +
         (a.level_pending ? '<div class="muted">→ ' + esc(AUTONOMY_LABELS[a.level_pending] || a.level_pending) + " 확인 대기" +

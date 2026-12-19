@@ -637,6 +637,7 @@ _FACTORY_RESET_WIPE_TABLES: tuple[str, ...] = (
     "knowledge_pattern_confirmations",  # 거짓 조직기억 방지 확인 기록(section 6, 2026-12-16) — knowledge_candidates와 함께
     # 실제 LLM 토큰 사용량 기록(2026-11-22 `llm_usage.py`) — 실행 이력과 같은 운영 데이터.
     "llm_usage",
+    "ui_events",  # 개선 효과 기록 합계(2026-12-18 `ux_metrics.record_event`) — 화면 사용 합계와 같이
     "ui_screen_views",  # 화면 사용 합계(2026-12-07, UX 개선 P2-13 `ux_metrics`) — 운영 기록이라 함께 지운다
     "knowledge_chunks",
     "evaluation_reports",  # 평가 HTML 리포트(2026-11-25) — 평가와 함께 지운다

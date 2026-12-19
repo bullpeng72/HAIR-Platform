@@ -394,8 +394,8 @@ def test_newhire_home_today_and_simple_chat(login, live_server):
         _tab(page, "home")
         today = page.locator(".home-today")
         assert "내가 맡은 일 2건" in today.inner_text() and "기한 지남 1" in today.inner_text()
-        first_h3 = page.locator("#content section.card h3").first.inner_text()
-        assert first_h3 == "오늘 내 일"  # 맡은 일이 있으면 맨 위
+        h3s = page.locator("#content section.card h3").all_inner_texts()
+        assert h3s[:2] == ["AI에게 일 맡기기", "오늘 내 일"]  # 맡기는 칸이 맨 위, 바로 아래 오늘 내 일(2026-12-18, UX 개선 P1-7)
         items = today.locator(".home-today-list").first.locator("li")
         assert "E2E 늦은 일" in items.nth(0).inner_text() and "E2E 나중 일" in items.nth(1).inner_text()
         assert "E2E 신입 요청" in today.inner_text()  # 내가 낸 업무 요청
@@ -464,7 +464,7 @@ def test_member_menu_directory_and_recommendation_reasons(login, live_server):
     page.click("#wizard-go")
     page.wait_for_selector("#wizard-result .wizard-tip")
     whys = page.locator("#wizard-result .home-way p").all_inner_texts()
-    agent_whys = [w for w in whys if w.startswith("요청과 맞는 낱말")]
+    agent_whys = [w for w in whys if w.startswith("요청의 '") and "이 에이전트의" in w]  # 근거를 사람 말로(2026-12-18)
     assert agent_whys and len(set(agent_whys)) == len(agent_whys)
     page.click("[data-agent-dir]")
     page.wait_for_selector(".agent-dir-item")
@@ -1613,7 +1613,7 @@ def test_conversation_and_message_delete_buttons(login, live_server):
         page.wait_for_selector(f"[data-open-conversation='{cid}']")
         list_delete = page.locator(f"[data-delete-conversation='{cid}']").count()
         page.locator(f"[data-open-conversation='{cid}']").first.click()
-        page.wait_for_function("document.body.innerText.includes('E2E 지울 메시지')")
+        page.wait_for_selector(f"[data-delete-message='{cid}:{mid}']")  # 목록 줄에도 마지막 메시지가 보이므로(2026-12-18) 대화가 열릴 때까지
         detail_delete = page.locator("#conv-delete-btn").count()
         msg_delete = page.locator(f"[data-delete-message='{cid}:{mid}']").count()
         assert (list_delete, detail_delete, msg_delete) == (1, 1, 1), (list_delete, detail_delete, msg_delete)

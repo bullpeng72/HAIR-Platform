@@ -422,6 +422,17 @@ def _v31_knowledge_provenance(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE documents ADD COLUMN source_ref TEXT")
 
 
+def _v32_ui_events(conn: sqlite3.Connection) -> None:
+    """버전 32 — 개선 효과 기록(2026-12-18, UX 개선 "개선 효과를 재는 지표"). 날·종류·값·역할별 횟수와 합(시간 등)만 —
+    누가 했는지는 남기지 않는다(`ux_metrics.ensure_events_schema`와 같은 정의)."""
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS ui_events ("
+        " day TEXT NOT NULL, kind TEXT NOT NULL, key TEXT NOT NULL, role TEXT NOT NULL,"
+        " n INTEGER NOT NULL DEFAULT 0, total REAL NOT NULL DEFAULT 0,"
+        " PRIMARY KEY (day, kind, key, role))"
+    )
+
+
 # (버전, 이름, 적용 함수). 번호는 1부터 빠짐없이 늘어난다 — 지운 단계의 번호를 다시 쓰지 않는다.
 MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (BASELINE_VERSION, "baseline-2026-12-02", _baseline),
@@ -455,6 +466,7 @@ MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (29, "model-version-2026-12-17", _v29_model_version),
     (30, "fallback-owner-2026-12-17", _v30_fallback_owner),
     (31, "knowledge-provenance-2026-12-17", _v31_knowledge_provenance),
+    (32, "ui-events-2026-12-18", _v32_ui_events),
 ]
 
 

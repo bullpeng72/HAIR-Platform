@@ -612,6 +612,19 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                 ) from None
             raise
 
+    @app.get("/api/briefs/{brief_id}")
+    def get_brief_endpoint(brief_id: int, user: sqlite3.Row = Depends(get_current_user)):
+        """업무 한 건 화면의 머리(2026-12-18, UX 개선 P0-3) — 요청 원문·요청자·진행. 볼 수 있는 범위는 할 일 목록과 같다."""
+        row = conn.execute("SELECT b.id, b.raw_text, b.status, b.created_at, b.submitted_by, u.username AS submitted_by_name "
+                           "FROM briefs b LEFT JOIN users u ON u.id = b.submitted_by WHERE b.id = ?", (brief_id,)).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="업무 요청을 찾을 수 없습니다")
+        if not deliverables.can_see_brief(conn, brief_id, user):
+            raise HTTPException(status_code=403, detail="이 업무 요청을 볼 권한이 없습니다")
+        from hair_platform import brief_flow
+
+        return {**dict(row), "progress": brief_flow.progress(conn, brief_id), "is_requester": row["submitted_by"] == user["id"]}
+
     @app.get("/api/briefs/{brief_id}/tasks")
     def list_tasks_for_brief(
         brief_id: int, user: sqlite3.Row = Depends(get_current_user)

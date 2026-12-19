@@ -381,7 +381,11 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                 "brief_progress": brief_flow.progress(conn, detail["brief_id"]), "result_ready": brief_flow.finished(conn, task_id),
                 "change_request": brief_flow.open_change_request(conn, task_id),
                 "can_confirm": owner is not None and (owner[0] == user["id"] or user["role"] in ("admin", "manager")),
-                "is_requester": owner is not None and owner[0] == user["id"]}
+                "is_requester": owner is not None and owner[0] == user["id"],
+                # 이 할 일을 내가 직접 하는가(2026-12-18, UX 개선 P0-3) — 요청만 한 사람은 "맡긴 일"에서 연다
+                "is_participant": deliverables.task_participant_relationship(conn, task_id, user["id"]) is not None,
+                "does_it_myself": deliverables.task_participant_relationship(conn, task_id, user["id"])
+                in ("assignee", "team_leader", "team_member")}
 
     @app.get("/api/tasks/{task_id}/budget")
     def get_task_budget_endpoint(

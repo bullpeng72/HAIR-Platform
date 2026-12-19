@@ -2,7 +2,8 @@
 /* exported ORG_CHART_COLOR, renderAssignmentMap, renderOrgChart */
 /* ---------- 조직도·업무 배정 현황 ---------- */
 
-const ORG_CHART_COLOR = { human: "#4a90d9", agent: "#8e5fd9", team: "#3fa34d", pipeline: "#d9824a" };
+// 흰 바탕 대비 3:1 이상(2026-12-19, 접근성 점검 — 파이프라인 주황 2.9:1이던 것을 짙게)
+const ORG_CHART_COLOR = { human: "#3b7fc4", agent: "#8e5fd9", team: "#2f8a3e", pipeline: "#b8652f" };
 
 // 사용자 요청(2026-10-13) — 조직도를 "매니저별 테이블 나열"에서 실제
 // 트리 다이어그램으로 바꾼다. org-chart API는 매니저 1명 + 그 매니저에게
@@ -139,10 +140,10 @@ async function renderAssignmentMap(content) {
     );
   if (chart.length) {
     html += '<p class="muted">' +
-      '<span style="color:' + ORG_CHART_COLOR.human + '">■</span> 사람 &nbsp;' +
-      '<span style="color:' + ORG_CHART_COLOR.agent + '">■</span> AI 에이전트 &nbsp;' +
-      '<span style="color:' + ORG_CHART_COLOR.team + '">■</span> 팀 &nbsp;' +
-      '<span style="color:' + ORG_CHART_COLOR.pipeline + '">■</span> 파이프라인' +
+      '<span style="color:' + ORG_CHART_COLOR.human + '" aria-hidden="true">■</span> 사람 &nbsp;' +
+      '<span style="color:' + ORG_CHART_COLOR.agent + '" aria-hidden="true">■</span> AI 에이전트 &nbsp;' +
+      '<span style="color:' + ORG_CHART_COLOR.team + '" aria-hidden="true">■</span> 팀 &nbsp;' +
+      '<span style="color:' + ORG_CHART_COLOR.pipeline + '" aria-hidden="true">■</span> 파이프라인' +
       ' — 카드에 마우스를 올리면 배정 ID·할 일 ID가 보입니다.</p>';
   }
   for (const bucket of chart) {

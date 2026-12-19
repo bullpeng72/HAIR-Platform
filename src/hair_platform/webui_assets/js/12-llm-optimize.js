@@ -1,5 +1,5 @@
 /* global _OPTIMIZE_TIER_LABELS, _optimizeCandidateOption, api, confirmModal, esc, escAttr, helpBox, refresh */
-/* global sectionTabs, showMsg, table */
+/* global sectionTabs, selectTab, showMsg, table */
 /* exported renderAgentOptimization */
 /* ---------- 모델 추천·최적화(일괄) ---------- */
 
@@ -141,7 +141,17 @@ async function renderAgentOptimization(content) {
 
   const changedCount = recs.filter(r => r.changed).length;
   const shown = (_optShowAll || !changedCount) ? recs : recs.filter(r => r.changed);
-  content.innerHTML = platformLlmHtml + auxLlmHtml + fbLlmHtml + '<section class="card" data-section-group="agents"><h2>모델 추천·최적화 추천</h2>' +
+  // 모델 설정이 있는 곳 한눈에(2026-12-18, 화면 중복 점검) — 기본·보조·백업은 아래, 임베딩·채점 모델은 다른 화면에 있어 찾기 어려웠다.
+  const mapHtml = '<section class="card" data-section-group="platform"><h2>모델 설정이 있는 곳</h2>' +
+    '<div class="table-wrap"><table class="kv"><tbody>' +
+    "<tr><th>플랫폼 기본(대화·에이전트 공통)</th><td>" + (platformLlm.provider ? esc(platformLlm.provider) + " / " + esc(platformLlm.model) : '<span class="muted">없음</span>') + ' <span class="muted">— 아래</span></td></tr>' +
+    "<tr><th>보조 작업</th><td>" + (auxLlm.provider && auxLlm.model ? esc(auxLlm.provider) + " / " + esc(auxLlm.model) : '<span class="muted">기본 모델을 씀</span>') + ' <span class="muted">— 아래</span></td></tr>' +
+    "<tr><th>백업</th><td>" + (fbLlm.provider && fbLlm.model ? esc(fbLlm.provider) + " / " + esc(fbLlm.model) : '<span class="muted">없음</span>') + ' <span class="muted">— 아래</span></td></tr>' +
+    '<tr><th>임베딩(지식 검색)</th><td id="opt-map-embed">…</td></tr>' +
+    '<tr><th>LLM 채점</th><td id="opt-map-judge">…</td></tr>' +
+    '<tr><th>에이전트별·대화방별</th><td><span class="muted">에이전트는 ⚙ 설정 › 기본, 대화방은 대화 화면의 모델 설정. 비우면 플랫폼 기본을 씁니다.</span></td></tr>' +
+    "</tbody></table></div></section>";
+  content.innerHTML = mapHtml + platformLlmHtml + auxLlmHtml + fbLlmHtml + '<section class="card" data-section-group="agents"><h2>모델 추천·최적화 추천</h2>' +
     helpBox(
       '<ul class="muted help-list">' +
       '<li>모델 순위: ① 이 에이전트에 <b>쓸 수 없는 모델은 제외</b>(✗ — 에이전트가 도구를 쓰는데 성능 테스트에서 도구 호출을 못 한 모델) → ② 관리자가 "모델 목록"에서 그 tier에 매핑한 모델(★) → ③ 성능 테스트 점검에서 문제가 적은 모델(⚠ 수치 변형·한국어 혼입·추론 끔 무시) → ④ 성능 테스트가 그 tier를 추천한 모델 → ⑤ 모델 이름 추정. 성능 테스트(전체 점검)를 하지 않은 모델은 능력을 판단하지 않습니다.</li>' +
@@ -242,6 +252,18 @@ async function renderAgentOptimization(content) {
 
   const showAll = document.getElementById("optimize-show-all");
   if (showAll) showAll.onclick = () => { _optShowAll = !_optShowAll; refresh(); };
+  api("GET", "/api/embedding-config").then(e => {
+    const td = document.getElementById("opt-map-embed");
+    if (td) td.innerHTML = esc(e.provider || "-") + " / " + esc(e.model || "-") + (e.is_explicit ? "" : ' <span class="muted">(자동 판별)</span>') +
+      ' <button class="small" data-go="knowledgebase">지식 베이스에서 바꾸기</button>';
+    if (td) td.querySelector("[data-go]").onclick = () => selectTab("knowledgebase");
+  }).catch(() => {});
+  api("GET", "/api/admin/evaluation-config").then(c => {
+    const j = (c.config || {}).judge || {}, td = document.getElementById("opt-map-judge");
+    if (td) td.innerHTML = (j.enabled === false ? "끔" : (j.provider && j.model ? esc(j.provider) + " / " + esc(j.model) : "플랫폼 기본 모델") + " · 표본 " + Math.round((j.sample_rate || 0) * 100) + "%") +
+      ' <button class="small" data-go="evalconfig">평가 기준에서 바꾸기</button>';
+    if (td) td.querySelector("[data-go]").onclick = () => selectTab("evalconfig");
+  }).catch(() => {});
   // 구역 탭 — 에이전트별 추천 / 공통 모델 설정(플랫폼 기본·보조·백업)
   sectionTabs(content, "agentoptimize", [
     { key: "agents", label: "에이전트별 추천", heads: [] },

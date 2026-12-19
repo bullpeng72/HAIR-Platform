@@ -1,5 +1,5 @@
 /* global MANUAL_MARKDOWN, ME, TABS, _manualReveal, _openConversationFromNotification, api, currentTab, esc */
-/* global openWorkPanel, renderCollabWorkspace, renderTaskList, restoreFocusAfterDialog, selectTab */
+/* global openTaskWorkspace, openWorkPanel, renderTaskList, restoreFocusAfterDialog, selectTab */
 /* exported MENU_HINTS, rememberRecentTab */
 /* ---------- 메뉴 찾기·이 화면 도움말(2026-11-26, P2-12 — "화면 수가 많고 배우기 어려움") ----------
    탭이 31개라 "그 기능이 어느 메뉴에 있는지"를 이용 가이드에서 찾아야 했다. 사용자 결정: 기존 메뉴 배치는 그대로 두고
@@ -25,6 +25,7 @@ const MENU_HINTS = {
   manual: { help: "#toc", desc: "이용 가이드 전체", words: "도움말 사용법 설명서 매뉴얼 가이드" },
   integrations: { help: "사람이 누르지 않아도 돌게 하기", desc: "API 키·정기 실행·이벤트 트리거·외부 입력 트리거·외부 알림·결재 후 실행 동작·저장소·사내 DB·메일·캘린더 연결", words: "API 키 정기 실행 스케줄 트리거 웹훅 Slack Teams 메일 알림 SMTP 저장소 Git 사내 DB 메일 수신함 캘린더 연동 외부 입력 인바운드 메일 도착 티켓 일정 실행 동작 메일 보내기 회신 승인하고 실행" },
   dashboard: { help: "현황 화면", desc: "팀 현황 모니터링(현황 → 일 흐름)", words: "현황 모니터링 진행률 일 흐름" },
+  opsreview: { help: "운영 리뷰", desc: "경영 화면(단계 전환 지표·6개 축·감독 부하·월간 포트폴리오)과 분기 운영 리뷰", words: "경영 분기 리뷰 포트폴리오 재인증 퇴역 감독 부하 운영 점검" },
   goals: { help: "목표별 성과", desc: "회사 목표마다 이은 업무 요청·파이프라인의 아낀 시간·비용·순가치", words: "목표 OKR 성과 가치 ROI 전략 경영 KPI" },
   aiadoption: { help: "AI 활용 현황", desc: "부서별로 얼마나 AI와 일하는지·아직 시작 안 한 부서·AI가 맡은 작업량·AI 비용", words: "채택 도입 활용률 부서 전사 경영 현황 확산 가치 절감 ROI 대시보드 사용률 활동 AI 가치" },
   processmetrics: { help: "프로세스 성과", desc: "파이프라인별 완료까지 걸린 시간·한 번에 완료·자동 처리율·병목 단계", words: "일 흐름 리드타임 소요 시간 병목 재작업 자동화 효과 절감 기준 시간 KPI 성과 측정 흐름 배운 점 개선 제안 학습 반려 사유 변경 기록 되돌리기 전후 비교 비교 실행 A/B 테스트 나눠 돌리기 변경안 채택 업무 안내서 가이드" },
@@ -217,11 +218,13 @@ function _chooseMenuSearch(i) {
   const r = box && box._results ? box._results[i] : null;
   if (!r) return;
   closeMenuSearch();
+  // 메뉴에서 못 찾아 검색으로 간 화면(2026-12-18, 개선 효과 기록) — 검색어는 남기지 않고 간 화면만, 합계로
+  if (r.kind === "tab") api("POST", "/api/ux/event", { kind: "menu_search", key: r.id }).catch(() => {});
   if (r.kind === "tab") selectTab(r.id);
   else if (r.kind === "work") openWorkPanel();
   else if (r.kind === "conv") _openConversationFromNotification(r.id);
   else if (r.kind === "brief") selectTab("briefs").then(ok => { if (ok !== false && currentTab === "briefs") renderTaskList(r.id); });
-  else if (r.kind === "deliv") selectTab("mywork").then(ok => { if (ok !== false && currentTab === "mywork") renderCollabWorkspace(r.taskId, "mywork-detail"); });
+  else if (r.kind === "deliv") openTaskWorkspace(r.taskId);
   else openManualAt(r.target);
 }
 

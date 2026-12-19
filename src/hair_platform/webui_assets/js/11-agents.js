@@ -1,9 +1,9 @@
-/* global AUTONOMY_LABELS, ME, QUALITY_CHECK_LABELS, _HISTORY_MODE_LABEL, _fmtMs, _looksLikeFullHtmlDocument, api */
-/* global confirmModal, currentTab, esc, escAttr, fetchModelsByProvider, fmtTime, helpBox, label, modelSelectHtml */
-/* global modelSelectValue, refresh, renderContent, selectTab, showMsg, table, textInputModal */
-/* global wireProviderModelSelect, withBusy */
+/* global AUTONOMY_LABELS, ME, PL_DOMAIN_LABEL, QUALITY_CHECK_LABELS, _HISTORY_MODE_LABEL, _fmtMs */
+/* global _looksLikeFullHtmlDocument, api, confirmModal, currentTab, esc, escAttr, fetchModelsByProvider, fmtTime */
+/* global helpBox, label, modelSelectHtml, modelSelectValue, refresh, renderContent, selectTab, showMsg, table */
+/* global textInputModal, wireProviderModelSelect, withBusy */
 /* exported _OPTIMIZE_TIER_LABELS, _onboardTestHtml, _optimizeCandidateOption, _renderOptimizeRecommendation */
-/* exported agentChangeButtonsHtml, bindAgentChangeButtons, postWithReason, renderAgentPool */
+/* exported agentChangeButtonsHtml, agentOverviewLink, bindAgentChangeButtons, postWithReason, renderAgentPool */
 /* ---------- AI 에이전트 ---------- */
 
 // 이유를 적어야 하는 서명(2026-12-17, 운영 표준 ACC-03·SEC-01) — 서버가 "이유를 적으세요/이유로 적으세요"(400)로 답하면
@@ -403,7 +403,8 @@ function _onboardTestHtml(a) {
 }
 
 // 설정 창의 구역 10개를 네 묶음으로(2026-12-11) — 한 줄로 길게 늘어서 찾기 어려웠다. 고른 묶음은 다시 그려도 유지한다.
-const _AS_TABS = [["기본", ["기본", "역할/인격"]], ["능력", ["도구 연결", "파인튜닝", "대화 컨텍스트", "최적화 추천"]], ["품질", ["테스트", "변경 기록"]], ["운영", []]];
+// "개요"(2026-12-18, 화면 중복 점검) — 이 에이전트의 책임자·자율·비용·품질·위험을 한곳에. 설정 창을 열면 먼저 보인다.
+const _AS_TABS = [["개요", ["개요"]], ["기본", ["기본", "역할/인격"]], ["능력", ["도구 연결", "파인튜닝", "대화 컨텍스트", "최적화 추천"]], ["품질", ["테스트", "변경 기록"]], ["운영", []]];
 let _agentSettingsTab = "기본";
 function _applyAgentSettingsTabs(overlay) {
   const sections = [...overlay.querySelectorAll(".as-body .as-section")];
@@ -426,9 +427,48 @@ function _applyAgentSettingsTabs(overlay) {
   }; });
 }
 
+// 에이전트 이름 → 그 에이전트 개요(2026-12-18) — 월간 포트폴리오·AI 자산 인벤토리·소속·책임자 목록이 모두 같은 한 곳으로 간다.
+function agentOverviewLink(id, name) {
+  return '<button type="button" class="link-button" data-agent-overview-open="' + id + '" data-agent-name="' + escAttr(name || "#" + id) + '">' + esc(name || "#" + id) + "</button>";
+}
+document.addEventListener("click", async ev => {
+  const b = ev.target.closest && ev.target.closest("[data-agent-overview-open]");
+  if (!b) return;
+  const id = b.dataset.agentOverviewOpen, name = b.dataset.agentName;
+  if (currentTab !== "agentpool" && (await selectTab("agentpool")) === false) return;
+  openAgentSettings(id, name);
+});
+
+async function _loadAgentOverview(box) {
+  if (!box || box.dataset.loaded) return;
+  box.dataset.loaded = "1";
+  let o;
+  try { o = await api("GET", "/api/agent-pool/" + box.dataset.agentOverview + "/overview"); }
+  catch (e) { box.textContent = "불러오지 못했습니다: " + e.message; return; }
+  const row = (k, v) => "<tr><th>" + k + "</th><td>" + v + "</td></tr>";
+  box.classList.remove("muted");
+  box.innerHTML = '<div class="table-wrap"><table class="kv"><tbody>' +
+    row("상태", esc(label(o.status)) + (o.probation && o.probation.active ? ' · <span class="mini-badge warn">수습 중 ' + o.probation.streak + "/" + o.probation.need + "</span>" : "")) +
+    row("책임자", o.owner ? esc(o.owner) : '<span class="mini-badge warn">없음</span>') +
+    row("대체 담당자", o.fallback ? esc(o.fallback) : '<span class="muted">-</span>') +
+    row("소속", o.org_unit ? esc(o.org_unit) : '<span class="muted">-</span>') +
+    row("자율 등급", esc(AUTONOMY_LABELS[o.autonomy] || o.autonomy || "-")) +
+    row("위험 등급", o.risk_tier === "high" ? '<span class="mini-badge warn">고위험</span>' : "저위험") +
+    row("실제 AI 사용료(30일)", o.cost === null || o.cost === undefined ? '<span class="muted">계산 안 됨</span>' : "$" + o.cost.toFixed(2) + (o.cost_partial ? " + 단가 없는 호출" : "")) +
+    row("결재 결과(30일)", o.decided ? (o.decided - o.rejected) + "건 승인 · " + o.rejected + "건 반려" : '<span class="muted">결재한 결과물 없음</span>') +
+    row("자동 평가", _agentScorecardHtml(o.quality)) +
+    row("위험 신호", o.risks && o.risks.length ? o.risks.map(r => '<span class="mini-badge warn">' + esc(r) + "</span>").join(" ") : '<span class="muted">없음</span>') +
+    row("이번 달 결정", o.decision ? esc(o.decision.decision) + ' <span class="muted">' + esc(o.decision.decided_by_name || "") + "</span>" :
+      '<span class="muted">아직 없음 — 현황 › 운영 리뷰의 월간 포트폴리오에서 적습니다</span>') +
+    (o.requalification_due ? row("재인증", '<span class="mini-badge warn">이번 분기 대상</span>') : "") +
+    (o.retirement_candidate ? row("퇴역 심사", '<span class="mini-badge warn">후보</span>') : "") +
+    "</tbody></table></div>" +
+    '<p class="muted">월간 포트폴리오와 같은 계산(최근 30일)입니다. 책임자·대체 담당자는 에이전트 소속·책임자, 위험 등급은 사용자 관리의 AI 자산 인벤토리에서 바꿉니다.</p>';
+}
+
 function openAgentSettings(agentId, title) {
   closeAgentSettings();
-  _agentSettingsTab = "기본";
+  _agentSettingsTab = "개요";
   const body = document.getElementById("agent-settings-" + agentId);
   if (!body) return;
   _agentSettingsOpenId = String(agentId);
@@ -444,6 +484,7 @@ function openAgentSettings(agentId, title) {
   overlay.querySelector(".as-body").appendChild(body);
   body.hidden = false;
   _applyAgentSettingsTabs(overlay);
+  _loadAgentOverview(overlay.querySelector("[data-agent-overview]"));
   overlay.addEventListener("click", (ev) => {
     if (ev.target === overlay || ev.target.closest("[data-as-close]")) closeAgentSettings();
   });
@@ -488,6 +529,29 @@ function bindAgentChangeButtons(root) {
   });
 }
 
+/* 에이전트 목록을 업무 영역별로(2026-12-18, UX 개선 P2-12) — 39줄 평면 표에서 찾기 어려웠다. 영역은 그 에이전트가 들어 있는
+   파이프라인의 업무 영역(서버 `area`). 온보딩 대기·정지는 맨 위 "확인할 것"에 따로 모은다. 내부 코드·생성 방식은 "상세" 안으로. */
+function _agentGroupsHtml(agents, rowOf) {
+  const heads = ["역할", "스킬", "상태", "모델", "상세정보", "동작"];
+  const attention = agents.filter(a => ["pending_onboarding", "halted"].includes(a.status));
+  const rest = agents.filter(a => !attention.includes(a));
+  const groups = new Map();
+  rest.forEach(a => { const k = a.area || "general"; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(a); });
+  const order = Object.keys(PL_DOMAIN_LABEL);
+  const keys = Array.from(groups.keys()).sort((x, y) => (x === "general") - (y === "general") || order.indexOf(x) - order.indexOf(y));
+  const byName = (a, b) => String(a.role_name).localeCompare(String(b.role_name), "ko");
+  return (attention.length ? "<h3>확인할 것 — 온보딩 대기·긴급정지 " + attention.length + "</h3>" + table(heads, attention.map(rowOf)) : "") +
+    keys.map(k => '<details class="agent-group" open><summary><b>' + esc(k === "general" ? "공통·기타" : PL_DOMAIN_LABEL[k] || k) +
+      "</b> <span class=\"muted\">" + groups.get(k).length + "</span></summary>" + table(heads, groups.get(k).sort(byName).map(rowOf), { cap: true }) + "</details>").join("");
+}
+
+// 모델 이름을 짧게(2026-12-18, UX 개선 P2-12) — "hf.co/…/Ornith-1.5-35B-A3B-GGUF:latest" 대신 "Ornith-1.5-35B-A3B (로컬)". 전체 경로는 마우스를 올리면.
+function _shortModel(provider, model) {
+  const m = String(model || "").split("/").pop().replace(/:latest$/, "").replace(/-GGUF$/i, "");
+  const where = { ollama: "로컬", openai: "OpenAI", anthropic: "Anthropic" }[provider] || provider;
+  return (m || "기본") + " (" + where + ")";
+}
+
 async function renderAgentPool(content) {
   const agents = await api("GET", "/api/agent-pool");
   const isAdmin = ME.role === "admin";
@@ -505,7 +569,8 @@ async function renderAgentPool(content) {
     '<section class="card"><h2>AI 에이전트 목록</h2>' +
     helpBox(
       '<ul class="muted help-list">' +
-      '<li>"생성방식" 열은 에이전트를 어떻게 만들었는지(도구를 쓰는 에이전트 · 가볍게 한 번 답하기 · 등록만 · 직접 생성) 보여줍니다 — "도구를 쓰는 에이전트"만 만들 때부터 스킬에 맞는 도구를 갖습니다.</li>' +
+      '<li>에이전트를 업무 영역(그 에이전트가 들어 있는 파이프라인의 영역)별로 묶어 보여 줍니다. 온보딩 대기·긴급정지는 맨 위 "확인할 것"에 모입니다.</li>' +
+      '<li>식별 코드와 생성 방식(도구를 쓰는 에이전트 · 가볍게 한 번 답하기 · 등록만 · 직접 생성)은 "상세"에 있습니다 — "도구를 쓰는 에이전트"만 만들 때부터 스킬에 맞는 도구를 갖습니다. 모델 이름에 마우스를 올리면 전체 경로가 보입니다.</li>' +
     '<li>새 에이전트는 모두 "온보딩 대기"로 생기고, <b>온보딩 승인</b>을 눌러야 "활성"이 돼 "인력 검색"·매칭 후보로 노출됩니다. 책임자가 정해져 있어야 승인되고, 표준 보안 시나리오를 다 통과하지 않았으면 이유를 적어야 합니다. 승인하면 <b>수습</b>부터 시작합니다.</li>' +
     '<li><b>오프보딩</b>(퇴역)하면 새 일에 배정·실행되지 않습니다. 다시 쓰려면 목록에서 그 에이전트의 <b>다시 쓰기</b>(admin)를 누르세요. 일한 기록(결과물·배정)이 있는 에이전트는 <b>완전히 삭제</b>되지 않고 퇴역만 됩니다 — 사고 조사·증거에 기록이 필요합니다.</li>' +
     '<li><b>긴급정지</b>는 admin·manager·책임자가, <b>재개</b>는 책임자 본인이 아닌 admin이 합니다.</li>' +
@@ -545,7 +610,7 @@ async function renderAgentPool(content) {
     // 쓰므로 기능은 안 바뀜).
     // 표 구성(2026-11-27, 사용성 평가 9번) — 맨 앞을 사람이 알아보는 역할(이름이 있으면 함께)로, 코드는 그 아래 작은 글씨로.
     // 예전엔 "이름" 열이 기본 Agent 39개 모두 "(미지정)"이고 "LLM" 열이 모두 "-"였다(전역 기본값을 쓴다는 뜻).
-    table(["역할", "스킬", "상태", "생성방식", "LLM", "상세정보", "동작"], agents.map(a => {
+    _agentGroupsHtml(agents, a => {
       // 사용자 보고(2026-10-14, 스크린샷 — "동작" 칸 하나에 10개 넘는
       // 버튼/입력이 전부 세로로 풀폭 스택돼 행 하나가 화면을 가득
       // 채움) — 자주 쓰는 상태변경/실행 버튼만 바로 보이게 남기고,
@@ -581,6 +646,7 @@ async function renderAgentPool(content) {
       let settings = "";
       if (canExecute) {
         const providers = ["anthropic", "openai", "ollama"];
+        settings += _asSection("개요", "", "", '<div class="muted" data-agent-overview="' + a.id + '">불러오는 중…</div>');
         settings += _asSection("기본", "", "",
           _asRow("이름", "", '<input class="as-wide" placeholder="비우면 역할명으로 표시" id="name-' + a.id + '" value="' + escAttr(a.name || "") + '">' +
             '<button class="small" data-set-name="' + a.id + '">이름 저장</button>', "") +
@@ -621,7 +687,7 @@ async function renderAgentPool(content) {
       }
       if (isAdmin) {
         settings += _asSection("운영 지표", '<span class="as-scope">관리자</span>', "",
-          _asRow("비용", "", '<input type="number" step="0.01" placeholder="현재 ' + esc(String(a.cost_estimate ?? "-")) + '" id="cost-' + a.id + '">' +
+          _asRow("단가(예정 비용용)", "", '<input type="number" step="0.01" placeholder="현재 ' + esc(String(a.cost_estimate ?? "-")) + '" id="cost-' + a.id + '">' +
             '<button class="small" data-set-cost="' + a.id + '">비용 입력</button>', "") +
           _asRow("성과점수(수동)", "0~1", '<input type="number" step="0.01" min="0" max="1" placeholder="현재 ' +
             (a.performance_score === null ? "-" : esc(String(a.performance_score))) + '" id="ascore-' + a.id + '">' +
@@ -656,7 +722,8 @@ async function renderAgentPool(content) {
       const output = a.last_output
         ? renderContent(a.last_output, _looksLikeFullHtmlDocument(a.last_output) ? "html" : undefined)
         : '<span class="muted">-</span>';
-      const llmInfo = a.llm_provider ? esc(a.llm_provider) + "/" + esc(a.llm_model || "") : '<span class="muted" title="에이전트별 모델을 정하지 않아 플랫폼 기본 모델(모델 관리 → 모델 추천·최적화)을 씁니다">기본 모델</span>';
+      const llmInfo = a.llm_provider ? '<span title="' + escAttr(a.llm_provider + " / " + (a.llm_model || "")) + '">' + esc(_shortModel(a.llm_provider, a.llm_model)) + "</span>"
+        : '<span class="muted" title="에이전트별 모델을 정하지 않아 플랫폼 기본 모델(모델 관리 → 모델 추천·최적화)을 씁니다">기본 모델</span>';
       // Phase 3 aggregate_agent_score() — 관리자 수동 점수와 별도로,
       // 이 Agent가 만든 산출물들의 실측 Gate A-G/TCR 평균을 보여준다
       // (사용자 요청, 2026-09-28, "Phase1~4까지... 분석하고 개선해줘"
@@ -677,17 +744,16 @@ async function renderAgentPool(content) {
         '<div style="text-align:left;white-space:normal">' +
         '<div>자동 평가: ' + autoEvalHtml + '</div>' +
         '<div>자율 등급: ' + esc(AUTONOMY_LABELS[a.autonomy] || a.autonomy) + '</div>' +
+        '<div class="muted">식별 코드: ' + esc(a.code || "-") + " · 생성 방식: " + esc(label(a.framework)) + "</div>" +
         '<div>소속팀: ' + teamNames + '</div>' +
-        '<details><summary class="muted">직접 넣은 값</summary><div>비용: ' + a.cost_estimate + '</div>' +
+        '<details><summary class="muted">직접 넣은 값</summary><div>단가(예정 비용용): ' + a.cost_estimate + '</div>' +
         '<div>성과점수(수동): ' + (a.performance_score === null ? "-" : a.performance_score) + '</div></details>' +
         '<div>최근 산출물:' + (a.last_output ? "" : " " + output) + '</div>' +
         (a.last_output ? output : "") +
         '</div></details>';
-      const who = '<b>' + esc(a.role_name) + '</b>' + (a.name && a.name !== a.role_name ? " · " + esc(a.name) : "") +
-        '<div class="muted">' + esc(a.code || "") + "</div>";
-      return [who, esc(a.skill_tags.join(", ")),
-        esc(label(a.status)), esc(label(a.framework)), llmInfo, detail, '<div class="actions">' + actions + "</div>"];
-    }), { cap: true }) + '<div id="execute-result"></div></section>';  // 20줄 + 더 보기(2026-11-30, Phase J)
+      const who = '<b>' + esc(a.role_name) + '</b>' + (a.name && a.name !== a.role_name ? " · " + esc(a.name) : "");
+      return [who, esc(a.skill_tags.join(", ")), esc(label(a.status)), llmInfo, detail, '<div class="actions">' + actions + "</div>"];
+    }) + '<div id="execute-result"></div></section>';  // 20줄 + 더 보기(2026-11-30, Phase J)
 
   if (canExecute) {
     agents.forEach(a => wireProviderModelSelect("provider-" + a.id, "model-" + a.id, modelsByProvider, a.llm_model));

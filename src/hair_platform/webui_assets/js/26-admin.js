@@ -1,7 +1,7 @@
-/* global AUTONOMY_LABELS, GATE_SHORT_NAMES, ME, ORG_POLICY:writable, QUALITY_FINDING_TEXT, ROLE_NAMES, TABS, api */
-/* global confirmModal, currentTab, empIdInputAttrs, esc, escAttr, fmtTime, helpBox, refresh */
-/* global renderDeckDefaultsForm, showMsg, table, textInputModal */
-/* exported _postmortemFormHtml, renderAdmin, renderEvaluationConfig, renderSystemStatus */
+/* global AUTONOMY_LABELS, GATE_SHORT_NAMES, ME, ORG_POLICY:writable, QUALITY_FINDING_TEXT, ROLE_NAMES, TABS */
+/* global _costCategoriesLine, agentOverviewLink, api, confirmModal, currentTab, empIdInputAttrs, esc, escAttr */
+/* global fmtTime, helpBox, refresh, renderDeckDefaultsForm, selectTab, showMsg, table, textInputModal */
+/* exported _postmortemFormHtml, renderAdmin, renderEvaluationConfig, renderOpsReview, renderSystemStatus */
 /* ---------- 관리자 ---------- */
 
 // 조직 정책 — 사번 형식(2026-11-21). 정규식은 서버(Python re)가 전체 일치로 검사한다.
@@ -87,7 +87,6 @@ async function renderQuarterlyReviewSection() {
   let r;
   try { r = await api("GET", "/api/quarterly-review"); }
   catch (e) { box.innerHTML = '<h2>분기 운영 리뷰</h2><p class="muted">' + esc(e.message) + "</p>"; return; }
-  const money = v => "$" + (v >= 100 ? Math.round(v).toLocaleString() : v.toFixed(2));
   const list = (items, text) => items.length
     ? "<ul class=\"muted help-list\">" + items.map(text).join("") + "</ul>"
     : '<p class="muted">없습니다.</p>';
@@ -106,14 +105,13 @@ async function renderQuarterlyReviewSection() {
       Object.entries(r.calibration.gates).map(([g, v]) => [esc(g), String(v.n), v.kappa === null ? "—" : v.kappa.toFixed(2),
         v.ok === null ? '<span class="muted">표본 ' + r.calibration.min_samples + "건 미만</span>" : v.ok ? '<span class="gate-ok">기준 충족</span>' : '<span class="gate-warn">미달 — 증거에서 뺌</span>']),
       { empty: "사람이 결재한 평가 결과가 없습니다." }) : '<p class="muted">계산할 수 없습니다.</p>') +
+    '<p class="muted">같은 계산(최근 90일)의 Gate별 일치율·놓친 반려·권장 기준은 <button class="small" data-go="evalconfig">평가 기준 › 사람 판정과 비교</button>에 있습니다.</p>' +
     "<h3>표본 사후 검토 간격</h3>" + list(r.sample_rates || [], s => "<li>파이프라인 #" + s.template_id + " — " + s.every + "건마다 1건 · " + esc(s.why) + "</li>") +
     "<h3>결정권 매트릭스 빈칸</h3>" + list(r.decision_matrix_blanks || [], b => "<li>" + esc(b.label) + " — " + esc(b.cell) + "</li>") +
     "<h3>출처·검토가 없는 외부 도구</h3>" + list(r.unreviewed_tools || [], t => "<li>" + esc(t.name) + " (" + esc(t.kind) + ")</li>") +
     "<h3>벤더 계약 위험</h3>" + list(r.vendor_risks || [], v => "<li>" + esc(v.provider) + " — " + esc(v.item) + " · " + esc(v.why) + "</li>") +
     "<h3>조직이 아직 확인하지 않은 항목</h3>" + list(r.org_checks_open || [], c => "<li>" + esc(c.clause) + " — " + esc(c.title) + "</li>") +
-    "<h3>비용 7범주</h3>" +
-    table(["범주", "금액"], ["consumption", "labor", "incident_recovery", "governance", "platform", "infrastructure", "compliance"]
-      .map(k => [esc(r.cost_categories[k].label), r.cost_categories[k].amount === null ? '<span class="muted">측정 안 함</span>' : money(r.cost_categories[k].amount)]));
+    "<h3>비용 7범주</h3>" + _costCategoriesLine(r.cost_categories);
     const box2 = document.getElementById("sole-approver-section");
     if (box2) box2.innerHTML = "<h2>자기요청승인금지 예외(5.3)</h2>" +
       helpBox('<ul class="muted help-list"><li>결정할 다른 결재권자가 없어 요청자 본인이 결정한 건입니다 — 이해상충 방지 장치의 예외라 분기마다 반드시 훑어봅니다.</li></ul>') +
@@ -206,7 +204,7 @@ async function renderAssetInventorySection() {
     "<p class=\"muted\">전체 " + (r.agents.length + r.tools.length + r.models.length) + "건 중 고위험 " + r.high_risk_count + "건</p>" +
     "<h3>에이전트</h3>" +
     table(["이름", "자율 등급", "책임자", "리스크"], r.agents.map(a =>
-      [esc(a.name), esc(AUTONOMY_LABELS[a.autonomy] || a.autonomy), esc(a.owner || "-"), _riskTierToggleHtml("agent", a.id, a.risk_tier)])) +
+      [agentOverviewLink(a.id, a.name), esc(AUTONOMY_LABELS[a.autonomy] || a.autonomy), esc(a.owner || "-"), _riskTierToggleHtml("agent", a.id, a.risk_tier)])) +
     "<h3>도구</h3>" +
     table(["이름", "종류", "사람 확인", "리스크"], r.tools.map(t =>
       [esc(t.name), esc(t.kind), esc(t.approval), _riskTierToggleHtml("tool", t.id, t.risk_tier)])) +
@@ -314,7 +312,7 @@ async function renderEvaluationConfig(content) {
     '<p><button type="button" class="small" id="ec-import">Gate 기준 가져오기</button></p>' +
     '<p class="muted">기본값: Gate ' + def.gate_default + Object.entries(def.gates || {}).map(([g, v]) => "(" + g + "는 " + v + ")").join("") + ", SLA p95 " + (def.sla_p95_ms / 1000) + "초·p99 " + (def.sla_p99_ms / 1000) + "초, 감점 " + def.scope_violation_penalty + ".</p>" +
     '<h3>사람 판정과 비교</h3>' +
-    '<p class="muted">자동 평가의 통과·미달이 사람의 판정과 얼마나 맞는지입니다. 사람 판정은 결재(승인·반려)에 더해 맡긴 사람의 "쓸 만했나"(그대로 씀·못 씀), 결재 전 AI 원문의 30% 이상을 고친 결과물, 저장소 PR의 병합·CI 결과에서 모읍니다 — 한 결과물에 여럿이면 PR 결과 &gt; 쓸 만했나 &gt; 크게 고침 &gt; 결재 순으로 하나만 셉니다(최근 180일, 가장 최신 채점 규칙). 아래 "기준 추천"은 판정이 10건 이상이고 일치가 5%p 넘게 오를 때만 보이며 자동으로 바꾸지 않습니다. "놓친 반려"는 Gate는 통과했는데 사람이 반려한 비율, "지나친 미달"은 Gate는 미달인데 사람이 승인한 비율입니다. 권장 기준은 사람 판정과 가장 잘 맞았을 점수 기준입니다. 아래 "확인할 점 정확도"는 사람이 본 확인할 점이 결재와 맞았는지입니다(서버 PC의 <code>hair eval</code>도 같은 요약).</p>' +
+    '<p class="muted">자동 평가의 통과·미달이 사람의 판정과 얼마나 맞는지입니다. 사람 판정은 결재(승인·반려)에 더해 맡긴 사람의 "쓸 만했나"(그대로 씀·못 씀), 결재 전 AI 원문의 30% 이상을 고친 결과물, 저장소 PR의 병합·CI 결과에서 모읍니다 — 한 결과물에 여럿이면 PR 결과 &gt; 쓸 만했나 &gt; 크게 고침 &gt; 결재 순으로 하나만 셉니다(최근 90일 — 분기 운영 리뷰의 자동 채점 보정과 같은 기간, 가장 최신 채점 규칙). 아래 "기준 추천"은 판정이 10건 이상이고 일치가 5%p 넘게 오를 때만 보이며 자동으로 바꾸지 않습니다. "놓친 반려"는 Gate는 통과했는데 사람이 반려한 비율, "지나친 미달"은 Gate는 미달인데 사람이 승인한 비율입니다. 권장 기준은 사람 판정과 가장 잘 맞았을 점수 기준입니다. 아래 "확인할 점 정확도"는 사람이 본 확인할 점이 결재와 맞았는지입니다(서버 PC의 <code>hair eval</code>도 같은 요약).</p>' +
     '<div id="ec-calibration" class="muted">불러오는 중…</div>' +
     "</section>";
   _ecLoadCalibration();
@@ -478,9 +476,7 @@ async function renderAdmin(content) {
     orgPolicyFormHtml() +
     // 기본 구성 점검(2026-11-23, P2-10) — 아래 함수가 이 자리를 채운다.
     '<section class="card" id="config-check-section"><h2>기본 구성 점검</h2><p class="muted">불러오는 중…</p></section>' +
-    '<section class="card" id="operating-review-section"><h2>경영 화면</h2><p class="muted">불러오는 중…</p></section>' +
     '<section class="card" id="governance-section"><h2>거버넌스</h2><p class="muted">불러오는 중…</p></section>' +
-    '<section class="card" id="quarterly-review-section"><h2>분기 운영 리뷰</h2><p class="muted">불러오는 중…</p></section>' +
     '<section class="card" id="sole-approver-section"><h2>자기요청승인금지 예외(5.3)</h2><p class="muted">불러오는 중…</p></section>' +
     '<section class="card" id="self-signed-section"><h2>에이전트 자기 서명 예외</h2><p class="muted">불러오는 중…</p></section>' +
     '<section class="card" id="incident-section"><h2>사고 대응 — 다섯 단계와 역할표</h2><p class="muted">불러오는 중…</p></section>' +
@@ -538,8 +534,6 @@ async function renderAdmin(content) {
   // 2026-11-25 수정 — 예전엔 renderAdmin 맨 앞에서 setTimeout(…, 0)으로 불러, /api/users 응답보다 먼저 실행돼
   // 이 칸(config-check-section)이 아직 없어서 그냥 끝나고 "불러오는 중…"으로 멈췄다. 화면을 그린 뒤에 채운다.
   renderConfigCheckSection();
-  renderQuarterlyReviewSection();
-  renderOperatingReviewSection();  // 운영 표준 Stage D(2026-12-17)
   renderGovernanceSection();
   renderAssetInventorySection();
   renderDeckDefaultsForm(document.getElementById("deck-defaults-slot")).catch(e => showMsg("global-msg", e.message, "error"));
@@ -696,6 +690,24 @@ async function renderSystemStatus(content) {
 }
 
 // 사용 경험 지표(2026-12-07, UX 개선 P2-13) — 개선이 실제로 일을 빠르게 했는지, 쓰이지 않는 화면이 무엇인지.
+// 개선 효과 기록(2026-12-18) — UX 분석 문서 "개선 효과를 재는 지표"의 목표와 나란히. 메뉴 찾기로 자주 가는 화면은 설정 메뉴 재편(P1-10)의 근거.
+function _uxEffectHtml(e, h, pct) {
+  if (!e) return "";
+  const goal = (v, ok) => v === null || v === undefined ? "" : ' <span class="mini-badge ' + (ok ? "ok" : "warn") + '">' + (ok ? "목표 안" : "목표 밖") + "</span>";
+  return "<h3>개선 효과</h3>" + table(["지표", "지금", "목표(제안)"], [
+    ["맡기기 추천을 그대로 고른 비율", pct(e.wizard.accept_rate) + goal(e.wizard.accept_rate, e.wizard.accept_rate >= 0.8) +
+      ' <span class="muted">추천 ' + e.wizard.shown + "번 · 맨 앞 " + e.wizard.picked_first + " · 다른 것 " + e.wizard.picked_other + "</span>", "80% 이상"],
+    ["결과 평가 응답률(끝난 실행 중 \"쓸 만했나\"에 답함)", pct(e.feedback.rate) + ' <span class="muted">' + e.feedback.answered + " / " + e.feedback.completed_runs + "</span>", "지금의 2배"],
+    ["실패 뒤 이어서 실행까지(평균)", h(e.resume.mean_hours) + goal(e.resume.mean_hours, e.resume.mean_hours <= 24) + ' <span class="muted">' + e.resume.n + "번</span>", "하루 이내"],
+    ["계정을 만든 뒤 첫 업무 요청까지(중앙값)", h(e.first_request.median_hours) + ' <span class="muted">새 계정 ' + e.first_request.new_users + " 중 " + e.first_request.n + "명</span>", "짧을수록"],
+  ]) +
+  "<h4>메뉴 찾기(Ctrl+K)로 자주 간 화면</h4>" +
+  (e.menu_search.length
+    ? table(["화면", "횟수"], e.menu_search.map(r => { const t = TABS.find(x => x.id === r.key); return [esc(t ? t.label : r.key), r.n]; })) +
+      '<p class="muted">메뉴에서 못 찾아 검색으로 가는 화면입니다 — 위쪽에 설정 화면이 많으면 메뉴 구조를 다시 볼 때입니다. 검색어는 남기지 않습니다.</p>'
+    : '<p class="muted">아직 기록이 없습니다.</p>');
+}
+
 async function _renderUxMetrics(content) {
   let m;
   try { m = await api("GET", "/api/admin/ux-metrics?days=30"); } catch (_) { return; }
@@ -720,6 +732,7 @@ async function _renderUxMetrics(content) {
         }))
       : '<p class="muted">아직 기록이 없습니다 — 사람들이 화면을 열면 쌓입니다.</p>') +
     (m.screens.length && unused.length ? '<p class="muted">이 기간에 아무도 열지 않은 화면: ' + unused.map(esc).join(" · ") + " — 메뉴를 정리할 때 참고하세요.</p>" : "") +
+    _uxEffectHtml(m.effect, h, pct) +
     '<p class="muted">누가 열었는지는 남기지 않고 날·화면·역할별 횟수만 셉니다.</p>';
   content.appendChild(sec);
 }
@@ -727,6 +740,16 @@ async function _renderUxMetrics(content) {
 
 // ================================================================ 운영 표준 Stage D(2026-12-17) — 경영 화면·거버넌스
 const _pctD = v => v === null || v === undefined ? "—" : Math.round(v * 100) + "%";
+
+// 현황 › 운영 리뷰(2026-12-18, UX 개선 — 화면 중복 점검). 예전엔 사용자 관리 안의 두 구역이었다.
+async function renderOpsReview(content) {
+  content.innerHTML =
+    '<section class="card"><h2>운영 리뷰</h2><p>AI 도입 단계·감독 부하·월간 포트폴리오(경영 화면)와 분기마다 볼 재인증·퇴역 심사·비용 7범주를 한곳에 모았습니다. 계정·정책은 설정 › 사용자 관리에 있습니다.</p></section>' +
+    '<section class="card" id="operating-review-section"><h2>경영 화면</h2><p class="muted">불러오는 중…</p></section>' +
+    '<section class="card" id="quarterly-review-section"><h2>분기 운영 리뷰</h2><p class="muted">불러오는 중…</p></section>';
+  await Promise.all([renderOperatingReviewSection(), renderQuarterlyReviewSection()]);
+  content.querySelectorAll("[data-go]").forEach(btn => { btn.onclick = () => selectTab(btn.dataset.go); });
+}
 
 async function renderOperatingReviewSection() {
   const box = document.getElementById("operating-review-section");
@@ -765,7 +788,7 @@ async function renderOperatingReviewSection() {
       { empty: "최근 결재가 없습니다." }) +
     "<h3>월간 포트폴리오 리뷰(" + esc(pf.month) + ")</h3>" +
     table(["에이전트", "책임자", "가치 카드", "비용(30일)", "결재", "위험 신호", "재인증·퇴역", "다음 결정"], pf.agents.map(a => [
-      esc(a.name) + '<div class="muted">' + esc(a.autonomy) + " · " + esc(a.status) + "</div>", esc(a.owner || "—"),
+      agentOverviewLink(a.agent_id, a.name) + '<div class="muted">' + esc(a.autonomy) + " · " + esc(a.status) + "</div>", esc(a.owner || "—"),
       a.value_cards.length ? a.value_cards.map(c => esc(c.metric || "(지표 없음)") + " → " + esc(c.target || "?")).join("<br>") : '<span class="muted">없음</span>',
       a.cost === null ? "—" : "$" + a.cost + (a.cost_partial ? "+" : ""), a.decided ? a.rejected + "/" + a.decided + " 반려" : "—",
       a.risks.length ? a.risks.map(x => '<span class="gate-badge gate-warn">' + esc(x) + "</span>").join(" ") : '<span class="muted">-</span>',
@@ -793,7 +816,7 @@ async function renderGovernanceSection() {
   } catch (e) { box.innerHTML = "<h2>거버넌스</h2><p class=\"muted\">" + esc(e.message) + "</p>"; return; }
   const admin = ME.role === "admin";
   const active = users.filter(u => u.is_active);
-  const cellSel = (row, cell) => '<select ' + (cell === "A" ? "" : "multiple ") + 'data-dr-decision="' + row.decision + '" data-dr-cell="' + cell + '"' + (admin ? "" : " disabled") + ">" +
+  const cellSel = (row, cell) => '<select ' + (cell === "A" ? "" : "multiple ") + 'data-dr-decision="' + row.decision + '" data-dr-cell="' + cell + '" aria-label="' + escAttr((row.label || row.decision) + " — " + ({ R: "실행", A: "최종 책임", C: "협의", I: "통보" }[cell] || cell)) + '"' + (admin ? "" : " disabled") + ">" +
     (cell === "A" ? '<option value="">(비어 있음)</option>' : "") +
     active.map(u => '<option value="' + u.id + '"' + (row.cells[cell].some(x => x.user_id === u.id) ? " selected" : "") + ">" + esc(u.username) + "</option>").join("") + "</select>";
   const ST = { done: '<span class="gate-ok">확인함</span>', not_applicable: '<span class="muted">해당 없음</span>' };
@@ -816,7 +839,7 @@ async function renderGovernanceSection() {
     helpBox('<ul class="muted help-list"><li>반드시 사람이 승인할 도구, 에이전트가 건드릴 수 없는 자료, 고위험 에이전트를 카운슬(관리자)이 정합니다. 오른 대상은 설정 화면에서 풀 수 없고, 관리자가 사유를 적고 금지선을 먼저 내려야 합니다.</li></ul>') +
     table(["종류", "대상", "이유", "정한 사람", "동작"], lines.map(l => [esc(l.kind_label), esc(l.name || "#" + l.ref_id), esc(l.note), esc((l.set_by_name || "") + " · " + fmtTime(l.set_at)),
       admin ? '<button class="small danger" data-red-line-remove="' + esc(l.kind) + ":" + l.ref_id + '">내리기</button>' : "-"]), { empty: "정한 금지선이 없습니다." }) +
-    (admin ? '<form class="inline" id="red-line-form"><select id="rl-kind"><option value="tool">사람 승인 필수 도구</option><option value="agent">고위험 에이전트</option>' +
+    (admin ? '<form class="inline" id="red-line-form"><select id="rl-kind" aria-label="금지선 대상 종류"><option value="tool">사람 승인 필수 도구</option><option value="agent">고위험 에이전트</option>' +
       '<option value="document">지식 문서</option><option value="mailbox">메일함</option><option value="database">사내 DB</option><option value="calendar">캘린더</option></select>' +
       '<input id="rl-id" type="number" min="1" class="u-w-6" placeholder="id" required><input id="rl-note" class="u-w-14" placeholder="정한 이유(예: 카운슬 12월 결정)" required>' +
       '<button class="small primary" type="submit">금지선에 올리기</button></form>' : "") +

@@ -145,3 +145,25 @@ def test_focus_survives_redraw_and_dialog_close(login, live_server):
     page.keyboard.press("Escape")
     page.wait_for_function("aid => document.activeElement && document.activeElement.dataset.openAgentSettings === aid", arg=aid)
     assert not page.errors  # type: ignore[attr-defined]
+
+
+def test_wizard_result_is_announced_and_focused(login, live_server):
+    """접근성 점검(2026-12-19, UX 개선 15번) — 키보드로 맡기기: 추천을 받으면 결과를 화면 낭독기에 알리고, 첫 추천 버튼으로 옮긴다."""
+    page = login("member")
+    _tab(page, "home")
+    page.focus("#wizard-text")
+    page.keyboard.type("다음 주 거래처에 보낼 제안서 초안 써 줘")
+    page.keyboard.press("Tab")
+    assert page.evaluate("document.activeElement.id") == "wizard-go"
+    page.keyboard.press("Enter")
+    page.wait_for_function("document.activeElement && document.activeElement.hasAttribute('data-wizard-pick')")
+    assert page.inner_text("#wizard-live").startswith("추천 ")
+    assert page.get_attribute("#wizard-live", "aria-live") == "polite"
+    assert not page.errors  # type: ignore[attr-defined]
+
+
+def test_markdown_checklist_boxes_have_names(login, live_server):
+    """마크다운 체크 목록(- [ ]) 상자는 표시일 뿐 — 이름 없는 체크 상자로 읽히지 않게(2026-12-19)."""
+    page = login("member")
+    html = page.evaluate("_renderMarkdown('- [ ] 남은 일\\n- [x] 끝난 일')")
+    assert 'aria-label="남은 항목"' in html and 'aria-label="완료한 항목"' in html

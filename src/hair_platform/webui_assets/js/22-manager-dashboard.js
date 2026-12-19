@@ -175,10 +175,11 @@ async function renderDashboard(content) {
     '<div style="text-align:center">' + renderGateRadarChart() + '</div>' +
     '<details class="muted"><summary>숫자로 보기</summary>' + gateRow + '</details>' +
     '<div class="stat-row"><span>평균 과업 완료율</span><span>' + (gs.avg_tcr === null ? "-" : gs.avg_tcr.toFixed(1) + "%") + '</span></div></div>' +
-    '<div class="card"><h3>대기 승인 건수</h3><p class="u-big-num">' + d.pending_approval_count + '</p></div>' +
-    '<div class="card"><h3>현재 비용 스냅샷</h3><p class="u-big-num">' + d.cost_snapshot.total_cost + '</p></div>' +
+    '<div class="card"><h3>내가 결정할 결재</h3><p class="u-big-num">' + d.pending_approval_count + '</p><p class="muted">결재 › 내 결재 대기함과 같은 수</p></div>' +
+    '<div class="card"><h3>예정 비용(단가 × 배정)</h3><p class="u-big-num">' + d.cost_snapshot.total_cost + '</p></div>' +
     '</div>' +
-    '<h3>팀 부하(진행 중인 업무 수)</h3>' + workloadRows +
+    '<h3>팀 부하(진행 중인 할 일 건수)</h3>' + workloadRows +
+    '<p class="muted">건수 기준입니다. 시간으로 본 활용도(앞으로 4주)는 <button class="small" data-go="resourceplanning">자원 운용</button>에 있습니다.</p>' +
     '<h3>주의 필요(' + d.bottlenecks.length + '건)</h3><ul>' + bottleneckRows + '</ul>' +
     '<h3>에이전트 주의 필요(' + (d.agent_bottlenecks || []).length + '건)</h3><ul>' + agentBottleneckRows + '</ul>' +
     '<h3>비용 변경 이력(최근 ' + d.cost_trend.length + '건)</h3>' +
@@ -192,6 +193,7 @@ async function renderDashboard(content) {
   // 뒤(canvas가 실제로 DOM에 붙은 뒤)에만 호출해야 한다.
   _initGateRadarChart(gs.gate_averages);
   _initCostTrendChart(d.cost_trend);
+  content.querySelectorAll("[data-go]").forEach(b => { b.onclick = () => selectTab(b.dataset.go); });
 }
 
 
@@ -344,11 +346,11 @@ async function renderProcessMetrics(content) {
         '<button class="small" data-pm-open="' + p.template_id + '">자세히</button>',
       ]),
       { empty: '이 기간에 실행된 파이프라인이 없습니다. <button class="small" data-go-tab="home">홈에서 AI에게 일 맡기기</button>' }) + "</div>" +
-    "<h3>지금 결재를 기다리는 실행</h3>" +
+    "<h3>지금 결재를 기다리는 파이프라인 실행(조직 전체)</h3>" +
     '<div class="pm-wide-sm">' + table(["파이프라인", "단계", "기다린 시간", "구분", "동작"],
       d.waiting.map(w => [
         esc(w.template_name), esc(w.stage_name), _pmDur(w.waiting_seconds),
-        w.escalated ? '<span class="gate-badge gate-warn">자동 재시도 실패 → 사람 검토</span>' : "승인 대기",
+        w.escalated ? '<span class="gate-badge gate-warn">자동 재시도 실패 → 사람 검토</span>' : "결재 대기",
         '<button class="small" data-go-tab="approvals">결재함</button>',
       ]),
       { empty: "결재를 기다리는 실행이 없습니다." }) + "</div>" +
@@ -815,7 +817,7 @@ async function renderAiAdoption(content) {
       _pmTile("프로세스로 처리", _pmPct(t.pipeline_share), "완료된 파이프라인 실행 " + t.runs_completed + "건") +
       _pmTile("AI 대화", String(t.chats), "AI가 답한 대화") +
       _pmTile("AI가 맡은 작업량", t.baseline_hours ? t.baseline_hours.toFixed(1) + "시간" : "—", t.baseline_hours ? "기준 시간 × 완료 건수(추정)" : "기준 시간을 넣으면 계산됩니다") +
-      _pmTile("AI 비용", _adMoney(t.cost), "단가가 등록된 모델 호출") +
+      _pmTile("실제 AI 사용료", _adMoney(t.cost), "단가가 등록된 모델 호출") +
     "</div>" +
     (t.not_started.length ? '<p class="ad-note"><span class="gate-badge gate-warn">아직 시작 안 함</span> ' + t.not_started.map(esc).join(", ") +
       " — 이 기간에 업무 요청도 AI 대화도 없습니다.</p>" : "") +

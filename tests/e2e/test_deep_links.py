@@ -21,7 +21,7 @@ def test_hash_links_open_the_item(login, live_server):
         # 로그인한 상태에서 링크가 바뀌면(알림을 눌러 같은 창이 열린 경우) 그 화면으로
         page.evaluate("location.hash = '#tab-aiadoption'")
         page.wait_for_function("currentTab === 'aiadoption'")
-        assert page.evaluate("location.hash") == ""  # 연 뒤 주소의 #은 지운다(새로고침이 다시 열지 않게)
+        assert page.evaluate("location.hash") == "#tab-aiadoption"  # 주소는 남긴다(2026-12-18 — 새로고침·뒤로 가기가 같은 화면으로)
         # 로그인 직후(boot) 링크가 있으면 홈 대신 그 항목
         page.evaluate("async () => { history.replaceState(null, '', location.pathname + '#approval-" + str(a) + "'); await boot(); }")
         page.wait_for_function("currentTab === 'approvals'")

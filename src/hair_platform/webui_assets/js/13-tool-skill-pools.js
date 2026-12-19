@@ -184,7 +184,7 @@ async function renderPoolRegistry(content) {
     "</details></section>" +
     '<section class="card"><details class="pool-create"><summary><h2>＋ 마크다운으로 스킬 가져오기</h2></summary>' +
     helpBox(
-      '<p class="muted">각 스킬 행의 "내보내기"가 내려주는 것과 같은 규격(frontmatter + ## 지침/## 출력 형식/## 예시/## 제약사항 섹션)의 .md 파일을 올리거나 아래에 직접 붙여넣으면 새 스킬로 등록됩니다. 이름이 이미 있으면 거부됩니다.</p>'
+      '<p class="muted">스킬 파일(.md)을 올리거나 붙여넣어 새 스킬로 등록합니다. 각 스킬 행의 "내보내기"가 내려주는 것과 같은 규격(frontmatter + ## 지침/## 출력 형식/## 예시/## 제약사항 섹션)의 .md 파일을 올리거나 아래에 직접 붙여넣으면 새 스킬로 등록됩니다. 이름이 이미 있으면 거부됩니다.</p>'
     ) +
     '<form id="skill-import-form">' +
     // 사용자 요청(2026-11-17, "Skill 마크다운 파일을 읽어오고(규격

@@ -104,7 +104,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         if user["role"] not in (Role.ADMIN.value, Role.MANAGER.value):
             raise HTTPException(
                 status_code=403,
-                detail="승인 대기함은 Admin/매니저만 조회할 수 있습니다",
+                detail="결재 대기함은 Admin/매니저만 조회할 수 있습니다",
             )
         return [
             {

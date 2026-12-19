@@ -438,6 +438,13 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             raise HTTPException(status_code=400, detail="budget_must_be_number")
         return _rl_call(resource_lifecycle.set_brief_budget, conn, user["id"], brief_id, v)
 
+    @app.get("/api/cost-categories")
+    def get_cost_categories(user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
+        """비용 7범주(2026-12-18, 화면 중복 점검) — 기준 화면(현황 › 비용)이 부른다. 자원 운용·분기 운영 리뷰는 한 줄 요약과 링크만."""
+        from hair_platform import resource_lifecycle
+
+        return resource_lifecycle.cost_categories(conn)
+
     @app.get("/api/resource-costs")
     def get_resource_costs(user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
         """업무 요청별 비용(사람 추정 + AI 실측)·예산 대비, 팀별 비용."""

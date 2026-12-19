@@ -1,4 +1,4 @@
-/* global ME, api, esc, helpBox, label, showMsg, table */
+/* global ME, _costCategoriesHtml, api, esc, helpBox, label, showMsg, table */
 /* exported renderCost */
 /* ---------- 비용 ---------- */
 
@@ -49,7 +49,7 @@ async function renderCost(content) {
     api("GET", "/api/cost-report"),
     api("GET", "/api/ai-budget").catch(() => null),
   ]);
-  content.innerHTML = _aiBudgetCardHtml(aiBudget) + '<section class="card"><h2>비용 리포트(총액: ' + report.total_cost + ')</h2>' +
+  content.innerHTML = _aiBudgetCardHtml(aiBudget) + '<section class="card"><h2>예정 비용 — 단가 × 확정 배정(합계 ' + report.total_cost + ')</h2>' +
     helpBox(
       '<ul class="muted help-list">' +
       '<li>이 "합계"는 "단가(사람 인력·AI 에이전트 관리 화면에서 직접 넣는 값)" × "확정 배정 수"입니다.</li>' +
@@ -65,15 +65,22 @@ async function renderCost(content) {
       r.cost_estimate === null ? "-" : r.cost_estimate, r.confirmed_assignments,
       r.total_cost === null ? "-" : r.total_cost,
     ])) + _costByDepartmentHtml(report.resources) + "</section>" +
-    '<section class="card" id="work-usage-section"><h2>실제 AI 사용량 — 업무별·에이전트별(최근 30일)</h2><p class="muted">불러오는 중…</p></section>';
+    '<section class="card" id="cost-categories-section"><h2>비용 7범주</h2><p class="muted">불러오는 중…</p></section>' +
+    '<section class="card" id="work-usage-section"><h2>실제 AI 사용료 — 업무별·에이전트별(최근 30일)</h2><p class="muted">불러오는 중…</p></section>';
   // 업무별 효율·비용(2026-11-23, P2-11 — `llm_usage.work_report`). 위 표(수동 단가 추정)와 달리
   // 실제 AI 모델 호출 기록을 업무·Agent에 붙여 센다.
+  // 비용 7범주의 기준 화면(2026-12-18, 화면 중복 점검) — 자원 운용·분기 운영 리뷰는 한 줄과 이 화면 링크만 둔다
+  api("GET", "/api/cost-categories").then(cats => {
+    const sec = document.getElementById("cost-categories-section");
+    if (sec) sec.innerHTML = "<h2>비용 7범주</h2>" + helpBox('<ul class="muted help-list"><li>AI 사용료·인건비처럼 금액으로 셀 수 있는 것만 금액을 보이고, 나머지는 0이 아니라 "측정 안 함"으로 둡니다.</li></ul>') +
+      _costCategoriesHtml(cats).replace("<h4>비용 7범주</h4>", "");
+  }).catch(e => { const sec = document.getElementById("cost-categories-section"); if (sec) sec.innerHTML = '<h2>비용 7범주</h2><p class="muted">' + esc(e.message) + "</p>"; });
   const box = document.getElementById("work-usage-section");
   try {
     const w = await api("GET", "/api/llm-usage/work?days=30");
     const money = r => r.cost_partial ? (r.cost > 0 ? r.cost.toFixed(2) + " + 단가 미입력분" : "단가 미입력") : r.cost.toFixed(2);
     const fmtTok = n => n.toLocaleString();
-    box.innerHTML = "<h2>실제 AI 사용량 — 업무별·에이전트별(최근 30일)</h2>" +
+    box.innerHTML = "<h2>실제 AI 사용료 — 업무별·에이전트별(최근 30일)</h2>" +
       helpBox(
         '<ul class="muted help-list">' +
         "<li>실제 AI 모델 호출 기록을 그 호출이 일어난 업무(할 일)·에이전트에 붙여 셉니다 — 위 표의 수동 단가 추정과 다른, 실제 사용량입니다.</li>" +
@@ -94,7 +101,7 @@ async function renderCost(content) {
         : '<p class="muted">에이전트에 연결된 사용량이 아직 없습니다.</p>') +
       '<p class="muted">업무에 연결되지 않은 사용량: 호출 ' + w.unattributed.calls + "건 · 토큰 " + fmtTok(w.unattributed.tokens) + "</p>";
   } catch (e) {
-    box.innerHTML = '<h2>실제 AI 사용량</h2><p class="muted">' + esc(e.message) + "</p>";
+    box.innerHTML = '<h2>실제 AI 사용료</h2><p class="muted">' + esc(e.message) + "</p>";
   }
   const aibForm = document.getElementById("aib-form");
   if (aibForm && ME.role === "admin") aibForm.addEventListener("submit", async (ev) => {

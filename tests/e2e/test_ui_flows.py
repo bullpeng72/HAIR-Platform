@@ -453,7 +453,9 @@ def test_brief_progress_shows_steps_and_next_action(login, live_server):
     conn.commit()
     _tab(page, "briefs")
     page.click(f'[data-viewtasks="{ids["brief"]}"]')
-    stepper = page.locator(".brief-stepper")
+    page.locator(".brief-phases").wait_for()  # 상태 한 줄(2026-12-18) — 목록 배지와 같은 다섯 단계
+    assert "진행 중" in page.locator(".brief-phases [aria-current=step]").inner_text()
+    stepper = page.locator(".brief-stepper:not(.brief-phases)")
     stepper.wait_for()
     steps = " ".join(stepper.inner_text().split())
     assert "배정 1/2" in steps and "결재 0/2" in steps

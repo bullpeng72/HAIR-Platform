@@ -334,7 +334,10 @@ function _renderMarkdown(raw) {
     // 화면 일관성(2026-11-27, 개선 계획 4-4) — 마크다운 표도 앱의 다른 표처럼 `.table-wrap` 안에 둔다. 좁은 화면에서 표가
     // 페이지 전체를 가로로 밀어내지 않고(실측: 이용 가이드가 폰 폭에서 2,282px 넘침) 표만 옆으로 스크롤된다.
     return DOMPurify.sanitize(marked.parse(_fixBoldMarkdown(raw)), { FORBID_TAGS: ["style"] })
-      .replace(/<table>/g, '<div class="table-wrap"><table>').replace(/<\/table>/g, "</table></div>");
+      .replace(/<table>/g, '<div class="table-wrap"><table>').replace(/<\/table>/g, "</table></div>")
+      // 체크 목록(- [ ]) 상자는 표시일 뿐 — 화면 낭독기가 "이름 없는 체크 상자"로 읽지 않게(2026-12-19, 접근성 점검)
+      .replace(/<input ([^>]*type="checkbox"[^>]*)>/g, (m, attrs) => /aria-label=/.test(attrs) ? m
+        : '<input ' + attrs + ' aria-label="' + (/checked/.test(attrs) ? "완료한 항목" : "남은 항목") + '">');
   } catch (e) {
     console.error("markdown rendering failed, falling back to plain text:", e);
     return "<p>" + esc(raw).replace(/\n/g, "<br>") + "</p>";

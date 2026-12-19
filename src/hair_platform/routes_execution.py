@@ -657,7 +657,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
     ):
         """서버 재시작으로 중단된 실행 이어서 실행(2026-11-25, P1-6) — AI를 다시 부르므로 파이프라인 실행과 같은
         권한(`can_run_pipeline`, 2026-12-10 — 시작한 구성원이 이어 갈 수는 없었다). 끝난 단계는 다시 하지 않는다(기본 엔진: 진행 중이던 단계부터, 그래프: 마지막 체크포인트부터)."""
-        _run_for_restart(run_id, user)
+        run = _run_for_restart(run_id, user)
         try:
             engine = pipeline_runtime.resume_interrupted_run(conn, user["id"], run_id)
         except ValueError as exc:
@@ -665,7 +665,21 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             raise HTTPException(status_code=status, detail=str(exc)) from exc
         # 진행 중이던 단계부터 DB 기록으로 잇는다(2026-12-01 — 체크포인트가 지워진 실행도 이어지게).
         job_queue.enqueue(conn, "pipeline.stage", run_id, user["id"], background_tasks=background_tasks)
+        _record_resume_wait(run, user)
         return {"run_id": run_id, "status": "running", "engine": engine}
+
+    def _record_resume_wait(run, user) -> None:
+        """실패(중단)부터 "이어서 실행"까지 걸린 시간(2026-12-18, 개선 효과 기록) — 합계만. 기록 실패는 실행과 무관."""
+        from hair_platform import ux_metrics
+
+        since = run["interrupted_at"] or run["finished_at"]
+        hours = ux_metrics._hours(since, conn.execute("SELECT datetime('now')").fetchone()[0])
+        if hours is None:
+            return
+        try:
+            ux_metrics.record_event(conn, "resume_after_failure", "interrupted" if run["interrupted_at"] else "failed", user["role"], hours)
+        except sqlite3.Error:
+            pass
 
     def _run_for_restart(run_id: int, user):
         run = conn.execute("SELECT * FROM pipeline_runs WHERE id = ?", (run_id,)).fetchone()

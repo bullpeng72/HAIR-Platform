@@ -54,7 +54,7 @@ def test_from_request_to_confirmation(login, live_server, people, monkeypatch):
     card = boss.locator(".inbox-item", has_text="e2e 분기 보고서")
     assert "새 업무 요청" in card.inner_text() and "추천 실행 방식" not in card.inner_text()
     card.locator(f'[data-brief-start="{b}"]').click()
-    boss.wait_for_selector("#mywork-detail .ws-top h3")
+    boss.wait_for_selector("#mywork-detail .ws-top h3")  # 남의 요청을 맡아 시작 → 맡은 일의 업무 한 건
     run = conn.execute("SELECT r.* FROM pipeline_runs r JOIN tasks t ON t.id = r.task_id WHERE t.brief_id = ?", (b,)).fetchone()
     assert run["actor_id"] == people["ids"]["e2e_member"]  # 요청한 사람의 이름으로
 
@@ -109,7 +109,7 @@ def test_requester_edits_and_runs_and_boss_sends_back(login, live_server, people
     me.wait_for_selector("text=업무 요청을 고쳤습니다")
     me.wait_for_selector(f'[data-brief-start="{b}"]')
     me.click(f'[data-brief-start="{b}"]')  # 구성원이 바로 실행
-    me.wait_for_selector("#mywork-detail .ws-top h3")
+    me.wait_for_selector("#brief-detail .ws-top h3")  # 내 요청을 AI에게 맡김 → 맡긴 일의 업무 한 건(2026-12-18, UX 개선 P0-3)
 
     boss = login("manager")
     _tab(boss, "briefs")

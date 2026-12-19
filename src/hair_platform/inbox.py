@@ -38,7 +38,7 @@ import sqlite3
 from datetime import UTC, datetime, timedelta
 
 from hair_platform import deliverable_execution
-from hair_platform import agent_evaluation, brief_flow, deliverables
+from hair_platform import agent_evaluation, brief_flow, deliverables, work_titles
 from hair_platform import approvals as approvals_mod
 
 _COMPLETED_WINDOW_HOURS = 24
@@ -62,10 +62,24 @@ def _human_step_brief(conn: sqlite3.Connection, run_id: int) -> dict | None:
 
 def _requested_work(conn: sqlite3.Connection, user_id: int, known: set[int]) -> list[dict]:
     """내가 요청했지만 내가 맡지도 실행하지도 않은 할 일(2026-12-10) — 매니저가 대신 실행하면 요청한 사람은 끝나도 몰랐다."""
-    rows = conn.execute("SELECT t.id, t.role_name, t.brief_id FROM tasks t JOIN briefs b ON b.id = t.brief_id WHERE b.submitted_by = ? "
+    rows = conn.execute("SELECT t.id, t.role_name, t.brief_id, b.raw_text FROM tasks t JOIN briefs b ON b.id = t.brief_id WHERE b.submitted_by = ? "
                         "AND b.status NOT IN ('withdrawn', 'declined', 'done') ORDER BY t.id DESC LIMIT 50", (user_id,)).fetchall()
     return [{"task_id": r["id"], "role_name": r["role_name"], "brief_id": r["brief_id"], "my_relationship": "brief_requester",
+             "brief_title": work_titles.short(r["raw_text"]),  # 실패 카드에도 무슨 일인지(2026-12-18)
              **deliverables.task_completion_summary(conn, r["id"])} for r in rows if r["id"] not in known]
+
+
+def _run_failure_reason(conn: sqlite3.Connection, run: sqlite3.Row) -> str:
+    """파이프라인이 왜 멈췄는지 한 줄(2026-12-18, UX 개선 P1-5) — 실패 카드가 "실행 실패 · 7단계"만 보여 줘 업무를 열어 봐야 알았다.
+    실패 사유를 따로 저장하지 않으므로 남아 있는 상태(중단 표시·마지막 단계 판정·진행 문구)로 짐작한다."""
+    seq = run["current_stage_seq"]
+    if run["interrupted_at"]:
+        return "서버가 다시 시작되며 중단됐습니다 — 이어서 실행하면 끝난 단계는 건너뜁니다."
+    last = conn.execute("SELECT status FROM pipeline_run_stages WHERE pipeline_run_id = ? ORDER BY id DESC LIMIT 1", (run["id"],)).fetchone()
+    if last is not None and last["status"] == "escalated":
+        return f"{seq}단계 결과가 품질 기준을 여러 번 넘지 못했습니다."
+    progress = run["progress"] if "progress" in run.keys() else None
+    return f"{seq}단계" + (f"({progress}) 중에" if progress else "에서") + " 멈췄습니다 — 이어서 실행하면 그 단계부터 다시 합니다."
 
 
 def _confirmable(conn: sqlite3.Connection, brief_id: int | None, user_id: int) -> int | None:
@@ -188,7 +202,7 @@ def _collect(conn: sqlite3.Connection, user_id: int, role: str) -> list[dict]:
         # 파이프라인 실행 실패·재시작 중단(2026-11-25, P2-15 — P1-6 "이어서 실행"과 함께). 그 업무의 가장 최근 실행만.
         try:
             last_run = conn.execute(
-                "SELECT r.id, r.status, r.current_stage_seq, r.finished_at, r.interrupted_at, t.name AS template_name "
+                "SELECT r.id, r.status, r.current_stage_seq, r.finished_at, r.interrupted_at, r.progress, t.name AS template_name "
                 "FROM pipeline_runs r JOIN pipeline_templates t ON t.id = r.pipeline_template_id "
                 "WHERE r.task_id = ? ORDER BY r.id DESC LIMIT 1",
                 (task_id,),
@@ -224,6 +238,8 @@ def _collect(conn: sqlite3.Connection, user_id: int, role: str) -> list[dict]:
                     "type": "pipeline_failed",
                     "task_id": task_id,
                     "role_name": w["role_name"],
+                    "brief_title": w.get("brief_title"),
+                    "reason": _run_failure_reason(conn, last_run),  # 왜 멈췄나 한 줄(2026-12-18, UX 개선 P1-5)
                     "run_id": last_run["id"],
                     "template_name": last_run["template_name"],
                     "stage_seq": last_run["current_stage_seq"],
@@ -343,7 +359,9 @@ SECTIONS = ("act", "wait", "info")
 _ORDER = {
     "inbound_human_handoff": ("act", -1), "human_step_escalated": ("act", 0), "human_step": ("act", 1), "answer_needed": ("act", 1.5), "approval_pending": ("act", 2),
     "brief_new": ("act", 2.5), "result_confirm": ("act", 1.8), "change_requested": ("act", 1.9), "returned": ("act", 2.7), "experiment_ready": ("act", 3),
-    "run_deadline_risk": ("act", 4), "pipeline_failed": ("act", 5), "execution_failed": ("act", 6), "due_soon": ("act", 7),
+    "run_deadline_risk": ("act", 4), "due_soon": ("act", 7),
+    # 실패는 결과 확인보다 먼저(2026-12-18, UX 개선 P1-5 — 실패 카드가 확인 카드 여덟 장 뒤에 묻혀 홈의 "지금 내가 할 일" 다섯 칸에 들지 못했다)
+    "pipeline_failed": ("act", 1.6), "execution_failed": ("act", 1.65),
     "assigned_to_me": ("act", 8), "low_gate_score": ("act", 9), "agent_change_worse": ("act", 10), "helper_share_request": ("act", 11), "agent_change_request": ("act", 2.9), "personnel_confirm": ("act", 2.91), "personnel_failed": ("act", 2.92), "head_without_role": ("act", 2.93), "retired_account": ("act", 2.94), "agent_without_owner": ("act", 2.95), "knowledge_review_due": ("act", 12), "knowledge_candidates": ("act", 13),
     "agent_requalification_failed": ("act", 10.1), "agent_retirement_review": ("act", 10.2), "knowledge_tier_promotion_due": ("act", 12.5),
     "agent_level_pending_confirm": ("act", 10.3), "agent_cross_check_overdue": ("act", 10.4),

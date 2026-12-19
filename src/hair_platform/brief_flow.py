@@ -266,8 +266,18 @@ def to_confirm(conn: sqlite3.Connection, user_id: int) -> list[dict]:
             t = conn.execute("SELECT id FROM tasks WHERE brief_id = ? ORDER BY id DESC LIMIT 1", (b["id"],)).fetchone()
             run = conn.execute("SELECT r.id FROM pipeline_runs r JOIN tasks t ON t.id = r.task_id WHERE t.brief_id = ? AND r.status = 'completed' "
                                "ORDER BY r.id DESC LIMIT 1", (b["id"],)).fetchone()
+            # 결과 한 줄 미리보기(2026-12-18, UX 개선 P1-6) — 확인 카드만 보고도 무엇이 나왔는지 알게
+            # 파이프라인은 "진짜 결과물" 단계(is_primary_deliverable)의 것을 먼저 — 마지막 검토 단계의 판정문이 아니라(업무 화면과 같은 규칙)
+            d = conn.execute("SELECT d.content, d.content_type FROM deliverables d JOIN pipeline_run_stages rs ON rs.deliverable_id = d.id "
+                             "JOIN pipeline_stages s ON s.id = rs.stage_id JOIN tasks t ON t.id = d.task_id WHERE t.brief_id = ? "
+                             "AND s.is_primary_deliverable = 1 ORDER BY d.id DESC LIMIT 1", (b["id"],)).fetchone() or conn.execute(
+                "SELECT d.content, d.content_type FROM deliverables d JOIN tasks t ON t.id = d.task_id WHERE t.brief_id = ? "
+                "AND d.status = 'approved' ORDER BY d.id DESC LIMIT 1", (b["id"],)).fetchone()
+            from hair_platform.deliverables import _preview_text
+
             out.append({"brief_id": b["id"], "task_id": t["id"], "run_id": run["id"] if run else None,
-                        "brief_title": work_titles.short(_SUGGESTED_RE.sub("", b["raw_text"]).strip())})
+                        "brief_title": work_titles.short(_SUGGESTED_RE.sub("", b["raw_text"]).strip()),
+                        "preview": _preview_text(d["content"], 140, d["content_type"]) if d else None})
     return out
 
 

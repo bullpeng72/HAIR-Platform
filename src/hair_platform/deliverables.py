@@ -66,6 +66,7 @@ deliverable이 'draft'에 영영 머물고 완료 판정 경로가
 
 from __future__ import annotations
 
+import html as html_lib
 import json
 import re
 import sqlite3
@@ -426,6 +427,7 @@ def list_my_work(
         SELECT a.id AS assignment_id, a.task_id, a.resource_type, a.resource_id,
                t.brief_id, t.role_name, t.due_date, t.estimate_hours, t.status AS task_status,
                (SELECT b.raw_text FROM briefs b WHERE b.id = t.brief_id) AS brief_text,
+               (SELECT b.submitted_by FROM briefs b WHERE b.id = t.brief_id) AS brief_owner,
                CASE
                    WHEN a.resource_type = 'human' THEN 'assignee'
                    WHEN a.resource_type = 'agent' THEN 'requester'
@@ -472,6 +474,9 @@ def list_my_work(
                 "resource_id": row["resource_id"],
                 "assignment_id": row["assignment_id"],
                 "my_relationship": row["rel"],
+                # 내가 낸 업무 요청을 AI·파이프라인에 맡긴 것인가(2026-12-18, UX 개선 — 화면 중복 점검) — 이런 일은 "맡긴 일"에
+                # 이미 있다. "맡은 일"·홈의 "내가 맡은 일"은 이것을 빼고 내가 직접 하거나 남의 요청을 AI에 맡긴 일만 보인다.
+                "delegated_own_request": row["brief_owner"] == user_id and row["rel"] in ("requester", "pipeline_requester"),
                 # 기한·예상 시간·할 일 상태(2026-11-28 수정) — 쿼리는 읽었지만 응답에서 빠져 "내 업무"의 기한 칸이 늘 "-"였다.
                 "due_date": row["due_date"],
                 "estimate_hours": row["estimate_hours"],
@@ -725,6 +730,11 @@ _HTML_STYLE_SCRIPT_RE = re.compile(r"<(style|script)\b[^>]*>.*?</\1>", re.DOTALL
 _HTML_TAG_RE = re.compile(r"<[^>]+>")
 
 
+_MD_TABLE_RULE_RE = re.compile(r"^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$|^\s*(-{3,}|\*{3,}|_{3,})\s*$", re.M)
+_MD_LINE_MARK_RE = re.compile(r"^\s{0,3}(#{1,6}\s+|>\s?|[-*+]\s+|\d+[.)]\s+)", re.M)
+_MD_INLINE_RE = re.compile(r"\*\*|__|(?<!\w)[*_](?=\S)|(?<=\S)[*_](?!\w)|`+")
+
+
 def _preview_text(content: str, limit: int = 200, content_type: str = "text") -> str:
     text = content
     if content_type == "html":
@@ -737,7 +747,14 @@ def _preview_text(content: str, limit: int = 200, content_type: str = "text") ->
             if open_only:
                 stripped = open_only.group(1)
         text = _HTML_TAG_RE.sub(" ", _HTML_STYLE_SCRIPT_RE.sub(" ", stripped))
+    else:
+        # 마크다운 기호를 걷어 낸 읽을 거리(2026-12-18, UX 개선 P1-9 — 결과물 카드 미리보기에 `##`·`|`·`&nbsp;`가 그대로 나왔다)
+        text = _MD_TABLE_RULE_RE.sub(" ", text)
+        text = _MD_LINE_MARK_RE.sub("", text)
+        text = _MD_INLINE_RE.sub("", text).replace("|", " · ")
+    text = html_lib.unescape(text).replace("\xa0", " ")
     collapsed = " ".join(text.split())
+    collapsed = re.sub(r"(?:\s*·\s*){2,}", " · ", collapsed).strip(" ·")
     return collapsed[:limit] + ("…" if len(collapsed) > limit else "")
 
 
@@ -844,7 +861,8 @@ def list_deliverables_gallery(
         f"""
         SELECT d.id, d.task_id, d.author_type, d.author_id, d.content,
                d.content_type, d.status, d.created_at,
-               t.role_name AS task_role_name, t.brief_id
+               t.role_name AS task_role_name, t.brief_id,
+               (SELECT b.raw_text FROM briefs b WHERE b.id = t.brief_id) AS brief_text
         FROM deliverables d
         JOIN tasks t ON t.id = d.task_id
         {where}
@@ -859,6 +877,8 @@ def list_deliverables_gallery(
             "task_id": row["task_id"],
             "task_role_name": row["task_role_name"],
             "brief_id": row["brief_id"],
+            # 카드 제목은 무슨 일이었는지(2026-12-18, UX 개선 P1-9) — 예전엔 파이프라인 이름("채용 공고·면접 설계 파이프라인")뿐
+            "brief_title": work_titles.short(row["brief_text"]) if row["brief_text"] else None,
             "author_type": row["author_type"],
             "author_id": row["author_id"],
             "content_type": row["content_type"],

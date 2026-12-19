@@ -110,7 +110,7 @@ def user_id_for_api_key(conn: sqlite3.Connection, token: str) -> int | None:
 
 NOTIFY_EVENTS: dict[str, str] = {
     "approval_pending": "결재 대기",
-    "pipeline_paused": "파이프라인 사람 승인 대기",
+    "pipeline_paused": "파이프라인 사람 결재 대기",
     "pipeline_completed": "파이프라인 완료",
     "pipeline_failed": "파이프라인 실패",
     "agent_job_failed": "에이전트 실행 실패",

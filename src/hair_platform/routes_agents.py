@@ -47,6 +47,28 @@ from hair_platform.models import (
 )
 
 
+
+def _agent_areas(conn: sqlite3.Connection) -> dict[str, str]:
+    """역할 이름 → 업무 영역(파이프라인 `domain`). 그 에이전트가 단계로 들어 있는 파이프라인에서 가장 많이 나오는 영역이고,
+    어느 파이프라인에도 없으면 스킬 절반 넘게 개발(sw_dev)이면 software_dev, 아니면 general."""
+    counts: dict[str, dict[str, int]] = {}
+    for r in conn.execute("SELECT sa.role_name, t.domain FROM pipeline_stage_agents sa JOIN pipeline_stages s ON s.id = sa.stage_id "
+                          "JOIN pipeline_templates t ON t.id = s.pipeline_template_id"):
+        if r["domain"]:
+            counts.setdefault(r["role_name"], {}).setdefault(r["domain"], 0)
+            counts[r["role_name"]][r["domain"]] += 1
+    out = {name: max(c, key=lambda d: (d != "general", c[d])) for name, c in counts.items()}
+    dev_skills = {r[0] for r in conn.execute("SELECT name FROM skill_pool WHERE category = 'sw_dev'")}
+    for r in conn.execute("SELECT role_name, skill_tags FROM agent_pool"):
+        if r["role_name"] in out:
+            continue
+        try:
+            tags = [t for t in json.loads(r["skill_tags"] or "[]") if isinstance(t, str)]
+        except ValueError:
+            tags = []
+        out[r["role_name"]] = "software_dev" if tags and sum(t in dev_skills for t in tags) * 2 > len(tags) else "general"
+    return out
+
 def register(app: FastAPI, conn: sqlite3.Connection) -> None:
     """AI 에이전트 API — 에이전트 등록·조회·실행, 모델·튜닝·페르소나·대화 정책, 변경 이력·되돌리기, 테스트, 최적화 추천, 도구 연결, 온보딩·폐기, 성과·비용·이름."""
 
@@ -141,9 +163,11 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         from hair_platform import agent_tests
 
         rows = conn.execute("SELECT * FROM agent_pool ORDER BY id DESC").fetchall()
+        area_of = _agent_areas(conn)
         return [
             {
                 "id": row["id"],
+                "area": area_of.get(row["role_name"]),  # 업무 영역(2026-12-18, UX 개선 P2-12 — 39줄 평면 표를 영역별로 묶는다)
                 # 사용자 요청(2026-10-27, "에이전트, 도구/skill ID 체계를
                 # 수립하고(종류 구분 가능) 초기화하여 정리") — "AGT-REF-
                 # 001"(레퍼런스 22종)/"AGT-CUSTOM-001"(관리자 생성) 형식

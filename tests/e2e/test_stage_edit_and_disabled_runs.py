@@ -80,12 +80,9 @@ def test_requester_sees_read_only_progress_button(login, live_server):
     page = login("member")  # 요청은 했지만 이 할 일을 맡지 않았다
     _tab(page, "briefs")
     page.click(f'button[data-viewtasks="{ids["brief"]}"]')
-    page.wait_for_selector("#brief-detail table")
-    assert page.locator("#brief-detail button", has_text="승인할 단계 보기").count() == 0
-    buttons = page.locator("#brief-detail button", has_text="진행 보기(읽기 전용)")
-    assert buttons.count() == 1 and not buttons.first.is_disabled()
-    buttons.first.click()
-    page.wait_for_selector(".ws-work")
+    # 할 일이 하나뿐이고 시작된 업무는 표를 거치지 않고 업무 한 건 화면이 바로 펼쳐진다(2026-12-18, UX 개선 P0-3)
+    page.wait_for_selector("#brief-detail .ws-work")
+    assert page.locator("#brief-detail button", has_text="결재할 단계 보기").count() == 0
     assert "이 업무를 요청하셨습니다" in page.inner_text(".ws-work")
     assert not page.errors  # type: ignore[attr-defined]
 

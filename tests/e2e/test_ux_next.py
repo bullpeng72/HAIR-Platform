@@ -59,6 +59,7 @@ def test_intent_choice_and_one_click_split(login, live_server):
     assert "정식 업무로 맡기기" in first
     page.locator("[data-wizard-pick]").first.click()
     page.wait_for_function("currentTab === 'briefs'")
+    page.wait_for_load_state("networkidle")  # 고른 뒤 여는 업무 한 건 화면이 끝난 다음에 다시 그린다
     conn = live_server["conn"]
     brief_id = conn.execute("SELECT MAX(id) FROM briefs").fetchone()[0]
     conn.execute("UPDATE briefs SET stub_roles = ? WHERE id = ?", ('["데이터 분석가", "보고서 작성자"]', brief_id))
