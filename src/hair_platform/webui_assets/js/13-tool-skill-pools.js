@@ -11,6 +11,21 @@ let _poolView = "tools";  // 도구/스킬 중 지금 보는 목록(2026-11-27, 
 const POOL_CATEGORY_LABEL = { sw_dev: "개발업무", general: "일반업무" };
 // 기술 이름 대신 사람 말(2026-11-30, 사용성 Phase E) — 기술 이름은 마우스를 올리면(title) 보인다.
 const TOOL_KIND_LABEL = { native: "내장 도구", mcp_stdio: "MCP(이 서버의 프로그램)", mcp_remote: "MCP(원격 서버)", custom_python: "직접 만든 Python 함수" };
+// 자주 쓰는 MCP 원격 서버 미리 채우기(2026-12-20, "2번 — 흔한 MCP 서버 프리셋") — url/transport는 각 서비스
+// 공식 문서로 확인한 값(GitHub: api.githubcopilot.com/mcp, Slack: mcp.slack.com/mcp — SSE 미지원·Streamable
+// HTTP만, Notion: mcp.notion.com/mcp). 인증 토큰은 서비스마다 본인이 직접 발급해 PLACEHOLDER 자리에 넣어야
+// 한다 — 여기선 대신 발급해 줄 수 없다(OAuth 흐름 자체는 이 화면이 구현하지 않음, 토큰/API 키 입력까지만).
+const MCP_PRESETS = [
+  { id: "github", label: "GitHub(원격, 공식)", name: "GitHub",
+    description: "GitHub 이슈·PR·코드 검색 등 — 공식 원격 MCP 서버. Authorization 값은 GitHub Personal Access Token으로 바꾸세요.",
+    config: { url: "https://api.githubcopilot.com/mcp/", transport: "streamable-http", headers: { Authorization: "Bearer PASTE_YOUR_GITHUB_TOKEN" } } },
+  { id: "slack", label: "Slack(원격, 공식)", name: "Slack",
+    description: "Slack 메시지 검색·채널 조회 등 — 공식 원격 MCP 서버(워크스페이스 관리자 승인 필요). Authorization 값은 Slack 토큰으로 바꾸세요.",
+    config: { url: "https://mcp.slack.com/mcp", transport: "streamable-http", headers: { Authorization: "Bearer PASTE_YOUR_SLACK_TOKEN" } } },
+  { id: "notion", label: "Notion(원격, 공식)", name: "Notion",
+    description: "Notion 페이지·DB 조회 등 — 공식 원격 MCP 서버. Authorization 값은 Notion 통합(Integration) 토큰으로 바꾸세요.",
+    config: { url: "https://mcp.notion.com/mcp", transport: "streamable-http", headers: { Authorization: "Bearer PASTE_YOUR_NOTION_TOKEN" } } },
+];
 const SKILL_MODE_LABEL = { tool: "필요할 때 도구 사용", always: "항상 도구 결과 넣기", none: "도구 없이 지침만" };
 function _poolLabel(map, v) { return '<span title="' + escAttr(v || "") + '">' + esc(map[v] || v || "-") + "</span>"; }
 
@@ -108,6 +123,10 @@ async function renderPoolRegistry(content) {
     '</label>' +
     // 외부로 쓰거나 실행하는 도구(2026-11-26, 개선 계획 1-3)
     '<label class="u-block u-mt-05" title="외부로 메시지를 보내거나, 파일·데이터를 바꾸거나, 명령을 실행하는 도구입니다. 메일·캘린더·사내 DB·웹 검색 같은 외부 데이터를 이미 읽은 실행에서는 이 도구를 자동으로 쓰지 못하게 막고 사람 승인으로 넘깁니다(외부 내용 속 지시로 AI가 조종되는 것을 막기 위해). MCP는 기본으로 켜져 있습니다."><input type="checkbox" id="tp-side-effects"> 외부로 쓰거나 실행하는 도구(메일 발송·파일/데이터 변경·명령 실행 등) <span class="muted">— 외부 데이터를 읽은 실행에서는 막고 사람 승인</span></label>' +
+    '<label class="u-block u-mt-05" id="tp-mcp-preset-wrap" style="display:none">자주 쓰는 MCP 서버(선택하면 아래 config를 채웁니다)<br>' +
+    '<select class="u-full u-mt-02" id="tp-mcp-preset"><option value="">— 직접 입력 —</option>' +
+    MCP_PRESETS.map(p => '<option value="' + escAttr(p.id) + '">' + esc(p.label) + "</option>").join("") +
+    '</select></label>' +
     '<label class="u-block u-mt-05" id="tp-config-wrap">config JSON<br><input class="u-full u-mt-02" id="tp-config" placeholder="예: {&#39;native_id&#39;:&#39;vectordb_search&#39;}"></label>' +
     '<div id="tp-custom-python-fields" style="display:none">' +
     '<label class="u-block u-mt-05">Python 함수<br><textarea id="tp-custom-source" placeholder="def tool_fn(query: str) -> str:&#10;    return &#34;...&#34;" rows="18" style="width:100%;box-sizing:border-box;font-family:monospace;resize:vertical;min-height:320px;margin-top:0.2rem"></textarea></label>' +
@@ -211,13 +230,27 @@ async function renderPoolRegistry(content) {
   const tpConfigInput = document.getElementById("tp-config");
   const tpConfigWrap = document.getElementById("tp-config-wrap");
   const tpCustomFields = document.getElementById("tp-custom-python-fields");
+  const tpPresetWrap = document.getElementById("tp-mcp-preset-wrap");
+  const tpPresetSelect = document.getElementById("tp-mcp-preset");
   const syncToolKindFields = () => {
     const isCustom = tpKindSelect.value === "custom_python";
     tpCustomFields.style.display = isCustom ? "block" : "none";
     tpConfigWrap.style.display = isCustom ? "none" : "";
+    tpPresetWrap.style.display = tpKindSelect.value === "mcp_remote" ? "" : "none";
   };
   tpKindSelect.addEventListener("change", syncToolKindFields);
   syncToolKindFields();
+
+  // 프리셋 선택 시 이름·설명·config를 채운다 — 인증 토큰(PASTE_YOUR_..._TOKEN)만 본인이 직접 바꿔야 한다.
+  tpPresetSelect.addEventListener("change", () => {
+    const preset = MCP_PRESETS.find(p => p.id === tpPresetSelect.value);
+    if (!preset) return;
+    document.getElementById("tp-name").value = preset.name;
+    document.getElementById("tp-description").value = preset.description;
+    tpConfigInput.value = JSON.stringify(preset.config);
+    document.getElementById("tp-side-effects").checked = true;
+    showMsg("global-msg", "config의 PASTE_YOUR_..._TOKEN 자리를 직접 발급받은 토큰으로 바꾼 뒤 등록하세요.", "ok");
+  });
 
   document.getElementById("tool-form").addEventListener("submit", async (ev) => {
     ev.preventDefault();

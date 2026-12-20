@@ -376,7 +376,7 @@ flowchart LR
 | 찾는 것 | 파일 |
 |---|---|
 | 앱 조립·서버 기동 | `app.py`(`create_app`), `cli.py`(`hair` 명령), `webui.py`(화면 한 장 만들기) |
-| API(라우트) | `routes_planning.py`(업무 요청·담당 목록), `routes_tasks.py`(할 일·배정), `routes_execution.py`(실행·사람 작업), `routes_approvals.py`(결재), `routes_deliverables.py`(결과물), `routes_conversations.py`(대화·지식), `routes_agents.py`·`routes_people.py`·`routes_org.py`·`routes_teams_pipelines.py`·`routes_tools_skills.py`·`routes_models.py`·`routes_users.py`·`routes_reports.py`·`routes_integrations.py`. `routes_work.py`·`routes_resources.py`는 여러 모듈을 묶어 등록만 합니다. |
+| API(라우트) | `routes_planning.py`(업무 요청·담당 목록), `routes_tasks.py`(할 일·배정), `routes_execution.py`(실행·사람 작업), `routes_approvals.py`(결재), `routes_deliverables.py`(결과물), `routes_conversations.py`(대화·지식), `routes_knowledge_ops.py`(지식 운영 표준 — `routes_conversations`에서 분리), `routes_agents.py`·`routes_people.py`·`routes_org.py`·`routes_teams_pipelines.py`·`routes_tools_skills.py`·`routes_models.py`·`routes_users.py`·`routes_reports.py`·`routes_integrations.py`·`routes_governance.py`(경영 화면·거버넌스). `routes_work.py`·`routes_resources.py`는 여러 모듈을 묶어 등록만 하고, `routes_common.py`는 라우트 없이 다른 `routes_*` 모듈이 함께 쓰는 헬퍼만 둡니다. |
 | 로그인·권한 | `auth.py`(`get_current_user`·`require_role`), `user_sessions.py`, `csrf.py`, `login_guard.py` |
 | 업무 요청의 진행·확인 | `brief_flow.py` |
 | 담당 정하기·추천 | `assign_options.py`(한 목록), `assignment.py`(점수 계산), `agent_start.py`(바로 시작·앞선 할 일 기다리기) |
@@ -527,8 +527,9 @@ erDiagram
   문장은 되돌아가지 않습니다).
 - **활동 기록** — 누가 언제 무엇을 바꿨는지(`audit_log`)를 DB 트리거로 수정·삭제할 수 없게 막아 조작할 수 없습니다.
 - **스키마 변경** — 기동할 때 `db.init_schema()`가 표를 만들고, DB 파일에 스키마 버전(`PRAGMA user_version`)을 찍습니다. 버전 1이 기준선이고,
-  그 뒤 변경은 `schema_versions.MIGRATIONS`에 번호를 붙여 순서대로 한 번씩(트랜잭션으로) 적용합니다. **지금 26** — 최근: 23 보안 시험
-  종류, 24 에이전트 생애주기 완결, 25 섀도 모드·리스크 등급, 26 스킬 배경 필드. 더 새 버전으로 쓰던 DB를 옛 프로그램으로 열면 아무것도 바꾸지
+  그 뒤 변경은 `schema_versions.MIGRATIONS`에 번호를 붙여 순서대로 한 번씩(트랜잭션으로) 적용합니다. **지금 37** — 최근: 35 메모 칸(인계
+  메모·멈추기 시간·가치 가설 시작조건/후보비교), 36 인력 영향 표시(반복 업무 이관 — 재인증 주기 분기로 당김), 37 파이프라인 단계가 받은
+  지식 조회 결과(인용 확인 대상에 포함). 더 새 버전으로 쓰던 DB를 옛 프로그램으로 열면 아무것도 바꾸지
   않고 시작을 멈춥니다. 버전은 시스템 상태의 "데이터베이스"에 보입니다. 이전 버전과의 호환은 보장하지 않습니다.
 - **지식 검색** — 문서 조각의 임베딩을 SQLite에 저장하고, `vectordb`를 설치했으면 DB 옆 `<db>-vectors/` 폴더의 ChromaDB로 찾습니다(없으면 모든
   조각과 코사인 비교 — 1만 개에서 약 1.7초 대 0.04초). 요청한 사람이 볼 수 있는 문서(공개 범위)만 씁니다. 색인이 어긋나면 `hair reindex-vectors`.
@@ -588,7 +589,7 @@ erDiagram
   로그에 경고와 전체 내용을, 이후는 횟수만 남기고, 시스템 상태에 많은 순으로 보여 줍니다. 아무 흔적 없이 오류를 삼키는 코드는 테스트가 막습니다.
 - **환경 설정** — `.env`를 `hair init`(대화형 설정)·`hair check`(빠진 값·잘못된 값, 연동 비밀값·작업 프로세스까지 점검)으로 관리합니다. 버전은
   `pyproject.toml` 하나가 기준이고, `hair --version`·화면 상단·API 문서가 설치 정보에서 같은 값을 읽습니다.
-- **테스트** — 단위·통합 테스트 약 2,900건은 외부 네트워크와 로컬 Ollama 접속을 막고 가짜 응답으로 돕니다(어느 PC·CI에서나 같은 결과).
+- **테스트** — 단위·통합 테스트 약 3,080건은 외부 네트워크와 로컬 Ollama 접속을 막고 가짜 응답으로 돕니다(어느 PC·CI에서나 같은 결과).
   실제 서버와 Chromium으로 모든 화면을 여는 화면 테스트(폰 폭 넘침·JS 오류 0건·접근성), 실제 PostgreSQL·MySQL·메일 서버를 Docker로 띄우는 통합
   테스트가 있습니다. CI는 Python 3.11(8묶음)·3.12·3.13(4묶음씩)을 병렬로 돌리고(설치는 uv), 의존성은 `constraints.txt`로 고정합니다.
 
@@ -628,7 +629,7 @@ erDiagram
 
 ## 5. 지금 쓸 수 있는 기능
 
-아래는 전부 실제로 동작하는 코드입니다(스텁이나 겉보기 목업이 아님). 지금 기준 실측값: 테스트 3,200건 이상 통과(단위 약 3,065·화면 162·통합 5·기본 설치 2), API 538개,
+아래는 전부 실제로 동작하는 코드입니다(스텁이나 겉보기 목업이 아님). 지금 기준 실측값: 테스트 3,200건 이상 통과(단위 3,075·화면 162·통합 5·기본 설치 2), API 538개,
 화면 43개, 기본 에이전트 39개, 스킬 85개, 도구 24개, 파이프라인 템플릿 8개.
 
 ### 5.1 일 맡기기 — 홈과 대화
@@ -740,7 +741,7 @@ erDiagram
 - **메일 수신함 조회**(IMAP, 읽음 표시 유지) · **캘린더 조회**(iCal, 반복 일정 펼침)
 - **재무·영업·계약·인사 계산기·점검기**, **수치 데이터 분석기·차트 생성기**
 
-MCP 표준으로 외부 도구를 더 붙이거나(도구 Pool에 등록하거나 에이전트마다 MCP 서버를 적음 — 어느 실행에서나 붙음), admin이 Python 함수를 도구로 등록할 수 있습니다(Docker가 있으면 네트워크를 막은 컨테이너, 없으면 비밀 값·작업 폴더를 넘기지 않고 자원·새 프로세스·네트워크를 제한한 로컬 실행 — `HAIR_TOOL_SANDBOX=docker`로 Docker를 강제).
+MCP 표준으로 외부 도구를 더 붙이거나(도구 Pool에 한 번 등록하면 여러 에이전트가 공유, 또는 에이전트마다 따로 MCP 서버를 적음 — 어느 실행에서나 붙음, 자주 쓰는 서버(GitHub·Slack·Notion)는 접속 정보를 미리 채워 주는 프리셋 제공), admin이 Python 함수를 도구로 등록할 수 있습니다(Docker가 있으면 네트워크를 막은 컨테이너, 없으면 비밀 값·작업 폴더를 넘기지 않고 자원·새 프로세스·네트워크를 제한한 로컬 실행 — `HAIR_TOOL_SANDBOX=docker`로 Docker를 강제).
 스킬은 85개이며 지침·출력 형식·예시·제약사항 네 칸으로 실제 지시문에 들어갑니다. "개발업무"/"일반업무"로 분류돼 대화창에는 평소
 일반업무만 보입니다(실제 실행·배정에는 영향 없음). 스킬은 마크다운으로 내보내고 가져올 수 있고, 변경 기록과 전·후 품질 비교·
 되돌리기가 있습니다.

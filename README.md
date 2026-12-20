@@ -11,7 +11,7 @@ HAIR(Human-AI Resource Management)는 사람과 AI 에이전트를 하나의 조
 | **형태** | Python 패키지 하나(`hair-platform`) — 웹 화면·API·CLI(`hair`)가 함께 들어 있고, 데이터는 SQLite 파일 하나 |
 | **AI 모델** | Anthropic·OpenAI(클라우드) 또는 Ollama(로컬, 무료) — 에이전트마다 다르게 고를 수 있음 |
 | **규모(지금 기준)** | 화면 43개 · API 538개 · 기본 에이전트 39개 · 스킬 85개 · 도구 24개 · 파이프라인 템플릿 8개 · 테스트 3,200건 이상(단위+통합+화면+기본 설치) |
-| **버전** | 0.6.2(`pyproject.toml`) — 변경 이력은 맨 아래 |
+| **버전** | 0.6.3(`pyproject.toml`) — 변경 이력은 맨 아래 |
 | **라이선스** | MIT |
 
 **문서 안내**
@@ -271,7 +271,7 @@ PyPI에 `hair-platform`으로 배포됩니다(`pip install "hair-platform[...]"`
 
 | extra | 필요할 때 | 추가 패키지 |
 |-------|-----------|-------------|
-| *(기본)* | 웹 화면·API 전체, **파이프라인 실행 엔진(LangGraph + direct)**, 대화·스킬·단일 에이전트와 도구(계산기·차트·지식 검색 등), 팀 멘션·팀 실행·임시 팀 실행(같은 직접 호출 엔진 — 순차 릴레이·계획 분담), Ollama(로컬)·Anthropic·OpenAI 모델 호출, **MCP 도구 서버 연결**(stdio·SSE·streamable HTTP — 기본 "일반웹검색" 스킬이 씀), **문서 업로드**(.pdf·.html·.xlsx·.docx·.pptx)와 **Word·Excel·PowerPoint 내보내기** | fastapi·uvicorn·pydantic·httpx·tiktoken·langgraph·anthropic·openai·mcp(`<2.0`)·pypdf·beautifulsoup4·openpyxl·python-docx·python-pptx 등 |
+| *(기본)* | 웹 화면·API 전체, **파이프라인 실행 엔진(LangGraph + direct)**, 대화·스킬·단일 에이전트와 도구(계산기·차트·지식 검색 등), 팀 멘션·팀 실행·임시 팀 실행(같은 직접 호출 엔진 — 순차 릴레이·계획 분담), Ollama(로컬)·Anthropic·OpenAI 모델 호출, **MCP 도구 서버 연결**(stdio·SSE·streamable HTTP — 기본 "일반웹검색" 스킬이 씀, 도구 Pool에 한 번 등록하면 여러 에이전트가 공유, 자주 쓰는 서버(GitHub·Slack·Notion)는 접속 정보를 미리 채워 주는 프리셋 제공), **문서 업로드**(.pdf·.html·.xlsx·.docx·.pptx)와 **Word·Excel·PowerPoint 내보내기** | fastapi·uvicorn[standard]·pydantic·httpx·tiktoken·langgraph·anthropic·openai·mcp(`<2.0`)·pypdf·beautifulsoup4·openpyxl·python-docx·python-pptx 등 |
 | `korean` | 사전에 없는 한국어 낱말 탐지("낱말확인" 배지). 메모리 약 360MB(`HAIR_LEXICON_CHECK=0`으로 끔) | kiwipiepy |
 | `vectordb` | 지식 검색을 ChromaDB로(조각 1만 개에서 약 1.7초 → 약 40ms, 결과 동일). 없으면 SQLite 전체 비교 | chromadb |
 | `ontology` | 문서 저장 시 개념·관계를 온톨로지(RDF 트리플)로 자동 추출. 임베디드 저장소(서버 없음, 약 15MB). 없으면 추출만 건너뛰고 색인은 그대로 됨 | pyoxigraph |
@@ -553,7 +553,7 @@ hair eval --db-path /srv/hair/hair.db --days 90 --json
 ## 9. 구조
 
 ```
-src/hair_platform/          # 모듈 223개 — 각 파일 맨 위에 하는 일과 배경 설명
+src/hair_platform/          # 모듈 224개 — 각 파일 맨 위에 하는 일과 배경 설명
   app.py, routes_*.py       # FastAPI 앱 조립(create_app) + 영역별 API 20개 모듈(엔드포인트 538개 — 업무·리소스는 도메인별로 나눔)
   webui.py, webui_assets/   # 단일 페이지 화면(43개) — index.html·app.css·js/32개·manual/(이용 가이드, 절마다 한 파일)
   cli.py, env_setup.py      # hair 명령 11개, .env 정의·점검
@@ -584,7 +584,7 @@ constraints.txt             # 테스트를 통과한 의존성 조합
   `asset_inventory`(AI 자산 중앙 인벤토리·리스크 등급), `incident_postmortem`(사고 포스트모템), `legal_evidence`(법적 증거 패키지),
   `quarterly_review`(분기 운영 리뷰 한 화면), `operating_review`(경영 화면 — 단계 전환 지표·6개 축·감독 부하·포트폴리오),
   `governance`(금지선·도구 출처·벤더 계약·조직 확인 항목), `value_hypothesis`(가치 가설 카드),
-  `automated_decisions`(자동화된 결정 거부·설명 요구), `portable_export`(전체 내보내기)
+  `automated_decisions`(자동화된 결정 거부·설명 요구), `agent_rights`(민감 권한 세 가지 집중 표시), `portable_export`(전체 내보내기)
 - **파이프라인** — `pipeline_runtime`, `execution_graph`(LangGraph), `stage_runner`, `plan_merge`, `human_steps`,
   `stage_edits`(단계 결과물 사람이 고치기), `run_versions`, `pipeline_drafting`, `pipeline_transfer`
 - **품질 검증**
@@ -596,7 +596,7 @@ constraints.txt             # 테스트를 통과한 의존성 조합
 - **프로세스 개선** — `process_metrics`, `process_learning`, `process_experiments`, `process_owners`, `process_notices`,
   `process_guide`, `approval_assist`, `automation_candidates`, `run_outcomes`, `run_deadline`, `capacity`, `ai_adoption`, `my_ai_value`
 - **자원 관리** — `resource_capacity`, `resource_planning`, `resource_lifecycle`, `resource_insights`, `resource_scenarios`, `skill_levels`
-- **지식** — `vectorstore`, `vector_backends`, `documents`, `knowledge_submissions`, `knowledge_access`, `knowledge_freshness`,
+- **지식** — `vectorstore`, `vector_backends`, `ontology`(선택 설치, 개념·관계 자동 추출·검색 보조 신호), `documents`, `knowledge_submissions`, `knowledge_access`, `knowledge_freshness`,
   `knowledge_candidates`, `graphquery`
 - **스킬·도구·모델** — `pool_registry`, `skill_catalog`, `skill_markdown`, `skill_prompting`, `pool_catalog`, `presentation_deck`,
   `websearch`, `model_registry`, `model_benchmark`, `model_recommend`, `model_options`
@@ -620,6 +620,7 @@ PostgreSQL 구성은 아직 없습니다. 자세한 내용은 [`docs/OVERVIEW.md
 
 | 버전 | 날짜 | 핵심 변경 |
 |------|------|-----------|
+| v0.6.3 | 2026-12-20 | 지식 등록 시 온톨로지 자동 추출(pyoxigraph, `ontology` extra) + 하이브리드 검색 보조 신호·지식 라이프사이클 관리 · 문서 업로드 이벤트 루프 차단 해소·청크 임베딩 동시 호출·uvicorn[standard] 적용(성능) · MCP 원격 서버(GitHub·Slack·Notion) 프리셋 추가 |
 | v0.6.2 | 2026-12-20 | 누구나 긴급정지·책임자 없는 자동 실행 금지·고위험 쓰기 사람 확인 · 거버넌스 설정 네 가지 한 화면·결정권 매트릭스 폐지 · 지식 인용 확인·재인증 주기·퇴역 심사 20%·표본 검토 10% · 책임자 인계 메모·책임 쏠림 알림·민감 권한 세 가지 집중 표시 · 등급 내리기는 누구나(사후 알림)·보안 점검 안 함 알림 · 파이프라인 단계까지 지식 인용 추적 |
 | v0.6.1 | 2026-12-16 | 벤더/역할 간 이중 확인(킬스위치·재인증 강등은 다른 사람이 24시간 내 재확인) · 사고 포스트모템(다섯 가지 함정 분류와 연결) · 지식 장기 승급에 독립 프로젝트 확인 게이트 · 절차적 지식("배경") 캡처 · 분기 운영 리뷰 화면 · 에이전트 생애주기 문서화 |
 | v0.6.0 | 2026-12-12 | 업무 흐름 개편(담당 정하기·요청자 확인·맡기면 바로 시작) · 메뉴 넷(홈·대화·업무·결과물) · 조직·직급·인사 발령 · 파이프라인 품질 개선 |
