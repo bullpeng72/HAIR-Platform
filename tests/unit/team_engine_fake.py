@@ -13,16 +13,22 @@ class EngineCalls(list):
         return [c["prompt"] for c in self if c["agent_id"] == agent_id]
 
 
-def fake_engine(outputs: list[str] | None = None, *, error: BaseException | None = None, fail_at: int | None = None):
-    """`with fake_engine(["A 결과", "B 결과"]) as calls:` — `error`면 첫 호출부터, `fail_at=n`이면 n번째(0부터) 호출에서 실패."""
+def fake_engine(outputs: list[str] | None = None, *, error: BaseException | None = None, fail_at: int | None = None,
+                retrieved: list[str | None] | None = None):
+    """`with fake_engine(["A 결과", "B 결과"]) as calls:` — `error`면 첫 호출부터, `fail_at=n`이면 n번째(0부터) 호출에서 실패.
+    `retrieved`(KNW-02, 2026-12-20)는 호출 순서대로 `retrieval_sink`에 채울 조회 결과 — 호출부가 sink를 안 넘기면 무시한다."""
     calls = EngineCalls()
     outs = list(outputs or ["결과"])
+    rets = list(retrieved or [])
 
     def _execute(conn, agent_id, actor_id, prompt, provider=None, model=None, **kwargs):
         index = len(calls)
         calls.append({"agent_id": agent_id, "prompt": prompt, "provider": provider, "model": model})
         if error is not None and (fail_at is None or index >= fail_at):
             raise error
+        sink = kwargs.get("retrieval_sink")
+        if sink is not None and index < len(rets):
+            sink["retrieved_context"] = rets[index]
         return outs[index] if index < len(outs) else outs[-1]
 
     class _Ctx:

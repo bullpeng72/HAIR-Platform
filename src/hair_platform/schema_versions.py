@@ -469,6 +469,15 @@ def _v36_workforce_impact(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE agent_pool ADD COLUMN workforce_impact INTEGER NOT NULL DEFAULT 0")
 
 
+def _v37_pipeline_stage_retrieved_context(conn: sqlite3.Connection) -> None:
+    """버전 37 — 파이프라인 단계가 받은 지식 조회 결과(2026-12-20, 운영 표준 KNW-02). 예전엔 단계 실행이 `agent_runtime.
+    execute_agent()`의 조회 결과(`retrieval_sink`)를 팀·계획 분담 엔진이 조용히 버려, 파이프라인 단계 산출물은 인용
+    확인(`knowledge_citation.check`) 대상에서 빠졌다. 받은 적 없으면 NULL."""
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(pipeline_run_stages)")}
+    if cols and "retrieved_context" not in cols:
+        conn.execute("ALTER TABLE pipeline_run_stages ADD COLUMN retrieved_context TEXT")
+
+
 # (버전, 이름, 적용 함수). 번호는 1부터 빠짐없이 늘어난다 — 지운 단계의 번호를 다시 쓰지 않는다.
 MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (BASELINE_VERSION, "baseline-2026-12-02", _baseline),
@@ -507,6 +516,7 @@ MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (34, "oversight-settings-2026-12-19", _v34_oversight_settings),
     (35, "memo-columns-2026-12-19", _v35_memo_columns),
     (36, "workforce-impact-2026-12-20", _v36_workforce_impact),
+    (37, "pipeline-stage-retrieved-context-2026-12-20", _v37_pipeline_stage_retrieved_context),
 ]
 
 

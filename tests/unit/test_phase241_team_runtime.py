@@ -38,6 +38,16 @@ def test_sequential_relay_hands_previous_output_to_next(client_and_conn):
     assert result["memory"] is None
 
 
+def test_sequential_relay_keeps_the_last_participants_retrieved_context(client_and_conn):
+    """최종본의 근거는 그 최종본을 쓴 참여자의 조회 결과다(KNW-02, 2026-12-20) — 예전엔 조용히 버려졌다."""
+    _c, conn = client_and_conn
+    a, b = _agent(conn, "기획자"), _agent(conn, "검토자")
+    with fake_engine(["기획안", "검토본"], retrieved=["### [청크#1] 가", "### [청크#2] 나"]) as calls:
+        result = team_runtime.run(conn, [a, b], ["기획하라", "검토하라"], _admin(conn))
+    assert [x.get("retrieved_context") for x in result["agents"]] == ["### [청크#1] 가", "### [청크#2] 나"]
+    assert calls  # 호출 자체는 그대로 일어났다
+
+
 def test_parallel_group_does_not_see_each_other(client_and_conn):
     _c, conn = client_and_conn
     a, b, c = _agent(conn, "자료조사"), _agent(conn, "시장분석"), _agent(conn, "정리")
@@ -58,6 +68,18 @@ def test_hierarchical_returns_one_merged_result_and_records_subtasks(client_and_
     assert result["final_output"] == "병합본"
     assert result["delegations"][0]["to"] == "작성자" and result["delegations"][0]["output"] == "본문"
     assert "본문 작성" in calls.prompts_for(worker)[0]
+
+
+def test_hierarchical_keeps_the_merge_calls_retrieved_context(client_and_conn):
+    """계획 분담은 병합본이 단계 산출물이라, 그 병합 호출의 조회 결과가 근거다(KNW-02, 2026-12-20)."""
+    _c, conn = client_and_conn
+    lead, worker = _agent(conn, "리드"), _agent(conn, "작성자")
+    plan = '[{"role": "작성자", "task": "본문 작성"}]'
+    with fake_engine([plan, "본문", "병합본"], retrieved=[None, None, "### [청크#3] 다"]) as calls:
+        result = team_runtime.run(conn, [lead, worker], ["보고서", "보고서"], _admin(conn),
+                                  process="hierarchical", manager_agent_id=lead)
+    assert result["agents"][0]["retrieved_context"] == "### [청크#3] 다"
+    assert calls
 
 
 def test_self_review_keeps_draft_in_history_only(client_and_conn):

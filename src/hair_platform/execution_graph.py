@@ -311,7 +311,7 @@ def _node_run_stage(state: PipelineGraphState, config) -> dict:
             )
 
     # 산출물 조립·언어 교정·채점·통과 판정 — classic 엔진과 같은 함수(2026-11-25 공통화).
-    stage_output, author_agent_id = pr.assemble_stage_output(stage, result, agent_ids[-1])
+    stage_output, author_agent_id, retrieved_context = pr.assemble_stage_output(stage, result, agent_ids[-1])
     # 근거 자료(2026-12-09, 평가 개선 H4) — 요청·앞 단계 산출물(`base_input`)·관리자가 쓴 단계 지시문·도구 결과만. 재시도
     # 의견·검토 의견·배운 점은 시스템이 만든 글이라 뺀다 — 검토자가 "35%는 근거가 없다"고 짚은 글이 근거에 들어가면, 다시 쓴
     # 결과물의 같은 35%가 "근거 있음"으로 통과했다.
@@ -361,8 +361,8 @@ def _node_run_stage(state: PipelineGraphState, config) -> dict:
 
     cur = conn.execute(
         "INSERT INTO pipeline_run_stages "
-        "(pipeline_run_id, stage_id, attempt, status, output, gate_scores, tcr) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "(pipeline_run_id, stage_id, attempt, status, output, gate_scores, tcr, retrieved_context) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         (
             run_id,
             stage["id"],
@@ -371,6 +371,7 @@ def _node_run_stage(state: PipelineGraphState, config) -> dict:
             stage_output,
             json.dumps(evaluation_reports.public(gate_scores), ensure_ascii=False),  # 내부 항목(리포트 토큰) 제외
             result["tcr"],
+            retrieved_context,  # 지식 인용 확인의 근거(KNW-02, 2026-12-20)
         ),
     )
     stage_row_id = cur.lastrowid

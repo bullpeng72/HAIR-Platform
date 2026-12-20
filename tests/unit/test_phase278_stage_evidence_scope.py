@@ -32,7 +32,7 @@ def test_retry_feedback_is_not_evidence(client_and_conn, monkeypatch):
     monkeypatch.setattr(pr, "_resolve_role_agent_id", lambda conn, name: 1)
     monkeypatch.setattr(stage_runner, "run_stage_agents",
                         lambda *a, **k: {"output": "매출이 35% 늘었습니다", "tool_evidence": "조회: 매출 120억"})
-    monkeypatch.setattr(pr, "assemble_stage_output", lambda stage, result, agent: (result["output"], agent))
+    monkeypatch.setattr(pr, "assemble_stage_output", lambda stage, result, agent: (result["output"], agent, None))
     monkeypatch.setattr(pr, "repair_stage_language", lambda conn, out, *a, **k: out)
     seen = {}
 

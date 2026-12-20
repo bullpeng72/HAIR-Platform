@@ -82,10 +82,14 @@ def _expected(row: sqlite3.Row, given: str | None) -> str:
 
 
 def _call(conn, agent_id: int, actor_id: int, prompt: str, provider, model, evidence: list[str],
-          self_review: bool) -> tuple[str | None, str]:
+          self_review: bool) -> tuple[str | None, str, str | None]:
     """참여자 한 명 — 결과가 비었거나 반복·작업 메모·잘린 HTML이면 이유를 알려 한 번 더(`retry_reason`), `self_review`면
-    초안을 스스로 고친 최종본으로. 반환: (초안 또는 None, 최종본)."""
+    초안을 스스로 고친 최종본으로. 반환: (초안 또는 None, 최종본, 최종본을 쓸 때 받은 지식 조회 결과 또는 None).
+
+    지식 인용 확인(KNW-02, 2026-12-20)의 근거 — 자기 검토는 다시 조회하지 않고 초안을 고치기만 하므로, 최종본의
+    근거는 그 최종본이 된 시도(재시도 전이든 후든)의 조회 결과 그대로다."""
     output = ""
+    retrieved: str | None = None
     reason: str | None = None
     for attempt in range(2):
         sink: dict = {}
@@ -93,14 +97,15 @@ def _call(conn, agent_id: int, actor_id: int, prompt: str, provider, model, evid
         retried = agent_runtime.execute_agent(conn, agent_id, actor_id, prompt + note, provider, model, retrieval_sink=sink)
         evidence.extend(sink.get("tool_results") or [])
         # 다시 쓴 결과가 비었으면 첫 결과를 남긴다(문제가 있어도 빈 것보다 낫다).
-        output = retried if (attempt == 0 or (retried or "").strip()) else output
+        if attempt == 0 or (retried or "").strip():
+            output, retrieved = retried, sink.get("retrieved_context")
         reason = retry_reason(output) if attempt == 0 else None
         if reason is None:
             break
     if self_review and (output or "").strip():
         revised = agent_runtime.execute_agent(conn, agent_id, actor_id, prompt + _SELF_REVIEW_NOTE + output, provider, model)
-        return output, (revised if (revised or "").strip() else output)
-    return None, output
+        return output, (revised if (revised or "").strip() else output), retrieved
+    return None, output, retrieved
 
 
 def relay_interactions(agents: list[dict]) -> list[dict]:
@@ -167,8 +172,8 @@ def _relay(conn, agent_ids, task_descriptions, actor_id, rows, *, provider, mode
         progress.report(f"작성 중 — {role}")
         # 앞 참여자들이 이 참여자에게 일·글을 넘겼다(SEC-06) — 그들의 등급을 넘지 않고, 받은 글은 신뢰하지 않는다.
         with run_context.delegated(tuple(prior_ids), bool(prior_ids)):
-            draft, output = _call(own_conn, agent_id, actor_id, _prompt(i), provider, model, evidence, self_review)
-        entry = {"agent_id": agent_id, "role_name": role, "name": name, "output": output, "stage": "final"}
+            draft, output, retrieved = _call(own_conn, agent_id, actor_id, _prompt(i), provider, model, evidence, self_review)
+        entry = {"agent_id": agent_id, "role_name": role, "name": name, "output": output, "stage": "final", "retrieved_context": retrieved}
         return ([{**entry, "output": draft, "stage": "draft"}] if draft is not None else []) + [entry]
 
     path = plan_merge._db_path(conn)

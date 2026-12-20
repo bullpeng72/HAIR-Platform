@@ -80,7 +80,9 @@ def _decision_record_rate(conn: sqlite3.Connection, days: int) -> dict:
 
 
 def _knowledge_citation_rate(conn: sqlite3.Connection, days: int) -> dict:
-    """지식 검색 결과를 받은 실행의 결과물 가운데, 받은 `[청크#번호]`를 실제로 인용한 비율(KNW-02 — `knowledge_citation.check`)."""
+    """지식 검색 결과를 받은 실행의 결과물 가운데, 받은 `[청크#번호]`를 실제로 인용한 비율(KNW-02 — `knowledge_citation.check`).
+    대화·업무 실행(`agent_execution_jobs`)뿐 아니라 파이프라인 단계 산출물(`pipeline_run_stages.retrieved_context`,
+    2026-12-20 — 예전엔 팀·계획 분담 엔진이 조회 결과를 버려 이 대조에서 통째로 빠졌다)도 더한다."""
     from hair_platform import knowledge_citation
 
     rows = conn.execute(
@@ -88,6 +90,11 @@ def _knowledge_citation_rate(conn: sqlite3.Connection, days: int) -> dict:
         "WHERE j.retrieved_context IS NOT NULL AND j.retrieved_context != '' AND j.created_at >= datetime('now', ?)",
         (f"-{int(days)} days",)).fetchall()
     checks = [c for c in (knowledge_citation.check(r["retrieved_context"], r["content"]) for r in rows) if c is not None]
+    if "retrieved_context" in {r[1] for r in conn.execute("PRAGMA table_info(pipeline_run_stages)")}:
+        stage_rows = conn.execute(
+            "SELECT output, retrieved_context FROM pipeline_run_stages WHERE retrieved_context IS NOT NULL AND "
+            "retrieved_context != '' AND created_at >= datetime('now', ?)", (f"-{int(days)} days",)).fetchall()
+        checks += [c for c in (knowledge_citation.check(r["retrieved_context"], r["output"]) for r in stage_rows) if c is not None]
     cited = sum(1 for c in checks if c["ok"])
     return {"answers": len(checks), "cited": cited, "rate": _rate(cited, len(checks))}
 

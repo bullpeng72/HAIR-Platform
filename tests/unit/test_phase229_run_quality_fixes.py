@@ -45,8 +45,23 @@ def test_stage_output_assembly_drops_the_preface():
     result = {"agents": [{"agent_id": 7, "role_name": "작성자",
                           "output": "피드백을 반영해 보완한 수정본입니다.\n\n" + REPORT_BODY}],
               "final_output": ""}
-    out, author = pipeline_runtime.assemble_stage_output(stage, result, 1)
+    out, author, _retrieved = pipeline_runtime.assemble_stage_output(stage, result, 1)
     assert out.startswith("# 2026년 3분기") and author == 7
+
+
+def test_stage_output_assembly_joins_retrieved_context_like_the_output():
+    """순차 릴레이로 여러 참여자 몫을 이어붙이면, 조회 결과도 같이 이어붙인다(KNW-02, 2026-12-20)."""
+    stage = {"mode": "sequential_relay"}
+    result = {"agents": [
+        {"agent_id": 1, "role_name": "조사자", "output": "A", "stage": "final", "retrieved_context": "### [청크#1] 가"},
+        {"agent_id": 2, "role_name": "작성자", "output": "B", "stage": "final", "retrieved_context": None},
+    ], "final_output": ""}
+    out, author, retrieved = pipeline_runtime.assemble_stage_output(stage, result, 1)
+    assert "A" in out and "B" in out and author == 2
+    assert retrieved == "### [청크#1] 가"
+    # 아무도 받지 않았으면 None(쓰지 않았을 때 그대로 빈 걸로 저장돼 대조 대상에서 빠진다).
+    result["agents"] = [{**a, "retrieved_context": None} for a in result["agents"]]
+    assert pipeline_runtime.assemble_stage_output(stage, result, 1)[2] is None
 
 
 # ---------------------------------------------------------------- 2) 오늘 날짜

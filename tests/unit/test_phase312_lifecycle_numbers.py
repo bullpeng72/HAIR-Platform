@@ -63,6 +63,22 @@ def test_citation_rate_and_job_flag(client_and_conn):
     assert job["citation"]["ok"] is False and "_result" not in job
 
 
+def test_citation_rate_also_counts_pipeline_stage_output(client_and_conn):
+    """파이프라인 단계가 받은 조회 결과도 인용률에 든다(KNW-02, 2026-12-20) — 예전엔 팀·계획 분담 엔진이 조회 결과를
+    버려 단계 산출물은 이 집계에서 통째로 빠졌다."""
+    _client, conn = client_and_conn
+    admin = _uid(conn, "admin1")
+    bid = conn.execute("INSERT INTO briefs (submitted_by, raw_text) VALUES (?, 'x')", (admin,)).lastrowid
+    task = conn.execute("INSERT INTO tasks (brief_id, role_name) VALUES (?, 'r')", (bid,)).lastrowid
+    tpl, sid = _pipeline(conn, "작성")
+    run_id = conn.execute("INSERT INTO pipeline_runs (pipeline_template_id, task_id, actor_id) VALUES (?, ?, ?)",
+                          (tpl, task, admin)).lastrowid
+    conn.execute("INSERT INTO pipeline_run_stages (pipeline_run_id, stage_id, status, output, retrieved_context) "
+                "VALUES (?, ?, 'passed', '연차는 15일입니다 [청크#7].', ?)", (run_id, sid, CONTEXT))
+    conn.commit()
+    assert operating_review.stage_gate_metrics(conn)["knowledge_citation_rate"] == {"answers": 1, "cited": 1, "rate": 1.0}
+
+
 # ---------------------------------------------------------------- 3-2 재인증
 
 def test_review_agents_are_due_quarterly_when_risky_else_half_yearly(client_and_conn):

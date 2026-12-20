@@ -58,8 +58,8 @@ def test_direct_relay_passes_previous_output_expected_format_and_tool_evidence(c
     assert '{"매출": 55}' in result["tool_evidence"]
     assert set(result["gate_scores"]) >= {"A", "G"}
     # 단계 산출물 조립(두 엔진 공통 함수)이 그대로 읽는다 — 순차 릴레이는 참여자 결과를 이어 붙인다
-    stage_output, author = pr.assemble_stage_output({"mode": "sequential_relay", "is_primary_deliverable": 0},
-                                                    result, b)
+    stage_output, author, _retrieved = pr.assemble_stage_output({"mode": "sequential_relay", "is_primary_deliverable": 0},
+                                                                result, b)
     assert f"{a}의 결과" in stage_output and f"{b}의 결과" in stage_output
 
 

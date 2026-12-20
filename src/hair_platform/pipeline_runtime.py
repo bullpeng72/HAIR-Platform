@@ -1459,7 +1459,7 @@ def stage_progress(conn: sqlite3.Connection, run_id: int, stage, attempt: int | 
         raise StageAbandoned(f"pipeline_run {run_id}: 멈춤 감시가 정리한 단계 시도 — 결과를 쓰지 않습니다")
 
 
-def assemble_stage_output(stage, result: dict, fallback_agent_id: int) -> tuple[str, int]:
+def assemble_stage_output(stage, result: dict, fallback_agent_id: int) -> tuple[str, int, str | None]:
     """단계 산출물과 그 작성 Agent — 두 실행 엔진 공통(2026-11-25 기술 부채 정리: classic `_execute_stage_attempt`와
     graph `execution_graph._node_run_stage`에 같은 코드가 따로 있었다)."""
     # 실측 발견(2026-11-07, "구현" 단계를 sequential_relay로 전환하며
@@ -1492,8 +1492,11 @@ def assemble_stage_output(stage, result: dict, fallback_agent_id: int) -> tuple[
         if final_stage_entries
         else fallback_agent_id
     )
+    # 지식 인용 확인(KNW-02, 2026-12-20)의 근거 — 단계 산출물이 여러 참여자 몫을 이어붙인 것이면, 조회 결과도 같이 이어
+    # 붙인다(출력에 없는 번호가 인용되면 알 수 있게, `knowledge_citation.check`가 하나의 글로 본다).
+    retrieved_context = "\n\n".join(a["retrieved_context"] for a in final_stage_entries if a.get("retrieved_context")) or None
     # 다시 쓴 결과물 앞머리의 수정 메모(2026-12-01 실측 — `model_output.drop_revision_preface`)
-    return model_output.drop_revision_preface(stage_output), author_agent_id
+    return model_output.drop_revision_preface(stage_output), author_agent_id, retrieved_context
 
 
 def _wants_deck(conn: sqlite3.Connection, task_id: int) -> bool:
