@@ -303,7 +303,7 @@ HAIR는 **파이썬 프로그램 하나**입니다. `hair serve` 명령 하나�
 |---|---|---|
 | 웹 서버 | FastAPI(Python 3.11 이상) | `app.py`의 `create_app()`이 앱을 만들고, `routes_*.py` 20개 모듈이 API 538개를 등록합니다. |
 | 화면 | 빌드 없는 바닐라 JavaScript 단일 페이지(화면 43개) | `webui_assets/`의 HTML·CSS·JS 32개·이용 가이드 15개를 서버가 기동할 때 이어 붙여 `GET /` 한 장으로 내려보냅니다(4.11절). |
-| 데이터 | SQLite 한 파일(WAL 모드) + 지식 벡터 폴더(ChromaDB, 선택) | 업로드 문서·평가 리포트도 DB 안에 압축해 둡니다(4.10절). |
+| 데이터 | SQLite 한 파일(WAL 모드) + 지식 벡터 폴더(ChromaDB, 선택) + 온톨로지 폴더(pyoxigraph, 선택) | 업로드 문서·평가 리포트도 DB 안에 압축해 둡니다(4.10절). |
 | 실행 | 백그라운드 작업 큐 + 선택적 작업 프로세스(`hair worker`) | AI가 하는 일은 모두 작업 큐를 거칩니다(4.6절). |
 | AI 호출 | Anthropic·OpenAI·Ollama를 직접 호출(`llm.py`) | 대화·스킬·팀·파이프라인 단계·평가 채점이 모두 같은 함수를 지납니다. 모델별 동시 호출 상한·우선순위·백업 모델이 호출마다 걸립니다. 도구와 추론 설정을 함께 받지 않는 OpenAI 추론형 모델(gpt-6 계열)은 거절되면 추론을 끄고 한 번 더 부르고, 그 뒤로는 처음부터 그렇게 부릅니다. |
 | 평가 | Agent-Evaluator SDK 1.5.0 + 플랫폼 점검 | SDK가 Gate A~G·근거 대조·확인할 점·리포트를, 플랫폼이 코드 테스트·화면 실행·낱말 확인을 맡습니다(4.9절). |
@@ -389,6 +389,7 @@ flowchart LR
 | 평가 | `agent_evaluation.py`, `evaluation_config.py`, `evaluation_reports.py` |
 | 인박스·알림 | `inbox.py`, `personal_notify.py`, `integrations.py` |
 | 데이터·스키마 | `db.py`(표 정의·연결), `schema_versions.py`(스키마 변경), `data_admin.py`(삭제·초기화) |
+| 지식 검색 | `vectorstore.py`(임베딩 저장·검색), `vector_backends.py`(ChromaDB 선택 백엔드), `ontology.py`(선택 설치, 개념·관계 추출), `knowledge_submissions.py`(등록 신청), `knowledge_freshness.py`(검토 주기·티어 승급) |
 | 화면 | `webui_assets/js/NN-*.js`(파일 이름 앞 번호가 화면 묶음), `webui_assets/manual/*.md`(이용 가이드) |
 
 각 파일 맨 위 설명(docstring)에 그 모듈이 하는 일과 만든 배경이 적혀 있습니다. 더 자세한 목록은 README 9절에 있습니다.
@@ -533,6 +534,11 @@ erDiagram
   않고 시작을 멈춥니다. 버전은 시스템 상태의 "데이터베이스"에 보입니다. 이전 버전과의 호환은 보장하지 않습니다.
 - **지식 검색** — 문서 조각의 임베딩을 SQLite에 저장하고, `vectordb`를 설치했으면 DB 옆 `<db>-vectors/` 폴더의 ChromaDB로 찾습니다(없으면 모든
   조각과 코사인 비교 — 1만 개에서 약 1.7초 대 0.04초). 요청한 사람이 볼 수 있는 문서(공개 범위)만 씁니다. 색인이 어긋나면 `hair reindex-vectors`.
+- **문서 업로드와 임베딩이 서버를 막지 않음**(2026-12-20) — `POST /api/documents`는 임베딩 호출을 `async` 라우트 안에서 직접 부르면 그 호출이
+  끝날 때까지 이벤트 루프가 멈춰 다른 요청을 전혀 받지 못하므로, `starlette.concurrency.run_in_threadpool`로 스레드에 맡깁니다. 청크별 임베딩
+  (`vectorstore.index_texts()`)도 하나씩 순서대로 기다리지 않고 스레드풀(최대 8개 동시)로 한꺼번에 보냅니다 — 클라우드 API는 네트워크 왕복이
+  겹쳐 실제로 빨라지고, Ollama는 한 모델이 요청을 하나씩만 처리해(4.6절 `llm_gate.py`) 동시에 보내도 손해는 없지만 득도 거의 없습니다. DB 저장은
+  원래 순서대로 호출한 스레드 하나에서만 합니다(`ThreadLocalConnection`이 스레드마다 다른 연결을 주므로 워커 스레드가 같은 연결을 쓰면 안 됨).
 - **온톨로지(`ontology.py`, 선택 설치 `ontology`)** — 문서를 저장할 때 핵심 개념·관계를 뽑아 DB 옆 `<db>-ontology/` 폴더의
   pyoxigraph(RDF 트리플 저장소)에 쌓습니다. `vectorstore.search()`에서 벡터·낱말 다음 세 번째 신호로만 쓰고(질의에 걸린 개념 +
   한 단계 관련 개념이 나온 문서의 조각 순위를 살짝 올림, 걸러내지 않음) — 서술형 문서의 근거 인용 답변은 벡터 검색이 하고
