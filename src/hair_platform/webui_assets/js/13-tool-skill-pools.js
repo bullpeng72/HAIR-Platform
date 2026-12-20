@@ -123,7 +123,7 @@ async function renderPoolRegistry(content) {
     '</label>' +
     // 외부로 쓰거나 실행하는 도구(2026-11-26, 개선 계획 1-3)
     '<label class="u-block u-mt-05" title="외부로 메시지를 보내거나, 파일·데이터를 바꾸거나, 명령을 실행하는 도구입니다. 메일·캘린더·사내 DB·웹 검색 같은 외부 데이터를 이미 읽은 실행에서는 이 도구를 자동으로 쓰지 못하게 막고 사람 승인으로 넘깁니다(외부 내용 속 지시로 AI가 조종되는 것을 막기 위해). MCP는 기본으로 켜져 있습니다."><input type="checkbox" id="tp-side-effects"> 외부로 쓰거나 실행하는 도구(메일 발송·파일/데이터 변경·명령 실행 등) <span class="muted">— 외부 데이터를 읽은 실행에서는 막고 사람 승인</span></label>' +
-    '<label class="u-block u-mt-05" id="tp-mcp-preset-wrap" style="display:none">자주 쓰는 MCP 서버(선택하면 아래 config를 채웁니다)<br>' +
+    '<label class="u-block u-mt-05" id="tp-mcp-preset-wrap">자주 쓰는 MCP 서버(선택하면 아래 config를 채웁니다)<br>' +
     '<select class="u-full u-mt-02" id="tp-mcp-preset"><option value="">— 직접 입력 —</option>' +
     MCP_PRESETS.map(p => '<option value="' + escAttr(p.id) + '">' + esc(p.label) + "</option>").join("") +
     '</select></label>' +
