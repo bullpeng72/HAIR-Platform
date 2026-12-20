@@ -207,6 +207,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                 # 바뀐 뒤 재점검(LCY-06) — 자동 실행 에이전트가 테스트를 다시 통과해야 할 때만.
                 "drift": _drift(row),
                 "fallback_user_id": row["fallback_user_id"] if "fallback_user_id" in row.keys() else None,  # LCY-09
+                "ops_note": row["ops_note"], "stop_minutes": row["stop_minutes"],  # 인계 메모(ACC-08, 2026-12-19)
                 # 사용자 요청(2026-10-07, "AI 에이전트 관리 노출 검토") —
                 # 이 Agent가 어느 팀 소속인지 여기서 바로 보여준다(팀은
                 # "팀 관리" 탭에서 정의하지만, 관리 화면에도 연결 관계가

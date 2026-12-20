@@ -341,6 +341,9 @@ def _collect(conn: sqlite3.Connection, user_id: int, role: str) -> list[dict]:
     from hair_platform import knowledge_candidates
 
     items.extend(knowledge_candidates.inbox_items(conn, user_id, role))
+    from hair_platform import value_hypothesis  # 처음 쓴 파이프라인의 빈 가치 카드(VAL-01, 2026-12-19)
+
+    items.extend(value_hypothesis.inbox_items(conn, user_id, role))
     # 자동화된 결정에 대한 거부·설명 요구(2026-12-17, PPL-05 — `automated_decisions`)
     from hair_platform import automated_decisions
 
@@ -366,6 +369,7 @@ _ORDER = {
     "agent_requalification_failed": ("act", 10.1), "agent_retirement_review": ("act", 10.2), "knowledge_tier_promotion_due": ("act", 12.5),
     "agent_level_pending_confirm": ("act", 10.3), "agent_cross_check_overdue": ("act", 10.4),
     "agent_level_pending_second_sign": ("act", 10.31), "agent_security_downgraded": ("act", 10.05), "agent_probation_error": ("act", 10.15),
+    "value_card_empty": ("info", 33.5),
     "agent_halted_handover": ("act", 10.06), "incident_step_due": ("act", 10.04),
     "incident_postmortem_missing": ("act", 10.5), "decision_objection": ("act", 10.03),
     "pipeline_waiting": ("wait", 20),
@@ -383,7 +387,7 @@ AGENT_GROUPS = {
 }
 # "확인"으로 숨길 수 있는 것 — 결재·사람 작업·판정처럼 해야 할 일은 숨기지 않는다(주간 요약·안내서 바뀜은 원래 확인 버튼이 있다)
 DISMISSABLE = {"returned", "pipeline_completed", "completed", "process_attention", "low_gate_score", "run_deadline_risk", "pipeline_waiting",
-               "feedback_pending"}
+               "feedback_pending", "value_card_empty"}
 _DISMISS_SCHEMA = """
 CREATE TABLE IF NOT EXISTS inbox_dismissals (
     user_id INTEGER NOT NULL REFERENCES users(id),
@@ -496,6 +500,8 @@ def item_key(i: dict) -> str:
         return f"{t}:{i.get('id')}"
     if t == "helper_share_request":
         return f"{t}:{i.get('helper_id')}"
+    if t == "value_card_empty":
+        return f"{t}:{i.get('template_id')}"
     if t == "knowledge_candidates":
         return f"{t}:" + ",".join(str(c.get("id")) for c in i.get("candidates") or [])
     if t == "knowledge_review_due":  # 묶음이 바뀌면(새로 기한이 지난 문서) 다시

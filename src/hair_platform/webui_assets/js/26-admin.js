@@ -127,7 +127,9 @@ async function renderQuarterlyReviewSection() {
       "<h3>최근 훈련</h3>" + list(hd.drills, d => "<li>" + esc(d.name || "#" + d.agent_id) + " · " + (d.blocked ? '<span class="gate-ok">차단 확인</span>' : '<span class="gate-warn">막히지 않음</span>') +
         " · " + esc(String(d.elapsed_ms)) + "ms · " + esc(fmtTime(d.at)) + "</li>") +
       "<h3>훈련 기록이 없는 자동 실행 에이전트</h3>" + list(hd.undrilled, a => "<li>" + esc(a.name) + "</li>") +
-      "<h3>대체 담당자가 없는 자동 실행 에이전트</h3>" + list(hd.no_fallback, a => "<li>" + esc(a.name) + "</li>");
+      "<h3>대체 담당자가 없는 자동 실행 에이전트</h3>" + list(hd.no_fallback, a => "<li>" + esc(a.name) + "</li>") +
+      "<h3>사람이 알아채고 멈추기까지</h3>" + list(hd.stop_times || [], a => "<li>" + esc(a.name) + " · " + a.stop_minutes + "분 · " + esc(fmtTime(a.stop_measured_at)) + "</li>") +
+      ((hd.no_stop_time || []).length ? '<p class="muted">재지 않은 자동 실행 에이전트: ' + esc(hd.no_stop_time.map(a => a.name).join(", ")) + " — 에이전트 소속·책임자의 편집에서 적습니다.</p>" : "");
     const boxInc = document.getElementById("incident-section");  // LCY-10(2026-12-17)
     if (boxInc) {
       const STEP_LABELS = { contain: "정지·보존", scope: "영향 범위 산정", remedy: "고객 시정", report: "신고 의무 확인", cause: "원인 분류·재인증" };
@@ -786,6 +788,9 @@ async function renderOperatingReviewSection() {
       s.available_hours + "시간", s.over_cap ? '<span class="gate-warn">' + _pctD(s.ratio) + "</span>" : _pctD(s.ratio), s.advice ? esc(s.advice) : '<span class="muted">-</span>']),
       { empty: "최근 결재가 없습니다." }) +
     "<h3>월간 포트폴리오 리뷰(" + esc(pf.month) + ")</h3>" +
+    // 책임이 한 사람에게 몰렸나(ACC-08, 2026-12-19)
+    (pf.concentration ? '<p class="gate-warn">' + esc(pf.concentration.owner) + " 한 사람이 실제로 쓰는 에이전트 " + pf.concentration.total + "개 중 " + pf.concentration.owned + "개의 책임자입니다." +
+      (pf.concentration.unprepared.length ? " 대체 담당자나 인계 메모가 없는 것: " + esc(pf.concentration.unprepared.map(x => x.name).join(", ")) : " 대체 담당자와 인계 메모는 모두 있습니다.") + "</p>" : "") +
     table(["에이전트", "책임자", "가치 카드", "비용(30일)", "결재", "위험 신호", "재인증·퇴역", "다음 결정"], pf.agents.map(a => [
       agentOverviewLink(a.agent_id, a.name) + '<div class="muted">' + esc(a.autonomy) + " · " + esc(a.status) + "</div>", esc(a.owner || "—"),
       a.value_cards.length ? a.value_cards.map(c => esc(c.metric || "(지표 없음)") + " → " + esc(c.target || "?") + _scaleHtml(c.scale)).join("<br>") : '<span class="muted">없음</span>',
@@ -893,8 +898,9 @@ async function renderGovernanceSection() {
     // 조직이 확인할 몫(2026-12-17) — 소프트웨어가 대신할 수 없는 조항. 확인·해당 없음 판단을 메모와 함께 남긴다.
     "<h3>조직이 확인할 몫</h3>" +
     helpBox('<ul class="muted help-list"><li>본인 승인 금지·수습 중 자동 실행 금지처럼 이 플랫폼이 자동으로 지키는 조항과 달리, 아래는 사람이 확인해야 합니다. 확인했거나 해당이 없다면 무엇을 봤는지 적어 두세요.</li></ul>') +
-    table(["조항", "항목", "언제", "상태", "동작"], checks.map(c => [esc(c.clause), "<b>" + esc(c.title) + "</b><div class=\"muted\">" + esc(c.how) + "</div>", esc(c.when),
-      c.status ? ST[c.status] + '<div class="muted">' + esc(c.note || "") + (c.auto ? " (자동)" : " · " + esc(c.checked_by_name || "")) + "</div>" : '<span class="gate-warn">확인 전</span>',
+    table(["조항", "항목", "언제", "상태", "동작"], checks.map(c => [esc(c.clause), "<b>" + esc(c.title) + "</b><div class=\"muted\">" + esc(c.how) + "</div>", esc(c.when) + (c.recheck_days ? '<div class="muted">분기마다 다시</div>' : c.event ? '<div class="muted">일이 생길 때마다</div>' : ""),
+      (c.stale ? '<span class="gate-warn">다시 확인할 때</span> ' : "") + (c.status ? ST[c.status] + '<div class="muted">' + esc(c.note || "") + (c.auto ? " (자동)" : " · " + esc(c.checked_by_name || "")) + "</div>" : c.event ? '<span class="muted">아직 없음</span>' : '<span class="gate-warn">확인 전</span>') +
+        (c.history.length ? '<details><summary class="small">앞서 적은 것 ' + c.history.length + "건</summary>" + c.history.map(h => '<div class="muted">' + esc(fmtTime(h.at)) + " · " + esc(h.by || "") + " — " + esc(h.note) + "</div>").join("") + "</details>" : ""),
       admin && !c.auto ? '<button class="small" data-org-check="' + c.key + '" data-status="done">확인함</button> <button class="small" data-org-check="' + c.key +
         '" data-status="not_applicable">해당 없음</button>' + (c.status ? ' <button class="small" data-org-check="' + c.key + '" data-status="clear">되돌리기</button>' : "") : "-"])) +
     "<h3>외부 도구 출처·검토</h3>" +

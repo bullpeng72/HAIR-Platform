@@ -53,5 +53,6 @@ def _stage_d(conn: sqlite3.Connection) -> dict:
         "red_lines": governance.red_lines(conn),
         "unreviewed_tools": [t for t in governance.tool_provenance(conn) if not t["reviewed"]],
         "vendor_risks": governance.vendors(conn)["risks"],
-        "org_checks_open": [{k: c[k] for k in ("key", "clause", "title")} for c in governance.org_checks(conn) if c["status"] is None],
+        "org_checks_open": [{k: c[k] for k in ("key", "clause", "title")} for c in governance.org_checks(conn)
+                            if c["stale"] or (c["status"] is None and not c.get("event"))],
     }

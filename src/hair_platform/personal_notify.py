@@ -102,6 +102,8 @@ def item_line(i: dict) -> str:
         return f"📌 새로 맡은 일: {role}"
     if t == "due_soon":
         return f"📅 기한 {'지남' if i.get('overdue') else '다가옴'}: {role} ({i.get('due_date')})"
+    if t == "value_card_empty":
+        return f"🧾 가치 가설 카드가 빈 파이프라인을 처음 썼습니다: {tpl}"
     if t == "knowledge_candidates":
         return f"💡 지식으로 남길 만한 결과 {i.get('count', 0)}건 — " + ", ".join(c.get("template_name", "") for c in (i.get("candidates") or [])[:3])
     if t == "knowledge_review_due":

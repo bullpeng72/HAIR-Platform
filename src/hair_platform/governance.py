@@ -16,7 +16,7 @@ VENDOR_ITEMS: list[tuple[str, str]] = [
     ("liability", "책임·면책 범위"),
     ("log_access", "기록 접근권"),
     ("change_notice", "변경 통지"),
-    ("data_processing", "데이터 처리"),
+    ("data_processing", "데이터 처리(개인정보면 처리위탁·국외 이전 포함)"),
     ("incident_notice", "사고 통지·협조"),
     ("exit", "반출과 종료"),
     ("subprocessors", "하위 처리자"),
@@ -289,6 +289,22 @@ ORG_CHECKS: list[dict] = [
     {"key": "gov05", "clause": "GOV-05", "title": "벤더 계약 일곱 항목",
      "how": "외부 모델 공급자마다 계약 일곱 항목을 확인하고, 협상할 수 없는 항목은 위험 목록에 올립니다(아래 '벤더 계약').",
      "when": "외부 벤더 사용 시"},
+    # 4차(2026-12-19) — 일이 생길 때마다 다시 적는 것(event)과 분기마다 다시 보는 것(recheck_days). 앞서 적은 메모는 기록으로 남는다.
+    {"key": "gov05_privacy", "clause": "GOV-05", "title": "개인정보 처리위탁·국외 이전",
+     "how": "개인정보가 들어가면 어느 회사가 어느 나라에서 처리하는지 적고, 위탁 계약·처리방침·국외 이전 근거를 확인합니다. 확인 전에는 넣지 않습니다.",
+     "when": "개인정보를 외부에 맡길 때"},
+    {"key": "ppl04", "clause": "PPL-04", "title": "해고 고지·협의와 AI 관여 정도", "event": True,
+     "how": "사업장이 걸친 법역의 고지·협의 의무를 확인하고(한국의 정리해고는 50일 전 통보와 협의), 감원 결정에 AI가 어디까지 관여했는지 적습니다.",
+     "when": "감원을 검토할 때"},
+    {"key": "ppl11", "clause": "PPL-11", "title": "사람 대신 에이전트로 채운 자리", "recheck_days": 90,
+     "how": "뽑지 않고 에이전트로 채운 자리와 결정한 이유를 적고, 남은 구성원의 업무 범위와 감독 부하를 분기마다 확인합니다.",
+     "when": "채용 대신 에이전트를 쓸 때"},
+    {"key": "lcy11", "clause": "LCY-11", "title": "다른 부서·사업장으로 옮긴 에이전트", "event": True,
+     "how": "받는 쪽에서 새 책임자를 정하고 기준선을 새로 재고 수습을 다시 거쳤는지 적습니다. 자율 등급은 물려받지 않습니다. 법역·고객 채널·사업장이 "
+            "바뀌면 그 법역의 의무, AI 고지, 노사협의 대상 여부도 다시 봅니다.", "when": "확산할 때"},
+    {"key": "gov06", "clause": "GOV-06", "title": "네 축 다시 판정", "recheck_days": 90,
+     "how": "회사의 네 축(백서 5장)을 분기마다 다시 판정하고, 바뀐 축이 있으면 새로 켜야 할 조건을 확인합니다. 무엇이 바뀌었는지 적으세요.",
+     "when": "분기마다"},
 ]
 
 
@@ -296,19 +312,36 @@ def org_checks(conn: sqlite3.Connection) -> list[dict]:
     stored = {r["key"]: dict(r) for r in conn.execute(
         "SELECT o.*, u.username AS checked_by_name FROM org_checks o LEFT JOIN users u ON u.id = o.checked_by")}
     v = vendors(conn)
+    past = _org_check_history(conn)
     out = []
     for item in ORG_CHECKS:
         row = stored.get(item["key"])
         status = row["status"] if row else None
         note = row["note"] if row else None
         auto = False
+        if item["key"] == "gov05_privacy" and status is None and not v["vendors"]:
+            status, note, auto = "not_applicable", "외부 모델 공급자 없음", True
         if item["key"] == "gov05" and status is None:
             if not v["vendors"]:
                 status, note, auto = "not_applicable", "외부 모델 공급자 없음", True
             elif not v["risks"]:
                 status, note, auto = "done", "모든 공급자의 일곱 항목 확인", True
-        out.append({**item, "status": status, "note": note, "checked_by_name": row["checked_by_name"] if row else None,
+        # 분기마다 다시 보는 항목은 마지막 확인에서 90일이 지나면 다시 '확인할 때'가 된다('해당 없음'도 — 상황이 바뀔 수 있다)
+        days = item.get("recheck_days")
+        stale = bool(row and days and conn.execute("SELECT ? < datetime('now', ?)", (row["checked_at"], f"-{days} days")).fetchone()[0])
+        out.append({**item, "stale": stale, "history": past.get(item["key"], [])[1:6], "status": status, "note": note, "checked_by_name": row["checked_by_name"] if row else None,
                     "checked_at": row["checked_at"] if row else None, "auto": auto})
+    return out
+
+
+def _org_check_history(conn: sqlite3.Connection) -> dict[str, list[dict]]:
+    """항목마다 지금까지 적은 메모(최근 것부터) — 표에는 마지막 것만 남으므로 활동 기록에서 읽는다(보존 기간이 지나도 지우지 않는다)."""
+    out: dict[str, list[dict]] = {}
+    for r in conn.execute("SELECT l.after_value, l.created_at, u.username FROM audit_log l LEFT JOIN users u ON u.id = l.actor_id "
+                          "WHERE l.action = 'org_check_recorded' ORDER BY l.id DESC"):
+        a = json.loads(r["after_value"] or "{}")
+        if a.get("status") in ("done", "not_applicable"):
+            out.setdefault(a.get("key"), []).append({"status": a["status"], "note": a.get("note") or "", "at": r["created_at"], "by": r["username"]})
     return out
 
 
@@ -328,6 +361,6 @@ def check_org_item(conn: sqlite3.Connection, actor_id: int, key: str, status: st
         conn.execute("INSERT INTO org_checks (key, status, note, checked_by) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET "
                      "status = excluded.status, note = excluded.note, checked_by = excluded.checked_by, checked_at = datetime('now')",
                      (key, status, text[:1000], actor_id))
-    audit.record(conn, actor_id, "org_check_recorded", "org_checks", None, after={"key": key, "status": status, "note": (note or "")[:200]})
+    audit.record(conn, actor_id, "org_check_recorded", "org_checks", None, after={"key": key, "status": status, "note": (note or "").strip()[:1000]})
     conn.commit()
     return org_checks(conn)

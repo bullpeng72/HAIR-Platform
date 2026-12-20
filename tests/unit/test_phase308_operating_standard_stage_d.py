@@ -179,7 +179,8 @@ def test_org_checks_manual_and_auto(client_and_conn):
     client, conn = client_and_conn
     _login(client, "admin1")
     checks = {c["key"]: c for c in client.get("/api/org-checks").json()}
-    assert set(checks) == {"sec07", "ppl03", "ppl02", "ppl10", "gov05"} and checks["ppl03"]["clause"] == "PPL-03"
+    assert set(checks) == {"sec07", "ppl03", "ppl02", "ppl10", "gov05", "gov05_privacy", "ppl04", "ppl11", "lcy11", "gov06"} and \
+        checks["ppl03"]["clause"] == "PPL-03"
     assert checks["ppl03"]["status"] is None
     assert client.put("/api/org-checks/ppl03", json={"status": "done", "note": ""}).status_code == 400
     assert client.put("/api/org-checks/nope", json={"status": "done", "note": "확인했습니다"}).status_code == 400

@@ -805,6 +805,10 @@ def start_pipeline_run(
         run_id,
         after={"template_id": template_id, "task_id": task_id},
     )
+    if not trial:  # 첫 실행인데 가치 가설 카드가 비었으면 한 번 알린다(VAL-01, 2026-12-19)
+        from hair_platform import value_hypothesis
+
+        value_hypothesis.note_first_run(conn, actor_id, template_id)
     # 실행 = 맡김(2026-12-10) — "내 업무"에 바로 보이게 담당 배정을 함께 확정한다(홈·정기 실행·트리거·대화 모두 이 함수를 지난다).
     from hair_platform import assignments
 

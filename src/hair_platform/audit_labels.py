@@ -108,6 +108,8 @@ ACTION_OVERRIDES: dict[str, str] = {
     "agent_probation_ended": "에이전트 수습 종료",  # LCY-03(2026-12-17)
     "model_version_changed": "모델 버전 변경",  # LCY-06(2026-12-17)
     "agent_fallback_set": "에이전트 대체 담당자 지정",  # LCY-09(2026-12-17)
+    "agent_ops_note_saved": "에이전트 인계 메모 저장",  # ACC-08·LCY-09(2026-12-19)
+    "value_card_empty_first_run": "가치 가설 카드가 빈 채 처음 실행",  # VAL-01(2026-12-19)
     "agent_halt_drill": "에이전트 정지 훈련",  # LCY-09(2026-12-17)
     "incident_step_completed": "사고 대응 단계 완료",  # LCY-10(2026-12-17)
     "incident_roles_set": "사고 대응 역할표 변경",  # LCY-10(2026-12-17)

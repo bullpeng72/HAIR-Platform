@@ -21,7 +21,7 @@ from datetime import UTC, datetime, timedelta
 
 # 활동 기록·배정 이력의 보존 기간은 조직 정책이다(`org_policy.retention_days`, 기본 365일 — 2026-12-19).
 # 에이전트 결정(등급·정지·해제·온보딩·퇴역·재인증·책임자·도구 연결)과 사고 기록은 보존 기간이 지나도 자동으로 지우지 않는다
-# (2026-12-19, 운영 표준 LCY-08·EVD-01). 새로 생기는 에이전트 기록은 기본으로 남기고, 결정이 아닌 실행·비용 기록만 아래에 적어 뺀다.
+# (2026-12-19, 운영 표준 LCY-08·EVD-01). 조직 확인 메모(감원의 AI 관여 정도 등, PPL-04)도 남긴다. 새로 생기는 에이전트 기록은 기본으로 남기고, 결정이 아닌 실행·비용 기록만 아래에 적어 뺀다.
 _AGENT_NON_DECISIONS = ("agent_executed", "agent_test_executed", "agent_test_run_started", "agent_cost_updated",
                         "agent_performance_recorded", "legal_evidence_package_exported")
 # 외부 입력 본문(고객 메일·웹훅, 2026-11-28) — 실행을 시작한 뒤에는 업무 요청에 이미 옮겨져 있어 원본은 필요 없다.
@@ -71,7 +71,7 @@ def purge_expired(
     conn.execute("DROP TRIGGER IF EXISTS audit_log_no_delete")
     try:
         audit_deleted = conn.execute(
-            "DELETE FROM audit_log WHERE created_at < ? AND substr(action, 1, 9) != 'incident_' "  # noqa: S608 — 자리표만 잇는다
+            "DELETE FROM audit_log WHERE created_at < ? AND substr(action, 1, 9) != 'incident_' AND action != 'org_check_recorded' "  # noqa: S608 — 자리표만 잇는다
             f"AND NOT (COALESCE(subject_type, '') = 'agent_pool' AND action NOT IN ({','.join('?' * len(_AGENT_NON_DECISIONS))}))",
             (cutoff, *_AGENT_NON_DECISIONS),
         ).rowcount

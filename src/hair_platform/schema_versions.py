@@ -450,6 +450,17 @@ def _v34_oversight_settings(conn: sqlite3.Connection) -> None:
             conn.execute(f"ALTER TABLE org_policy ADD COLUMN {name} INTEGER")
 
 
+def _v35_memo_columns(conn: sqlite3.Connection) -> None:
+    """버전 35 — 메모 칸(2026-12-19, 운영 표준 ACC-08·LCY-09·VAL-02·09). 에이전트의 인계 메모와 사람이 멈추는 데 걸린 시간(분),
+    가치 가설 카드의 시작 조건·후보 비교 메모. 모두 비워 둘 수 있다."""
+    for table, columns in (("agent_pool", (("ops_note", "TEXT"), ("stop_minutes", "REAL"), ("stop_measured_at", "TEXT"))),
+                           ("value_hypotheses", (("start_check", "TEXT NOT NULL DEFAULT ''"), ("candidate_note", "TEXT NOT NULL DEFAULT ''")))):
+        cols = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}  # noqa: S608 — 내부 고정 이름
+        for name, decl in columns:
+            if cols and name not in cols:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {decl}")  # noqa: S608
+
+
 # (버전, 이름, 적용 함수). 번호는 1부터 빠짐없이 늘어난다 — 지운 단계의 번호를 다시 쓰지 않는다.
 MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (BASELINE_VERSION, "baseline-2026-12-02", _baseline),
@@ -486,6 +497,7 @@ MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (32, "ui-events-2026-12-18", _v32_ui_events),
     (33, "agent-safe-defaults-2026-12-19", _v33_agent_safe_defaults),
     (34, "oversight-settings-2026-12-19", _v34_oversight_settings),
+    (35, "memo-columns-2026-12-19", _v35_memo_columns),
 ]
 
 

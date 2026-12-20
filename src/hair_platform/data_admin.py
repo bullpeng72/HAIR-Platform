@@ -736,6 +736,8 @@ def reset_to_factory_state(conn: sqlite3.Connection) -> dict[str, int]:
         # 대체 담당자(LCY-09, 2026-12-17)도 지워지는 사람을 가리킨다 — 예전 DB에는 열이 없을 수 있다.
         if "fallback_user_id" in {r[1] for r in conn.execute("PRAGMA table_info(agent_pool)")}:
             conn.execute("UPDATE agent_pool SET fallback_user_id = NULL")
+        if "ops_note" in {r[1] for r in conn.execute("PRAGMA table_info(agent_pool)")}:  # 인계 메모(2026-12-19) — 지워지는 사람의 이름이 들 수 있다
+            conn.execute("UPDATE agent_pool SET ops_note = NULL, stop_minutes = NULL, stop_measured_at = NULL")
         # 금지선(GOV-04) 가운데 지워지는 자료(지식 문서·메일함·사내 DB·캘린더 연동)를 가리키는 줄은 함께 지운다. 도구·에이전트
         # 금지선은 그 대상이 남으므로 그대로 둔다(카운슬이 정한 정책).
         if conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'red_lines'").fetchone():

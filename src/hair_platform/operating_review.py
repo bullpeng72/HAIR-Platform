@@ -126,7 +126,7 @@ def _month() -> str:
 def portfolio(conn: sqlite3.Connection, days: int = 30, agent_id: int | None = None) -> dict:
     """운영 중·온보딩 대기 에이전트마다 한 줄 — 가치 카드(이 에이전트가 쓰이는 파이프라인)의 목표, 비용, 결재 결과, 위험 신호,
     재인증·퇴역 후보, 이번 달 '다음 결정'."""
-    from hair_platform import agent_changes, agent_ownership, llm_usage, process_metrics, value_hypothesis
+    from hair_platform import agent_changes, agent_ownership, agent_rights, llm_usage, process_metrics, value_hypothesis
 
     costs = {a["agent_id"]: a for a in llm_usage.work_report(conn, days, limit=10_000)["agents"]}
     retire = {r["agent_id"] for r in agent_changes.retirement_candidates(conn)}
@@ -177,13 +177,16 @@ def portfolio(conn: sqlite3.Connection, days: int = 30, agent_id: int | None = N
         # 실제로 쓰이거나 수습 중인 것만 — 기본으로 깔린 채 쓰지 않는 에이전트까지 표시하면 신호가 묻힌다.
         if (decided or prob["active"]) and agent_ownership.missing_benchmark(conn, a["id"]):
             risks.append("위험한 업무인데 반복 테스트 없음")
+        rights = agent_rights.warning(conn, a["id"]) if decided or agent_id is not None else None
+        if rights:  # SEC-02(2026-12-19) — 막지 않고 알린다
+            risks.append(rights)
         c = costs.get(a["id"]) or {}
         rows.append({"agent_id": a["id"], "name": a["name"], "owner": a["owner"], "autonomy": a["autonomy"], "status": a["status"],
                      "value_cards": cards, "cost": round(c["cost"], 4) if c.get("cost") is not None else None,
                      "cost_partial": bool(c.get("cost_partial")), "decided": len(decided), "rejected": rejected,
                      "risks": risks, "requalification_due": a["id"] in due, "retirement_candidate": a["id"] in retire,
                      "decision": decisions.get(a["id"])})
-    return {"month": month, "days": days, "agents": rows}
+    return {"month": month, "days": days, "agents": rows, "concentration": None if agent_id is not None else agent_ownership.concentration(conn)}
 
 
 def _has_table(conn: sqlite3.Connection, name: str) -> bool:

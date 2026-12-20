@@ -352,7 +352,7 @@ def test_halt_hands_open_work_to_the_fallback(client_and_conn):
     r = client.post(f"/api/agent-pool/{aid}/halt", json={"reason": "이상한 답"})
     assert r.status_code == 200 and r.json()["handover"]["fallback_user_id"] == fallback and len(r.json()["handover"]["open_work"]) == 1
     items = [i for i in agent_ownership.inbox_items(conn, "manager", fallback) if i["type"] == "agent_halted_handover"]
-    assert items == [{"type": "agent_halted_handover", "agent_id": aid, "name": "비서", "open_work": 1, "task_ids": [task]}]
+    assert items == [{"type": "agent_halted_handover", "agent_id": aid, "name": "비서", "open_work": 1, "ops_note": None, "task_ids": [task]}]
     assert not [i for i in agent_ownership.inbox_items(conn, "member", owner) if i["type"] == "agent_halted_handover"]
 
 

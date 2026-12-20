@@ -44,6 +44,7 @@ const INBOX_LABELS = {
     change_requested: "↩ 고쳐 달라는 요청",
     knowledge_review_due: "📚 검토할 때가 된 지식 문서",
     knowledge_candidates: "💡 지식으로 남길 만한 결과",
+    value_card_empty: "🧾 가치 가설 카드가 비었습니다",
     agent_requalification_failed: "📉 재인증 미달 — 자동 강등",
     agent_probation_error: "🧪 수습 중 반려 — 원인을 적어 주세요",
     agent_retirement_review: "🪦 퇴역 심사 대상",
@@ -208,6 +209,11 @@ async function renderInbox(content) {
         "<ul>" + item.changes.map(c => "<li>" + esc(c) + "</li>").join("") + "</ul>" +
         '<div class="actions"><button class="small primary" data-open-guide="' + item.template_id + '">업무 안내서 보기</button>' +
         '<button class="small" data-notice-ack="guide" data-notice-key="' + item.template_id + '">확인</button></div></div>';
+    }
+    if (item.type === "value_card_empty") {  // 처음 쓴 파이프라인(VAL-01, 2026-12-19) — 실행은 막지 않고 한 번 알린다
+      return '<div class="deliverable-card"><div><b>' + labelOf[item.type] + "</b> · " + esc(item.template_name) + "</div>" +
+        '<p class="muted">처음 쓴 파이프라인입니다. 무엇으로 성과를 보고 언제 그만둘지 적어 두세요. 빈칸: ' + esc(item.missing.join(", ")) + "</p>" +
+        '<button class="small" data-go-tab="goals">카드 채우기</button></div>';
     }
     if (item.type === "knowledge_candidates") {  // 2026-12-01, AI Native Phase P — 끝난 좋은 결과를 다음 일에서 다시 쓰게
       return '<div class="deliverable-card"><div><b>' + labelOf[item.type] + "</b> · " + item.count + "건</div>" +

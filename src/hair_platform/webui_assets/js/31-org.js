@@ -235,7 +235,12 @@ async function renderAgentOwners(content) {
         ((isAdmin || a.owner_user_id === ME.id) ? '<label>대체 담당자(멈추면 일을 넘겨받을 사람) <select id="ao-fallback-' + a.id + '"><option value="">정하지 않음</option>' +
           names.filter(u => u.role !== "viewer").map(u => '<option value="' + u.id + '"' + (u.id === a.fallback_user_id ? " selected" : "") + ">" + esc(u.username) + "</option>").join("") +
           '</select></label><button class="small" data-ao-fallback="' + a.id + '">대체 담당자 저장</button>' +
-          (a.status === "active" ? ' <button class="small" data-ao-drill="' + a.id + '" title="멈춘 상태로 바꿔 실제로 막히는지 확인하고 곧바로 되돌립니다">정지 훈련</button>' : "") : "") +
+          (a.status === "active" ? ' <button class="small" data-ao-drill="' + a.id + '" title="멈춘 상태로 바꿔 실제로 막히는지 확인하고 곧바로 되돌립니다">정지 훈련</button>' : "") +
+          // 인계 메모(ACC-08·LCY-09, 2026-12-19) — 모두 볼 수 있고 관리자·책임자가 적는다
+          '<label>인계 메모(멈추는 방법·예외 목록·넘겨받을 사람이 알 것) <textarea id="ao-note-' + a.id + '" rows="3" maxlength="3000">' + esc(a.ops_note || "") + "</textarea></label>" +
+          '<label>이상을 알아채고 멈추기까지 걸린 시간(분, 직접 재서) <input type="number" min="0.1" step="any" class="u-px-70" id="ao-stop-' + a.id + '" value="' + escAttr(String(a.stop_minutes ?? "")) + '"></label>' +
+          '<button class="small" data-ao-note="' + a.id + '">인계 메모 저장</button>'
+          : (a.ops_note ? '<div class="muted"><b>인계 메모</b> ' + esc(a.ops_note) + "</div>" : "")) +
         "</div></details>",
     ]), { cap: true }) + "</section>";
   content.querySelectorAll("[data-ao-save]").forEach(b => b.onclick = () => _orgSave(() => api("PUT", "/api/agent-pool/" + b.dataset.aoSave + "/ownership",
@@ -268,6 +273,12 @@ document.addEventListener("click", ev => {
   if (f) {
     const sel = document.getElementById("ao-fallback-" + f.dataset.aoFallback);
     _orgSave(() => api("PUT", "/api/agent-pool/" + f.dataset.aoFallback + "/fallback", { user_id: sel && sel.value ? Number(sel.value) : null }), "대체 담당자를 저장했습니다.");
+    return;
+  }
+  const n = ev.target.closest && ev.target.closest("[data-ao-note]");
+  if (n) {
+    const id = n.dataset.aoNote, stop = document.getElementById("ao-stop-" + id).value;
+    _orgSave(() => api("PUT", "/api/agent-pool/" + id + "/ops-note", { note: document.getElementById("ao-note-" + id).value, stop_minutes: stop === "" ? null : Number(stop) }), "인계 메모를 저장했습니다.");
     return;
   }
   const d = ev.target.closest && ev.target.closest("[data-ao-drill]");

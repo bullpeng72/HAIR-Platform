@@ -1045,7 +1045,10 @@ async function renderGoals(content) {
 
 const _VH_FIELDS = [["value_source", "가치 원천", "예: 견적 작성 시간 단축"], ["metric", "지표", "예: 견적 1건 처리 시간"], ["baseline", "기준선", "예: 지금 평균 3시간(4주 측정)"],
   ["target", "목표", "예: 1시간 이하"], ["deadline", "기한", "예: 2027-03-31"], ["stop_rule", "손절 기준", "예: 기한까지 2시간 아래로 못 내리면 중단"],
-  ["rollback", "되돌리는 방법", "예: 자동 승인 끄고 담당자 수작업으로"]];
+  ["rollback", "되돌리는 방법", "예: 자동 승인 끄고 담당자 수작업으로"],
+  // 비워도 카드는 다 채운 것으로 본다(VAL-09·02, 2026-12-19)
+  ["start_check", "시작 조건(선택) — 책임자·반복 업무·기준선 잴 방법이 있나", "예: 책임자 김OO, 주 30건, 4주 처리 시간 기록"],
+  ["candidate_note", "후보 비교(선택) — 가치·실현 가능성·위험·되돌림 점수", "예: 견적 4·4·3·5, 계약 검토 5·2·1·2 → 1점이 있어 제외"]];
 async function _loadValueHypothesis(box) {
   const id = box.dataset.vh, body = box.querySelector(".vh-body");
   try {

@@ -186,11 +186,11 @@ def inbox_items(conn: sqlite3.Connection, role: str, user_id: int | None = None)
                             "resets": p["resets"], "rethink": p["rethink"], "can_format": role in ("admin", "manager") and r["owner_user_id"] != user_id})
     # 대체 담당자(2026-12-17, LCY-09) — 멈춘 에이전트에 남은 일이 있으면 넘겨받을 사람에게.
     if user_id is not None:
-        for r in conn.execute("SELECT id, COALESCE(name, role_name) AS name FROM agent_pool WHERE status = 'halted' "
+        for r in conn.execute("SELECT id, COALESCE(name, role_name) AS name, ops_note FROM agent_pool WHERE status = 'halted' "
                               "AND fallback_user_id = ?", (user_id,)).fetchall():
             work = open_work(conn, r["id"])
             if work:
-                out.append({"type": "agent_halted_handover", "agent_id": r["id"], "name": r["name"], "open_work": len(work),
+                out.append({"type": "agent_halted_handover", "agent_id": r["id"], "name": r["name"], "open_work": len(work), "ops_note": r["ops_note"],
                             "task_ids": sorted({w["task_id"] for w in work})[:5]})
     # 리스크 등급별 게이트(5.2, 2026-12-16) — 대기 중인 고위험 등급 상향은 그 책임자에게만.
     if user_id is not None:
@@ -749,6 +749,50 @@ def set_fallback(conn: sqlite3.Connection, user: sqlite3.Row, agent_id: int, fal
     return {"id": agent_id, "fallback_user_id": fallback_user_id}
 
 
+def save_ops_note(conn: sqlite3.Connection, user: sqlite3.Row, agent_id: int, note: str, stop_minutes: float | None) -> dict:
+    """인계 메모 한 칸과 사람이 알아채고 멈추기까지 걸린 시간(분)(ACC-08·LCY-09, 2026-12-19) — 관리자나 책임자가. 정지 훈련이 재는 것은
+    상태가 바뀌는 시간(ms)이라, 사람 쪽 시간은 직접 재서 적는다."""
+    a = _agent(conn, agent_id)
+    if user["role"] != "admin" and a["owner_user_id"] != user["id"]:
+        raise PermissionError("인계 메모는 관리자나 책임자가 적습니다")
+    if stop_minutes is not None and not 0 < stop_minutes <= 10_080:
+        raise ValueError("멈추는 데 걸린 시간은 0보다 크고 10080분(7일) 이하로 적으세요")
+    text = (note or "").strip()[:3000] or None
+    if (text, stop_minutes) != (a["ops_note"], a["stop_minutes"]):
+        if stop_minutes != a["stop_minutes"]:
+            conn.execute("UPDATE agent_pool SET stop_minutes = ?, stop_measured_at = CASE WHEN ? IS NULL THEN NULL ELSE datetime('now') END WHERE id = ?",
+                         (stop_minutes, stop_minutes, agent_id))
+        conn.execute("UPDATE agent_pool SET ops_note = ? WHERE id = ?", (text, agent_id))
+        audit.record(conn, user["id"], "agent_ops_note_saved", "agent_pool", agent_id,
+                     before={"ops_note": a["ops_note"], "stop_minutes": a["stop_minutes"]}, after={"ops_note": text, "stop_minutes": stop_minutes})
+        conn.commit()
+    return {"id": agent_id, "ops_note": text, "stop_minutes": stop_minutes}
+
+
+CONCENTRATION_MIN_AGENTS = 3
+
+
+def concentration(conn: sqlite3.Connection, days: int = 90) -> dict | None:
+    """한 사람이 배치 에이전트 대부분(절반 초과)의 책임자인가(ACC-08, 2026-12-19). 배치 = 운영 중이고 '관찰만'이 아니며 최근 90일에
+    결과물을 낸 것 — 깔려만 있는 기본 에이전트는 세지 않는다. 대신할 사람이나 인계 메모가 없는 것을 함께 돌려준다."""
+    rows = conn.execute(
+        "SELECT a.id, COALESCE(a.name, a.role_name) AS name, a.owner_user_id, a.fallback_user_id, a.ops_note, u.username FROM agent_pool a "
+        "LEFT JOIN users u ON u.id = a.owner_user_id WHERE a.status = 'active' AND a.autonomy != 'shadow' AND EXISTS (SELECT 1 FROM deliverables d "
+        "WHERE d.author_type = 'agent' AND d.author_id = a.id AND d.created_at >= datetime('now', ?))", (f"-{int(days)} days",)).fetchall()
+    if len(rows) < CONCENTRATION_MIN_AGENTS:
+        return None
+    by_owner: dict[int, list] = {}
+    for r in rows:
+        if r["owner_user_id"] is not None:
+            by_owner.setdefault(r["owner_user_id"], []).append(r)
+    mine = max(by_owner.values(), key=len, default=[])
+    if len(mine) * 2 <= len(rows):
+        return None
+    return {"owner": mine[0]["username"], "owned": len(mine), "total": len(rows),
+            "unprepared": [{"agent_id": r["id"], "name": r["name"], "no_fallback": not r["fallback_user_id"], "no_note": not r["ops_note"]}
+                           for r in mine if not (r["fallback_user_id"] and r["ops_note"])]}
+
+
 def ensure_runnable(agent, allow_inactive: bool = False) -> None:
     """실행해도 되는 상태인가 — 아니면 PermissionError. 실제 실행(`agent_runtime.execute_agent`)과 정지 훈련이 같은
     검사를 쓴다(같은 검사여야 "정지하면 실제로 막히는지" 훈련이 의미 있다)."""
@@ -792,11 +836,16 @@ def drill_report(conn: sqlite3.Connection, days: int = DRILL_DAYS) -> dict:
                   "LEFT JOIN agent_pool p ON p.id = l.subject_id WHERE l.action = 'agent_halt_drill' AND l.subject_type = 'agent_pool' "
                   "AND l.created_at >= datetime('now', ?) ORDER BY l.id DESC", (f"-{days} days",))]
     drilled = {d["agent_id"] for d in drills}
-    autos = conn.execute("SELECT id, COALESCE(name, role_name) AS name, fallback_user_id FROM agent_pool "
+    autos = conn.execute("SELECT id, COALESCE(name, role_name) AS name, fallback_user_id, stop_minutes FROM agent_pool "
                          "WHERE status = 'active' AND autonomy = 'auto'").fetchall()
     return {"drills": drills[:30],
             "undrilled": [{"agent_id": r["id"], "name": r["name"]} for r in autos if r["id"] not in drilled],
-            "no_fallback": [{"agent_id": r["id"], "name": r["name"]} for r in autos if not r["fallback_user_id"]]}
+            "no_fallback": [{"agent_id": r["id"], "name": r["name"]} for r in autos if not r["fallback_user_id"]],
+            # 사람이 알아채고 멈추기까지 — 적은 값과, 자동 실행인데 재지 않은 것(LCY-09, 2026-12-19)
+            "stop_times": [dict(r) for r in conn.execute(
+                "SELECT id AS agent_id, COALESCE(name, role_name) AS name, stop_minutes, stop_measured_at FROM agent_pool "
+                "WHERE stop_minutes IS NOT NULL AND status != 'deprecated' ORDER BY stop_minutes DESC LIMIT 30")],
+            "no_stop_time": [{"agent_id": r["id"], "name": r["name"]} for r in autos if r["stop_minutes"] is None]}
 
 
 def halt_by_role(conn: sqlite3.Connection, user: sqlite3.Row, role_name: str, reason: str) -> list[dict]:

@@ -451,6 +451,9 @@ async function _loadAgentOverview(box) {
     row("상태", esc(label(o.status)) + (o.probation && o.probation.active ? ' · <span class="mini-badge warn">수습 중 ' + o.probation.streak + "/" + o.probation.need + "</span>" : "")) +
     row("책임자", o.owner ? esc(o.owner) : '<span class="mini-badge warn">없음</span>') +
     row("대체 담당자", o.fallback ? esc(o.fallback) : '<span class="muted">-</span>') +
+    row("인계 메모", (o.ops_note ? esc(o.ops_note) : '<span class="muted">-</span>') + (o.stop_minutes ? ' <span class="muted">· 멈추기까지 ' + o.stop_minutes + "분</span>" : "")) +
+    (o.rights && o.rights.all ? row("세 권한", "민감 자료: " + esc(o.rights.sensitive.join(", ")) + "<br>바깥 콘텐츠: " + esc(o.rights.untrusted.join(", ")) + "<br>외부 전송: " + esc(o.rights.outbound.join(", ")) +
+      '<div class="muted">' + (o.rights.guarded ? "바깥으로 보내는 일은 모두 사람 확인을 거칩니다." : "확인 없이 나가는 도구(" + esc(o.rights.open.join(", ")) + ")를 떼거나, 도구 관리에서 ‘사람 확인’으로 바꾸세요.") + "</div>") : "") +
     row("소속", o.org_unit ? esc(o.org_unit) : '<span class="muted">-</span>') +
     row("자율 등급", esc(AUTONOMY_LABELS[o.autonomy] || o.autonomy || "-")) +
     row("위험 등급", o.risk_tier === "high" ? '<span class="mini-badge warn">고위험</span>' : "저위험") +

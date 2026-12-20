@@ -82,12 +82,12 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
     def agent_overview(agent_id: int, user: sqlite3.Row = lead):
         """에이전트 한 건 개요(2026-12-18, 화면 중복 점검) — 책임자·자율·비용·품질·위험이 AI 에이전트 관리·소속·책임자·AI 자산
         인벤토리·월간 포트폴리오에 흩어져 있었다. 월간 포트폴리오와 같은 계산(최근 30일)으로 한 에이전트만 모은다."""
-        from hair_platform import agent_evaluation, agent_ownership, diagnostics, operating_review
+        from hair_platform import agent_evaluation, agent_ownership, agent_rights, diagnostics, operating_review
 
         rows = operating_review.portfolio(conn, 30, agent_id)["agents"]
         if not rows:
             raise HTTPException(status_code=404, detail="에이전트를 찾을 수 없습니다")
-        a = conn.execute("SELECT a.risk_tier, a.org_unit_id, a.fallback_user_id, (SELECT name FROM org_units WHERE id = a.org_unit_id) AS org_unit, "
+        a = conn.execute("SELECT a.risk_tier, a.org_unit_id, a.fallback_user_id, a.ops_note, a.stop_minutes, (SELECT name FROM org_units WHERE id = a.org_unit_id) AS org_unit, "
                          "(SELECT username FROM users WHERE id = a.fallback_user_id) AS fallback FROM agent_pool a WHERE a.id = ?",
                          (agent_id,)).fetchone()
         try:
@@ -96,7 +96,19 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             diagnostics.swallowed("routes_governance.agent_overview.quality", exc)
             quality = None
         return {**rows[0], "risk_tier": a["risk_tier"], "org_unit": a["org_unit"], "fallback": a["fallback"],
+                "ops_note": a["ops_note"], "stop_minutes": a["stop_minutes"], "rights": agent_rights.three_rights(conn, agent_id),
                 "probation": agent_ownership.probation(conn, agent_id), "quality": quality}
+
+    @app.put("/api/agent-pool/{agent_id}/ops-note")
+    def save_agent_ops_note(agent_id: int, payload: dict = Body(...), user: sqlite3.Row = Depends(get_current_user)):  # noqa: B008
+        """인계 메모와 사람이 멈추는 데 걸린 시간(ACC-08·LCY-09, 2026-12-19) — {note, stop_minutes}."""
+        from hair_platform import agent_ownership
+
+        raw = payload.get("stop_minutes")
+        try:
+            return agent_ownership.save_ops_note(conn, user, agent_id, str(payload.get("note") or ""), float(raw) if raw not in (None, "") else None)
+        except (PermissionError, LookupError, ValueError, TypeError) as exc:
+            raise _http(exc) from None
 
     @app.post("/api/agent-pool/{agent_id}/probation-errors/{deliverable_id}")
     def review_probation_error(agent_id: int, deliverable_id: int, payload: dict = Body(...), user: sqlite3.Row = Depends(get_current_user)):  # noqa: B008
