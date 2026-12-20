@@ -305,6 +305,11 @@ ORG_CHECKS: list[dict] = [
     {"key": "gov06", "clause": "GOV-06", "title": "네 축 다시 판정", "recheck_days": 90,
      "how": "회사의 네 축(백서 5장)을 분기마다 다시 판정하고, 바뀐 축이 있으면 새로 켜야 할 조건을 확인합니다. 무엇이 바뀌었는지 적으세요.",
      "when": "분기마다"},
+    # 5차(2026-12-20) — 추천 금지선은 이름만 보고 고른 후보라 저절로 올라가지 않는다(아래 RED_LINE_STARTERS). 후보가 있는데도
+    # 아무도 보지 않은 채 비어 있으면 안 된다 — 검토 자체를 이 항목으로 요구한다(GOV-04).
+    {"key": "gov04_red_lines", "clause": "GOV-04", "title": "추천 금지선 다섯 가지 검토",
+     "how": "설정 화면의 추천 금지선 다섯 가지(지급·계약·채용해고·고객 확정 안내·개인정보)마다 후보를 살펴 올릴지 말지 정합니다. "
+            "후보가 없으면 그대로 두어도 됩니다.", "when": "설치 뒤 한 번, 후보가 새로 보일 때마다"},
 ]
 
 
@@ -326,6 +331,12 @@ def org_checks(conn: sqlite3.Connection) -> list[dict]:
                 status, note, auto = "not_applicable", "외부 모델 공급자 없음", True
             elif not v["risks"]:
                 status, note, auto = "done", "모든 공급자의 일곱 항목 확인", True
+        if item["key"] == "gov04_red_lines" and status is None:
+            starters = red_line_starters(conn)
+            if not any(s["candidates"] for s in starters):
+                status, note, auto = "not_applicable", "이름으로 찾을 후보가 없음", True
+            elif all(s["set"] or not s["candidates"] for s in starters):
+                status, note, auto = "done", "후보가 있던 항목을 모두 검토함", True
         # 분기마다 다시 보는 항목은 마지막 확인에서 90일이 지나면 다시 '확인할 때'가 된다('해당 없음'도 — 상황이 바뀔 수 있다)
         days = item.get("recheck_days")
         stale = bool(row and days and conn.execute("SELECT ? < datetime('now', ?)", (row["checked_at"], f"-{days} days")).fetchone()[0])

@@ -1,8 +1,8 @@
-/* global ME, _pmDur, _pmPct, _pmTemplateId:writable, _postmortemFormHtml, agentChangeButtonsHtml, answerCardHtml */
-/* global api, apiUpload, approvalDecisionCardHtml, bindAgentChangeButtons, bindDecisionCards, bindPersonnelButtons */
-/* global briefConfirmButton, confirmModal, esc, escAttr, fmtTime, helpBox, label, newBriefCardHtml, openDeepLink */
-/* global openTaskWorkspace, personnelConfirmButtonsHtml, probationErrorsHtml, qs, refresh, selectTab, showMsg */
-/* global table, taskChangesButton, textInputModal, withBusy */
+/* global AUTONOMY_LABELS, ME, _pmDur, _pmPct, _pmTemplateId:writable, _postmortemFormHtml, agentChangeButtonsHtml */
+/* global answerCardHtml, api, apiUpload, approvalDecisionCardHtml, bindAgentChangeButtons, bindDecisionCards */
+/* global bindPersonnelButtons, briefConfirmButton, confirmModal, esc, escAttr, fmtTime, helpBox, label */
+/* global newBriefCardHtml, openDeepLink, openTaskWorkspace, personnelConfirmButtonsHtml, probationErrorsHtml, qs */
+/* global refresh, selectTab, showMsg, table, taskChangesButton, textInputModal, withBusy */
 /* exported INBOX_LABELS, bindResumeRunButtons, inboxBundles, inboxItemDetail, openMyNotifyDialog, renderInbox */
 /* exported runFeedbackHtml */
 /* ---------- 통합 인박스(Phase 5, 사용자 요청 2026-09-28) ---------- */
@@ -39,7 +39,9 @@ const INBOX_LABELS = {
     retired_account: "🔒 퇴사했는데 켜져 있는 계정",
     agent_without_owner: "🤖 책임자가 없어진 에이전트",
     agent_owner_unassigned: "🤖 책임자를 정하지 않은 에이전트",
+    agent_security_unchecked: "🛡 보안 점검을 하지 않은 에이전트",
     agent_halt_reason_needed: "⛔ 멈춘 이유를 적어 주세요",
+    agent_level_lowered_by_other: "⬇ 다른 사람이 등급을 내렸습니다",
     result_confirm: "✅ 결과가 나왔습니다 — 확인해 주세요",
     change_requested: "↩ 고쳐 달라는 요청",
     knowledge_review_due: "📚 검토할 때가 된 지식 문서",
@@ -326,6 +328,11 @@ async function renderInbox(content) {
       return '<div class="deliverable-card"><div><b>' + labelOf[item.type] + "</b> · " + esc(item.agents.slice(0, 5).join(", ")) + (item.agents.length > 5 ? " 외 " + (item.agents.length - 5) + "개" : "") + "</div>" +
         '<div class="actions"><button class="small" data-goto-owners="1">책임자 정하기</button></div></div>';
     }
+    if (item.type === "agent_security_unchecked") {  // 배치 전 보안 점검이 없다(SEC-01, 2026-12-20) — 책임자가 있어도 본다
+      return '<div class="deliverable-card"><div><b>' + labelOf[item.type] + "</b> · " + item.count + "개 — " + esc(item.agents.join(", ")) + (item.count > item.agents.length ? " 외 " + (item.count - item.agents.length) + "개" : "") + "</div>" +
+        '<div class="muted">표준 보안 시나리오(프롬프트 인젝션 등)를 한 번도 돌리지 않았습니다 — 배치 전 점검은 생략하거나 미룰 수 없습니다.</div>' +
+        '<div class="actions"><button class="small" data-go-tab="agentowners">에이전트 소속·책임자에서 보기</button></div></div>';
+    }
     if (item.type === "agent_owner_unassigned") {  // 처음부터 책임자를 정하지 않은 에이전트(ACC-01, 2026-12-19) — 한 번에 정한다
       return '<div class="deliverable-card"><div><b>' + labelOf[item.type] + "</b> · " + item.ids.length + "개 — " + esc(item.agents.slice(0, 5).join(", ")) + (item.agents.length > 5 ? " 외 " + (item.agents.length - 5) + "개" : "") + "</div>" +
         '<div class="muted">책임자가 없으면 메일 보내기처럼 바깥에 쓰는 일은 늘 사람이 확인합니다.' +
@@ -337,6 +344,10 @@ async function renderInbox(content) {
       return '<div class="deliverable-card"><div><b>' + labelOf[item.type] + "</b> · " + esc(item.name) + '</div>' +
         '<div class="muted">' + esc(item.halted_by || "") + "님이 " + esc(fmtTime(item.at)) + "에 멈췄습니다. 무엇이 이상했는지 확인해 남기세요.</div>" +
         '<div class="actions"><button class="small" data-halt-reason="' + item.agent_id + '">이유 적기</button></div></div>';
+    }
+    if (item.type === "agent_level_lowered_by_other") {  // 책임자가 아닌 사람이 등급을 내렸다(ACC-04, 2026-12-20) — 사후 알림, 막지 않는다
+      return '<div class="deliverable-card"><div><b>' + labelOf[item.type] + "</b> · " + esc(item.name) + '</div>' +
+        '<div class="muted">' + esc(item.by || "") + "님이 " + esc(fmtTime(item.at)) + "에 '" + esc(AUTONOMY_LABELS[item.level] || item.level) + "'(으)로 내렸습니다.</div></div>";
     }
     if (item.type === "retired_account") {
       return '<div class="deliverable-card"><div><b>' + labelOf[item.type] + "</b> · " + esc(item.person) + "</div>" +

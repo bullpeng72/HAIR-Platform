@@ -114,19 +114,28 @@ def test_halt_reason_goes_to_admins_when_nobody_owns_the_agent(client_and_conn):
 
 
 def test_people_receiving_results_can_lower_the_level(client_and_conn):
+    """등급 하향은 열람자를 뺀 누구나 된다(ACC-04, 2026-12-20) — 결과물을 받은 적 없어도 막지 않는다. 책임자가 아닌 사람이
+    내리면 책임자에게 사후 알림이 간다."""
     client, conn = client_and_conn
-    member = _uid(conn, "member1")
-    aid = _agent(conn, "auto", owner=_uid(conn, "manager1"))
+    member, manager = _uid(conn, "member1"), _uid(conn, "manager1")
+    other_aid = _agent(conn, "auto", owner=manager)
     _login(client, "member1")
+    other_path = f"/api/agent-pool/{other_aid}/autonomy"
+    assert client.put(other_path, json={"level": "review"}).status_code == 200  # 아직 받는 사람이 아니어도 된다
+    assert any(i["type"] == "agent_level_lowered_by_other" and i["agent_id"] == other_aid
+               for i in agent_ownership.inbox_items(conn, "manager", manager))
+    _login(client, "viewer1")
+    assert client.put(other_path, json={"level": "shadow"}).status_code == 403  # 열람자만 안 된다
+    _login(client, "member1")
+    aid = _agent(conn, "auto", owner=manager)
     path = f"/api/agent-pool/{aid}/autonomy"
-    assert client.put(path, json={"level": "review"}).status_code == 403  # 아직 받는 사람이 아니다
     bid = conn.execute("INSERT INTO briefs (submitted_by, raw_text) VALUES (?, 'x')", (member,)).lastrowid
     task = conn.execute("INSERT INTO tasks (brief_id, role_name) VALUES (?, 'r')", (bid,)).lastrowid
     conn.execute("INSERT INTO deliverables (task_id, author_type, author_id, content) VALUES (?, 'agent', ?, '답')", (task, aid))
     conn.commit()
     halt = next(d for d in client.get(f"/api/tasks/{task}/deliverables").json() if d["author_type"] == "agent")["author_halt"]
     assert halt["can_halt"] and halt["can_lower"]
-    assert client.put(path, json={"level": "review"}).status_code == 200
+    assert client.put(path, json={"level": "shadow"}).status_code == 200
     assert client.put(path, json={"level": "auto"}).status_code == 403
 
 
@@ -212,7 +221,9 @@ def test_a_lone_admin_raises_one_step_and_confirms_a_day_later(client_and_conn):
     assert r.status_code == 400 and "한 단계" in r.json()["detail"]
     conn.execute("UPDATE agent_pool SET autonomy = 'review' WHERE id = ?", (aid,))
     conn.commit()
-    r = client.put(path, json={"level": "auto", "reason": "두 달 문제 없음"})
+    # 관리자 혼자라도 증거가 하나도 없으면 사유만으로 못 넘는다(EVD-02, 2026-12-20) — 보안 테스트 하나는 통과시켜 둔다.
+    with patch("hair_platform.agent_tests.security_status", return_value={"ok": True, "now": "모두 통과"}):
+        r = client.put(path, json={"level": "auto", "reason": "두 달 문제 없음"})
     assert r.status_code == 200 and r.json()["needs"] == "self_recheck" and r.json()["autonomy"] == "review"
     assert agent_ownership.level_of(conn, aid) == "review"
     r = client.post(confirm)
@@ -236,7 +247,8 @@ def test_a_lone_admin_never_puts_a_high_risk_agent_on_auto(client_and_conn):
 def test_a_second_admin_takes_over_the_waiting_request(client_and_conn):
     _client, conn = client_and_conn
     aid = _agent(conn, "review", owner=_uid(conn, "admin1"))
-    agent_ownership.set_level(conn, _user(conn, "admin1"), aid, "auto", reason="성적 좋음")
+    with patch("hair_platform.agent_tests.security_status", return_value={"ok": True, "now": "모두 통과"}):
+        agent_ownership.set_level(conn, _user(conn, "admin1"), aid, "auto", reason="성적 좋음")
     conn.execute("UPDATE users SET role = 'admin' WHERE username = 'manager1'")
     conn.commit()
     _age_request(conn, aid, 25)
@@ -249,7 +261,8 @@ def test_a_second_admin_takes_over_the_waiting_request(client_and_conn):
 def test_confirming_checks_the_owner_again(client_and_conn):
     _client, conn = client_and_conn
     aid = _agent(conn, "review", owner=_uid(conn, "member1"))
-    agent_ownership.set_level(conn, _user(conn, "admin1"), aid, "auto", reason="성적 좋음")
+    with patch("hair_platform.agent_tests.security_status", return_value={"ok": True, "now": "모두 통과"}):
+        agent_ownership.set_level(conn, _user(conn, "admin1"), aid, "auto", reason="성적 좋음")
     conn.execute("UPDATE users SET is_active = 0 WHERE username = 'member1'")
     conn.commit()
     _age_request(conn, aid, 25)

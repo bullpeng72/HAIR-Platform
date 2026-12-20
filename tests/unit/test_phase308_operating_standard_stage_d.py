@@ -92,6 +92,24 @@ def test_red_lines_lock_and_require_explicit_removal(client_and_conn):
     assert conn.execute("SELECT COUNT(*) FROM audit_log WHERE action IN ('red_line_added', 'red_line_removed')").fetchone()[0] == 4
 
 
+def test_gov04_org_check_tracks_red_line_candidate_review(client_and_conn):
+    """추천 금지선 후보가 있는데 하나도 안 보면 확인할 때, 후보마다 하나씩 보면 끝났다로 본다(GOV-04, 2026-12-20)."""
+    from hair_platform import governance
+
+    client, conn = client_and_conn
+    _login(client, "admin1")
+    starters = governance.red_line_starters(conn)
+    assert any(s["candidates"] for s in starters)  # 기본 시드에 계약·채용 등 이름이 걸리는 후보가 있다
+    checks = {c["key"]: c for c in client.get("/api/org-checks").json()}
+    assert checks["gov04_red_lines"]["status"] is None and checks["gov04_red_lines"]["clause"] == "GOV-04"
+    for s in starters:
+        if s["candidates"]:
+            c = s["candidates"][0]
+            assert client.post("/api/red-lines", json={"kind": c["kind"], "ref_id": c["ref_id"], "note": "검토 완료"}).status_code == 200
+    checks = {c["key"]: c for c in client.get("/api/org-checks").json()}
+    assert checks["gov04_red_lines"]["status"] == "done" and checks["gov04_red_lines"]["auto"]
+
+
 # ---------------------------------------------------------------- EVD-04 보정·EVD-06 표본률
 
 def test_sample_rate_follows_error_rate(client_and_conn):
@@ -179,7 +197,7 @@ def test_org_checks_manual_and_auto(client_and_conn):
     client, conn = client_and_conn
     _login(client, "admin1")
     checks = {c["key"]: c for c in client.get("/api/org-checks").json()}
-    assert set(checks) == {"sec07", "ppl03", "ppl02", "ppl10", "gov05", "gov05_privacy", "ppl04", "ppl11", "lcy11", "gov06"} and \
+    assert set(checks) == {"sec07", "ppl03", "ppl02", "ppl10", "gov05", "gov05_privacy", "ppl04", "ppl11", "lcy11", "gov06", "gov04_red_lines"} and \
         checks["ppl03"]["clause"] == "PPL-03"
     assert checks["ppl03"]["status"] is None
     assert client.put("/api/org-checks/ppl03", json={"status": "done", "note": ""}).status_code == 400

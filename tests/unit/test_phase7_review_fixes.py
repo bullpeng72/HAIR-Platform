@@ -75,6 +75,20 @@ def test_gc52_bootstrap_admin_creates_first_user_then_refuses(tmp_path):
         bootstrap_admin(db_path, "someone-else", "pw")
 
 
+def test_gc52b_bootstrap_admin_owns_the_seeded_agents(tmp_path):
+    """책임자가 없는 에이전트는 배치하지 않는다(ACC-02, 2026-12-20) — 레퍼런스 파이프라인 시드가 심은 에이전트에
+    첫 ADMIN이 책임자로 들어가, 새 설치에 책임자 없는 에이전트가 하나도 남지 않는다."""
+    from hair_platform import db
+
+    db_path = str(tmp_path / "hair.db")
+    user_id = bootstrap_admin(db_path, "admin", "adminpass")
+
+    conn = db.get_connection(db_path)
+    rows = conn.execute("SELECT owner_user_id, autonomy FROM agent_pool").fetchall()
+    assert rows and all(r["owner_user_id"] == user_id for r in rows)
+    assert all(r["autonomy"] != "auto" for r in rows)  # 책임자가 생겨도 자동 실행으로 저절로 오르지 않는다
+
+
 def test_gc53_bootstrap_cli_exit_codes(tmp_path, capsys):
     db_path = str(tmp_path / "hair.db")
 

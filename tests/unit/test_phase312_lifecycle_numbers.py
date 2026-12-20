@@ -100,6 +100,33 @@ def test_mail_started_pipeline_counts_as_customer_facing(client_and_conn):
     assert agent_ownership.exposure(conn, aid) == ["고객 응대"]
 
 
+def test_webhook_started_pipeline_also_counts_as_customer_facing(client_and_conn):
+    """메일뿐 아니라 웹훅으로 받은 고객 요청도 '고객 응대'로 본다(LCY-05, 2026-12-20)."""
+    _client, conn = client_and_conn
+    aid = _agent(conn, name="웹훅담당")
+    tid, _sid = _pipeline(conn, "웹훅담당")
+    cols = {r[1]: r for r in conn.execute("PRAGMA table_info(inbound_triggers)")}
+    values = {"name": "고객 웹훅", "source": "webhook", "action_template_id": tid, "is_active": 1}
+    for name, r in cols.items():
+        if r["notnull"] and r["dflt_value"] is None and name not in values and not r["pk"]:
+            values[name] = 1 if "INT" in r["type"] else "{}"
+    conn.execute("PRAGMA foreign_keys = OFF")
+    conn.execute(f"INSERT INTO inbound_triggers ({','.join(values)}) VALUES ({','.join('?' * len(values))})", tuple(values.values()))
+    assert agent_ownership.exposure(conn, aid) == ["고객 응대"]
+
+
+def test_workforce_impact_flag_counts_toward_exposure(client_and_conn):
+    """사람이 하던 반복 업무를 넘겨받았다는 표시는 재인증을 분기로 당긴다(LCY-05·PPL-11, 2026-12-20)."""
+    client, conn = client_and_conn
+    aid = _agent(conn)
+    assert agent_ownership.exposure(conn, aid) == []
+    _login(client, "admin1")
+    r = client.put(f"/api/agent-pool/{aid}/ops-note", json={"note": "", "stop_minutes": None, "workforce_impact": True})
+    assert r.status_code == 200 and r.json()["workforce_impact"] is True
+    assert agent_ownership.exposure(conn, aid) == ["인력 영향"]
+    assert agent_ownership.requalify_days(conn, aid) == agent_ownership.REQUALIFY_DAYS
+
+
 def test_failing_review_agent_goes_to_shadow(client_and_conn):
     _client, conn = client_and_conn
     owner = _uid(conn, "member1")

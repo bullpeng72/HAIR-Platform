@@ -461,6 +461,14 @@ def _v35_memo_columns(conn: sqlite3.Connection) -> None:
                 conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {decl}")  # noqa: S608
 
 
+def _v36_workforce_impact(conn: sqlite3.Connection) -> None:
+    """버전 36 — 인력 영향 표시(2026-12-20, 운영 표준 LCY-05). 사람이 하던 반복 업무를 이 에이전트가 넘겨받았다고 책임자·
+    관리자가 표시하면, 재인증 주기가 분기로 당겨진다. 기본값은 0(표시 없음)."""
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(agent_pool)")}
+    if cols and "workforce_impact" not in cols:
+        conn.execute("ALTER TABLE agent_pool ADD COLUMN workforce_impact INTEGER NOT NULL DEFAULT 0")
+
+
 # (버전, 이름, 적용 함수). 번호는 1부터 빠짐없이 늘어난다 — 지운 단계의 번호를 다시 쓰지 않는다.
 MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (BASELINE_VERSION, "baseline-2026-12-02", _baseline),
@@ -498,6 +506,7 @@ MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (33, "agent-safe-defaults-2026-12-19", _v33_agent_safe_defaults),
     (34, "oversight-settings-2026-12-19", _v34_oversight_settings),
     (35, "memo-columns-2026-12-19", _v35_memo_columns),
+    (36, "workforce-impact-2026-12-20", _v36_workforce_impact),
 ]
 
 

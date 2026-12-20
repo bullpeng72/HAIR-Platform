@@ -124,8 +124,12 @@ def item_line(i: dict) -> str:
         return "🤖 책임자가 없어진 에이전트: " + ", ".join((i.get("agents") or [])[:3])
     if t == "agent_owner_unassigned":
         return f"🤖 책임자를 정하지 않은 에이전트 {len(i.get('ids') or [])}개 — 한 번에 정할 수 있습니다"
+    if t == "agent_security_unchecked":
+        return f"🛡 보안 점검을 하지 않은 에이전트 {i.get('count') or 0}개"
     if t == "agent_halt_reason_needed":
         return f"⛔ 이유 없이 멈춘 에이전트: {i.get('name') or ''}({i.get('halted_by') or ''}님이 멈춤)"
+    if t == "agent_level_lowered_by_other":
+        return f"⬇ {i.get('by') or ''}님이 등급을 내렸습니다: {i.get('name') or ''}"
     if t == "retired_account":
         return f"🔒 퇴사했는데 켜져 있는 계정: {i.get('person') or ''}"
     if t == "agent_change_request":

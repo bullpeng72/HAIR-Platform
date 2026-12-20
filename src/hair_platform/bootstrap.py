@@ -32,7 +32,13 @@ def bootstrap_admin(db_path: str, username: str, password: str) -> int:
             "users 테이블이 이미 비어있지 않습니다 — 콜드스타트 부트스트랩은 "
             "최초 1회만 허용됩니다. 이후 계정 추가는 로그인 후 POST /api/users를 쓰세요."
         )
-    return auth.create_user(conn, username, password, auth.Role.ADMIN)
+    user_id = auth.create_user(conn, username, password, auth.Role.ADMIN)
+    # 책임자가 없는 에이전트는 배치하지 않는다(ACC-02, 2026-12-20) — `init_schema`가 심은 레퍼런스 파이프라인 Agent는 이
+    # 시점까지 책임자가 없는 상태로 존재한다. 이 조직의 첫 ADMIN을 책임자로 지정해 그 빈 상태 자체를 없앤다(등급은 그대로
+    # '검토 후 사용' 이하로 묶여 있다 — ACC-01 카드로 나중에 다른 사람에게 다시 맡길 수 있다).
+    conn.execute("UPDATE agent_pool SET owner_user_id = ? WHERE owner_user_id IS NULL", (user_id,))
+    conn.commit()
+    return user_id
 
 
 def main(argv: list[str] | None = None) -> int:

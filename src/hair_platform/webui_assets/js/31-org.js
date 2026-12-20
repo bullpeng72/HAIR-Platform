@@ -239,6 +239,8 @@ async function renderAgentOwners(content) {
           // 인계 메모(ACC-08·LCY-09, 2026-12-19) — 모두 볼 수 있고 관리자·책임자가 적는다
           '<label>인계 메모(멈추는 방법·예외 목록·넘겨받을 사람이 알 것) <textarea id="ao-note-' + a.id + '" rows="3" maxlength="3000">' + esc(a.ops_note || "") + "</textarea></label>" +
           '<label>이상을 알아채고 멈추기까지 걸린 시간(분, 직접 재서) <input type="number" min="0.1" step="any" class="u-px-70" id="ao-stop-' + a.id + '" value="' + escAttr(String(a.stop_minutes ?? "")) + '"></label>' +
+          '<label><input type="checkbox" id="ao-wfi-' + a.id + '"' + (a.workforce_impact ? " checked" : "") +
+          '> 사람이 하던 반복 업무를 이 에이전트가 넘겨받았다(인력 영향 — 켜면 재인증을 분기마다 봅니다)</label>' +
           '<button class="small" data-ao-note="' + a.id + '">인계 메모 저장</button>'
           : (a.ops_note ? '<div class="muted"><b>인계 메모</b> ' + esc(a.ops_note) + "</div>" : "")) +
         "</div></details>",
@@ -278,7 +280,8 @@ document.addEventListener("click", ev => {
   const n = ev.target.closest && ev.target.closest("[data-ao-note]");
   if (n) {
     const id = n.dataset.aoNote, stop = document.getElementById("ao-stop-" + id).value;
-    _orgSave(() => api("PUT", "/api/agent-pool/" + id + "/ops-note", { note: document.getElementById("ao-note-" + id).value, stop_minutes: stop === "" ? null : Number(stop) }), "인계 메모를 저장했습니다.");
+    _orgSave(() => api("PUT", "/api/agent-pool/" + id + "/ops-note", { note: document.getElementById("ao-note-" + id).value, stop_minutes: stop === "" ? null : Number(stop),
+      workforce_impact: document.getElementById("ao-wfi-" + id).checked }), "인계 메모를 저장했습니다.");
     return;
   }
   const d = ev.target.closest && ev.target.closest("[data-ao-drill]");

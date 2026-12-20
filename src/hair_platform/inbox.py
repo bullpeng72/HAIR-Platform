@@ -365,11 +365,11 @@ _ORDER = {
     "run_deadline_risk": ("act", 4), "due_soon": ("act", 7),
     # 실패는 결과 확인보다 먼저(2026-12-18, UX 개선 P1-5 — 실패 카드가 확인 카드 여덟 장 뒤에 묻혀 홈의 "지금 내가 할 일" 다섯 칸에 들지 못했다)
     "pipeline_failed": ("act", 1.6), "execution_failed": ("act", 1.65),
-    "assigned_to_me": ("act", 8), "low_gate_score": ("act", 9), "agent_change_worse": ("act", 10), "helper_share_request": ("act", 11), "agent_change_request": ("act", 2.9), "personnel_confirm": ("act", 2.91), "personnel_failed": ("act", 2.92), "head_without_role": ("act", 2.93), "retired_account": ("act", 2.94), "agent_without_owner": ("act", 2.95), "agent_owner_unassigned": ("act", 2.96), "agent_halt_reason_needed": ("act", 10.035), "knowledge_review_due": ("act", 12), "knowledge_candidates": ("act", 13),
+    "assigned_to_me": ("act", 8), "low_gate_score": ("act", 9), "agent_change_worse": ("act", 10), "helper_share_request": ("act", 11), "agent_change_request": ("act", 2.9), "personnel_confirm": ("act", 2.91), "personnel_failed": ("act", 2.92), "head_without_role": ("act", 2.93), "retired_account": ("act", 2.94), "agent_without_owner": ("act", 2.95), "agent_owner_unassigned": ("act", 2.96), "agent_security_unchecked": ("act", 2.97), "agent_halt_reason_needed": ("act", 10.035), "knowledge_review_due": ("act", 12), "knowledge_candidates": ("act", 13),
     "agent_requalification_failed": ("act", 10.1), "agent_retirement_review": ("act", 10.2), "knowledge_tier_promotion_due": ("act", 12.5),
     "agent_level_pending_confirm": ("act", 10.3), "agent_cross_check_overdue": ("act", 10.4),
     "agent_level_pending_second_sign": ("act", 10.31), "agent_security_downgraded": ("act", 10.05), "agent_probation_error": ("act", 10.15),
-    "value_card_empty": ("info", 33.5),
+    "value_card_empty": ("info", 33.5), "agent_level_lowered_by_other": ("info", 10.07),
     "agent_halted_handover": ("act", 10.06), "incident_step_due": ("act", 10.04),
     "incident_postmortem_missing": ("act", 10.5), "decision_objection": ("act", 10.03),
     "pipeline_waiting": ("wait", 20),
@@ -382,12 +382,14 @@ AGENT_GROUPS = {
     "agent_level_pending_confirm": "sign", "agent_level_pending_second_sign": "sign", "agent_change_request": "sign",
     "agent_security_downgraded": "stopped", "agent_halted_handover": "stopped", "incident_step_due": "stopped",
     "agent_halt_reason_needed": "stopped", "agent_requalification_failed": "stopped", "agent_cross_check_overdue": "stopped",
+    "agent_level_lowered_by_other": "watch",
     "incident_postmortem_missing": "stopped",
     "agent_change_worse": "watch", "agent_probation_error": "watch", "agent_retirement_review": "watch", "agent_without_owner": "watch", "agent_owner_unassigned": "watch",
+    "agent_security_unchecked": "watch",
 }
 # "확인"으로 숨길 수 있는 것 — 결재·사람 작업·판정처럼 해야 할 일은 숨기지 않는다(주간 요약·안내서 바뀜은 원래 확인 버튼이 있다)
 DISMISSABLE = {"returned", "pipeline_completed", "completed", "process_attention", "low_gate_score", "run_deadline_risk", "pipeline_waiting",
-               "feedback_pending", "value_card_empty"}
+               "feedback_pending", "value_card_empty", "agent_level_lowered_by_other"}
 _DISMISS_SCHEMA = """
 CREATE TABLE IF NOT EXISTS inbox_dismissals (
     user_id INTEGER NOT NULL REFERENCES users(id),
@@ -486,7 +488,9 @@ def item_key(i: dict) -> str:
         return f"{t}:{i.get('task_id')}:{i.get('reason') or ''}"[:200]
     if t == "agent_halt_reason_needed":
         return f"{t}:{i.get('halt_audit_id')}"
-    if t in ("agent_without_owner", "agent_owner_unassigned"):
+    if t == "agent_level_lowered_by_other":
+        return f"{t}:{i.get('agent_id')}:{i.get('at')}"
+    if t in ("agent_without_owner", "agent_owner_unassigned", "agent_security_unchecked"):
         return f"{t}:" + ",".join(str(x) for x in i.get("ids") or [])
     if t in ("head_without_role", "retired_account"):
         return f"{t}:{i.get('target_user_id')}"

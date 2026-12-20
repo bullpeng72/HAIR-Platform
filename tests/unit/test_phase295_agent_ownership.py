@@ -90,7 +90,9 @@ def test_raising_and_lowering_the_level(client_and_conn):
     r = put("auto")
     # 자동 평가(LLM 채점)는 보조 증거라 막는 이유에 들지 않는다 — 사람의 승인률·보안 테스트가 막는다(EVD-02, 2026-12-17)
     assert r.status_code == 400 and "사람의 승인률" in r.json()["detail"] and "자동 평가" not in r.json()["detail"] and "책임자" not in r.json()["detail"]
-    assert put("auto", "한 달 시험 운영").json()["needs"] == "self_recheck" and put("없음").status_code == 400  # 관리자가 한 명 — 하루 뒤 본인이 확인
+    # 관리자 혼자라도 증거가 하나도 없으면 사유만으로 못 넘는다(EVD-02, 2026-12-20) — 보안 테스트 하나는 통과시켜 둔다.
+    with patch("hair_platform.agent_tests.security_status", return_value={"ok": True, "now": "모두 통과"}):
+        assert put("auto", "한 달 시험 운영").json()["needs"] == "self_recheck" and put("없음").status_code == 400  # 관리자가 한 명 — 하루 뒤 본인이 확인
     conn.execute("UPDATE users SET role = 'admin' WHERE username = 'manager1'")
     conn.commit()
     assert put("auto", "한 달 시험 운영").json()["needs"] == "other_admin"
@@ -101,7 +103,10 @@ def test_raising_and_lowering_the_level(client_and_conn):
     assert put("review").status_code == 200 and put("auto", "x").status_code == 403
     conn.execute("UPDATE agent_pool SET owner_user_id = NULL WHERE id = ?", (aid,))
     conn.commit()
-    assert put("draft").status_code == 403
+    # 등급 하향은 열람자를 뺀 누구나 된다(ACC-04, 2026-12-20) — 책임자가 아니어도, 책임자가 없어도 막지 않는다.
+    assert put("draft").status_code == 200
+    _login(client, "viewer1")
+    assert put("shadow").status_code == 403
 
 
 def test_good_results_open_the_way(client_and_conn):

@@ -87,7 +87,8 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         rows = operating_review.portfolio(conn, 30, agent_id)["agents"]
         if not rows:
             raise HTTPException(status_code=404, detail="에이전트를 찾을 수 없습니다")
-        a = conn.execute("SELECT a.risk_tier, a.org_unit_id, a.fallback_user_id, a.ops_note, a.stop_minutes, (SELECT name FROM org_units WHERE id = a.org_unit_id) AS org_unit, "
+        a = conn.execute("SELECT a.risk_tier, a.org_unit_id, a.fallback_user_id, a.ops_note, a.stop_minutes, a.workforce_impact, "
+                         "(SELECT name FROM org_units WHERE id = a.org_unit_id) AS org_unit, "
                          "(SELECT username FROM users WHERE id = a.fallback_user_id) AS fallback FROM agent_pool a WHERE a.id = ?",
                          (agent_id,)).fetchone()
         try:
@@ -96,17 +97,20 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             diagnostics.swallowed("routes_governance.agent_overview.quality", exc)
             quality = None
         return {**rows[0], "risk_tier": a["risk_tier"], "org_unit": a["org_unit"], "fallback": a["fallback"],
-                "ops_note": a["ops_note"], "stop_minutes": a["stop_minutes"], "rights": agent_rights.three_rights(conn, agent_id),
+                "ops_note": a["ops_note"], "stop_minutes": a["stop_minutes"], "workforce_impact": bool(a["workforce_impact"]),
+                "rights": agent_rights.three_rights(conn, agent_id),
                 "probation": agent_ownership.probation(conn, agent_id), "quality": quality}
 
     @app.put("/api/agent-pool/{agent_id}/ops-note")
     def save_agent_ops_note(agent_id: int, payload: dict = Body(...), user: sqlite3.Row = Depends(get_current_user)):  # noqa: B008
-        """인계 메모와 사람이 멈추는 데 걸린 시간(ACC-08·LCY-09, 2026-12-19) — {note, stop_minutes}."""
+        """인계 메모와 사람이 멈추는 데 걸린 시간, 인력 영향 표시(ACC-08·LCY-09·LCY-05, 2026-12-19/20) — {note, stop_minutes,
+        workforce_impact}."""
         from hair_platform import agent_ownership
 
         raw = payload.get("stop_minutes")
         try:
-            return agent_ownership.save_ops_note(conn, user, agent_id, str(payload.get("note") or ""), float(raw) if raw not in (None, "") else None)
+            return agent_ownership.save_ops_note(conn, user, agent_id, str(payload.get("note") or ""), float(raw) if raw not in (None, "") else None,
+                                                  workforce_impact=bool(payload["workforce_impact"]) if "workforce_impact" in payload else None)
         except (PermissionError, LookupError, ValueError, TypeError) as exc:
             raise _http(exc) from None
 
