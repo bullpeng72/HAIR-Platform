@@ -25,6 +25,7 @@ provider()`)."""
 
 from __future__ import annotations
 
+import concurrent.futures
 import json
 import math
 import os
@@ -208,6 +209,10 @@ _KEYWORD_WEIGHT = 0.2
 # 벡터 순위와 낱말 순위를 합치는 값(2026-12-10 실측, 질문 20개·조각 356개 — 상위 5개 정답률: 벡터 80%, 낱말 60%, 합침 85%)
 _VECTOR_RANK_WEIGHT = 2.0
 _RANK_K = 20
+# 온톨로지 보조 신호(2026-12-20, `ontology.py` 하이브리드 검색 연동) — 벡터·낱말보다 훨씬 작게 둔다. 실측
+# (2026-12-20)으로 온톨로지 추출이 질문의 상당수를 놓친다는 걸 확인했으므로, 걸러내지 않고 동점을 깨는
+# 정도로만 쓴다. 낱말 순위 1등 기여분(1.0/21≈0.048)의 절반에도 못 미치게 — 실제 신호를 절대 덮지 않는다.
+_ONTOLOGY_RANK_BOOST = 0.02
 
 
 def _keyword_overlap_ratio(query: str, text: str) -> float:
@@ -367,23 +372,15 @@ def embed_text(
     )
 
 
-def index_text(
+def _store_chunk(
     conn: sqlite3.Connection,
     source_agent_id: int | None,
     text: str,
-    provider: str | None = None,
-    model: str | None = None,
+    resolved_provider: str,
+    resolved_model: str,
+    embedding: list[float],
 ) -> int:
-    """텍스트를 임베딩해 `knowledge_chunks`에 저장한다(비용 발생).
-
-    `provider`/`model`을 안 넘기면 admin이 설정해둔 `embedding_config`
-    (없으면 자동판별)를 쓴다 — `embed_text()` 자체는 `conn`이 없어
-    DB 설정을 못 읽으므로, 여기서 먼저 해석해 넘긴다."""
-    if provider is None or model is None:
-        default_provider, default_model = resolve_default_provider_and_model(conn)
-        provider = provider or default_provider
-        model = model or default_model
-    resolved_provider, resolved_model, embedding = embed_text(text, provider, model)
+    """이미 계산된 임베딩 하나를 `knowledge_chunks`에 저장(`index_text()`·`index_texts()` 공용)."""
     cur = conn.execute(
         "INSERT INTO knowledge_chunks "
         "(source_agent_id, text, embedding, embedding_provider, embedding_model) "
@@ -405,6 +402,76 @@ def index_text(
     except Exception as _exc:  # noqa: BLE001
         diagnostics.swallowed("vectorstore.index_text", _exc)
     return cur.lastrowid
+
+
+def index_text(
+    conn: sqlite3.Connection,
+    source_agent_id: int | None,
+    text: str,
+    provider: str | None = None,
+    model: str | None = None,
+) -> int:
+    """텍스트를 임베딩해 `knowledge_chunks`에 저장한다(비용 발생).
+
+    `provider`/`model`을 안 넘기면 admin이 설정해둔 `embedding_config`
+    (없으면 자동판별)를 쓴다 — `embed_text()` 자체는 `conn`이 없어
+    DB 설정을 못 읽으므로, 여기서 먼저 해석해 넘긴다."""
+    if provider is None or model is None:
+        default_provider, default_model = resolve_default_provider_and_model(conn)
+        provider = provider or default_provider
+        model = model or default_model
+    resolved_provider, resolved_model, embedding = embed_text(text, provider, model)
+    return _store_chunk(conn, source_agent_id, text, resolved_provider, resolved_model, embedding)
+
+
+# 문서 업로드가 청크마다 순서대로 임베딩 API를 기다려 큰 문서일수록 느려졌다(실측: 청크 47개짜리
+# 문서, 왕복이 완전히 직렬). 왕복을 동시에 보내 벽시계 시간을 줄인다 — 이 상수 이상은 한꺼번에
+# 안 보낸다(클라우드 API 쪽 동시 연결 상한·요금 폭주 방지, 2026-12-20 "3번 임베딩 배치 호출").
+_EMBED_CONCURRENCY = 8
+
+
+def index_texts(
+    conn: sqlite3.Connection,
+    source_agent_id: int | None,
+    texts: list[str],
+    provider: str | None = None,
+    model: str | None = None,
+) -> list[int]:
+    """여러 텍스트를 한꺼번에 임베딩해 저장한다(`index_text()`의 묶음판, 비용 발생) —
+    `documents._ingest()`가 청크마다 순서대로 기다리던 것을 동시에 보내게 바꿨다.
+
+    각 텍스트는 여전히 `embed_text()`(패치 가능한 단일 호출 지점, 기존 테스트
+    전부가 이걸 흉내 낸다) 하나씩을 통해 임베딩한다 — OpenAI 임베딩 엔드포인트는
+    여러 입력을 한 번에 받아줘 API 호출 자체를 하나로 합칠 수도 있지만, 그러면
+    `embed_text()`를 건너뛰어 이 함수를 쓰는 기존 테스트(17개 파일)가 전부 실제
+    네트워크 호출을 시도하게 된다. 대신 `embed_text()` 호출을 스레드풀로 동시에
+    여러 개 내보낸다 — 클라우드 API는 네트워크 왕복이 겹쳐 실제로 빨라지고,
+    Ollama는 한 모델에 요청을 하나씩만 처리하므로(`llm_gate.py` 참고) 동시에
+    보내도 손해는 없지만 득도 거의 없다. DB 저장은 원래 순서대로, 호출 스레드
+    하나에서만 한다(`ThreadLocalConnection`이 스레드마다 다른 연결을 주므로
+    워커 스레드에서 같은 `conn`을 쓰면 안 된다).
+
+    가운데서 하나가 실패하면 그 예외를 그대로 전파한다(이미 성공한 조각은 저장됨
+    — 원래의 순차 루프도 중간 실패 시 앞쪽 조각만 남는 건 같았다, 동작 변화 없음)."""
+    if provider is None or model is None:
+        default_provider, default_model = resolve_default_provider_and_model(conn)
+        provider = provider or default_provider
+        model = model or default_model
+
+    if len(texts) <= 1:
+        return [index_text(conn, source_agent_id, t, provider, model) for t in texts]
+
+    by_index: dict[int, tuple[str, str, list[float]]] = {}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(_EMBED_CONCURRENCY, len(texts))) as pool:
+        futures = {pool.submit(embed_text, t, provider, model): i for i, t in enumerate(texts)}
+        for fut in concurrent.futures.as_completed(futures):
+            by_index[futures[fut]] = fut.result()  # 실패한 예외는 그대로 전파
+
+    chunk_ids = []
+    for i, text in enumerate(texts):
+        resolved_provider, resolved_model, embedding = by_index[i]
+        chunk_ids.append(_store_chunk(conn, source_agent_id, text, resolved_provider, resolved_model, embedding))
+    return chunk_ids
 
 
 # 근사 검색 후보 수(2026-11-25) — `min_score` 필터·키워드 재순위화는 이 후보 안에서 한다. 청크가 이보다 적으면
@@ -469,7 +536,13 @@ def search(
     낱말 검색과 합친다(2026-12-10, 파이프라인 품질 3차 — `text_search`): 임베딩이 놓친 고유한 말을 낱말로 찾는다. 두 순위를
     순위 점수(벡터 2 : 낱말 1)로 합친다. 낱말로만 찾은 조각은 낱말이 충분히 겹칠 때만 넣고 `score`는 0이다. 임베딩을 부르지
     못하면(모델 없음 등) 낱말로만 찾고, 그것도 없으면 그 오류를 그대로 낸다. 임베딩 모델을 바꾸기 전에 등록한 조각도 낱말로는
-    찾는다."""
+    찾는다.
+
+    온톨로지는 세 번째(가장 작은) 신호다(2026-12-20, `ontology.py` 하이브리드 연동 — 백서 8장 정정과 같은 결론:
+    RAG를 대신하지 않고 보조한다). 질의에 걸린 개념 + 한 단계 관련 개념이 나온 문서의 청크만 순위를 `_ONTOLOGY_RANK_BOOST`
+    만큼 살짝 올린다 — 이 밖의 벡터·낱말 후보를 걸러내지 않는다. 걸러내는 쪽을 택하지 않은 이유는 실측(2026-12-20)으로
+    확인했다: 온톨로지 추출은 개체·관계만 뽑아 절차·수치 같은 질문의 상당수를 놓치므로, 걸러내면 정답이 있는 청크까지
+    같이 지워진다."""
     if top_k is None or min_score is None:
         default_top_k, default_min_score = resolve_rag_search_config(conn)
         top_k = top_k if top_k is not None else default_top_k
@@ -497,6 +570,16 @@ def search(
         word_ids = []
     too_low = {cid for cid, score in candidates if score < min_score}  # 관리자가 정한 하한에 못 미친다고 잰 것은 낱말로도 넣지 않는다
     ids = list(dict.fromkeys([*cosine_by_id, *(i for i in word_ids if i not in too_low)]))
+    # 온톨로지 보조 신호(2026-12-20) — 질의에 걸린 개념 + 한 단계 관련 개념이 나온 문서의 청크 순위를 살짝
+    # 올린다. RAG를 대신하지 않는다: 이 밖의 후보를 거르지 않고, 위 벡터·낱말 후보 목록도 그대로 둔다.
+    try:
+        from hair_platform import ontology
+
+        matched_concepts = ontology.concepts_matching_text(conn, query)
+        ontology_doc_ids = ontology.expand_document_ids(conn, matched_concepts) if matched_concepts else set()
+    except Exception as exc:  # noqa: BLE001 — 보조 신호 실패가 검색 자체를 막으면 안 된다
+        diagnostics.swallowed("vectorstore.search.ontology", exc)
+        ontology_doc_ids = set()
     for start in range(0, len(ids), 500):  # 텍스트·출처는 늘 원본(SQLite)에서 — 지워진 청크는 여기서 빠진다
         batch = ids[start:start + 500]
         rows += conn.execute(
@@ -534,7 +617,8 @@ def search(
     by_vector = {cid: n for n, cid in enumerate(s["id"] for s in scored if s["id"] in cosine_by_id)}
     for s in scored:
         s["_rank"] = ((_VECTOR_RANK_WEIGHT / (_RANK_K + by_vector[s["id"]]) if s["id"] in by_vector else 0.0)
-                      + (1.0 / (_RANK_K + word_rank[s["id"]]) if s["id"] in word_rank else 0.0))
+                      + (1.0 / (_RANK_K + word_rank[s["id"]]) if s["id"] in word_rank else 0.0)
+                      + (_ONTOLOGY_RANK_BOOST if s["source_document_id"] in ontology_doc_ids else 0.0))
     scored.sort(key=lambda s: s["_rank"], reverse=True)
     top = scored[:top_k]
     for item in top:

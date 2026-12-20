@@ -327,6 +327,10 @@ def _delete_document_rows(conn: sqlite3.Connection, document_id: int) -> None:
     conn.execute("DELETE FROM knowledge_chunks WHERE source_document_id = ?", (document_id,))
     conn.execute("DELETE FROM documents WHERE id = ?", (document_id,))
 
+    from hair_platform import ontology  # 지연 import(선택 설치) — 지식 라이프사이클 연동(2026-12-20)
+
+    ontology.purge_document(conn, document_id)
+
 
 def register_submission(conn: sqlite3.Connection, submission_id: int) -> dict:
     """`registering` 제출 건을 실제로 색인한다(임베딩 비용 발생 — 승인된

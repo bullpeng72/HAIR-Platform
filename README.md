@@ -123,6 +123,10 @@ HAIR(Human-AI Resource Management)는 사람과 AI 에이전트를 하나의 조
 
 - 지식 베이스에 문서(.md·.pdf·.html·.csv·.xlsx·.docx·.pptx)를 올리거나 대화·결과물을 결재를 거쳐 등록합니다. 검색은
   ChromaDB(또는 SQLite 전체 비교), 요청한 사람이 볼 수 있는 문서(공개 범위)만 씁니다.
+- **개념·관계 자동 추출(온톨로지)** — 문서를 저장할 때 핵심 개념과 관계를 뽑아 선택 설치 `ontology`(pyoxigraph)로도 쌓습니다.
+  검색의 주된 신호는 여전히 벡터·낱말이고, 온톨로지는 질의에 걸린 개념이 나온 문서의 순위를 살짝 올리는 세 번째 보조
+  신호일 뿐입니다(걸러내지 않음) — 서술형 문서의 근거 인용은 벡터 검색이 하고, 온톨로지는 동점을 깨는 역할로 둡니다.
+  문서가 지워지거나(검토 기한 만료·퇴사자 정책 포함) 공장 초기화하면 그 문서의 온톨로지 기록도 같이 정리됩니다.
 - **검토 주기**(기본 180일) — 기한이 지나면 책임자에게 알리고, AI는 그 문서를 근거로 쓸 때 "검토 기한 지남"을 밝힙니다.
 - **끝난 결과를 지식 후보로** — 파이프라인별로 켜면 끝난 실행의 결과가 책임자 인박스에 지식 후보로 모입니다(사람이 보내야 등록).
 - **장기 티어 승급 2단계 확인** — 지식관리책임자 + 현업 전문가, 독립된 두 사람이 확인해야 중기 → 장기로 오릅니다(같은 사람이 두 번 확인 불가).
@@ -270,10 +274,11 @@ PyPI에 `hair-platform`으로 배포됩니다(`pip install "hair-platform[...]"`
 | *(기본)* | 웹 화면·API 전체, **파이프라인 실행 엔진(LangGraph + direct)**, 대화·스킬·단일 에이전트와 도구(계산기·차트·지식 검색 등), 팀 멘션·팀 실행·임시 팀 실행(같은 직접 호출 엔진 — 순차 릴레이·계획 분담), Ollama(로컬)·Anthropic·OpenAI 모델 호출, **MCP 도구 서버 연결**(stdio·SSE·streamable HTTP — 기본 "일반웹검색" 스킬이 씀), **문서 업로드**(.pdf·.html·.xlsx·.docx·.pptx)와 **Word·Excel·PowerPoint 내보내기** | fastapi·uvicorn·pydantic·httpx·tiktoken·langgraph·anthropic·openai·mcp(`<2.0`)·pypdf·beautifulsoup4·openpyxl·python-docx·python-pptx 등 |
 | `korean` | 사전에 없는 한국어 낱말 탐지("낱말확인" 배지). 메모리 약 360MB(`HAIR_LEXICON_CHECK=0`으로 끔) | kiwipiepy |
 | `vectordb` | 지식 검색을 ChromaDB로(조각 1만 개에서 약 1.7초 → 약 40ms, 결과 동일). 없으면 SQLite 전체 비교 | chromadb |
+| `ontology` | 문서 저장 시 개념·관계를 온톨로지(RDF 트리플)로 자동 추출. 임베디드 저장소(서버 없음, 약 15MB). 없으면 추출만 건너뛰고 색인은 그대로 됨 | pyoxigraph |
 | `dbconnect` | 사내 DB 조회에 PostgreSQL·MySQL 연결(SQLite는 기본) | psycopg[binary], pymysql |
 | `e2e` | 화면 자동 테스트(개발용) + `python -m playwright install chromium`. 서버에 설치하면 HTML 결과물 "화면실행" 점검도 켜짐 | playwright |
 | `dev` | 테스트·린트·커버리지 | pytest, pytest-cov, ruff, black(선택) |
-| `all` | 무거운 선택 기능 `korean`+`vectordb`(`dbconnect`·`e2e`·`dev` 제외) — 모든 기능을 쓸 때·전체 테스트를 오프라인으로 통과시킬 때(`dev`와 함께) | 위 extras |
+| `all` | 무거운 선택 기능 `korean`+`vectordb`+`ontology`(`dbconnect`·`e2e`·`dev` 제외) — 모든 기능을 쓸 때·전체 테스트를 오프라인으로 통과시킬 때(`dev`와 함께) | 위 extras |
 
 > 기본 의존성의 `mcp`는 `mcp>=1.10.1,<2.0`으로 고정합니다 — 2.x의 API 변경을 아직 확인하지 않았기 때문입니다. MCP 접속은 공식 SDK의 클라이언트를
 > 직접 씁니다(`mcp_client.py`).
@@ -331,6 +336,7 @@ hair check --db-path hair.db     # + 연동 비밀값이 채워졌는지, 작업
 | `HAIR_STAGE_STALL_SECONDS` | `2700`(45분) | 단계가 이 시간 동안 진척이 없으면 정리하고(모든 스레드 스택을 활동 기록에) "이어서 실행" 가능하게. `0`이면 끔 |
 | `HAIR_VECTOR_BACKEND` | `chroma` | 지식 검색 엔진. `sqlite`면 SQLite 임베딩 전체 비교. chromadb가 없거나 메모리 DB면 자동으로 `sqlite` |
 | `HAIR_VECTOR_DIR` | `<db 파일>-vectors` | 벡터 색인 폴더. 원본은 SQLite라 지워도 `hair reindex-vectors`가 비용 없이 다시 만듦 |
+| `HAIR_ONTOLOGY_DIR` | `<db 파일>-ontology` | 온톨로지(개념·관계) 저장 폴더(`ontology` extra, pyoxigraph) |
 | `HAIR_EVAL_HTML_REPORT` | `1`(켬) | `0`이면 평가마다 만드는 Gate A-G HTML 리포트를 만들지 않음(채점·배지는 그대로) |
 | `HAIR_LANGUAGE_QA` | `1`(켬) | `0`이면 한국어 결과물 자동 언어 교정을 끔 |
 | `HAIR_LEXICON_CHECK` | `1`(켬) | `0`이면 사전에 없는 한국어 낱말 탐지("낱말확인" 배지)를 끔(`korean` extra 필요) |
@@ -340,7 +346,7 @@ hair check --db-path hair.db     # + 연동 비밀값이 채워졌는지, 작업
 | `HAIR_OTEL_HEADERS` | (비움) | 수집기 인증 헤더 — `이름=값`을 쉼표로(예: `x-api-key=...`) |
 | `HAIR_OLLAMA_MAX_OUTPUT_TOKENS` | 모델 목록 설정값 | Ollama 모델의 최대 출력 토큰 재정의 |
 | `HAIR_THINKING_LIMIT` | `12000` | 로컬 모델이 생각에 쓸 수 있는 토큰 수. 넘거나 같은 말을 되풀이하면 멈추고 생각 없이 다시 부름(실측: 32,768토큰을 생각에 다 쓰고 버린 24분짜리 호출이 있었음). `0`이면 한도 없음 |
-| `HAIR_OLLAMA_MAX_CONCURRENT` | `1` | Ollama 모델에 한 번에 보내는 호출 수 기본값. 넘는 호출은 플랫폼에서 기다리며 대화 응답이 먼저 자리를 받음(실측: 대화 응답 107–121초 → 39–42초). `0`이면 상한 없음. 모델별 값은 모델 목록 "동시 실행 상한" |
+| `HAIR_OLLAMA_MAX_CONCURRENT` | `1` | Ollama 모델에 한 번에 보내는 호출 수 기본값. 넘는 호출은 플랫폼에서 기다리며 대화 응답이 먼저 자리를 받음(실측: 대화 응답 107–121초 → 39–42초). `0`이면 상한 없음. 모델별 값은 모델 목록 "동시 실행 상한". **주의**: 이 값만 올려선 실제로 더 빨라지지 않는다 — Ollama 서버 자체가 기본으로 한 모델에 요청을 하나씩 처리하므로, Ollama를 띄울 때 `OLLAMA_NUM_PARALLEL`도 같이 그 수만큼 올려야(하드웨어가 모델을 그만큼 동시에 올릴 메모리가 있어야) 비로소 플랫폼이 보낸 동시 호출이 실제로 동시에 처리된다(2026-12-20) |
 | `HAIR_BACKUP_DIR` | (비움 = DB 옆 `backups/`) | 백업 저장 폴더 — 다른 디스크·NAS 권장 |
 | `HAIR_BACKUP_KEEP` | `7` | 자동 백업 보관 개수. `0`이면 자동 백업 끔(수동 `hair backup`은 그대로) |
 | `HAIR_TOOL_SANDBOX` | `auto` | admin이 등록한 Python 도구의 실행 격리. `auto`는 Docker가 있으면 Docker, 없으면 비밀 값·서버 작업 폴더를 넘기지 않고 CPU·메모리·출력 크기·새 프로세스·네트워크(Python 수준)를 제한한 로컬 실행. `docker`는 Docker가 없으면 실행하지 않음(운영 배포 권장) |

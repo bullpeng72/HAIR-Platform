@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import re
 import sqlite3
+from typing import Any
 
 from hair_platform import audit, vectorstore
 
@@ -624,15 +625,22 @@ def ingest_document(
     raw_bytes: bytes,
     provider: str | None = None,
     model: str | None = None,
+    *,
+    background_tasks: Any = None,
 ) -> dict:
     """파일을 추출→청크→색인까지 한 번에 처리한다(비용 발생 — 청크마다
-    임베딩 API를 호출한다). "지식 베이스"(admin/manager 전용 공통·영구
-    지식) 전용 경로다 — 대화/업무 1회성 첨부는 저장을 거치지 않는
-    별도 경로(`conversations.create_attachment_message()`,
+    임베딩 API를 호출한다). 문서 전체의 온톨로지 추출(`ontology.py`,
+    선택 설치)은 `background_tasks`(FastAPI `BackgroundTasks`)를 주면
+    응답 뒤로 미룬다 — 실측으로 문서당 평균 55초 걸려 안 미루면 업로드
+    자체가 그만큼 느려졌다(2026-12-20, "업로드 지연 없애줘"). 안 주면
+    (대부분의 호출부·테스트) 그 자리에서 동기로 돈다 — 예전과 같다.
+    "지식 베이스"(admin/manager 전용 공통·영구 지식) 전용 경로다 —
+    대화/업무 1회성 첨부는 저장을 거치지 않는 별도 경로
+    (`conversations.create_attachment_message()`,
     `deliverable_execution.start_agent_execution(attachment_text=...)`)를 쓴다
     (2026-10-26, "A안 + B안" 결정)."""
     text = extract_text(filename, raw_bytes)
-    return _ingest(conn, actor_id, filename, text, provider, model)
+    return _ingest(conn, actor_id, filename, text, provider, model, background_tasks=background_tasks)
 
 
 def ingest_text(
@@ -642,6 +650,8 @@ def ingest_text(
     label: str = "직접 입력",
     provider: str | None = None,
     model: str | None = None,
+    *,
+    background_tasks: Any = None,
 ) -> dict:
     """사용자 요청(2026-10-26, "Admin에 VectorDB... 데이터 입력") — 파일
     없이 "지식 베이스" 탭에서 텍스트를 바로 붙여넣어 색인하는 길.
@@ -650,7 +660,7 @@ def ingest_text(
     text = text.strip()
     if not text:
         raise ValueError("empty_document: 입력한 텍스트가 비어 있습니다")
-    return _ingest(conn, actor_id, label, text, provider, model)
+    return _ingest(conn, actor_id, label, text, provider, model, background_tasks=background_tasks)
 
 
 def _ingest(
@@ -663,6 +673,7 @@ def _ingest(
     *,
     source_type: str = "direct",
     submission_id: int | None = None,
+    background_tasks: Any = None,
 ) -> dict:
     if provider is None or model is None:
         default_provider, default_model = (
@@ -681,12 +692,29 @@ def _ingest(
     document_id = cur.lastrowid
     assert document_id is not None
 
-    for chunk in chunks:
-        chunk_id = vectorstore.index_text(conn, None, chunk, provider, model)
+    # 청크마다 순서대로 임베딩 API를 기다리지 않고 동시에 보낸다(실측: 청크 많은 문서일수록
+    # 업로드가 느려짐 — 2026-12-20 "3번 임베딩 배치 호출", `vectorstore.index_texts()` 참고).
+    for chunk_id in vectorstore.index_texts(conn, None, chunks, provider, model):
         conn.execute(
             "UPDATE knowledge_chunks SET source_document_id = ? WHERE id = ?",
             (document_id, chunk_id),
         )
+
+    from hair_platform import ontology  # 지연 import(선택 설치 `ontology`) — 더하는 기능, 실패해도 색인은 그대로 끝난다
+
+    # HTTP 업로드 라우트(`routes_conversations.upload_document()`·`upload_document_text()`)만 FastAPI
+    # `BackgroundTasks`를 넘긴다 — 이 AI 호출(실측 평균 문서당 약 55초)을 **응답 뒤**로 미뤄 업로드가
+    # 그만큼 느려지지 않게 한다(2026-12-20, "업로드 지연 없애줘"). `job_queue`를 쓰지 않는 이유: 그 큐는
+    # `background_tasks`가 없으면 맨 스레드를 띄워 버려(2026-11-26 설계, 정기 실행·이벤트 트리거용) —
+    # 이 함수를 직접 호출하는 다른 경로(`knowledge_submissions.register_submission()`이 이미 자기
+    # 작업 스레드 안에서 돌고, 수십 개 테스트가 `background_tasks` 없이 그대로 부름)에서 그 스레드가
+    # DB 연결이 이미 닫힌 뒤까지 살아남아 경합했다(실측 — pytest 스레드 경고). `background_tasks`가
+    # 없으면 그냥 동기로 — 예전과 같다.
+    if background_tasks is not None:
+        background_tasks.add_task(ontology.extract_and_store, conn, document_id, text)
+        concept_count = None
+    else:
+        concept_count = ontology.extract_and_store(conn, document_id, text)
 
     audit.record(
         conn,
@@ -698,14 +726,17 @@ def _ingest(
             "filename": filename,
             "char_count": len(text),
             "chunk_count": len(chunks),
+            **({"concept_count": concept_count} if concept_count is not None else {}),
         },
     )
     conn.commit()
+
     return {
         "document_id": document_id,
         "filename": filename,
         "char_count": len(text),
         "chunk_count": len(chunks),
+        **({"concept_count": concept_count} if concept_count is not None else {}),
     }
 
 
@@ -746,5 +777,10 @@ def delete_document(conn: sqlite3.Connection, actor_id: int, document_id: int) -
         "DELETE FROM knowledge_chunks WHERE source_document_id = ?", (document_id,)
     )
     conn.execute("DELETE FROM documents WHERE id = ?", (document_id,))
+
+    from hair_platform import ontology  # 지연 import(선택 설치) — 지식 라이프사이클 연동(2026-12-20)
+
+    ontology.purge_document(conn, document_id)
+
     audit.record(conn, actor_id, "document_deleted", "documents", document_id)
     conn.commit()

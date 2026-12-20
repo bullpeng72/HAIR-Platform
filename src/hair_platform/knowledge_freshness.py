@@ -216,6 +216,11 @@ def _remove_document(conn: sqlite3.Connection, actor_id: int, document_id: int) 
     conn.execute("UPDATE knowledge_submissions SET status = 'removed', document_id = NULL WHERE document_id = ?", (document_id,))
     conn.execute("DELETE FROM knowledge_chunks WHERE source_document_id = ?", (document_id,))
     conn.execute("DELETE FROM documents WHERE id = ?", (document_id,))
+
+    from hair_platform import ontology  # 지연 import(선택 설치) — 지식 라이프사이클 연동(2026-12-20)
+
+    ontology.purge_document(conn, document_id)
+
     audit.record(conn, actor_id, "document_deleted", "documents", document_id)
 
 

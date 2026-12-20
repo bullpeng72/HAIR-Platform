@@ -1,0 +1,360 @@
+"""지식 문서를 저장할 때 자동으로 개념·관계를 뽑아 온톨로지(RDF 트리플)로
+쌓는다(사용자 요청, 2026-12-20, "pdf, md, doc, html 등 외부 자료 및 hair
+결과물을 지식으로 보낼 때 자동으로 온톨로지화해서 적용하는 기능").
+
+**저장소 선택 — pyoxigraph(선택 설치 `ontology` — `pip install
+"hair-platform[ontology]"`)**: "온톨로지"는 문자 그대로 클래스·개체·
+관계로 이뤄진 그래프라 관계형 테이블보다 그래프/트리플 저장소가
+자연스럽다. pyoxigraph를 고른 이유— ① `vector_backends.py`의
+ChromaDB와 같은 철학으로 서버 없이 프로세스 안에서 여는 임베디드
+저장소(디스크에 폴더 하나, SQLite 파일과 나란히 둠), ② Rust 구현이라
+순수 Python RDF 라이브러리(rdflib)보다 빠르다, ③ SPARQL 1.1을 지원해
+"이 개념이 무엇과 관계있는지" 같은 실제 온톨로지 질의가 된다. 선택
+설치라 없으면 추출을 건너뛰고 문서 색인 자체는 그대로 성공한다 —
+`vectordb`/`korean`과 같은 "없어도 기본 기능은 그대로" 계약.
+
+**역할 분담** — SQLite `documents`/`knowledge_chunks`가 원본(텍스트·
+출처·삭제)이고, 온톨로지 저장소는 "이 문서에서 어떤 개념이 나왔고
+서로 어떻게 관계있는지"만 따로 보관한다. 두 저장소는 한 트랜잭션으로
+묶이지 않는다(`vector_backends.py`와 같은 한계) — 그래서 문서가
+지워지는 모든 경로(`documents.delete_document()`·
+`knowledge_submissions._delete_document_rows()`·
+`knowledge_freshness._remove_document()`)가 각자
+`purge_document()`를 따로 불러 맞춘다(2026-12-20, 지식 라이프사이클
+연동 — 아래 "지식 라이프사이클 연동" 참고).
+
+**RAG를 대신하지 않고 보조한다(2026-12-20, 하이브리드 검색 연동)** —
+실측(2026-12-20)으로 온톨로지 단독 검색이 원문과 다르게 쓴 질문을
+구조적으로 못 찾는다는 걸 확인했다(의미 유사도가 없고 문자열 일치만
+하므로). 그래서 `vectorstore.search()`는 이 모듈의 `concepts_matching_text()`·
+`expand_document_ids()`로 찾은 문서의 청크 순위를 살짝 올릴 뿐, 이
+밖의 청크를 걸러내지 않는다 — 벡터·키워드 검색이 여전히 주된 신호고
+온톨로지는 동점을 깨는 세 번째 신호다.
+
+**근거 없는 개념을 막는다** — `org_knowledge.suggest_answers()`의
+`_quoted()`와 같은 원칙: LLM이 뽑은 개념 이름이 원문에 글자 그대로
+없으면(공백·대소문자 무시) 버린다 — 지어낸 개념이 온톨로지에 섞이지
+않게 한다. 관계도 두 쪽 개념이 모두 그렇게 근거를 통과했을 때만 남는다.
+
+**실패해도 색인은 끝까지 성공한다** — LLM 호출 실패·JSON 파싱 실패·
+pyoxigraph 미설치는 전부 `diagnostics.swallowed()`로 넘기고 빈 결과로
+돌아간다(`brief_decompose_llm.suggest_decomposition()`과 같은 fail-safe
+계약) — 온톨로지는 지식 색인에 더하는 기능이지 전제조건이 아니다.
+
+**업로드 응답을 기다리게 하지 않는다(2026-12-20)** — `extract_and_store()`
+자체는 동기 함수다. HTTP 업로드 라우트만 FastAPI `BackgroundTasks`로
+이 호출(실측 — 문서당 LLM 호출 평균 55초)을 응답 뒤로 미룬다
+(`documents._ingest()`의 `background_tasks` 인자). `job_queue`는 안
+쓴다 — 그 큐는 `background_tasks`가 없으면 맨 스레드를 띄우는데,
+`_ingest()`를 직접 부르는 다른 경로(`knowledge_submissions.
+register_submission()`, 수십 개 테스트)는 `background_tasks` 없이
+부르므로 그 스레드가 이미 닫힌 테스트 DB 연결과 경합했다. 그래서
+`background_tasks`를 안 주면(대부분의 호출부) 그 자리에서 동기로
+돈다 — 업로드 라우트만 미뤄진다."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import sqlite3
+from typing import Any
+from urllib.parse import quote, unquote
+
+from hair_platform import diagnostics
+
+_JSON_BLOCK_RE = re.compile(r"\{.*\}", re.DOTALL)
+
+_SYSTEM_PROMPT = (
+    "당신은 지식 문서에서 개념과 관계를 뽑아 온톨로지를 만드는 보좌관입니다. "
+    "주어진 [문서]를 읽고, 그 안에 있는 핵심 개념(조직·사람·제품·프로세스·정책·시스템 등)과 "
+    "그 개념들 사이의 관계만 뽑으세요. 문서에 없는 지식을 짐작해서 더하지 마세요. "
+    "개념 이름은 문서에 실제로 나온 표현을 글자 그대로 쓰세요(요약하거나 번역하지 않음). "
+    "반드시 JSON 객체 하나만 출력하세요: "
+    '{"concepts": [{"name": "...", "type": "조직|사람|제품|프로세스|정책|시스템|기타"}], '
+    '"relations": [{"subject": "...", "predicate": "...", "object": "..."}]}. '
+    "subject/object는 반드시 concepts에 넣은 이름과 똑같아야 합니다. "
+    "너무 사소하거나 일반적인 낱말(예: \"회사\", \"문서\", \"사람\")은 넣지 마세요. "
+    "찾을 게 없으면 빈 배열로 답하세요."
+)
+
+# 전체 문서가 아니라 앞부분만 보낸다 — 비용·응답 안정성(긴 입력일수록 나열형 추출은 누락·중복이 잦다는
+# 것이 `org_knowledge.suggest_answers()`의 ANSWER_CHARS와 같은 경험칙).
+_MAX_INPUT_CHARS = 6000
+_MAX_CONCEPTS = 30
+_MAX_RELATIONS = 30
+
+_NS = "urn:hair:"
+
+_STORES: dict[str, Any] = {}  # 경로(또는 메모리 DB면 `memory:<id(conn)>`) → 열어 둔 Store, 재사용한다.
+
+
+def _flat(x: str) -> str:
+    return re.sub(r"\s+", "", x).lower()
+
+
+def _grounded(name: str, text: str) -> bool:
+    """뽑은 개념 이름이 원문에 실제로 있나(공백·대소문자 무시) — 지어낸 개념을 거른다."""
+    n = _flat(name)
+    return len(n) >= 1 and n in _flat(text)
+
+
+def _db_path(conn: sqlite3.Connection) -> str:
+    """연결된 메인 DB 파일 경로(메모리 DB면 빈 문자열) — `vector_backends._db_path()`와 같다."""
+    for row in conn.execute("PRAGMA database_list").fetchall():
+        if row[1] == "main":
+            return row[2] or ""
+    return ""
+
+
+def ontology_dir(conn: sqlite3.Connection) -> str | None:
+    """온톨로지 저장 폴더 — `HAIR_ONTOLOGY_DIR`, 없으면 `<db 파일>-ontology`. 메모리 DB면 None(그때그때 메모리에만)."""
+    explicit = os.environ.get("HAIR_ONTOLOGY_DIR")
+    if explicit:
+        return explicit
+    path = _db_path(conn)
+    return f"{path}-ontology" if path else None
+
+
+def _available() -> bool:
+    try:
+        import pyoxigraph  # noqa: F401
+    except Exception as exc:  # noqa: BLE001 — 선택 설치, 없으면 그냥 끈다
+        diagnostics.swallowed("ontology._available", exc)
+        return False
+    return True
+
+
+def _open(conn: sqlite3.Connection):
+    """캐시해서 연다(`vector_backends._CLIENTS`와 같은 관례) — 메모리 DB(`ontology_dir()`가 None)는
+    열 때마다 새 저장소를 만들면 방금 쓴 것도 못 읽으므로, 그 `conn` 객체 단위로 캐시 키를 둔다
+    (같은 `:memory:` 연결 안에서는 같은 저장소를 쓰고, 다른 테스트·다른 연결끼리는 섞이지 않는다)."""
+    path = ontology_dir(conn)
+    key = path or f"memory:{id(conn)}"
+    store = _STORES.get(key)
+    if store is None:
+        import pyoxigraph
+
+        store = _STORES[key] = pyoxigraph.Store(path)
+    return store
+
+
+def _node(name: str, kind: str = "concept") -> object:
+    import pyoxigraph
+
+    return pyoxigraph.NamedNode(f"{_NS}{kind}/{quote(name, safe='')}")
+
+
+def _parse(raw: str) -> dict:
+    match = _JSON_BLOCK_RE.search(raw or "")
+    if not match:
+        return {}
+    try:
+        data = json.loads(match.group(0))
+    except ValueError:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def extract_and_store(conn: sqlite3.Connection, document_id: int, text: str) -> int:
+    """문서 텍스트에서 개념·관계를 뽑아 온톨로지 저장소에 쌓는다(AI 호출 1번, 비용 발생).
+    저장한(근거를 통과한) 개념 수를 반환한다 — 실패·미설치·찾은 게 없으면 0.
+    절대 예외를 올리지 않는다: 문서 색인 자체를 막지 않기 위해서다."""
+    if not text.strip() or not _available():
+        return 0
+    try:
+        from hair_platform import llm
+        import pyoxigraph as ox
+
+        provider, model = llm.resolve_provider_and_model(None, None, conn=conn)
+        raw = llm.call_llm(provider, model, _SYSTEM_PROMPT, f"[문서]\n{text[:_MAX_INPUT_CHARS]}")
+        data = _parse(raw)
+        concepts = [c for c in data.get("concepts", []) if isinstance(c, dict)][:_MAX_CONCEPTS]
+        relations = [r for r in data.get("relations", []) if isinstance(r, dict)][:_MAX_RELATIONS]
+
+        grounded: dict[str, str] = {}
+        for c in concepts:
+            name = str(c.get("name") or "").strip()
+            if name and name not in grounded and _grounded(name, text):
+                grounded[name] = (str(c.get("type") or "기타").strip() or "기타")
+        if not grounded:
+            return 0
+
+        store = _open(conn)
+        doc_node = ox.NamedNode(f"{_NS}document/{document_id}")
+        for name, ctype in grounded.items():
+            cn = _node(name)
+            store.add(ox.Quad(cn, ox.NamedNode(f"{_NS}label"), ox.Literal(name)))
+            store.add(ox.Quad(cn, ox.NamedNode(f"{_NS}type"), ox.Literal(ctype)))
+            store.add(ox.Quad(cn, ox.NamedNode(f"{_NS}mentionedInDocument"), doc_node))
+        for r in relations:
+            subj, pred, obj = (str(r.get(k) or "").strip() for k in ("subject", "predicate", "object"))
+            if subj in grounded and obj in grounded and pred:
+                store.add(ox.Quad(_node(subj), ox.NamedNode(f"{_NS}relation/{quote(pred, safe='')}"),
+                                   _node(obj)))
+        store.flush()
+        return len(grounded)
+    except Exception as exc:  # noqa: BLE001 — 온톨로지는 더하는 기능, 색인을 막지 않는다
+        diagnostics.swallowed("ontology.extract_and_store", exc)
+        return 0
+
+
+def concepts_for_document(conn: sqlite3.Connection, document_id: int) -> list[dict]:
+    """그 문서에서 뽑힌 개념들 — [{"name", "type"}]. 저장소가 없거나·비어 있으면 빈 리스트."""
+    if not _available():
+        return []
+    try:
+        store = _open(conn)
+        rows = store.query(
+            "SELECT ?name ?type WHERE { "
+            f"?c <{_NS}mentionedInDocument> <{_NS}document/{document_id}> . "
+            f"?c <{_NS}label> ?name . "
+            f"?c <{_NS}type> ?type . }}"
+        )
+        return [{"name": row["name"].value, "type": row["type"].value} for row in rows]
+    except Exception as exc:  # noqa: BLE001
+        diagnostics.swallowed("ontology.concepts_for_document", exc)
+        return []
+
+
+def related_concepts(conn: sqlite3.Connection, name: str) -> list[dict]:
+    """그 개념과 직접 관계로 이어진 다른 개념들 — [{"name", "predicate", "direction"}].
+    질의(검색어)에 걸린 개념에서 한 단계 넓혀 관련 지식을 찾을 때 쓴다."""
+    if not _available():
+        return []
+    try:
+        store = _open(conn)
+        cn_iri = f"{_NS}concept/{quote(name, safe='')}"
+        rows = store.query(
+            "SELECT ?pred ?other WHERE { "
+            f"{{ <{cn_iri}> ?pred ?other . FILTER(STRSTARTS(STR(?pred), \"{_NS}relation/\")) }} "
+            "UNION "
+            f"{{ ?other ?pred <{cn_iri}> . FILTER(STRSTARTS(STR(?pred), \"{_NS}relation/\")) }} }}"
+        )
+        out = []
+        for row in rows:
+            other_label = _label_of(store, row["other"])
+            if other_label:
+                predicate = unquote(str(row["pred"].value).rsplit("/", 1)[-1])
+                out.append({"name": other_label, "predicate": predicate})
+        return out
+    except Exception as exc:  # noqa: BLE001
+        diagnostics.swallowed("ontology.related_concepts", exc)
+        return []
+
+
+def _label_of(store, node) -> str | None:
+    import pyoxigraph as ox
+
+    if not isinstance(node, ox.NamedNode):
+        return None
+    rows = list(store.query(f"SELECT ?name WHERE {{ <{node.value}> <{_NS}label> ?name }}"))
+    return rows[0]["name"].value if rows else None
+
+
+# ---------------------------------------------------------------- 질의 쪽 연동(2026-12-20, 하이브리드 검색 —
+# RAG를 대신하지 않고 보조 신호로만 쓴다: `vectorstore.search()`가 이 함수들로 얻은 문서 집합에 속한 청크의
+# 순위를 조금 올릴 뿐, 이 집합 밖의 청크를 걸러내지 않는다 — 실측(2026-12-20)으로 온톨로지 추출이 실제
+# 질문의 상당수를 놓치는 걸 확인했으므로, 걸러내는 쪽(hard filter)은 정답을 지울 위험이 더 크다.
+
+
+def concepts_matching_text(conn: sqlite3.Connection, text: str) -> list[str]:
+    """저장된 개념 중 이 텍스트(검색어)에 실제로 등장하는 것만 — 임베딩 없이 문자열만 본다(질의 때는
+    속도가 중요해 LLM을 다시 부르지 않는다). `_grounded()`와 같은 방향(이름이 텍스트 안에 있는지)이라
+    색인 때 쓴 근거 검증과 대칭이다."""
+    if not text.strip() or not _available():
+        return []
+    try:
+        store = _open(conn)
+        rows = store.query(f"SELECT DISTINCT ?name WHERE {{ ?c <{_NS}label> ?name }}")
+        return [row["name"].value for row in rows if _grounded(row["name"].value, text)]
+    except Exception as exc:  # noqa: BLE001
+        diagnostics.swallowed("ontology.concepts_matching_text", exc)
+        return []
+
+
+def _documents_for_concept(store, name: str) -> set[int]:
+    rows = store.query(
+        "SELECT ?doc WHERE { "
+        f"<{_NS}concept/{quote(name, safe='')}> <{_NS}mentionedInDocument> ?doc . }}"
+    )
+    out = set()
+    for row in rows:
+        try:
+            out.add(int(str(row["doc"].value).rsplit("/", 1)[-1]))
+        except ValueError:
+            continue
+    return out
+
+
+def expand_document_ids(conn: sqlite3.Connection, names: list[str], *, hops: int = 1) -> set[int]:
+    """질의에서 걸린 개념들 + 그와 한 단계 관계로 이어진 개념들이 나온 문서 id 전부. 검색 결과를 걸러내는
+    용도가 아니라, `vectorstore.search()`가 그 문서의 청크 순위를 살짝 올리는 보조 신호로만 쓴다."""
+    if not names or not _available():
+        return set()
+    try:
+        store = _open(conn)
+        seen_names = set(names)
+        frontier = set(names)
+        for _ in range(max(hops, 0)):
+            next_frontier = set()
+            for name in frontier:
+                for rel in related_concepts(conn, name):
+                    if rel["name"] not in seen_names:
+                        next_frontier.add(rel["name"])
+                        seen_names.add(rel["name"])
+            frontier = next_frontier
+            if not frontier:
+                break
+        doc_ids: set[int] = set()
+        for name in seen_names:
+            doc_ids |= _documents_for_concept(store, name)
+        return doc_ids
+    except Exception as exc:  # noqa: BLE001
+        diagnostics.swallowed("ontology.expand_document_ids", exc)
+        return set()
+
+
+# ---------------------------------------------------------------- 지식 라이프사이클 연동(2026-12-20) — 문서가
+# 지워지면(수동 삭제·보존기한 만료·제출자 퇴사 정책) 온톨로지 쪽 흔적도 같이 정리한다. 모듈 docstring에서
+# "지금은 같이 지우지 않는다"고 적어 뒀던 그 간격을 메운다. 한 문서만 보던 개념(다른 문서에 안 남아 있는)은
+# label·type과, 그 개념이 걸린 관계까지 통째로 지운다 — 근거 없는 개념이 고아로 남아 있으면 다음 질의의
+# `concepts_matching_text()`에 계속 잡히기 때문이다. 두 문서 이상이 같이 쓰던 개념은 살아 있는 쪽에 그대로 남는다.
+
+
+def reset_all(conn: sqlite3.Connection) -> None:
+    """온톨로지 저장소를 통째로 비운다 — 공장 초기화(`data_admin.reset_to_factory_state()`)에서
+    `vector_backends.get_backend(conn).reset(conn)`과 나란히 부른다. 실패해도 예외를 올리지 않는다."""
+    if not _available():
+        return
+    try:
+        store = _open(conn)
+        store.clear()
+        store.flush()
+    except Exception as exc:  # noqa: BLE001 — 초기화 자체를 막지 않는다
+        diagnostics.swallowed("ontology.reset_all", exc)
+
+
+def purge_document(conn: sqlite3.Connection, document_id: int) -> None:
+    """문서가 지워질 때 호출한다(`documents.delete_document()`·`knowledge_submissions._delete_document_rows()`·
+    `knowledge_freshness._remove_document()`에서). 실패해도 예외를 올리지 않는다 — 문서 삭제 자체를 막으면
+    안 되므로(색인 때와 같은 fail-safe 계약)."""
+    if not _available():
+        return
+    try:
+        store = _open(conn)
+        import pyoxigraph as ox
+
+        doc_node = ox.NamedNode(f"{_NS}document/{document_id}")
+        mentioned = ox.NamedNode(f"{_NS}mentionedInDocument")
+        concepts = [q.subject for q in store.quads_for_pattern(None, mentioned, doc_node)]
+        for cn in concepts:
+            store.remove(ox.Quad(cn, mentioned, doc_node))
+        for cn in concepts:
+            if list(store.quads_for_pattern(cn, mentioned, None)):
+                continue  # 다른 문서가 아직 이 개념을 쓴다 — 개념 자체는 남긴다
+            for q in list(store.quads_for_pattern(cn, None, None)) + list(store.quads_for_pattern(None, None, cn)):
+                store.remove(q)
+        store.flush()
+    except Exception as exc:  # noqa: BLE001 — 문서 삭제를 막지 않는다
+        diagnostics.swallowed("ontology.purge_document", exc)

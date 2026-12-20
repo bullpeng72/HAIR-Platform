@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import sqlite3
 
+from starlette.concurrency import run_in_threadpool
+
 from fastapi import (
     BackgroundTasks,
     Body,
@@ -720,14 +722,18 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
     @app.post("/api/documents", status_code=201)
     async def upload_document(
         file: UploadFile,
+        background_tasks: BackgroundTasks,
         user: sqlite3.Row = Depends(require_role(Role.ADMIN)),
     ):
         raw_bytes = await file.read()
         _reject_if_too_large(file.filename or "", raw_bytes)
 
         try:
-            return documents.ingest_document(
-                conn, user["id"], file.filename or "업로드 파일", raw_bytes
+            # 스레드에서 — async 라우트 안에서 직접 부르면 임베딩 호출이 끝날 때까지 이벤트 루프가 멈춘다(2026-12-20).
+            return await run_in_threadpool(
+                documents.ingest_document,
+                conn, user["id"], file.filename or "업로드 파일", raw_bytes,
+                background_tasks=background_tasks,
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -869,12 +875,15 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
     @app.post("/api/documents/text", status_code=201)
     def upload_document_text(
         payload: ManualKnowledgeTextCreate,
+        background_tasks: BackgroundTasks,
         user: sqlite3.Row = Depends(require_role(Role.ADMIN)),
     ):
         """파일 없이 텍스트를 바로 붙여넣어 색인한다(`지식 자료실`의
         업로드와 같은 색인기, 추출 단계만 없음)."""
         try:
-            return documents.ingest_text(conn, user["id"], payload.text, payload.label)
+            return documents.ingest_text(
+                conn, user["id"], payload.text, payload.label, background_tasks=background_tasks
+            )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 

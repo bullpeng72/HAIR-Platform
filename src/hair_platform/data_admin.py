@@ -779,4 +779,11 @@ def reset_to_factory_state(conn: sqlite3.Connection) -> dict[str, int]:
         vector_backends.get_backend(conn).reset(conn)
     except Exception as _exc:  # noqa: BLE001
         diagnostics.swallowed("data_admin.reset_to_factory_state", _exc)
+    # 온톨로지 저장소(2026-12-20, `ontology.py`)도 같이 비운다 — 위 벡터 DB와 같은 이유.
+    try:
+        from hair_platform import ontology
+
+        ontology.reset_all(conn)
+    except Exception as _exc:  # noqa: BLE001
+        diagnostics.swallowed("data_admin.reset_to_factory_state", _exc)
     return counts

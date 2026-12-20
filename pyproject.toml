@@ -33,7 +33,12 @@ dependencies = [
     # 직접 import하는 패키지를 전이 의존성에만 기대는 건 fastapi가 내부
     # 의존성을 바꾸면 조용히 깨질 수 있는 암묵적 가정이다 — 명시한다.
     "starlette>=0.37.0",
-    "uvicorn>=0.29.0",
+    # `[standard]` — uvloop(빠른 이벤트 루프)·httptools(빠른 HTTP 파싱)를 같이 깐다. uvicorn의 `loop="auto"`
+    # 기본값이 설치돼 있으면 알아서 골라 쓰는데, 지금까지 평범한 uvicorn만 선언해 둬 이 두 패키지가 깔리는지는
+    # 순전히 다른 패키지가 우연히 끌어오느냐에 달려 있었다(이 개발 환경엔 이미 들어와 있어 눈치채기 어려웠다) —
+    # `pip install hair-platform`만 한 깨끗한 환경에서는 못 받아 조용히 느린 순수 asyncio 루프로 돌았을 것이다.
+    # Windows·PyPy는 uvloop를 자체적으로 건너뛴다(`[standard]`가 거는 플랫폼 조건, 2026-12-20 "hair serve 성능 최적화").
+    "uvicorn[standard]>=0.29.0",
     "bcrypt>=4.0.0",
     "itsdangerous>=2.1.0",
     # `[sdk]` extra를 쓰지 않는다(2026-11-25, P0-2) — HAIR가 쓰는 SDK 기능(Gate 채점·HTML 리포트)은 기본 설치만으로
@@ -100,10 +105,15 @@ vectordb = ["chromadb>=1.0,<2.0"]
 # `data_connectors.py`가 지연 import한다(2026-11-26, P1-9) — 사내 DB 조회의 PostgreSQL·MySQL 드라이버. SQLite는 추가
 # 설치 없이 된다. 없으면 그 연결 종류만 "드라이버 설치 필요"로 알린다.
 dbconnect = ["psycopg[binary]>=3.1,<4.0", "pymysql>=1.1,<2.0"]
-# 무거운 선택 기능 전부(`korean` 약 119MB·`vectordb` 약 253MB) — 전체 테스트를 오프라인으로 돌릴 때도(`dev`와 함께).
+# `ontology.py`가 지연 import한다(2026-12-20) — 지식 문서를 저장할 때 개념·관계를 자동으로 뽑아 온톨로지(RDF
+# 트리플)로 쌓는다. pyoxigraph는 Rust 구현의 임베디드 RDF 저장소(서버 없음, `<db>-ontology/` 폴더, 약 15MB) —
+# `vectordb`의 ChromaDB와 같은 철학. 없으면 추출만 건너뛰고 문서 색인 자체는 그대로 된다.
+ontology = ["pyoxigraph>=0.4,<0.6"]
+# 무거운 선택 기능 전부(`korean` 약 119MB·`vectordb` 약 253MB·`ontology` 약 15MB) — 전체 테스트를 오프라인으로 돌릴 때도(`dev`와 함께).
 all = [
     "kiwipiepy>=0.24,<0.25",
     "chromadb>=1.0,<2.0",
+    "pyoxigraph>=0.4,<0.6",
 ]
 
 [project.urls]

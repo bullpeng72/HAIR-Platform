@@ -347,7 +347,7 @@ flowchart LR
 - AI가 하는 일은 모두 작업 큐를 거칩니다. 그래서 `hair worker`를 쓰면 웹 서버를 다시 켜도 실행이 이어지고, 무엇이 돌고 기다리는지가 한 목록에 보입니다.
 - 모델 호출은 `llm.py` 한 곳을 지납니다. 대화·스킬·팀·파이프라인·평가 채점이 같은 대기 차례·사용 한도·개인정보 규칙을 받습니다.
 - **기본 설치**만으로 모든 기능이 동작합니다. 선택 설치(extras)는 무겁거나 일부 환경에서만 필요한 것뿐입니다: `korean`(낱말 분석기)·
-  `vectordb`(ChromaDB)·`dbconnect`(PostgreSQL·MySQL 연결)·`e2e`(Playwright).
+  `vectordb`(ChromaDB)·`ontology`(pyoxigraph, 개념·관계 자동 추출)·`dbconnect`(PostgreSQL·MySQL 연결)·`e2e`(Playwright).
 
 ### 4.2 요청 하나가 처리되는 길
 
@@ -532,6 +532,11 @@ erDiagram
   않고 시작을 멈춥니다. 버전은 시스템 상태의 "데이터베이스"에 보입니다. 이전 버전과의 호환은 보장하지 않습니다.
 - **지식 검색** — 문서 조각의 임베딩을 SQLite에 저장하고, `vectordb`를 설치했으면 DB 옆 `<db>-vectors/` 폴더의 ChromaDB로 찾습니다(없으면 모든
   조각과 코사인 비교 — 1만 개에서 약 1.7초 대 0.04초). 요청한 사람이 볼 수 있는 문서(공개 범위)만 씁니다. 색인이 어긋나면 `hair reindex-vectors`.
+- **온톨로지(`ontology.py`, 선택 설치 `ontology`)** — 문서를 저장할 때 핵심 개념·관계를 뽑아 DB 옆 `<db>-ontology/` 폴더의
+  pyoxigraph(RDF 트리플 저장소)에 쌓습니다. `vectorstore.search()`에서 벡터·낱말 다음 세 번째 신호로만 쓰고(질의에 걸린 개념 +
+  한 단계 관련 개념이 나온 문서의 조각 순위를 살짝 올림, 걸러내지 않음) — 서술형 문서의 근거 인용 답변은 벡터 검색이 하고
+  온톨로지만으로는 할 수 없습니다(원문 문장을 보존하지 않으므로). 문서가 지워지거나(검토 기한 만료·퇴사자 정책 포함) 공장 초기화하면 `ontology.purge_document()`·
+  `reset_all()`이 해당 트리플도 정리합니다 — 다른 문서가 같이 쓰던 개념은 남깁니다.
 - **백업** — `hair backup`이 SQLite 온라인 백업으로(쓰는 중이어도 일관된 사본) DB와 벡터 폴더를 `.tar.gz` 하나로 묶습니다. `hair serve`가
   하루 한 번 자동으로 뜨고(최근 7개 보관), `hair reset-data` 전에도 뜹니다. `hair restore`는 경로·무결성을 검사한 뒤, 지금 데이터를 옆에 남기고 바꿉니다.
 
