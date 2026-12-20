@@ -16,13 +16,13 @@ const TOOL_KIND_LABEL = { native: "내장 도구", mcp_stdio: "MCP(이 서버의
 // HTTP만, Notion: mcp.notion.com/mcp). 인증 토큰은 서비스마다 본인이 직접 발급해 PLACEHOLDER 자리에 넣어야
 // 한다 — 여기선 대신 발급해 줄 수 없다(OAuth 흐름 자체는 이 화면이 구현하지 않음, 토큰/API 키 입력까지만).
 const MCP_PRESETS = [
-  { id: "github", label: "GitHub(원격, 공식)", name: "GitHub",
+  { id: "github", optionText: "GitHub(원격, 공식)", name: "GitHub",
     description: "GitHub 이슈·PR·코드 검색 등 — 공식 원격 MCP 서버. Authorization 값은 GitHub Personal Access Token으로 바꾸세요.",
     config: { url: "https://api.githubcopilot.com/mcp/", transport: "streamable-http", headers: { Authorization: "Bearer PASTE_YOUR_GITHUB_TOKEN" } } },
-  { id: "slack", label: "Slack(원격, 공식)", name: "Slack",
+  { id: "slack", optionText: "Slack(원격, 공식)", name: "Slack",
     description: "Slack 메시지 검색·채널 조회 등 — 공식 원격 MCP 서버(워크스페이스 관리자 승인 필요). Authorization 값은 Slack 토큰으로 바꾸세요.",
     config: { url: "https://mcp.slack.com/mcp", transport: "streamable-http", headers: { Authorization: "Bearer PASTE_YOUR_SLACK_TOKEN" } } },
-  { id: "notion", label: "Notion(원격, 공식)", name: "Notion",
+  { id: "notion", optionText: "Notion(원격, 공식)", name: "Notion",
     description: "Notion 페이지·DB 조회 등 — 공식 원격 MCP 서버. Authorization 값은 Notion 통합(Integration) 토큰으로 바꾸세요.",
     config: { url: "https://mcp.notion.com/mcp", transport: "streamable-http", headers: { Authorization: "Bearer PASTE_YOUR_NOTION_TOKEN" } } },
 ];
@@ -125,7 +125,7 @@ async function renderPoolRegistry(content) {
     '<label class="u-block u-mt-05" title="외부로 메시지를 보내거나, 파일·데이터를 바꾸거나, 명령을 실행하는 도구입니다. 메일·캘린더·사내 DB·웹 검색 같은 외부 데이터를 이미 읽은 실행에서는 이 도구를 자동으로 쓰지 못하게 막고 사람 승인으로 넘깁니다(외부 내용 속 지시로 AI가 조종되는 것을 막기 위해). MCP는 기본으로 켜져 있습니다."><input type="checkbox" id="tp-side-effects"> 외부로 쓰거나 실행하는 도구(메일 발송·파일/데이터 변경·명령 실행 등) <span class="muted">— 외부 데이터를 읽은 실행에서는 막고 사람 승인</span></label>' +
     '<label class="u-block u-mt-05" id="tp-mcp-preset-wrap">자주 쓰는 MCP 서버(선택하면 아래 config를 채웁니다)<br>' +
     '<select class="u-full u-mt-02" id="tp-mcp-preset"><option value="">— 직접 입력 —</option>' +
-    MCP_PRESETS.map(p => '<option value="' + escAttr(p.id) + '">' + esc(p.label) + "</option>").join("") +
+    MCP_PRESETS.map(p => '<option value="' + escAttr(p.id) + '">' + esc(p.optionText) + "</option>").join("") +
     '</select></label>' +
     '<label class="u-block u-mt-05" id="tp-config-wrap">config JSON<br><input class="u-full u-mt-02" id="tp-config" placeholder="예: {&#39;native_id&#39;:&#39;vectordb_search&#39;}"></label>' +
     '<div id="tp-custom-python-fields" style="display:none">' +
