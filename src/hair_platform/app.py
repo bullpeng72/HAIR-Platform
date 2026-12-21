@@ -186,6 +186,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
         routes_conversations,
         routes_deliverables,
         routes_governance,
+        routes_knowledge_documents,
         routes_knowledge_ops,
         routes_models,
         routes_reports,
@@ -198,6 +199,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
     routes_work.register(app, conn)
     routes_approvals.register(app, conn)
     routes_conversations.register(app, conn)
+    routes_knowledge_documents.register(app, conn)  # 문서·지식·그래프·온톨로지(2026-12-22, routes_conversations에서 분리)
     routes_knowledge_ops.register(app, conn)  # 지식 운영 표준(2026-12-17)
     routes_governance.register(app, conn)  # 경영 화면·거버넌스(운영 표준 Stage D, 2026-12-17)
     routes_deliverables.register(app, conn)
