@@ -20,7 +20,7 @@ WORDS: dict[str, str] = {
     "assignment": "배정", "template": "템플릿", "submission": "제출", "resource": "자원", "repository": "저장소",
     "performance": "성과", "participant": "참여자", "mention": "멘션", "mail": "메일", "language": "언어",
     "inbox": "수신함", "document": "문서", "delegation": "위임", "data": "데이터", "calendar": "캘린더",
-    "budget": "예산", "brief": "업무 요청", "attachment": "첨부", "status": "상태", "reply": "답장", "qa": "검수",
+    "budget": "예산", "brief": "업무 요청", "attachment": "첨부", "status": "상태", "system": "시스템", "reply": "답장", "qa": "검수",
     "process": "프로세스", "password": "비밀번호", "org": "조직", "member": "구성원", "members": "구성원",
     "llm": "LLM", "key": "키", "hourly": "시간당", "feed": "피드", "escalation": "에스컬레이션", "cost": "비용",
     "context": "컨텍스트", "connection": "연결", "code": "코드", "check": "점검", "benchmark": "성능 테스트",
@@ -50,7 +50,7 @@ WORDS: dict[str, str] = {
     "stalled": "멈춤", "saved": "저장", "revoked": "폐기", "reverted": "되돌림", "resumed": "재개",
     "proposed": "제안", "offboarded": "퇴사 처리", "occurred": "발생", "migrated": "전환", "locked": "잠김",
     "left": "나감", "ingested": "등록", "indexed": "색인", "delegated": "위임", "deduplicated": "중복 제거",
-    "confirmed": "확정", "committed": "커밋", "applied": "적용", "activated": "켜기", "accepted": "수락",
+    "confirmed": "확정", "committed": "커밋", "applied": "적용", "activated": "켜기", "accepted": "수락", "acked": "확인",
     "changes": "고칠 점", "autonomy": "자율 등급", "personnel": "인사", "order": "발령", "unit": "부서", "closed": "없앰", "placement": "배치", "role": "계정 유형", "hr": "인사 관리자 권한",  # 조직(2026-12-11)
     "dismissed": "무시", "retired": "끄기", "sent": "보냄", "skipped": "건너뜀", "pending": "대기",
 }
