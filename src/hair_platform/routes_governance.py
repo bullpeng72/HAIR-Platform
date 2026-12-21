@@ -82,7 +82,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
     def agent_overview(agent_id: int, user: sqlite3.Row = lead):
         """에이전트 한 건 개요(2026-12-18, 화면 중복 점검) — 책임자·자율·비용·품질·위험이 AI 에이전트 관리·소속·책임자·AI 자산
         인벤토리·월간 포트폴리오에 흩어져 있었다. 월간 포트폴리오와 같은 계산(최근 30일)으로 한 에이전트만 모은다."""
-        from hair_platform import agent_evaluation, agent_ownership, agent_rights, diagnostics, operating_review
+        from hair_platform import agent_evaluation, agent_ownership, agent_rights, agent_tests, diagnostics, operating_review
 
         rows = operating_review.portfolio(conn, 30, agent_id)["agents"]
         if not rows:
@@ -99,7 +99,9 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         return {**rows[0], "risk_tier": a["risk_tier"], "org_unit": a["org_unit"], "fallback": a["fallback"],
                 "ops_note": a["ops_note"], "stop_minutes": a["stop_minutes"], "workforce_impact": bool(a["workforce_impact"]),
                 "rights": agent_rights.three_rights(conn, agent_id),
-                "probation": agent_ownership.probation(conn, agent_id), "quality": quality}
+                "probation": agent_ownership.probation(conn, agent_id), "quality": quality,
+                # 보안 점검 여부가 온보딩 화면에만 보여 활성 에이전트에서는 구분이 안 됐다(2026-12-21, "UI로 구분되지 않아").
+                "security": agent_tests.security_status(conn, agent_id)}
 
     @app.put("/api/agent-pool/{agent_id}/ops-note")
     def save_agent_ops_note(agent_id: int, payload: dict = Body(...), user: sqlite3.Row = Depends(get_current_user)):  # noqa: B008

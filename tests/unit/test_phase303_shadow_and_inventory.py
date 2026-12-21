@@ -273,7 +273,9 @@ def _login2(client, username, password):
     client.headers["Authorization"] = "Bearer " + token
 
 
-def test_pending_onboarding_agents_carry_security_status_but_active_ones_dont(client_and_conn):
+def test_agent_pool_list_carries_security_status_for_every_status(client_and_conn):
+    """목록에서 "검사했는지"가 온보딩 대기만 구분되고 활성 에이전트는 구분되지 않았다(2026-12-21,
+    "보안 점검을 한 에이전트와 하지 않은 에이전트가 UI로 구분되지 않아") — 이제 상태와 무관하게 늘 내려온다."""
     client, conn = client_and_conn
     pending = conn.execute("INSERT INTO agent_pool (role_name, skill_tags, status) VALUES ('보안 점검', '[]', 'pending_onboarding')").lastrowid
     active = _agent(conn, name="이미 온보딩됨")
@@ -282,7 +284,7 @@ def test_pending_onboarding_agents_carry_security_status_but_active_ones_dont(cl
     rows = {r["id"]: r for r in client.get("/api/agent-pool").json()}
 
     assert rows[pending]["security_status"] == {"ok": False, "now": "시나리오 없음"}
-    assert rows[active]["security_status"] is None
+    assert rows[active]["security_status"] == {"ok": False, "now": "시나리오 없음"}
 
 
 # ---------- 3.5 사고 대응 프로세스 ----------

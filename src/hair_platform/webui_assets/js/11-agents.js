@@ -384,12 +384,18 @@ document.addEventListener("click", async (ev) => {
   }
 });
 
+// 보안 점검 여부 배지(3.1) — 예전엔 온보딩 대기 카드에서만 보여서 활성 에이전트는 "검사했는지"가 목록에서
+// 구분되지 않았다(2026-12-21, "UI로 구분되지 않아"). a.security_status는 모든 상태에서 내려온다.
+function _securityBadgeHtml(a) {
+  const sec = a.security_status;
+  return sec ? ' <span class="' + (sec.ok ? "gate-ok" : "gate-warn") + '" title="배치 전 보안 레드팀(3.1) — ⚙ 설정 → 테스트에서 표준 보안 시나리오를 추가해 돌리세요(또는 인박스의 일괄 점검)">보안 ' + esc(sec.now) + "</span>" : "";
+}
+
 // 온보딩 전 테스트(2026-11-29, AI Agent 2차 Phase C) — 승인 버튼 옆에 최근 테스트 결과(없으면 해 보라는 안내).
 function _onboardTestHtml(a) {
   const t = a.latest_test;
   if (!t) return "";
-  const sec = a.security_status;
-  const secHtml = sec ? ' <span class="' + (sec.ok ? "gate-ok" : "gate-warn") + '" title="배치 전 보안 레드팀(3.1) — ⚙ 설정 → 테스트에서 표준 보안 시나리오를 추가해 돌리세요">보안 ' + esc(sec.now) + "</span>" : "";
+  const secHtml = _securityBadgeHtml(a);
   if (!t.cases) return ' <span class="muted" title="⚙ 설정 → 테스트에서 요청을 저장하고 실행하면 승인 전에 결과를 볼 수 있습니다">테스트 요청 없음</span>' + secHtml;
   if (!t.run) return ' <span class="gate-warn" title="⚙ 설정 → 테스트에서 실행하세요">테스트 안 함</span>' + secHtml;
   if (t.run.status === "running") return ' <span class="muted">테스트 진행 중</span>' + secHtml;
@@ -457,6 +463,7 @@ async function _loadAgentOverview(box) {
     row("소속", o.org_unit ? esc(o.org_unit) : '<span class="muted">-</span>') +
     row("자율 등급", esc(AUTONOMY_LABELS[o.autonomy] || o.autonomy || "-")) +
     row("위험 등급", o.risk_tier === "high" ? '<span class="mini-badge warn">고위험</span>' : "저위험") +
+    row("보안 점검", o.security ? '<span class="mini-badge ' + (o.security.ok ? "ok" : "warn") + '">' + esc(o.security.now) + "</span>" : '<span class="muted">-</span>') +
     row("실제 AI 사용료(30일)", o.cost === null || o.cost === undefined ? '<span class="muted">계산 안 됨</span>' : "$" + o.cost.toFixed(2) + (o.cost_partial ? " + 단가 없는 호출" : "")) +
     row("결재 결과(30일)", o.decided ? (o.decided - o.rejected) + "건 승인 · " + o.rejected + "건 반려" : '<span class="muted">결재한 결과물 없음</span>') +
     row("자동 평가", _agentScorecardHtml(o.quality)) +
@@ -754,7 +761,7 @@ async function renderAgentPool(content) {
         (a.last_output ? output : "") +
         '</div></details>';
       const who = '<b>' + esc(a.role_name) + '</b>' + (a.name && a.name !== a.role_name ? " · " + esc(a.name) : "");
-      return [who, esc(a.skill_tags.join(", ")), esc(label(a.status)), llmInfo, detail, '<div class="actions">' + actions + "</div>"];
+      return [who, esc(a.skill_tags.join(", ")), esc(label(a.status)) + (a.status === "active" ? _securityBadgeHtml(a) : ""), llmInfo, detail, '<div class="actions">' + actions + "</div>"];
     }) + '<div id="execute-result"></div></section>';  // 20줄 + 더 보기(2026-11-30, Phase J)
 
   if (canExecute) {

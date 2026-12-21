@@ -183,8 +183,9 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                 ),
                 # 온보딩 전 테스트(2026-11-29, AI Agent 2차 Phase C) — 승인 버튼 옆에 최근 테스트 결과를 보여 준다.
                 "latest_test": agent_tests.latest(conn, row["id"]) if row["status"] == "pending_onboarding" else None,
-                # 배치 전 검증 체크리스트(3.1, 2026-12-16) — 보안 레드팀 통과 여부도 같은 자리에서 보여 준다.
-                "security_status": agent_tests.security_status(conn, row["id"]) if row["status"] == "pending_onboarding" else None,
+                # 배치 전 검증 체크리스트(3.1, 2026-12-16) — 보안 레드팀 통과 여부. 온보딩 뒤에도 "검사했는지"가
+                # 목록에서 구분되지 않아(2026-12-21, "UI로 구분되지 않아") 모든 상태에서 보여 준다.
+                "security_status": agent_tests.security_status(conn, row["id"]),
                 "status": row["status"],
                 "llm_provider": row["llm_provider"],
                 "llm_model": row["llm_model"],
@@ -602,6 +603,18 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             return agent_tests.add_standard_security_cases(conn, user["id"], agent_id)
         except LookupError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.post("/api/agent-pool/security-check/bulk", status_code=202)
+    def run_security_check_bulk_endpoint(background_tasks: BackgroundTasks, payload: dict | None = Body(None),
+                                         user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
+        """표준 보안 시나리오를 한 번도 돌리지 않은 에이전트 모두(또는 `agent_ids`로 지정한 것)에 한 번에 추가하고
+        돌린다(SEC-02, 2026-12-21). 실제 모델을 부르므로 비용이 든다."""
+        from hair_platform import agent_tests
+
+        ids = (payload or {}).get("agent_ids")
+        if ids is not None and not (isinstance(ids, list) and all(isinstance(x, int) and not isinstance(x, bool) for x in ids)):
+            raise HTTPException(status_code=400, detail="agent_ids는 정수 목록이어야 합니다")
+        return agent_tests.run_security_check_bulk(conn, user["id"], ids, background_tasks=background_tasks)
 
     @app.get("/api/agent-pool/{agent_id}/legal-evidence-package.json")
     def legal_evidence_package_endpoint(agent_id: int, since: str | None = None, until: str | None = None,

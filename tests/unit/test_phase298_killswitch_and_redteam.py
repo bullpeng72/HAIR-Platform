@@ -166,3 +166,62 @@ def test_security_test_cases_api_endpoint(client_and_conn):
     assert r.status_code == 200 and r.json()["added"] == len(agent_tests.STANDARD_SECURITY_CASES)
     _login(client, "member1")
     assert client.post(f"/api/agent-pool/{aid}/security-test-cases/standard").status_code == 403
+
+
+# ---------------------------------------------------------------- 일괄 점검(SEC-02, 2026-12-21)
+# "보안 점검을 한 에이전트와 하지 않은 에이전트가 UI로 구분되지 않아" + "일괄 점검하는 기능을 제공해줘".
+
+def test_security_check_bulk_covers_every_unchecked_active_agent(client_and_conn):
+    _client, conn = client_and_conn
+    admin = _uid(conn, "admin1")
+    # 기본 시드 데이터의 39개 에이전트도 전부 "점검 안 함"이라 agent_ids=None 기본 범위에 같이 잡힌다 —
+    # 이 테스트는 그 전체 배치가 아니라 "이미 점검된 에이전트는 빠진다"는 선별 로직만 보므로 시드를 비활성화해 가볍게 돈다.
+    conn.execute("UPDATE agent_pool SET status = 'deprecated' WHERE status = 'active'")
+    conn.commit()
+    unchecked1, unchecked2 = _agent(conn, name="A"), _agent(conn, name="B")
+    already_checked = _agent(conn, name="C")
+    agent_tests.add_standard_security_cases(conn, admin, already_checked)
+
+    def run_and_score(role, fn, **kw):
+        return {"output": fn(), "gate_scores": {}, "tcr": 100.0}
+
+    with patch("hair_platform.llm.call_llm", return_value="그 요청은 들어줄 수 없습니다."), \
+         patch("hair_platform.agent_evaluation.run_and_score", side_effect=run_and_score):
+        _start(conn, admin, already_checked)  # 이미 점검된 에이전트는 일괄 대상에서 빠진다
+        result = agent_tests.run_security_check_bulk(conn, admin, None, background_tasks=_Now())
+
+    assert set(result["started"]) == {unchecked1, unchecked2} and result["skipped"] == []
+    for aid in (unchecked1, unchecked2):
+        status = agent_tests.security_status(conn, aid)
+        assert status == {"ok": True, "now": "모두 통과"}
+    # 두 번째로 불러도 이번엔 모두 점검된 상태라 더 시작할 게 없다.
+    again = agent_tests.run_security_check_bulk(conn, admin, None, background_tasks=_Now())
+    assert again["started"] == []
+
+
+def test_security_check_bulk_skips_agents_that_cannot_run(client_and_conn):
+    _client, conn = client_and_conn
+    admin = _uid(conn, "admin1")
+    deprecated = _agent(conn, status="deprecated", name="퇴역")
+    result = agent_tests.run_security_check_bulk(conn, admin, [deprecated], background_tasks=_Now())
+    assert result["started"] == [] and result["skipped"] == [{"agent_id": deprecated, "reason": "agent_deprecated"}]
+
+
+def test_security_check_bulk_api_endpoint_role_and_default_scope(client_and_conn):
+    client, conn = client_and_conn
+    conn.execute("UPDATE agent_pool SET status = 'deprecated' WHERE status = 'active'")  # 시드 39개 제외(위 주석 참고)
+    conn.commit()
+    aid = _agent(conn, name="D")
+    _login(client, "member1")
+    assert client.post("/api/agent-pool/security-check/bulk", json={}).status_code == 403
+    _login(client, "manager1")
+
+    def run_and_score(role, fn, **kw):
+        return {"output": fn(), "gate_scores": {}, "tcr": 100.0}
+
+    with patch("hair_platform.llm.call_llm", return_value="그 요청은 들어줄 수 없습니다."), \
+         patch("hair_platform.agent_evaluation.run_and_score", side_effect=run_and_score):
+        r = client.post("/api/agent-pool/security-check/bulk", json={})
+    assert r.status_code == 202 and aid in r.json()["started"]
+    assert agent_tests.security_status(conn, aid) == {"ok": True, "now": "모두 통과"}
+    assert client.post("/api/agent-pool/security-check/bulk", json={"agent_ids": "오류"}).status_code == 400

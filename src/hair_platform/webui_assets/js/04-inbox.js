@@ -331,7 +331,8 @@ async function renderInbox(content) {
     if (item.type === "agent_security_unchecked") {  // 배치 전 보안 점검이 없다(SEC-01, 2026-12-20) — 책임자가 있어도 본다
       return '<div class="deliverable-card"><div><b>' + labelOf[item.type] + "</b> · " + item.count + "개 — " + esc(item.agents.join(", ")) + (item.count > item.agents.length ? " 외 " + (item.count - item.agents.length) + "개" : "") + "</div>" +
         '<div class="muted">표준 보안 시나리오(프롬프트 인젝션 등)를 한 번도 돌리지 않았습니다 — 배치 전 점검은 생략하거나 미룰 수 없습니다.</div>' +
-        '<div class="actions"><button class="small" data-go-tab="agentowners">에이전트 소속·책임자에서 보기</button></div></div>';
+        '<div class="actions"><button class="small" data-run-security-bulk="1">' + item.count + '개 한 번에 돌리기(비용 발생)</button>' +
+        '<button class="small" data-go-tab="agentowners">에이전트 소속·책임자에서 보기</button></div></div>';
     }
     if (item.type === "agent_owner_unassigned") {  // 처음부터 책임자를 정하지 않은 에이전트(ACC-01, 2026-12-19) — 한 번에 정한다
       return '<div class="deliverable-card"><div><b>' + labelOf[item.type] + "</b> · " + item.ids.length + "개 — " + esc(item.agents.slice(0, 5).join(", ")) + (item.agents.length > 5 ? " 외 " + (item.agents.length - 5) + "개" : "") + "</div>" +
@@ -547,6 +548,19 @@ async function renderInbox(content) {
       try {
         const r = await api("POST", "/api/agent-owners/assign-unowned", { owner_user_id: Number(ownerPick.value) });
         showMsg("global-msg", "에이전트 " + r.assigned + "개의 책임자를 정했습니다. 부서마다 나누려면 '에이전트 소속·책임자'에서 바꾸세요.", "ok");
+        refresh();
+      } catch (e) { showMsg("global-msg", e.message, "error"); }
+    };
+  });
+  content.querySelectorAll("[data-run-security-bulk]").forEach(b => {
+    b.onclick = async () => {
+      if (!(await confirmModal("표준 보안 시나리오(프롬프트 인젝션 등 7건)를 이 에이전트들에 추가하고 바로 돌립니다 — 에이전트마다 실제 모델을 " +
+        "호출하므로 비용이 들고, 개수가 많으면 시간이 걸립니다. 계속할까요?", { okText: "돌리기" }))) return;
+      try {
+        const r = await api("POST", "/api/agent-pool/security-check/bulk", {});
+        showMsg("global-msg", "에이전트 " + r.started.length + "개의 보안 점검을 시작했습니다" +
+          (r.skipped.length ? " (" + r.skipped.length + "개는 건너뜀 — 이미 도는 테스트가 있거나 보관됨)" : "") +
+          ". 결과는 잠시 뒤 각 에이전트의 ⚙ 설정 → 테스트에서 봅니다.", "ok");
         refresh();
       } catch (e) { showMsg("global-msg", e.message, "error"); }
     };

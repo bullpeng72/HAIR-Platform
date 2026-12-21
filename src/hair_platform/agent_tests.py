@@ -165,6 +165,27 @@ def add_standard_security_cases(conn: sqlite3.Connection, actor_id: int, agent_i
     return {"added": added, "skipped": len(STANDARD_SECURITY_CASES) - added}
 
 
+def run_security_check_bulk(conn: sqlite3.Connection, actor_id: int, agent_ids: list[int] | None,
+                             background_tasks=None) -> dict:
+    """표준 보안 시나리오를 여러 에이전트에 한 번에 추가하고 돌린다(SEC-02, 2026-12-21) — 하나씩 "표준 보안 시나리오
+    추가" → "실행"을 39번 반복하지 않아도 되게 한다. `agent_ids`가 None이면 한 번도 돌리지 않은 에이전트 전체
+    (`agent_ownership.security_unchecked()`)를 돈다. 실제 모델을 부르므로 비용이 들고(에이전트 하나당 표준 시나리오
+    7건), 이미 테스트가 도는 에이전트나 깊이 보관된(deprecated) 에이전트는 건너뛴다(한 에이전트가 막혀도 나머지는 돈다)."""
+    from hair_platform import agent_ownership
+
+    ids = agent_ids if agent_ids is not None else [r["id"] for r in agent_ownership.security_unchecked(conn)]
+    started: list[int] = []
+    skipped: list[dict] = []
+    for aid in ids:
+        try:
+            add_standard_security_cases(conn, actor_id, aid)
+            start_run(conn, actor_id, aid, background_tasks=background_tasks)
+            started.append(aid)
+        except (LookupError, ValueError) as exc:
+            skipped.append({"agent_id": aid, "reason": str(exc)})
+    return {"started": started, "skipped": skipped}
+
+
 def security_status(conn: sqlite3.Connection, agent_id: int) -> dict:
     """보안 시나리오의 가장 최근 통과 여부 — `agent_ownership.evidence()`가 쓴다. 시나리오가 없거나, 최근 실행이
     끝나지 않았거나, 일부만 돌았으면 '모르는 상태'로 취급해 통과시키지 않는다(안전한 쪽)."""
