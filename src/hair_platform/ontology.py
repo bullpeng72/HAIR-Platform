@@ -83,6 +83,7 @@ _SYSTEM_PROMPT = (
 _MAX_INPUT_CHARS = 6000
 _MAX_CONCEPTS = 30
 _MAX_RELATIONS = 30
+_MAX_SEARCH_RESULTS = 20  # "온톨로지 확인" 검색창(2026-12-21, 사용자 요청) — 한 화면에 다 보일 만큼만
 
 _NS = "urn:hair:"
 
@@ -313,6 +314,61 @@ def expand_document_ids(conn: sqlite3.Connection, names: list[str], *, hops: int
     except Exception as exc:  # noqa: BLE001
         diagnostics.swallowed("ontology.expand_document_ids", exc)
         return set()
+
+
+# ---------------------------------------------------------------- "온톨로지 확인"(2026-12-21, 사용자 요청) — 이
+# 모듈은 지금까지 API도 화면도 없어, 선택 설치(`pyoxigraph`)가 조용히 빠져 있어도 아무도 몰랐다. 아래 둘은
+# 전부 읽기만 한다(LLM 호출 없음) — "지식 베이스" 탭의 확인 카드가 쓴다.
+
+
+def stats(conn: sqlite3.Connection) -> dict:
+    """설치 여부·개념 수·관계 수·추출된 문서 수 — SPARQL COUNT만 쓰고 LLM은 안 부른다."""
+    if not _available():
+        return {"available": False, "concept_count": 0, "relation_count": 0, "document_count": 0}
+    try:
+        store = _open(conn)
+
+        def _count(sparql: str) -> int:
+            rows = list(store.query(sparql))
+            return int(rows[0]["n"].value) if rows else 0
+
+        concept_count = _count(f"SELECT (COUNT(DISTINCT ?c) AS ?n) WHERE {{ ?c <{_NS}label> ?l }}")
+        relation_count = _count(
+            f'SELECT (COUNT(*) AS ?n) WHERE {{ ?s ?p ?o . FILTER(STRSTARTS(STR(?p), "{_NS}relation/")) }}'
+        )
+        document_count = _count(
+            f"SELECT (COUNT(DISTINCT ?d) AS ?n) WHERE {{ ?c <{_NS}mentionedInDocument> ?d }}"
+        )
+        return {"available": True, "concept_count": concept_count, "relation_count": relation_count,
+                "document_count": document_count}
+    except Exception as exc:  # noqa: BLE001
+        diagnostics.swallowed("ontology.stats", exc)
+        return {"available": True, "concept_count": 0, "relation_count": 0, "document_count": 0}
+
+
+def search_concepts(conn: sqlite3.Connection, query: str) -> list[dict]:
+    """개념 **이름**에 이 글자가 든 것들을 찾는다 — 확인 화면 검색창용("이 글자가 든 개념이 있나"). 질의
+    확장용 `concepts_matching_text()`(반대 방향 — "이 텍스트 안에 어떤 개념이 있나")와 헷갈리지 말 것.
+    [{"name", "type", "document_ids"}], 많아도 `_MAX_SEARCH_RESULTS`개까지."""
+    if not query.strip() or not _available():
+        return []
+    try:
+        store = _open(conn)
+        rows = store.query(f"SELECT DISTINCT ?name ?type WHERE {{ ?c <{_NS}label> ?name . ?c <{_NS}type> ?type . }}")
+        q = _flat(query)
+        out = []
+        for row in rows:
+            name = row["name"].value
+            if q in _flat(name):
+                out.append({
+                    "name": name,
+                    "type": row["type"].value,
+                    "document_ids": sorted(_documents_for_concept(store, name)),
+                })
+        return out[:_MAX_SEARCH_RESULTS]
+    except Exception as exc:  # noqa: BLE001
+        diagnostics.swallowed("ontology.search_concepts", exc)
+        return []
 
 
 # ---------------------------------------------------------------- 지식 라이프사이클 연동(2026-12-20) — 문서가

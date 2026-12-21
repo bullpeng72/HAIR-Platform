@@ -248,3 +248,80 @@ def test_search_ontology_boost_breaks_tie_between_equally_scored_chunks(client_a
     assert len(results) == 2
     assert results[0]["source_document_id"] == doc_a["document_id"]
     assert results[1]["source_document_id"] == doc_b["document_id"]
+
+
+# ---------------------------------------------------------------- 온톨로지 확인(2026-12-21, 사용자 요청
+# "지식 베이스에 온톨로지 확인 기능을 추가") — 지금까지 API도 화면도 없어 "되고 있나?"를 알 방법이 없었다.
+# `stats()`(상태 줄)·`search_concepts()`(검색창)와 그 위의 `/api/ontology/*` 라우트를 검증한다.
+
+
+def _login(client, username, password):
+    resp = client.post("/login", json={"username": username, "password": password})
+    assert resp.status_code == 200, resp.text
+    return resp
+
+
+def test_ontology_stats_reports_unavailable_when_backend_missing(client_and_conn):
+    _, conn = client_and_conn
+    with patch("hair_platform.ontology._available", return_value=False):
+        assert ontology.stats(conn) == {
+            "available": False, "concept_count": 0, "relation_count": 0, "document_count": 0,
+        }
+
+
+def test_ontology_stats_counts_concepts_relations_and_documents(client_and_conn):
+    _, conn = client_and_conn
+    admin_id = _admin_id(conn)
+    doc_a = _ingest(conn, admin_id, "f.md", "HAIR-Platform은 에이전트 거버넌스 기능을 제공한다.", llm_return=_GROUNDED_JSON)
+    _ingest(conn, admin_id, "g.md", "HAIR-Platform 관련 다른 문서.",
+            llm_return='{"concepts": [{"name": "HAIR-Platform", "type": "시스템"}], "relations": []}')
+
+    stats = ontology.stats(conn)
+    assert stats["available"] is True
+    # f.md: HAIR-Platform·에이전트 거버넌스(관계 1) / g.md: HAIR-Platform(같은 개념, 새로 안 늘어남)
+    assert stats["concept_count"] == 2
+    assert stats["relation_count"] == 1
+    assert stats["document_count"] == 2
+    assert doc_a["concept_count"] == 2
+
+
+def test_search_concepts_matches_substring_ignoring_case_and_spaces(client_and_conn):
+    _, conn = client_and_conn
+    admin_id = _admin_id(conn)
+    doc = _ingest(conn, admin_id, "h.md", "HAIR-Platform은 에이전트 거버넌스 기능을 제공한다.", llm_return=_GROUNDED_JSON)
+
+    hits = ontology.search_concepts(conn, "hair-platform")  # 대소문자·공백 무시(_flat, 하이픈은 그대로 비교)
+    assert len(hits) == 1
+    assert hits[0]["name"] == "HAIR-Platform"
+    assert hits[0]["type"] == "시스템"
+    assert hits[0]["document_ids"] == [doc["document_id"]]
+
+    assert ontology.search_concepts(conn, "전혀 없는 개념") == []
+    assert ontology.search_concepts(conn, "") == []
+
+
+def test_ontology_endpoints_require_admin_or_manager_and_search_enriches_results(client_and_conn):
+    client, conn = client_and_conn
+    admin_id = _admin_id(conn)
+    doc = _ingest(conn, admin_id, "i.md", "HAIR-Platform은 에이전트 거버넌스 기능을 제공한다.", llm_return=_GROUNDED_JSON)
+
+    _login(client, "member1", "memberpass")
+    assert client.get("/api/ontology/status").status_code == 403
+    assert client.get("/api/ontology/search", params={"q": "HAIR"}).status_code == 403
+
+    _login(client, "admin1", "adminpass")
+    status = client.get("/api/ontology/status")
+    assert status.status_code == 200, status.text
+    assert status.json() == {"available": True, "concept_count": 2, "relation_count": 1, "document_count": 1}
+
+    resp = client.get("/api/ontology/search", params={"q": "HAIR"})
+    assert resp.status_code == 200, resp.text
+    results = resp.json()
+    assert len(results) == 1
+    assert results[0]["name"] == "HAIR-Platform"
+    assert results[0]["documents"] == ["i.md"]  # 문서 ID가 아니라 파일명으로 풀어줌
+    assert results[0]["related"] == [{"name": "에이전트 거버넌스", "predicate": "포함한다"}]
+    assert doc["document_id"]  # 위에서 쓴 doc 참조(lint용)
+
+    _login(client, "manager1", "managerpass")
+    assert client.get("/api/ontology/status").status_code == 200

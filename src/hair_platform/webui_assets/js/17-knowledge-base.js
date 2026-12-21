@@ -1,5 +1,5 @@
-/* global LABELS, ME, api, apiUpload, confirmModal, esc, escAttr, fmtTime, helpBox, label, localOnlyToggleHtml, qs */
-/* global refresh, selectTab, showMsg, table, textInputModal, withBusy */
+/* global LABELS, ME, ORG_CHART_COLOR, api, apiUpload, confirmModal, esc, escAttr, fmtTime, helpBox, label */
+/* global localOnlyToggleHtml, qs, refresh, sectionTabs, selectTab, showMsg, table, textInputModal, withBusy */
 /* exported renderKnowledgeBase */
 /* ---------- 지식 베이스(VectorDB/GraphDB 관리) ---------- */
 
@@ -43,7 +43,8 @@ function _knowledgeSubmissionsSection(submissions) {
     if (s.decided_by_username) return esc(s.decided_by_username) + " · " + esc(fmtTime(s.decided_at));
     return '<span class="muted">-</span>';
   };
-  return '<section class="card"><h2>지식 등록 요청</h2>' +
+  // 구역 탭(2026-12-21, 사용성 개선 — 화면이 카드 9개짜리 한 줄 스크롤이라 구조를 나눴다. §12/§28과 같은 sectionTabs()).
+  return '<section class="card" data-section-group="manage"><h2>지식 등록 요청</h2>' +
     helpBox(
       '<ul class="muted help-list">' +
       '<li>대화 메시지·승인된 산출물의 "지식베이스로 보내기"로 들어온 요청입니다 — admin이 <b>결재</b> 탭에서 승인해야 지식베이스에 등록(임베딩)됩니다. 반려할 때는 사유가 필요합니다.</li>' +
@@ -78,10 +79,58 @@ function _kbVisibilitySelectHtml(d, teams) {
     "</select>" + localOnlyToggleHtml("document", d);  // 로컬 모델 전용(2026-11-29)
 }
 
+// 온톨로지 확인(2026-12-21, 사용자 요청) — 상태 줄 문구 3가지(미설치/설치됐지만 0건/데이터 있음)를 갈라서
+// "고장"과 "아직 비어 있음"을 헷갈리지 않게 한다.
+function _ontologyStatusLine(s) {
+  if (!s.available) return '⚠ 온톨로지 추출이 꺼져 있습니다 — 선택 설치가 필요합니다: <code>pip install "hair-platform[ontology]"</code>';
+  if (!s.concept_count) return "아직 추출된 개념이 없습니다 — 새 문서를 올리면 자동으로 뽑힙니다.";
+  return "개념 <b>" + s.concept_count + "</b>개 · 관계 <b>" + s.relation_count + "</b>개(문서 <b>" + s.document_count + "</b>건에서 추출)";
+}
+function _ontologySearchRowsHtml(results) {
+  return table(["개념", "타입", "나온 문서", "관련 개념(1단계)"], results.map(r => [
+    esc(r.name),
+    esc(r.type),
+    r.documents.length ? r.documents.map(esc).join(", ") : '<span class="muted">-</span>',
+    r.related.length ? r.related.map(x => esc(x.name) + "(" + esc(x.predicate) + ")").join(" · ") : '<span class="muted">-</span>',
+  ]), { empty: "일치하는 개념이 없습니다 — 띄어쓰기·철자를 확인해 보세요." });
+}
+
+// 분포 막대(2026-12-21, 사용성 개선 "시각화를 적용시킬 방안") — §24 renderFairnessBarSvg와 같은 패턴을
+// "항목별 건수 비교"로 일반화. 비율(0~1)이 아니라 건수라 막대 길이는 그 안의 최댓값 기준으로 스케일한다.
+function _kbDistBarSvg(rows) {
+  // 라벨을 막대 왼쪽 고정폭 칸에 끝맞춤하면 "openai/text-embedding-3-small"처럼 긴 모델명이 SVG 왼쪽
+  // 바깥으로 잘려 보인다(실측 — 스크린샷에서 "openai/"가 통째로 안 보임). 라벨을 막대 "위"에 따로 한
+  // 줄로 두면 길이에 영향을 받지 않는다.
+  const chartW = 260, barH = 18, labelH = 16, rowBlock = labelH + barH + 10;
+  const width = chartW + 90;
+  const max = Math.max(1, ...rows.map(r => r.count));
+  const total = rows.reduce((s, r) => s + r.count, 0);
+  const height = rows.length * rowBlock;
+  const palette = [ORG_CHART_COLOR.human, ORG_CHART_COLOR.agent, ORG_CHART_COLOR.team, ORG_CHART_COLOR.pipeline];
+  const bars = rows.map((r, i) => {
+    const yLabel = i * rowBlock + 11;
+    const yBar = i * rowBlock + labelH;
+    const w = r.count ? Math.max(2, Math.round((r.count / max) * chartW)) : 0;
+    const pct = total ? Math.round((r.count / total) * 100) : 0;
+    const color = palette[i % palette.length];
+    return '<text x="0" y="' + yLabel + '" font-size="11" font-weight="bold">' + esc(r.label) + '</text>' +
+      '<rect x="0" y="' + yBar + '" width="' + chartW + '" height="' + barH + '" rx="4" fill="#eee"/>' +
+      '<rect x="0" y="' + yBar + '" width="' + w + '" height="' + barH + '" rx="4" fill="' + color + '"/>' +
+      '<text x="' + (w + 6) + '" y="' + (yBar + barH / 2 + 4) + '" font-size="11" fill="#333">' + r.count + '건(' + pct + '%)</text>';
+  }).join("");
+  return '<svg class="u-maxw-full" width="' + width + '" height="' + height + '">' + bars + '</svg>';
+}
+// 차트를 못 읽는 경우를 위한 숫자 대체 표현(§22 renderGateRadarChart의 "숫자로 보기"와 같은 방식).
+function _kbDistSection(title, rows) {
+  if (!rows.length || !rows.some(r => r.count)) return '<h3>' + esc(title) + '</h3><p class="muted">데이터가 없습니다.</p>';
+  return '<h3>' + esc(title) + '</h3>' + _kbDistBarSvg(rows) +
+    '<details class="muted"><summary>숫자로 보기</summary><ul>' +
+    rows.map(r => '<li>' + esc(r.label) + ": " + r.count + "건</li>").join("") + '</ul></details>';
+}
+
 async function renderKnowledgeBase(content) {
-  const [embeddingConfig, ragSearchConfig, knowledgeDocs, chunkStats, chunkPage, graphStats, relationships, knowledgeSubmissions, kbTeams] = await Promise.all([
+  const [embeddingConfig, knowledgeDocs, chunkStats, chunkPage, graphStats, relationships, knowledgeSubmissions, kbTeams, ontologyStatus] = await Promise.all([
     api("GET", "/api/embedding-config"),
-    api("GET", "/api/rag-search-config"),
     api("GET", "/api/documents"),
     api("GET", "/api/knowledge-chunks/stats"),
     api("GET", qs("/api/knowledge-chunks", { limit: _KB_CHUNK_LIMIT, offset: _kbChunkOffset })),
@@ -89,6 +138,7 @@ async function renderKnowledgeBase(content) {
     api("GET", "/api/graph/relationships"),
     api("GET", "/api/knowledge-submissions"),
     api("GET", "/api/teams").catch(() => []),  // 공개 범위 "팀" 선택지(2026-11-25, P1-5)
+    api("GET", "/api/ontology/status"),  // 온톨로지 확인(2026-12-21, 사용자 요청) — SPARQL COUNT만, LLM 호출 없음
   ]);
 
   const modelBreakdown = chunkStats.by_model.length
@@ -108,60 +158,35 @@ async function renderKnowledgeBase(content) {
   const pageStart = chunkPage.total ? _kbChunkOffset + 1 : 0;
   const pageEnd = Math.min(_kbChunkOffset + _KB_CHUNK_LIMIT, chunkPage.total);
 
+  // 지식 분포(2026-12-21, 사용성 개선) — 이미 받아온 chunkStats·knowledgeDocs를 그대로 집계한다(새 API 없음).
+  const modelDistRows = chunkStats.by_model.map(m => ({ label: m.embedding_provider + "/" + m.embedding_model, count: m.count }));
+  const sourceDistRows = [
+    { label: "에이전트 산출물", count: chunkStats.by_source.agent_output },
+    { label: "업로드/직접입력", count: chunkStats.by_source.uploaded_document },
+    { label: "기타", count: chunkStats.by_source.other },
+  ];
+  const _kbVisBucket = v => v === "all" || !v ? "전체" : v === "manager" ? "manager 이상" : v === "admin" ? "admin만" : "팀 지정";
+  const visCounts = {};
+  knowledgeDocs.forEach(d => { const l = _kbVisBucket(d.visibility); visCounts[l] = (visCounts[l] || 0) + 1; });
+  const visDistRows = Object.entries(visCounts).map(([label, count]) => ({ label, count }));
+  const tierCounts = {};
+  knowledgeDocs.forEach(d => { const l = (d.tier && d.tier.tier_label) || "단기"; tierCounts[l] = (tierCounts[l] || 0) + 1; });
+  const tierDistRows = Object.entries(tierCounts).map(([label, count]) => ({ label, count }));
+
   content.innerHTML =
     _knowledgeSubmissionsSection(knowledgeSubmissions) +
-    // 사용자 요청(2026-10-26, "embedding 모델 설정 기능을 구현해줘
-    // (하드코딩 하지않도록)") — 원래 "모델 목록" 탭에 있었으나,
-    // VectorDB/GraphDB 관리 기능이 이 탭으로 모이면서 함께 옮겼다
-    // (코드는 그대로, 위치만 이동).
+    // 사용자 요청(2026-12-21, "모든 모델 설정을 한곳에서") — 임베딩·RAG 검색 설정 폼 자체는 "모델 설정"
+    // 묶음의 "임베딩·RAG 설정" 탭으로 옮겼다(모델 목록·모델 추천·최적화와 나란히, 32-embedding-config.js).
+    // 여기는 지금 값 요약 + 바로가기만 남긴다.
     '<section class="card"><h2>임베딩 모델 설정(VectorDB 검색용)</h2>' +
-    helpBox(
-      '<ul class="muted help-list">' +
-      '<li>"내부지식검색" 스킬을 가진 에이전트가 과거 산출물을 검색할 때 쓰는 임베딩 provider/모델입니다 — 채팅용 모델과는 별개입니다.</li>' +
-      '<li>서로 다른 모델로 만든 벡터는 비교하지 않으므로(의미 공간이 다름) 시스템 전체에 하나만 설정합니다. 바꾸면 그 이전에 다른 모델로 색인된 과거 산출물은 더 이상 검색되지 않습니다(다시 색인해야 함).</li>' +
-      '<li>설정한 적이 없으면 자동판별(OPENAI_API_KEY가 있으면 openai, 없으면 로컬 ollama) 결과를 보여줍니다 — 아래 폼으로 저장하면 그걸 명시적으로 고정합니다.</li>' +
-      '<li>provider를 고르면 그 provider가 실제로 보유한 임베딩 모델 목록을 자동으로 불러와 "모델 선택" 드롭다운에 채워줍니다(Ollama는 로컬 서버, OpenAI는 API 키로 조회 — 과금 없는 카탈로그 조회입니다). 드롭다운에서 고르면 아래 모델명 칸에 그대로 채워집니다 — 목록에 없는 이름이 필요하면 그 칸에 직접 입력해도 됩니다.</li>' +
-      '</ul>'
-    ) +
     '<p>' + (embeddingConfig.is_explicit ? '<b>설정됨</b>' : '<span class="muted">자동판별 중(아직 명시적으로 설정 안 함)</span>') +
-    ' — provider: <b>' + esc(embeddingConfig.provider) + '</b>, 모델: <b>' + esc(embeddingConfig.model) + '</b></p>' +
-    (/^bge-m3(:|$)/.test(embeddingConfig.model) ? "" :
-      '<p>💡 <b>한국어 자료에는 bge-m3를 권장합니다</b>(로컬·무료). 서버 PC에서 <code>ollama pull bge-m3</code>로 받은 뒤, 아래에서 Ollama와 <b>bge-m3:latest</b>를 골라 저장하세요. ' +
-      '<span class="muted">모델을 바꾸면 그전에 등록한 자료는 다시 등록해야 검색됩니다.</span></p>') +
-    '<form class="inline" id="embedding-config-form">' +
-    '<select id="ec-provider" aria-label="임베딩 제공자">' +
-    '<option value="openai"' + (embeddingConfig.provider === "openai" ? " selected" : "") + '>OpenAI</option>' +
-    '<option value="ollama"' + (embeddingConfig.provider === "ollama" ? " selected" : "") + '>Ollama(로컬)</option>' +
-    '</select>' +
-    '<select id="ec-model-pick" class="u-minw-220"><option value="">모델 목록 불러오는 중…</option></select>' +
-    '<input id="ec-model" placeholder="모델명(예: bge-m3:latest)" value="' + escAttr(embeddingConfig.model) + '" style="flex:1;min-width:220px" required>' +
-    '<button type="submit" class="small primary">저장</button>' +
-    '<span id="ec-fetch-status" class="muted"></span>' +
-    '</form>' +
-    "</section>" +
-    // 사용자 요청(2026-11-03, "RAG 검색 품질 향상... 우선순위를 정해
-    // 진행해줘") — top_k(검색 결과 개수)와 min_score(관련성 하한,
-    // 코사인 유사도 기준)를 admin/manager가 조정할 수 있게 한다.
-    '<section class="card"><h2>지식 검색 설정</h2>' +
-    helpBox(
-      '<ul class="muted help-list">' +
-      '<li><b>검색 결과 수</b>(기술 이름 top_k): 검색 1회당 가져올 결과 개수(기본 5개).</li>' +
-      '<li><b>관련성 하한</b>(기술 이름 min_score): 0.0~1.0의 코사인 유사도 — 이보다 낮은 결과는 무관한 것으로 보고 제외합니다(기본 0.2). 너무 높이면 관련 있는 결과도 걸러질 수 있습니다.</li>' +
-      '<li>대화·단일 에이전트 실행에서 "내부지식검색" 결과를 요청 앞에 자동으로 넣을 때는 한 단계를 더 거칩니다 — 코사인이 아주 높거나(0.9 이상) 요청과 단어가 실제로 겹치는 결과만 넣습니다(임베딩 모델에 따라 무관한 자료도 코사인이 높게 나와, 요청과 상관없는 지식이 매번 끼어드는 것을 막기 위함). 걸러져 남는 게 없으면 "관련 자료를 찾지 못했다"고 알립니다.</li>' +
-      '</ul>'
-    ) +
-    '<p>' + (ragSearchConfig.is_explicit ? '<b>설정됨</b>' : '<span class="muted">기본값 사용 중(아직 명시적으로 설정 안 함)</span>') +
-    ' — 검색 결과 수 <b>' + esc(ragSearchConfig.top_k) + '</b>개, 관련성 하한 <b>' + esc(ragSearchConfig.min_score) + '</b></p>' +
-    '<form class="inline" id="rag-search-config-form">' +
-    '<input id="rsc-top-k" type="number" min="1" step="1" placeholder="검색 결과 수" aria-label="검색 결과 수" value="' + escAttr(ragSearchConfig.top_k) + '" style="width:100px" required>' +
-    '<input id="rsc-min-score" type="number" min="0" max="1" step="0.05" placeholder="관련성 하한(0~1)" aria-label="관련성 하한(0~1)" value="' + escAttr(ragSearchConfig.min_score) + '" class="u-px-120" required>' +
-    '<button type="submit" class="small primary">저장</button>' +
-    '</form>' +
+    ' — provider: <b>' + esc(embeddingConfig.provider) + '</b>, 모델: <b>' + esc(embeddingConfig.model) + '</b>' +
+    ' <button type="button" class="small" data-go="embeddingconfig">모델 설정에서 바꾸기</button></p>' +
     "</section>" +
     // 사용자 요청(2026-10-26, "대화창 및 에이전트로 구성된 업무에서
     // 외부 자료(마크다운, pdf, html)를 입력받을 수 있도록") — 역시
     // 코드는 그대로, 위치만 이동.
-    '<section class="card"><h2>지식 자료실(RAG 참고 자료 — 파일 업로드)</h2>' +
+    '<section class="card" data-section-group="manage"><h2>지식 자료실(RAG 참고 자료 — 파일 업로드)</h2>' +
     helpBox(
       '<ul class="muted help-list">' +
       '<li>여기 올린 자료는 대화와 무관하게 전체 시스템에서 공유됩니다 — "내부지식검색" 스킬을 가진 모든 에이전트가 검색할 수 있습니다(대화창·AI 에이전트 관리에서 올린 파일도 똑같은 곳에 쌓입니다).</li>' +
@@ -198,7 +223,7 @@ async function renderKnowledgeBase(content) {
     "</section>" +
     // 신규 — 파일 없이 텍스트를 바로 붙여넣어 색인(admin 전용, 위와 같은 이유).
     (ME.role === "admin"
-      ? '<section class="card"><h2>텍스트 직접 입력</h2>' +
+      ? '<section class="card" data-section-group="manage"><h2>텍스트 직접 입력</h2>' +
         '<p class="muted">파일을 만들기 번거로운 짧은 메모·정책 요약 등을 그대로 붙여넣어 색인합니다. 파일 업로드와 같은 전역 VectorDB에 들어갑니다.</p>' +
         '<form id="kb-text-form">' +
         '<input id="kb-text-label" placeholder="라벨(예: 2026 휴가 정책 요약 — 비우면 &quot;직접 입력&quot;)" style="width:100%;box-sizing:border-box;margin-bottom:0.4rem">' +
@@ -208,20 +233,32 @@ async function renderKnowledgeBase(content) {
         "</section>"
       : "") +
     // 신규 — 낱개 조각 조회/삭제 + 통계.
-    '<section class="card"><h2>저장된 지식 조각(Chunk)</h2>' +
+    '<section class="card" data-section-group="manage"><h2>저장된 지식 조각(Chunk)</h2>' +
     '<p class="muted">전체 ' + chunkStats.total_chunks + '개 조각 · ' + chunkStats.total_characters + '자 · 모델별 ' + modelBreakdown + ' · 검색 엔진 ' + esc(chunkStats.vector_backend || 'sqlite') + (chunkStats.vector_backend === 'chroma' ? '(벡터 DB)' : '(전체 비교)') + '</p>' +
     '<p class="muted">출처 — 에이전트 산출물: ' + chunkStats.by_source.agent_output + '건, 업로드/직접입력: ' + chunkStats.by_source.uploaded_document + '건, 기타: ' + chunkStats.by_source.other + '건</p>' +
     table(["출처", "내용(미리보기)", "글자수", "모델", "생성일", "동작"], chunkRows, { empty: "검색할 조각이 없습니다 — 문서를 올리거나 지식 등록이 승인되면 자동으로 잘게 나뉘어 여기에 보입니다." }) +
     (chunkRows.length ? "" : '<p class="muted">저장된 조각이 없습니다.</p>') +
-    '<div id="kb-metrics"></div><div id="kb-retention"></div>' +
     '<div class="inline">' +
     '<button type="button" class="small" id="kb-chunks-prev"' + (_kbChunkOffset <= 0 ? " disabled" : "") + '>이전</button>' +
     '<span class="muted">' + pageStart + '–' + pageEnd + ' / ' + chunkPage.total + '</span>' +
     '<button type="button" class="small" id="kb-chunks-next"' + (_kbChunkOffset + _KB_CHUNK_LIMIT >= chunkPage.total ? " disabled" : "") + '>다음</button>' +
     '</div>' +
     "</section>" +
+    // kb-metrics·kb-retention은 구역 탭이 통째로 숨길 수 있어야 하므로(2026-12-21) "저장된 지식 조각" 카드
+    // 안이 아니라 content의 최상위 형제로 뺀다 — sectionTabs()는 root의 직계 자식 단위로만 구역을 나눈다.
+    '<div id="kb-metrics" data-section-group="insights"></div>' +
+    // 지식 분포(2026-12-21, 사용성 개선) — §24(공정성 막대)와 같은 패턴. 모델·출처는 조각(Chunk) 기준,
+    // 공개 범위·티어는 문서 기준이라 라벨로 구분해 한 카드에 네 개를 나란히 둔다.
+    '<section class="card" data-section-group="insights"><h2>지식 분포</h2>' +
+    helpBox('<ul class="muted help-list"><li>지금 쌓인 지식이 모델·출처·공개 범위·티어별로 어떻게 나뉘어 있는지 한눈에 봅니다 — 전부 읽기 전용입니다.</li></ul>') +
+    _kbDistSection("저장된 조각 — 모델별", modelDistRows) +
+    _kbDistSection("저장된 조각 — 출처별", sourceDistRows) +
+    _kbDistSection("문서 — 공개 범위별", visDistRows) +
+    _kbDistSection("문서 — 티어별", tierDistRows) +
+    "</section>" +
+    '<div id="kb-retention" data-section-group="manage"></div>' +
     // 신규 — GraphDB는 별도 저장소가 없어 조회+통계만 제공.
-    '<section class="card"><h2>GraphDB 관계 조회</h2>' +
+    '<section class="card" data-section-group="graph"><h2>GraphDB 관계 조회</h2>' +
     helpBox(
       '<ul class="muted help-list">' +
       '<li>GraphDB는 별도 저장소가 없습니다 — "사람 인력 관리"(상사 지정)·"결재"(배정 승인) 데이터를 관계로 읽어 보여주는 것뿐이라, 여기서 입력/삭제할 대상이 없습니다.</li>' +
@@ -242,70 +279,45 @@ async function renderKnowledgeBase(content) {
       esc(LABELS[r.task_status] || r.task_status),
     ]), { empty: "업무 배정 관계가 아직 없습니다 — 할 일에 사람이나 AI 에이전트가 확정 배정되면 생깁니다." }) +
     (relationships.length ? "" : '<p class="muted">확정된 배정 관계가 없습니다.</p>') +
+    "</section>" +
+    // 온톨로지 확인(2026-12-21, 사용자 요청) — 문서에서 자동으로 뽑힌 개념·관계는 지금까지 API도 화면도
+    // 없어 "되고 있나?"를 확인할 방법이 없었다. GraphDB 카드 바로 옆에 — 둘 다 "그래프형 지식, 읽기 전용".
+    '<section class="card" data-section-group="graph"><h2>온톨로지(지식 그래프)</h2>' +
+    helpBox(
+      '<ul class="muted help-list">' +
+      '<li>지식 문서에서 자동으로 뽑힌 개념·관계입니다 — 검색 순위를 살짝 올리는 보조 신호로만 쓰이고, 검색 결과를 걸러내지는 않습니다.</li>' +
+      '<li>문서에 실제로 없는 이름은 걸러지므로(근거 없는 개념 방지), 뽑힌 개념은 모두 원문에서 확인할 수 있습니다.</li>' +
+      '<li>여기서는 보기만 합니다 — 내용을 바꾸려면 원본 문서를 고치고 다시 등록하세요.</li>' +
+      '</ul>'
+    ) +
+    '<p class="muted">' + _ontologyStatusLine(ontologyStatus) + '</p>' +
+    (ontologyStatus.available
+      ? '<form class="inline" id="ontology-search-form">' +
+        '<input id="ontology-search-q" placeholder="개념 이름으로 찾기(예: 2026 휴가 정책)" aria-label="개념 이름으로 찾기" style="flex:1;min-width:220px">' +
+        '<button type="submit" class="small primary">찾기</button>' +
+        '</form>' +
+        '<div id="ontology-search-results"></div>'
+      : "") +
     "</section>";
 
-  document.getElementById("embedding-config-form").addEventListener("submit", async (ev) => {
-    ev.preventDefault();
-    try {
-      await api("PUT", "/api/embedding-config", {
-        provider: document.getElementById("ec-provider").value,
-        model: document.getElementById("ec-model").value,
-      });
-      showMsg("global-msg", "임베딩 모델 설정을 저장했습니다.", "ok");
-      refresh();
-    } catch (e) { showMsg("global-msg", e.message, "error"); }
-  });
+  // 구역 탭(2026-12-21, 사용성 개선) — 등록·자료 관리 / 지표·시각화 / 그래프형 지식. 임베딩 모델 설정 요약은
+  // 탭 밖에(위에) 둔다 — 어느 구역을 보든 "지금 뭘로 검색하는지"가 늘 보이는 게 맞다.
+  sectionTabs(content, "knowledgebase", [
+    { key: "manage", label: "등록·자료 관리", heads: [] },
+    { key: "insights", label: "지표·시각화", heads: [] },
+    { key: "graph", label: "그래프형 지식", heads: [] },
+  ]);
 
-  // 사용자 요청(2026-11-10, "ollama, openai 선택시 가용한 모델이 자동
-  // 표시되도록") — provider를 고르는 순간(초기 렌더 포함) 그 provider가
-  // 실제로 보유한 모델을 조회해 <select id="ec-model-pick">에 채운다.
-  // <input list>+<datalist> 콤보박스로 먼저 만들었으나(사용자 보고,
-  // "openai, ollama 선택해도 임베딩 모델이 선택이 안됨") 브라우저마다
-  // 드롭다운 화살표가 아예 안 보이거나 클릭으로 못 고르는 경우가
-  // 있어 — 명확하게 클릭해서 고르는 <select>로 바꿨다. 고르면 그
-  // 값을 실제 저장 대상인 `#ec-model` 입력란에 그대로 채워 넣고,
-  // 그 입력란은 계속 자유 텍스트로 직접 고칠 수 있게 살려둔다(조회
-  // 실패해도 수동 입력으로 저장 가능 — model_registry "불러오기"와
-  // 같은 원칙, 핵심 기능은 절대 안 깨짐).
-  async function _refreshEmbeddingModelCandidates() {
-    const provider = document.getElementById("ec-provider").value;
-    const statusEl = document.getElementById("ec-fetch-status");
-    const pickEl = document.getElementById("ec-model-pick");
-    const currentModel = document.getElementById("ec-model").value;
-    pickEl.innerHTML = '<option value="">불러오는 중…</option>';
-    statusEl.textContent = "";
-    try {
-      const resp = await api("GET", qs("/api/embedding-config/fetch", { provider }));
-      if (!resp.models.length) {
-        pickEl.innerHTML = '<option value="">(불러올 모델 없음 — 아래에 직접 입력)</option>';
-        statusEl.textContent = "";
-        return;
-      }
-      pickEl.innerHTML = '<option value="">모델 선택…(' + resp.models.length + '개)</option>' +
-        resp.models.map(name =>
-          '<option value="' + escAttr(name) + '"' + (name === currentModel ? " selected" : "") + '>' + esc(name) + '</option>'
-        ).join("");
-      statusEl.textContent = "";
-    } catch (e) {
-      pickEl.innerHTML = '<option value="">(목록을 못 불러옴 — 아래에 직접 입력)</option>';
-      statusEl.textContent = e.message;
-    }
-  }
-  document.getElementById("ec-provider").addEventListener("change", _refreshEmbeddingModelCandidates);
-  document.getElementById("ec-model-pick").addEventListener("change", (ev) => {
-    if (ev.target.value) document.getElementById("ec-model").value = ev.target.value;
-  });
-  _refreshEmbeddingModelCandidates();
+  content.querySelectorAll("[data-go]").forEach(btn => { btn.onclick = () => selectTab(btn.dataset.go); });
 
-  document.getElementById("rag-search-config-form").addEventListener("submit", async (ev) => {
+  document.getElementById("ontology-search-form")?.addEventListener("submit", async (ev) => {
     ev.preventDefault();
+    const q = document.getElementById("ontology-search-q").value;
+    const box = document.getElementById("ontology-search-results");
+    box.innerHTML = '<p class="muted">찾는 중…</p>';
     try {
-      await api("PUT", "/api/rag-search-config", {
-        top_k: Number(document.getElementById("rsc-top-k").value),
-        min_score: Number(document.getElementById("rsc-min-score").value),
-      });
-      showMsg("global-msg", "RAG 검색 설정을 저장했습니다.", "ok");
-      refresh();
+      const results = await api("GET", qs("/api/ontology/search", { q }));
+      box.innerHTML = _ontologySearchRowsHtml(results);
     } catch (e) { showMsg("global-msg", e.message, "error"); }
   });
 
@@ -456,6 +468,11 @@ document.addEventListener("click", async ev => {
 });
 
 // 지식 네 지표(2026-12-17, 운영 표준 KNW-04)
+// 사용자 요청(2026-12-21, "시각화를 적용시킬 방안") — 3열 표 대신 매니저 현황판(22-manager-dashboard.js)과
+// 같은 지표 타일(.dashboard-grid·.u-big-num)로. 값이 커서 한눈에 들어오고, 근거는 타일 아래 보조 설명으로.
+function _kbMetricTile(label, value, reason) {
+  return '<div class="card"><h3>' + esc(label) + '</h3><p class="u-big-num">' + esc(value) + '</p><p class="muted">' + reason + '</p></div>';
+}
 async function _kbLoadMetrics() {
   const box = document.getElementById("kb-metrics");
   if (!box) return;
@@ -463,12 +480,12 @@ async function _kbLoadMetrics() {
   if (!m) return;
   const pct = v => v === null || v === undefined ? "—" : Math.round(v * 100) + "%";
   box.innerHTML = '<section class="card"><h2>지식 지표(최근 ' + m.days + "일)</h2>" +
-    table(["지표", "값", "근거"], [
-      ["반복률", pct(m.repeat.rate), "비슷한 요청이 3건 이상 모인 묶음 " + m.repeat.repeated + " / 첫 요청 " + m.repeat.requests + "건 — 높으면 지식이 그 답을 담지 못한 것"],
-      ["인용 정확도", pct(m.citation.rate), "근거로 확인된 인용·숫자 " + m.citation.supported + " / " + m.citation.checked + "건"],
-      ["만료 지식 비율", pct(m.expiry.rate), "검토 기한 지난 문서 " + m.expiry.stale + " / " + m.expiry.documents + "건"],
-      ["인수인계 리드타임", m.handover.median_days === null ? "—" : m.handover.median_days + "일", "떠난 사람의 지식 재검토 완료 " + m.handover.done + "건 · 남음 " + m.handover.pending + "건"],
-    ]) + "</section>";
+    '<div class="dashboard-grid">' +
+    _kbMetricTile("반복률", pct(m.repeat.rate), "비슷한 요청이 3건 이상 모인 묶음 " + m.repeat.repeated + " / 첫 요청 " + m.repeat.requests + "건 — 높으면 지식이 그 답을 담지 못한 것") +
+    _kbMetricTile("인용 정확도", pct(m.citation.rate), "근거로 확인된 인용·숫자 " + m.citation.supported + " / " + m.citation.checked + "건") +
+    _kbMetricTile("만료 지식 비율", pct(m.expiry.rate), "검토 기한 지난 문서 " + m.expiry.stale + " / " + m.expiry.documents + "건") +
+    _kbMetricTile("인수인계 리드타임", m.handover.median_days === null ? "—" : m.handover.median_days + "일", "떠난 사람의 지식 재검토 완료 " + m.handover.done + "건 · 남음 " + m.handover.pending + "건") +
+    "</div></section>";
 }
 
 // 티어별 보존기한(2026-12-17, 운영 표준 KNW-06) — 단기·중기는 기한이 지나면 만료(삭제), 장기는 재검토 요청.

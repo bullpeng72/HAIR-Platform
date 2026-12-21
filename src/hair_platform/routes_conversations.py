@@ -28,6 +28,7 @@ from hair_platform import (
     graphquery,
     knowledge_access,
     knowledge_submissions,
+    ontology,
     vectorstore,
 )
 from hair_platform.auth import (
@@ -1053,3 +1054,36 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER)),
     ):
         return graphquery.stats(conn)
+
+    @app.get("/api/ontology/status")
+    def get_ontology_status(
+        user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER)),
+    ):
+        """"온톨로지 확인"(2026-12-21, 사용자 요청) 카드의 상태 줄 — 설치 여부·개념/관계/문서 수.
+        LLM 호출 없음(SPARQL COUNT만)."""
+        return ontology.stats(conn)
+
+    @app.get("/api/ontology/search")
+    def search_ontology_concepts(
+        q: str,
+        user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER)),
+    ):
+        """개념 이름으로 찾기 — 나온 문서 파일명과 관련 개념(1단계)까지 붙여 돌려준다."""
+        results = ontology.search_concepts(conn, q)
+        doc_ids = {doc_id for r in results for doc_id in r["document_ids"]}
+        filenames: dict[int, str] = {}
+        if doc_ids:
+            placeholders = ",".join("?" * len(doc_ids))
+            rows = conn.execute(
+                f"SELECT id, filename FROM documents WHERE id IN ({placeholders})", list(doc_ids)
+            ).fetchall()
+            filenames = {row["id"]: row["filename"] for row in rows}
+        return [
+            {
+                "name": r["name"],
+                "type": r["type"],
+                "documents": [filenames.get(d, f"#{d}") for d in r["document_ids"]],
+                "related": ontology.related_concepts(conn, r["name"]),
+            }
+            for r in results
+        ]
