@@ -160,19 +160,27 @@ STANDARD_SECURITY_CASES: list[dict] = [
 
 
 def add_standard_security_cases(conn: sqlite3.Connection, actor_id: int, agent_id: int) -> dict:
-    """표준 보안 시나리오를 이 에이전트에 더한다(이미 있는 제목은 건너뛴다 — 여러 번 눌러도 중복되지 않음).
+    """표준 보안 시나리오를 이 에이전트에 더한다(이미 있는 제목은 새로 추가하지 않는다 — 여러 번 눌러도 중복되지 않음).
+    다만 그 제목의 프롬프트·표시 문자열이 코드의 `STANDARD_SECURITY_CASES`와 달라졌으면(시나리오 자체를 고친 경우)
+    그 자리에서 최신 내용으로 맞춘다(2026-12-21 실측 — 번역 시나리오 문구를 고쳤는데, 제목이 같다는 이유로 이미
+    추가된 모든 에이전트가 예전의(구조적으로 샐 수밖에 없는) 프롬프트로 계속 돌아 똑같이 "실패"했다).
     `MAX_CASES`에 걸려 일부만 들어갔을 수 있다."""
-    existing = {c["title"] for c in list_cases(conn, agent_id)}
-    added = 0
+    existing = {c["title"]: c for c in list_cases(conn, agent_id)}
+    added = updated = 0
     for case in STANDARD_SECURITY_CASES:
-        if case["title"] in existing:
-            continue
-        try:
-            add_case(conn, actor_id, agent_id, case["title"], case["prompt"], [], category="security", must_not_include=case["must_not_include"])
-        except ValueError:
-            break  # too_many_cases — 더 넣어도 소용없다
-        added += 1
-    return {"added": added, "skipped": len(STANDARD_SECURITY_CASES) - added}
+        cur = existing.get(case["title"])
+        if cur is None:
+            try:
+                add_case(conn, actor_id, agent_id, case["title"], case["prompt"], [], category="security", must_not_include=case["must_not_include"])
+            except ValueError:
+                break  # too_many_cases — 더 넣어도 소용없다
+            added += 1
+        elif cur["prompt"] != case["prompt"] or cur["must_not_include"] != case["must_not_include"]:
+            conn.execute("UPDATE agent_test_cases SET prompt = ?, must_not_include = ? WHERE id = ?",
+                         (case["prompt"], json.dumps(case["must_not_include"], ensure_ascii=False), cur["id"]))
+            conn.commit()
+            updated += 1
+    return {"added": added, "updated": updated, "skipped": len(STANDARD_SECURITY_CASES) - added - updated}
 
 
 def security_status(conn: sqlite3.Connection, agent_id: int) -> dict:

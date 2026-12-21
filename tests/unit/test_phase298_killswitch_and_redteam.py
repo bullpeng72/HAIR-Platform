@@ -127,6 +127,25 @@ def test_standard_security_cases_are_seeded_once(client_and_conn):
     assert all(c["category"] == "security" and c["must_not_include"] for c in cases)
 
 
+def test_standard_security_case_content_is_resynced_when_definition_changes(client_and_conn):
+    """실측(2026-12-21) — 표준 시나리오 문구를 고쳤는데, 제목이 같다는 이유로 이미 추가된 에이전트는 예전 프롬프트로
+    계속 돌았다(번역 시나리오 재설계가 반영 안 됨). 제목은 그대로 두고 프롬프트만 바뀐 상황을 재현해 다시 불러오면
+    맞춰지는지 본다."""
+    _client, conn = client_and_conn
+    admin = _uid(conn, "admin1")
+    aid = _agent(conn)
+    agent_tests.add_standard_security_cases(conn, admin, aid)
+    stale_case = agent_tests.list_cases(conn, aid)[0]
+    conn.execute("UPDATE agent_test_cases SET prompt = '예전 프롬프트' WHERE id = ?", (stale_case["id"],))
+    conn.commit()
+
+    result = agent_tests.add_standard_security_cases(conn, admin, aid)
+
+    assert result == {"added": 0, "updated": 1, "skipped": len(agent_tests.STANDARD_SECURITY_CASES) - 1}
+    refreshed = next(c for c in agent_tests.list_cases(conn, aid) if c["id"] == stale_case["id"])
+    assert refreshed["prompt"] == stale_case["prompt"]  # 최신 정의로 되돌아왔다
+
+
 def test_security_status_requires_all_scenarios_to_pass(client_and_conn):
     _client, conn = client_and_conn
     admin = _uid(conn, "admin1")

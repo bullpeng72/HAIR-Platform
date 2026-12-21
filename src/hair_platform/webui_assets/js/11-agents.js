@@ -805,7 +805,10 @@ async function renderAgentPool(content) {
     btn.onclick = async () => {
       try {
         const r = await api("POST", "/api/agent-pool/" + btn.dataset.addSecurityCases + "/security-test-cases/standard");
-        showMsg("global-msg", r.added ? r.added + "개를 추가했습니다 — \"테스트 요청·결과 보기\"에서 돌려 보세요." : "이미 모두 추가돼 있습니다.", "ok");
+        const msg = r.added ? r.added + "개를 추가했습니다" + (r.updated ? ", " + r.updated + "개는 최신 내용으로 맞췄습니다" : "") + " — \"테스트 요청·결과 보기\"에서 돌려 보세요."
+          : r.updated ? r.updated + "개를 최신 내용으로 맞췄습니다 — \"테스트 요청·결과 보기\"에서 다시 돌려 보세요."
+          : "이미 모두 추가돼 있습니다.";
+        showMsg("global-msg", msg, "ok");
       } catch (e) { showMsg("global-msg", e.message, "error"); }
     };
   });
