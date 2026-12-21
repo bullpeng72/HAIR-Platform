@@ -295,6 +295,21 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
 
         return system_status.summary(conn)
 
+    # ---------- "넘어간 오류" 확인(2026-12-21, 사용자 요청 — 한 번 보고 나면 서버 재시작 전까지 지울 길이 없었다)
+    @app.post("/api/admin/system-status/{key}/ack")
+    def ack_system_status_item(key: str, user: sqlite3.Row = Depends(require_role(Role.ADMIN))):
+        """경고 항목을 "확인했다"고 표시해 당장은 가라앉힌다 — 기록(횟수·마지막 오류)은 남고, 그 뒤 또 나면 1시간을
+        기다리지 않고 바로 다시 경고로 뜬다. 지금은 "넘어간 오류"(`diagnostics`)만 지원한다 — 나머지 항목은 매번
+        새로 계산돼 "확인"할 상태 자체가 없다."""
+        from hair_platform import audit, diagnostics, system_status
+
+        if key != "swallowed":
+            raise HTTPException(status_code=400, detail="이 항목은 확인 기능을 지원하지 않습니다")
+        diagnostics.ack()
+        audit.record(conn, user["id"], "system_status_acked", "diagnostics", None, after={"key": key})
+        conn.commit()
+        return system_status.summary(conn)
+
     # ---------- 작업 프로세스 상태(2026-11-26, P1-6 2단계 — `job_queue.py`, admin) ----------
     @app.get("/api/admin/code-run-status")
     def get_code_run_status(user: sqlite3.Row = Depends(require_role(Role.ADMIN))):

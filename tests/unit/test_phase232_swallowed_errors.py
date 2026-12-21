@@ -14,6 +14,12 @@ from hair_platform import diagnostics, login_guard, system_status
 SRC = pathlib.Path(diagnostics.__file__).parent
 
 
+def _login(client, username, password):
+    r = client.post("/login", json={"username": username, "password": password})
+    assert r.status_code == 200, r.text
+    return r
+
+
 @pytest.fixture(autouse=True)
 def _clean():
     diagnostics.reset()
@@ -60,6 +66,50 @@ def test_system_status_shows_swallowed_errors(client_and_conn):
     diagnostics.swallowed("vectorstore.search", RuntimeError("임베딩 서버 없음"))
     item = next(i for s in system_status.summary(conn)["sections"] for i in s["items"] if i["key"] == "swallowed")
     assert item["status"] == "warn" and "vectorstore.search" in item["detail"] and "임베딩 서버 없음" in item["detail"]
+
+
+# 확인(ack, 2026-12-21) — 한 번 보고 나면 서버 재시작 전까지 지울 길이 없었다("확인" 요청).
+
+
+def test_ack_quiets_without_losing_the_count():
+    diagnostics.swallowed("x", RuntimeError("첫 번째"))
+    diagnostics.ack("x")
+    site = diagnostics.snapshot()[0]
+    assert site["count"] == 1 and site["acked_at"] is not None  # 기록은 남고
+    assert diagnostics.summary()["recent_sites"] == 0  # 경고만 가라앉는다
+
+
+def test_ack_does_not_suppress_a_later_recurrence():
+    diagnostics.swallowed("x", RuntimeError("첫 번째"))
+    diagnostics.ack("x")
+    assert diagnostics.summary()["recent_sites"] == 0
+    diagnostics.swallowed("x", RuntimeError("또"))
+    assert diagnostics.summary()["recent_sites"] == 1  # 확인한 뒤 또 나면 1시간을 기다리지 않고 바로 다시 경고
+    assert diagnostics.snapshot()[0]["count"] == 2  # 그래도 횟수는 계속 센다
+
+
+def test_ack_unknown_site_is_a_no_op():
+    diagnostics.ack("없는 자리")  # 조용히 무시 — 예외 없음
+
+
+def test_ack_endpoint_quiets_the_swallowed_item(client_and_conn):
+    client, conn = client_and_conn
+    _login(client, "admin1", "adminpass")
+    diagnostics.swallowed("vectorstore.search", RuntimeError("임베딩 서버 없음"))
+    r = client.post("/api/admin/system-status/swallowed/ack")
+    assert r.status_code == 200
+    item = next(i for s in r.json()["sections"] for i in s["items"] if i["key"] == "swallowed")
+    assert item["status"] == "ok"  # 응답에서 바로 가라앉은 걸 본다(다시 조회할 필요 없음)
+    item = next(i for s in system_status.summary(conn)["sections"] for i in s["items"] if i["key"] == "swallowed")
+    assert item["status"] == "ok"
+
+
+def test_ack_endpoint_rejects_unsupported_key_and_non_admin(client_and_conn):
+    client, _ = client_and_conn
+    _login(client, "admin1", "adminpass")
+    assert client.post("/api/admin/system-status/recommended/ack").status_code == 400
+    _login(client, "member1", "memberpass")
+    assert client.post("/api/admin/system-status/swallowed/ack").status_code == 403
 
 
 def test_no_broad_except_leaves_no_trace():

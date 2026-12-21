@@ -682,10 +682,17 @@ async function renderSystemStatus(content) {
     st.sections.map(sec =>
       "<h3>" + esc(sec.title) + '</h3><ul class="sys-list">' +
       sec.items.map(it => '<li class="sys-item sys-' + it.status + '"><span class="gate-badge ' + cls[it.status] + '">' + icon[it.status] + " " + word[it.status] + "</span> " +
-        "<b>" + esc(it.label) + "</b> — " + esc(it.detail) + "</li>").join("") + "</ul>"
+        "<b>" + esc(it.label) + "</b> — " + esc(it.detail) +
+        // 확인(ack, 2026-12-21) — 지금은 "넘어간 오류"(key=swallowed)만 지원. 기록은 남고 가라앉기만 한다.
+        (it.status === "warn" && it.key === "swallowed" ? ' <button class="small sys-ack" data-key="' + esc(it.key) + '">확인</button>' : "") +
+        "</li>").join("") + "</ul>"
     ).join("") +
     "</section>";
   document.getElementById("sys-refresh").onclick = () => refresh();
+  content.querySelectorAll(".sys-ack").forEach(btn => btn.onclick = async () => {
+    await api("POST", "/api/admin/system-status/" + encodeURIComponent(btn.dataset.key) + "/ack");
+    refresh();
+  });
   _sysStatusTimer = setTimeout(() => { if (currentTab === "systemstatus") refresh(); }, 30000);
   _renderUxMetrics(content);
 }

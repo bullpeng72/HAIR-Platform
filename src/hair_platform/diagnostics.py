@@ -8,6 +8,9 @@
   전체 traceback)로 남기고 이후는 DEBUG로 낮춰, 자주 도는 경로가 로그를 덮지 않는다. 자리마다 횟수·마지막 오류·
   마지막 시각을 센다(이 프로세스 메모리 — 다시 켜면 0부터, `hair worker`는 자기 몫을 따로 센다).
 - `summary()` — admin "시스템 상태" 화면의 "삼킨 오류" 항목(`system_status`).
+- `ack(where)`(2026-12-21, 사용자 요청 — 한 번 보고 나면 서버 재시작 전까지 지울 길이 없었다) — "확인했다"고
+  표시해 당장은 가라앉힌다. 횟수·마지막 오류는 그대로 남고(`reset()`처럼 지우지 않는다), 확인한 뒤 같은 자리에서
+  또 나면 1시간을 기다리지 않고 바로 다시 경고한다.
 - `configure_logging()` — `hair serve`·`hair worker`가 기동 때 한 번 부른다(표준 오류로, 시각·수준·모듈 이름 포함).
 """
 
@@ -34,7 +37,7 @@ def swallowed(where: str, exc: BaseException) -> None:
         with _LOCK:
             site = _SITES.get(where)
             if site is None and len(_SITES) < MAX_SITES:
-                site = _SITES[where] = {"count": 0, "first_at": time.time()}
+                site = _SITES[where] = {"count": 0, "first_at": time.time(), "acked_at": None}
             if site is not None:
                 site.update(count=site["count"] + 1, last_error=f"{kind}: {message}", last_at=time.time())
             first = (where, kind) not in _WARNED
@@ -61,11 +64,22 @@ def reset() -> None:
         _WARNED.clear()
 
 
+def ack(where: str | None = None) -> None:
+    """확인했다고 표시한다(2026-12-21) — `where`가 None이면 지금까지 알려진 자리 전부. 횟수·마지막 오류는 그대로
+    두고 "지금까지는 봤다"는 시각만 남긴다. 그 뒤 같은 자리에서 또 나면 `summary()`가 1시간을 기다리지 않고 바로
+    다시 경고한다(없는 `where`는 조용히 무시)."""
+    with _LOCK:
+        targets = list(_SITES.values()) if where is None else ([_SITES[where]] if where in _SITES else [])
+        now = time.time()
+        for site in targets:
+            site["acked_at"] = now
+
+
 def summary(limit: int = 5) -> dict:
-    """시스템 상태 화면용 — 지난 1시간에 새로 삼킨 오류가 있으면 확인(warn)."""
+    """시스템 상태 화면용 — 지난 1시간에 새로 삼킨 오류가 있고, 확인(`ack`)한 뒤로도 또 났으면 확인(warn)."""
     items = snapshot()
     now = time.time()
-    recent = [x for x in items if now - x["last_at"] < 3600]
+    recent = [x for x in items if now - x["last_at"] < 3600 and (x.get("acked_at") is None or x["last_at"] > x["acked_at"])]
     return {"total": sum(x["count"] for x in items), "sites": len(items), "recent_sites": len(recent),
             "top": items[:limit]}
 
