@@ -3,13 +3,14 @@
 /* global flushPendingDeletes, openMyAccount, openTaskWorkspace, qs, rememberRecentTab, renderAdmin */
 /* global renderAgentApprovals, renderAgentOptimization, renderAgentOwners, renderAgentPool, renderAiAdoption */
 /* global renderApprovals, renderAssignmentMap, renderAudit, renderBoard, renderBriefs, renderContent */
-/* global renderConversations, renderCost, renderCrewBuilder, renderDashboard, renderEvaluationConfig */
-/* global renderFairness, renderGallery, renderGoals, renderHome, renderHumanPool, renderInbox, renderIntegrations */
-/* global renderJobLevels, renderJobs, renderKnowledgeBase, renderManual, renderMatch, renderModelRegistry */
-/* global renderMyWork, renderOpsReview, renderOrgChart, renderOrgUnits, renderPerformance, renderPersonnelOrders */
-/* global renderPipelines, renderPoolRegistry, renderProcessMetrics, renderResourceInsights, renderResourcePlanning */
-/* global renderSearch, renderSystemStatus, renderTaskList, renderTeams, scrollMotion, showMsg */
-/* global startMentionNotificationPolling, startWorkIndicator, stopMentionNotificationPolling, withBusy */
+/* global renderConversations, renderCost, renderCrewBuilder, renderDashboard, renderEmbeddingConfig */
+/* global renderEvaluationConfig, renderFairness, renderGallery, renderGoals, renderHome, renderHumanPool */
+/* global renderInbox, renderIntegrations, renderJobLevels, renderJobs, renderKnowledgeBase, renderManual */
+/* global renderMatch, renderModelRegistry, renderMyWork, renderOpsReview, renderOrgChart, renderOrgUnits */
+/* global renderPerformance, renderPersonnelOrders, renderPipelines, renderPoolRegistry, renderProcessMetrics */
+/* global renderResourceInsights, renderResourcePlanning, renderSearch, renderSystemStatus, renderTaskList */
+/* global renderTeams, scrollMotion, showMsg, startMentionNotificationPolling, startWorkIndicator */
+/* global stopMentionNotificationPolling, withBusy */
 /* exported LABELS, ME, ORG_POLICY, STATUS_GROUPS, TABS, _focusScreenTitle, _queueKnowledgeButtons */
 /* exported _sortTableByColumn, boot, contentTypeSelectHtml, currentTab, empIdHint, empIdInputAttrs */
 /* exported fetchModelsByProvider, helpBox, initSkillPicker, knowledgeSubmitButton, label, modelSelectHtml */
@@ -753,6 +754,9 @@ const TABS = [
   { id: "teams", label: "팀 관리", group: "admin", roles: ["admin", "manager"], render: renderTeams },
   { id: "pipelines", label: "파이프라인 관리", group: "admin", roles: ["admin", "manager"], render: renderPipelines },
   { id: "modelregistry", label: "모델 목록", group: "admin", roles: ["admin"], adminOnly: true, render: renderModelRegistry },
+  // "모든 모델 설정을 한곳에서"(2026-12-21) — 모델 추천·최적화·모델 목록과 나란히 SUB_TABS로 묶는다(아래).
+  // admin 전용이 아니다 — 지식 베이스(manager도 봄)와 같은 역할: 백엔드 PUT /api/embedding-config도 admin+manager.
+  { id: "embeddingconfig", label: "임베딩·RAG 설정", group: "admin", roles: ["admin", "manager"], render: renderEmbeddingConfig },
   { id: "knowledgebase", label: "지식 베이스", group: "admin", roles: ["admin", "manager"], render: renderKnowledgeBase },
   { id: "crew", label: "임시 팀 실행", group: "admin", roles: ["admin", "manager"], render: renderCrewBuilder },
   { id: "admin", label: "사용자 관리", group: "admin", roles: ["admin"], adminOnly: true, render: renderAdmin },
@@ -837,6 +841,9 @@ const SUB_TABS = [
   { tabs: [["humanpool", "사람 인력 관리"], ["orgunits", "조직 관리"], ["joblevels", "직급 체계"], ["personnelorders", "인사 발령"]] },  // 조직·직급(2026-12-11)
   { tabs: [["agentpool", "AI 에이전트 관리"], ["jobs", "새 AI 에이전트 만들기"], ["agentapprovals", "에이전트 승인 대기"], ["agentowners", "에이전트 소속·책임자"]] },
   { tabs: [["teams", "팀 관리"], ["crew", "임시 팀 실행"]] },  // 탭 이름 = 화면 이름(2026-11-30 — 도움말·가이드가 한 이름을 쓰게)
+  // 모델 설정을 한곳에서(2026-12-21, 사용자 요청) — 모델 추천·최적화(공통 기본·보조·백업)·모델 목록(등록)·
+  // 임베딩·RAG 설정이 서로 떨어져 있어 찾기 어려웠다. 세 화면을 그대로 두고 화면 위 탭으로만 묶는다.
+  { nav: "모델 설정", navHint: "모델 등록·추천·임베딩 설정을 한 화면에서", tabs: [["agentoptimize", "모델 추천·최적화"], ["modelregistry", "모델 목록"], ["embeddingconfig", "임베딩·RAG 설정"]] },
   { tabs: [["orgchart", "조직도"], ["assignmentmap", "업무 배정 현황"]] },  // 조직도는 조직을, 배정 그림은 따로(2026-12-11)
   // 현황을 질문 셋으로(2026-12-07, UX 개선 P1-5) — 열두 개 화면이 한 메뉴에 나란히 있어 무엇을 보러 어디로 갈지 몰랐다.
   // 메뉴에는 질문 셋만 두고, 같은 질문에 답하는 화면은 그 화면 위 탭으로 묶는다(`NAV_STATUS_GROUPS`).
@@ -887,7 +894,7 @@ const SETTINGS_GROUPS = [
   },
   {
     label: "모델 관리",
-    entries: ["agentoptimize", "modelregistry"],
+    entries: ["agentoptimize", "modelregistry", "embeddingconfig"],
     collapsible: true,
   },
   {
