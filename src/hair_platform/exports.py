@@ -568,8 +568,10 @@ def _pptx_chart(slide, ctype, labels, series, left, top, width, height, accent, 
                 ser.format.fill.fore_color.rgb = _rgb(palette[i % len(palette)])
                 if chart_type == XL_CHART_TYPE.LINE_MARKERS:
                     ser.format.line.color.rgb = _rgb(palette[i % len(palette)])
-    except Exception:
-        pass
+    except Exception as exc:  # 색 지정은 꾸밈용 — 드문 python-pptx 서식 API 실패로 차트 전체를 깨뜨리지 않는다
+        from hair_platform import diagnostics
+
+        diagnostics.swallowed("exports._pptx_chart.color", exc)
 
 
 def _pptx_steps(slide, steps, left, top, width, pal, accent, font):
