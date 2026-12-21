@@ -8,7 +8,7 @@ function _aiBudgetCardHtml(b) {
   const c = b.config;
   const money = v => (v === null || v === undefined) ? "제한 없음" : "$" + Number(v).toFixed(2);
   const bar = r => (r === null || r === undefined) ? "" :
-    '<div class="progress-bar" style="max-width:16rem"><div class="progress-bar-fill" style="width:' + Math.min(100, Math.round(r * 100)) + '%;' +
+    '<div class="progress-bar u-maxw-16rem"><div class="progress-bar-fill" style="width:' + Math.min(100, Math.round(r * 100)) + '%;' +
     (r >= 1 ? "background:var(--danger, #c0392b)" : (r >= c.warn_ratio ? "background:var(--warn, #d68910)" : "")) + '"></div></div>';
   const warn = (b.org_ratio !== null && b.org_ratio >= c.warn_ratio) ? ' <span class="gate-badge gate-warn">한도의 ' + Math.round(b.org_ratio * 100) + "%</span>" : "";
   const rows = (b.users || []).map(u => [

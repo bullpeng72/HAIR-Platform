@@ -1177,6 +1177,7 @@ li > a:only-child, a.small { display: inline-flex; align-items: center; min-heig
 .u-grow { flex: 1 !important; }
 .u-full { width: 100% !important; box-sizing: border-box !important; }
 .u-maxw-full { max-width: 100% !important; }
+.u-maxw-16rem { max-width: 16rem !important; }
 .u-resize-v { resize: vertical !important; }
 .u-prewrap { white-space: pre-wrap !important; }
 .u-scroll-x { overflow-x: auto !important; }
