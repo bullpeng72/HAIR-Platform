@@ -21,7 +21,7 @@ function _optTierGroups(rows, headers, rowFn) {
 // 변경이 필요한 Agent만 먼저(2026-11-30, 사용성 Phase F — 39개 Agent 표 전체가 늘 펼쳐져 화면 글자 11,000자·입력칸 40개였다)
 let _optShowAll = false;
 async function renderAgentOptimization(content) {
-  content.innerHTML = '<section class="card"><h2>모델 추천·최적화 추천</h2><p class="muted">불러오는 중…</p></section>';
+  content.innerHTML = '<section class="card"><h2>에이전트별 모델 일괄 적용</h2><p class="muted">불러오는 중…</p></section>';
   let recs, platformLlm;
   let registry, auxLlm, fbLlm;
   try {
@@ -68,7 +68,7 @@ async function renderAgentOptimization(content) {
     '<section class="card" data-section-group="platform"><h2>플랫폼 공통 기본 LLM</h2>' +
     helpBox(
       '<ul class="muted help-list">' +
-      '<li>에이전트별 설정이 없는 공통 동작(모델 추천·최적화 추천 보정, 대화창 "기본 AI"/요약 등)이 쓰는 기본값입니다 — 설정하면 환경변수보다 먼저 적용됩니다. 각 에이전트 자체의 모델 설정과는 별개입니다.</li>' +
+      '<li>에이전트별 설정이 없는 공통 동작(모델 추천·최적화 보정, 대화창 "기본 AI"/요약 등)이 쓰는 기본값입니다 — 설정하면 환경변수보다 먼저 적용됩니다. 각 에이전트 자체의 모델 설정과는 별개입니다.</li>' +
       '<li>"모델 목록" 탭에 등록되고 활성화된 모델만 고를 수 있습니다.</li>' +
       '</ul>'
     ) +
@@ -151,7 +151,7 @@ async function renderAgentOptimization(content) {
     '<tr><th>LLM 채점</th><td id="opt-map-judge">…</td></tr>' +
     '<tr><th>에이전트별·대화방별</th><td><span class="muted">에이전트는 ⚙ 설정 › 기본, 대화방은 대화 화면의 모델 설정. 비우면 플랫폼 기본을 씁니다.</span></td></tr>' +
     "</tbody></table></div></section>";
-  content.innerHTML = mapHtml + platformLlmHtml + auxLlmHtml + fbLlmHtml + '<section class="card" data-section-group="agents"><h2>모델 추천·최적화 추천</h2>' +
+  content.innerHTML = mapHtml + platformLlmHtml + auxLlmHtml + fbLlmHtml + '<section class="card" data-section-group="agents"><h2>에이전트별 모델 일괄 적용</h2>' +
     helpBox(
       '<ul class="muted help-list">' +
       '<li>모델 순위: ① 이 에이전트에 <b>쓸 수 없는 모델은 제외</b>(✗ — 에이전트가 도구를 쓰는데 성능 테스트에서 도구 호출을 못 한 모델) → ② 관리자가 "모델 목록"에서 그 tier에 매핑한 모델(★) → ③ 성능 테스트 점검에서 문제가 적은 모델(⚠ 수치 변형·한국어 혼입·추론 끔 무시) → ④ 성능 테스트가 그 tier를 추천한 모델 → ⑤ 모델 이름 추정. 성능 테스트(전체 점검)를 하지 않은 모델은 능력을 판단하지 않습니다.</li>' +
@@ -255,8 +255,8 @@ async function renderAgentOptimization(content) {
   api("GET", "/api/embedding-config").then(e => {
     const td = document.getElementById("opt-map-embed");
     if (td) td.innerHTML = esc(e.provider || "-") + " / " + esc(e.model || "-") + (e.is_explicit ? "" : ' <span class="muted">(자동 판별)</span>') +
-      ' <button class="small" data-go="knowledgebase">지식 베이스에서 바꾸기</button>';
-    if (td) td.querySelector("[data-go]").onclick = () => selectTab("knowledgebase");
+      ' <button class="small" data-go="embeddingconfig">임베딩·RAG 설정에서 바꾸기</button>';
+    if (td) td.querySelector("[data-go]").onclick = () => selectTab("embeddingconfig");
   }).catch(() => {});
   api("GET", "/api/admin/evaluation-config").then(c => {
     const j = (c.config || {}).judge || {}, td = document.getElementById("opt-map-judge");

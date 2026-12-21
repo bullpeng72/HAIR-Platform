@@ -61,7 +61,7 @@ def test_optimize_shows_changed_first_and_splits_platform_settings(login, live_s
     plat = page.locator("#content h2", has_text="플랫폼 공통 기본 LLM")
     assert not plat.is_visible()
     page.click('[data-section-tab="platform"]')
-    assert plat.is_visible() and not page.locator("#content h2", has_text="모델 추천·최적화 추천").is_visible()
+    assert plat.is_visible() and not page.locator("#content h2", has_text="에이전트별 모델 일괄 적용").is_visible()
     assert not page.errors  # type: ignore[attr-defined]
 
 

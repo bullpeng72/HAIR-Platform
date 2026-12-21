@@ -863,7 +863,6 @@
 .dev-example summary { cursor: pointer; font-size: 0.85rem; color: var(--color-muted, #667); }
 /* 한 화면 안의 구역 탭(2026-11-30, Phase F) */
 .section-off { display: none !important; }
-.section-tabs { margin: 0.4rem 0 0.8rem; }
 /* 고른 필터·모드(2026-11-30, 사용성 Phase E) — 주 버튼(파랑 채움)과 다르게: 연한 바탕 + 파란 테두리 + 굵게 */
 button[aria-pressed="true"] { background: #e8f0fe; border-color: var(--color-primary); color: #1a3f8f; font-weight: 600; box-shadow: inset 0 -2px 0 var(--color-primary); }
 /* 본문으로 건너뛰기 — Tab을 누를 때만 보인다(2026-11-30) */
@@ -882,6 +881,15 @@ button[aria-pressed="true"] { background: #e8f0fe; border-color: var(--color-pri
 /* 화면 안 탭(2026-11-30) */
 .sub-tabs { display: flex; flex-wrap: wrap; gap: 0.3rem; margin: 0 0 0.6rem; border-bottom: 1px solid var(--color-border); padding-bottom: 0.4rem; }
 .sub-tabs button.active { background: var(--color-primary); color: #fff; border-color: var(--color-primary); }
+/* 화면 위 탭(.sub-tabs, 위)과 다른 모양으로(2026-12-21, 사용성 개선) — "모델 추천·최적화"처럼 화면 위 탭 바로
+   아래에 그 화면만의 구역 탭(sectionTabs(), 00-core.js)이 또 있으면 같은 필박스 모양 두 줄이 겹쳐 보여 어느
+   쪽이 상위 탐색인지 구별이 안 됐다(실측: 좁은 화면에서 특히 심함). 아래 탭은 테두리 없는 밑줄형으로 바꿔
+   "지금 화면 안에서 보기만 바뀐다"는 보조 탐색임을 보인다 — 위는 채운 버튼, 아래는 밑줄만.
+   선택자는 .sub-tabs 바로 뒤에 둔다(active 상태 등 같은 우선순위 규칙은 나중 것이 이긴다). */
+.section-tabs { background: none; border: none; border-bottom: 1px solid var(--color-border); border-radius: 0; gap: 0; margin: 0 0 0.8rem; padding-bottom: 0; }
+.section-tabs button { background: none; border: none; border-bottom: 2px solid transparent; border-radius: 0; margin: 0 0.9rem 0 0; padding: 0.3rem 0.1rem; color: var(--color-muted, #667); font-size: 0.85rem; }
+.section-tabs button:hover:not(:disabled) { background: none; color: var(--color-text); }
+.section-tabs button.active { background: none; color: var(--color-primary); border-bottom-color: var(--color-primary); font-weight: 600; }
 /* 단계 끌어서 순서 바꾸기(2026-11-30) */
 .pl-stage-card { position: relative; }
 .pl-drag { position: absolute; left: 0.3rem; top: 0.5rem; cursor: grab; color: var(--color-muted); user-select: none; }
