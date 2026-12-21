@@ -30,6 +30,7 @@ import re
 import threading
 from typing import Any
 from hair_platform import diagnostics  # 삼킨 오류 기록(2026-12-02)
+from hair_platform import work  # 사람이 작업 목록에서 중단했다는 신호는 삼키지 않는다(2026-12-21)
 
 _HANGUL_WORD = re.compile(r"^[가-힣]{2,}$")
 _HANGUL_RUN = re.compile(r"[가-힣]+")
@@ -325,6 +326,8 @@ def repair_words(text: str, evidence: str | None, call) -> tuple[str, list[dict]
     try:
         match = _JSON_OBJECT.search(call(REPAIR_SYSTEM, prompt) or "")
         answer = json.loads(match.group(0)) if match else {}
+    except work.WorkCancelled:  # 사람이 작업 목록에서 중단한 것 — "교정 실패"로 삼키지 않고 그대로 올린다(2026-12-21)
+        raise
     except Exception as _exc:  # noqa: BLE001 — 교정 실패는 원문 유지
         diagnostics.swallowed("korean_lexicon.repair_words", _exc)
         return text, []

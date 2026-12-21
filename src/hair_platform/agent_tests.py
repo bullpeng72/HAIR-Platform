@@ -257,7 +257,7 @@ def _execute_like_users(conn: sqlite3.Connection, agent_id: int, actor_id: int, 
 
 def run_tests_job(conn: sqlite3.Connection, run_id: int) -> None:
     """작업 큐 처리기 — 요청마다 실제 실행·채점. 한 요청이 실패해도 나머지는 돈다."""
-    from hair_platform import agent_evaluation, llm_usage, progress, tool_audit
+    from hair_platform import agent_evaluation, llm_usage, progress, tool_audit, work
 
     run = conn.execute("SELECT * FROM agent_test_runs WHERE id = ?", (run_id,)).fetchone()
     if run is None or run["status"] != "running":
@@ -278,6 +278,8 @@ def run_tests_job(conn: sqlite3.Connection, run_id: int) -> None:
                         lambda c=case: _execute_like_users(conn, run["agent_id"], run["requested_by"], c["prompt"]),
                         request=case["prompt"])
                 output, gate_scores, tcr = result["output"], result["gate_scores"], result["tcr"]
+            except work.WorkCancelled:  # 사람이 작업 목록에서 중단한 것 — 한 요청의 실패로 삼키지 않고 바로 멈춘다(2026-12-21)
+                raise
             except Exception as exc:  # noqa: BLE001 — 한 요청의 실패를 기록하고 다음 요청으로
                 error = f"{type(exc).__name__}: {str(exc)[:300]}"
             text = (output or "").lower()

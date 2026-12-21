@@ -25,6 +25,7 @@ import re
 from collections.abc import Callable
 from typing import overload
 from hair_platform import diagnostics  # 삼킨 오류 기록(2026-12-02)
+from hair_platform import work  # 사람이 작업 목록에서 중단했다는 신호는 삼키지 않는다(2026-12-21)
 
 _HAN_RE = re.compile(r"[㐀-䶿一-鿿豈-﫿぀-ヿ]")
 _HANGUL_RE = re.compile(r"[가-힣]")
@@ -196,6 +197,8 @@ def repair(text: str | None, call: Callable[[str, str], str]) -> tuple[str | Non
         prompt = "다음 문장들을 교정하세요:\n" + json.dumps(batch, ensure_ascii=False)
         try:
             fixed = _parse_json_list(call(REPAIR_SYSTEM, prompt), len(batch))
+        except work.WorkCancelled:  # 사람이 작업 목록에서 중단한 것 — "교정 실패"로 삼키지 않는다(2026-12-21)
+            raise
         except Exception as exc:  # noqa: BLE001 — 교정 실패가 응답을 막으면 안 된다
             errors.append(f"call_failed: {exc}"[:200])
             continue
@@ -506,6 +509,8 @@ def _repair_words(conn, text: str, provider: str, model: str, actor_id: int, whe
 
     try:
         repaired, changes = korean_lexicon.repair_words(text, evidence, _word_call)
+    except work.WorkCancelled:  # 사람이 작업 목록에서 중단한 것 — "교정 실패"로 삼키지 않는다(2026-12-21)
+        raise
     except Exception as _exc:  # noqa: BLE001 — 교정 실패는 원문 유지
         diagnostics.swallowed("language_qa.repair_words", _exc)
         return text
