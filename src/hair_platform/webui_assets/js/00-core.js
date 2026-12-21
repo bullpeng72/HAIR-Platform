@@ -690,16 +690,25 @@ function _buildArtifactParts(raw, contentType, rawForStorage) {
 // 서버(`presentation_deck.defined_classes()`)가 페이지에 넣어 준다 — 목록을 여기 따로
 // 적지 않는다.
 const _DECK_CLASSES = new Set(__DECK_CLASSES_JSON__);
-function _deckLintHtml(raw, contentType) {
+// 사용자 요청(2026-12-21, "개선 항목 도출" → "진행해줘") — 어떤 클래스가 틀렸는지 이미 알면서도
+// 경고 문구만 보여주고 "AI에게 다시 요청" 피드백은 사용자가 똑같은 이름을 다시 타이핑해야 했다.
+// `canFix`(수정 가능한 블록 — editTarget이 있는 곳만)면 피드백 입력란을 자동으로 채우고 바로
+// 요청까지 보내는 버튼을 하나 더 둔다(아래 document 클릭 위임, `[data-deck-lint-fix]`).
+function _deckLintHtml(raw, contentType, artifactId, canFix) {
   if (contentType !== "html" || typeof raw !== "string" || !/class\s*=\s*["'][^"']*\bhair-deck\b/.test(raw)) return "";
   const unknown = new Set();
   for (const m of raw.matchAll(/\bclass\s*=\s*["']([^"']*)["']/gi)) {
     for (const c of m[1].split(/\s+/)) if (c && !_DECK_CLASSES.has(c)) unknown.add(c);
   }
   if (!unknown.size) return "";
-  const list = Array.from(unknown).slice(0, 8).join(", ") + (unknown.size > 8 ? " 외 " + (unknown.size - 8) + "개" : "");
+  const names = Array.from(unknown);
+  const list = names.slice(0, 8).join(", ") + (unknown.size > 8 ? " 외 " + (unknown.size - 8) + "개" : "");
+  const action = canFix
+    ? ' <button type="button" class="small" data-deck-lint-fix="' + artifactId + '" data-deck-lint-list="' +
+      escAttr(names.join(", ")) + '">자동으로 고치기 요청</button>'
+    : ' "AI에게 다시 요청"으로 고치거나 다시 생성하세요.';
   return '<p class="muted deck-lint" style="margin:0.3rem 0">⚠ 덱 디자인에 없는 클래스 ' + unknown.size +
-    '개가 쓰여 그 부분은 기본 서식으로 보입니다: ' + esc(list) + ' — "AI에게 다시 요청"으로 고치거나 다시 생성하세요.</p>';
+    '개가 쓰여 그 부분은 기본 서식으로 보입니다: ' + esc(list) + '.' + action + '</p>';
 }
 function renderContent(raw, contentType, editTarget, rawForStorage) {
   const artifactId = "artifact-" + (++_artifactSeq);
@@ -805,7 +814,7 @@ function renderContent(raw, contentType, editTarget, rawForStorage) {
 
   return (
     '<div class="artifact-block" data-artifact-id="' + artifactId + '"' + editAttrs + '>' +
-    toolbarHtml + _deckLintHtml(effectiveRaw, contentType) +
+    toolbarHtml + _deckLintHtml(effectiveRaw, contentType, artifactId, !!editTarget) +
     '<div class="artifact-preview" id="' + artifactId + '-preview">' + previewHtml + '</div>' +
     editHtml +
     '<textarea class="artifact-raw-store" id="' + artifactId + '-raw" style="display:none" aria-hidden="true">' +
@@ -1174,6 +1183,24 @@ document.addEventListener("click", async (ev) => {
   const fullscreenBtn = ev.target.closest("[data-fullscreen-artifact]");
   if (fullscreenBtn) {
     openArtifactFullscreen(fullscreenBtn.dataset.fullscreenArtifact);
+    return;
+  }
+  // 덱 린트 "자동으로 고치기 요청"(2026-12-21) — "수정" 버튼을 대신 눌러 편집 상자를 열고(아직
+  // 안 열려 있으면), 피드백 입력란에 틀린 클래스 이름을 채운 뒤 "AI에게 요청"까지 대신 눌러준다.
+  // 저장은 여전히 사람이 검토 후 직접 눌러야 한다("AI에게 다시 요청"과 같은 3단계 원칙 유지).
+  const deckLintFixBtn = ev.target.closest("[data-deck-lint-fix]");
+  if (deckLintFixBtn) {
+    const id = deckLintFixBtn.dataset.deckLintFix;
+    const editBox = document.getElementById(id + "-edit");
+    const editBtn = document.querySelector('[data-edit-artifact="' + id + '"]');
+    if (editBox && editBox.style.display !== "block" && editBtn) editBtn.click();
+    const feedbackEl = document.getElementById(id + "-fix-feedback");
+    if (feedbackEl) {
+      feedbackEl.value = "다음 클래스는 디자인 시스템에 없는 클래스입니다 — 정의된 클래스로 다시 써 주세요: " +
+        (deckLintFixBtn.dataset.deckLintList || "");
+    }
+    const suggestBtn = document.querySelector('[data-suggest-fix-artifact="' + id + '"]');
+    if (suggestBtn) suggestBtn.click();
     return;
   }
   // 사용자 요청(2026-11-16, "PIP로 배포 가능한 환경에서 생성된 HTML을

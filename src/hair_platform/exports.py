@@ -280,11 +280,59 @@ def to_xlsx(content: str, content_type: str = "markdown", title: str | None = No
     return buf.getvalue()
 
 
+def _parse_chart_spec(raw: str) -> dict | None:
+    """`.hair-chart`의 `data-chart` JSON → {type, labels, series, title, unit}. 간단 형식(`series`)과 전체
+    Chart.js 설정(`data.datasets`) 둘 다 받는다(`_CHART_RUNTIME`가 브라우저에서 받는 두 형식과 같음)."""
+    import json
+
+    try:
+        spec = json.loads(raw)
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(spec, dict):
+        return None
+
+    def num(v):
+        try:
+            return float(v)
+        except (TypeError, ValueError):
+            return 0.0
+
+    if isinstance(spec.get("data"), dict):  # 풀 Chart.js 설정
+        data = spec["data"]
+        labels = [str(x) for x in (data.get("labels") or [])]
+        series = {}
+        for ds in data.get("datasets") or []:
+            if not isinstance(ds, dict):
+                continue
+            name = str(ds.get("label") or f"계열{len(series) + 1}")
+            series[name] = [num(v) for v in (ds.get("data") or [])]
+        title_opt = (((spec.get("options") or {}).get("plugins") or {}).get("title") or {})
+        title = title_opt.get("text") if isinstance(title_opt, dict) else None
+        unit = None
+    else:  # 간단 형식 — {type, labels, series, unit, title}
+        labels = [str(x) for x in (spec.get("labels") or [])]
+        raw_series = spec.get("series") if isinstance(spec.get("series"), dict) else {}
+        series = {str(k): [num(v) for v in (vs or [])] for k, vs in raw_series.items()}
+        title = spec.get("title")
+        unit = spec.get("unit")
+    if not labels or not series:
+        return None
+    return {"type": str(spec.get("type") or "bar"), "labels": labels, "series": series, "title": title, "unit": unit}
+
+
 def _deck_slides_from_html(html: str) -> list[dict] | None:
     """HAIR 발표자료 덱(`<section>` 슬라이드) → 슬라이드 목록. 덱이 아니면 None.
 
     2026-12-08(테마 적용) — 장마다 표면(밝음·어두움)·표지 여부·머리말(eyebrow)·출처·표를 따로 담는다. 예전엔 제목과 글만
-    모아 어두운 표지가 밝게, 표는 칸마다 한 줄 글로 나왔다."""
+    모아 어두운 표지가 밝게, 표는 칸마다 한 줄 글로 나왔다.
+
+    2026-12-21("PPT 내보내기가 덱 구성 요소를 놓침" 개선) — 그때까지는 `<p>`/`<li>` 본문·표만 옮겨서, 지표
+    카드(`.metric`)·큰 숫자(`.big`)·막대 비교(`.bars`)·차트(`.hair-chart`)·절차(`.steps`)·요청(`.ask`)·
+    인용(`blockquote`)은 본문처럼 평범한 글머리 기호로 뭉개지거나(앞의 셋·`.ask`) 아예 통째로 빠졌다
+    (`.bars`는 값이 `<span>`에 있어 `<p>`/`<li>` 스캔에 안 걸림, `.hair-chart`는 `<canvas>`라 정적 HTML에 없음).
+    스킬이 적극 권장하는 구성 요소들이라, 잘 만든 덱일수록 PPT로 받으면 더 많이 빠지는 역설이 있었다 —
+    이제 각 부품을 따로 뽑아 `_deck_to_pptx()`가 전용 레이아웃으로 그린다."""
     from bs4 import BeautifulSoup
 
     soup = BeautifulSoup(html, "html.parser")
@@ -300,19 +348,88 @@ def _deck_slides_from_html(html: str) -> list[dict] | None:
         title = " ".join(head.get_text(" ").split()) if head else ""
 
         def text_of(el) -> str:
-            return " ".join(el.get_text(" ").split())
+            return " ".join(el.get_text(" ").split()) if el else ""
 
         eyebrow_el = sec.find(class_="eyebrow")
         src_el = sec.find(class_="src")
+        skip = {id(x) for x in (eyebrow_el, src_el) if x is not None}
+
         table = None
         table_el = sec.find("table")
         if table_el is not None:
-            rows = [[text_of(c) for c in tr.find_all(["th", "td"])] for tr in table_el.find_all("tr")]
-            rows = [r for r in rows if any(r)]
+            trs = table_el.find_all("tr")
+            rows = [[text_of(c) for c in tr.find_all(["th", "td"])] for tr in trs]
+            hl_body_index = next(
+                (i - 1 for i, tr in enumerate(trs) if "hl" in (tr.get("class") or []) and i > 0), None,
+            )
+            keep = [i for i, r in enumerate(rows) if any(r)]
+            rows = [rows[i] for i in keep]
             if rows:
-                table = {"header": rows[0], "rows": rows[1:]}
+                # hl_body_index는 "머리글 포함 전체 행" 기준이라 빈 행이 섞여 있으면 본문 행 번호가 밀릴 수
+                # 있다 — keep 목록에서 그 행의 새 위치를 찾아 본문(머리글 제외) 기준으로 다시 맞춘다.
+                hl = None
+                if hl_body_index is not None and (hl_body_index + 1) in keep:
+                    hl = keep.index(hl_body_index + 1) - 1
+                table = {"header": rows[0], "rows": rows[1:], "hl": hl}
+
+        metrics = []
+        for m_el in sec.select(".metric"):
+            mc = set(m_el.get("class") or [])
+            metrics.append({
+                "label": text_of(m_el.find(class_="mlabel")),
+                "val": text_of(m_el.find(class_="mval")),
+                "note": text_of(m_el.find(class_="mnote")),
+                "key": "key" in mc, "gap": "gap" in mc,
+            })
+            skip.update(id(x) for x in m_el.find_all(["p", "li"]))
+
+        bigs = []
+        for b_el in sec.select(".big"):
+            bigs.append({"num": text_of(b_el.find(class_="num")), "label": text_of(b_el.find(class_="label"))})
+            skip.update(id(x) for x in b_el.find_all(["p", "li"]))
+
+        bars = []
+        for bar_el in sec.select(".bars .bar"):
+            bc = set(bar_el.get("class") or [])
+            pct = 0.0
+            m = re.search(r"--v\s*:\s*([\d.]+)", bar_el.get("style", "") or "")
+            if m:
+                try:
+                    pct = float(m.group(1))
+                except ValueError:
+                    pct = 0.0
+            bars.append({
+                "label": text_of(bar_el.find(class_="bl")), "value_text": text_of(bar_el.find(class_="bv")),
+                "pct": pct, "key": "key" in bc,
+            })
+            skip.update(id(x) for x in bar_el.find_all(["p", "li", "span"]))
+
+        charts = [spec for c_el in sec.select(".hair-chart[data-chart]")
+                  if (spec := _parse_chart_spec(c_el.get("data-chart") or ""))]
+
+        steps = []
+        for st_el in sec.select(".steps .step"):
+            steps.append({
+                "n": text_of(st_el.find(class_="n")), "title": text_of(st_el.find("h3")),
+                "text": text_of(st_el.find("p")), "now": "now" in (st_el.get("class") or []),
+            })
+            skip.update(id(x) for x in st_el.find_all(["h3", "p", "li"]))
+
+        ask = None
+        ask_el = sec.find(class_="ask")
+        if ask_el is not None:
+            items = [t for t in (text_of(li) for li in ask_el.find_all("li")) if t]
+            ask = {"title": text_of(ask_el.find("h3")), "items": items}
+            skip.update(id(x) for x in ask_el.find_all(["h3", "p", "li"]))
+
+        quotes = []
+        for q_el in sec.find_all("blockquote"):
+            who_el = q_el.find(class_="who")
+            lines = [text_of(p) for p in q_el.find_all("p") if p is not who_el]
+            quotes.append({"text": " ".join(line for line in lines if line), "who": text_of(who_el)})
+            skip.update(id(x) for x in q_el.find_all(["p", "li"]))
+
         body = []
-        skip = {id(x) for x in (eyebrow_el, src_el) if x is not None}
         for el in sec.find_all(["li", "p"]):
             if id(el) in skip or el.find_parent("table") is not None:
                 continue
@@ -321,12 +438,13 @@ def _deck_slides_from_html(html: str) -> list[dict] | None:
                 body.append(text)
         slides.append({
             "title": title, "body": body[:12], "table": table,
-            "eyebrow": text_of(eyebrow_el) if eyebrow_el else "",
-            "src": text_of(src_el) if src_el else "",
+            "eyebrow": text_of(eyebrow_el), "src": text_of(src_el),
             "cover": "cover" in classes,
             "surface": "black" if ("black" in classes or "cover" in classes) else ("dark" if "dark" in classes
                                                                                   else ("parch" if "parch" in classes else "light")),
             "page": sec.get("data-page"),
+            "metrics": metrics, "big": bigs, "bars": bars, "charts": charts, "steps": steps, "ask": ask,
+            "quotes": quotes,
         })
     return slides
 
@@ -355,14 +473,200 @@ def _set_font(run, name: str | None) -> None:
                 el.set("charset", "-127")  # 한글(HANGEUL_CHARSET 129)
 
 
-def _deck_to_pptx(prs, slides: list[dict], theme: dict) -> None:
-    """발표자료 덱을 테마대로 칠한다 — 장마다 밝은/어두운 바탕(그라디언트 표지 포함), 제목 색·글꼴, 머리말 강조색, 표, 꼬리말·쪽 번호."""
+def _rgb(hex_color: str):
     from pptx.dml.color import RGBColor
+
+    return RGBColor.from_string(hex_color)
+
+
+def _pptx_metrics(slide, metrics, left, top, width, pal, accent, font):
+    """`.metric` 지표 카드 — 2026-12-21 추가. 전엔 `<p>`로 뭉개져 "라벨/값/근거"가 그냥 글머리 기호 세 줄로
+    보였다. 이제 카드로 나눈다(`.key`는 강조 테두리, `.gap`은 값을 흐린 색으로 — "측정 전" 표시)."""
+    from pptx.enum.shapes import MSO_SHAPE
+    from pptx.util import Inches, Pt
+
+    n = len(metrics)
+    if not n:
+        return top
+    gap = Inches(0.25)
+    card_w = int((width - gap * (n - 1)) / n)
+    card_h = Inches(1.9)
+    for i, m in enumerate(metrics):
+        box = slide.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, left + i * (card_w + gap), top, card_w, card_h)
+        box.fill.solid()
+        box.fill.fore_color.rgb = _rgb(pal["bg2"])
+        box.line.color.rgb = _rgb(accent if m["key"] else pal["rule"])
+        box.line.width = Pt(1.75 if m["key"] else 0.75)
+        tf = box.text_frame
+        tf.word_wrap = True
+        tf.margin_left = tf.margin_right = Inches(0.15)
+        tf.margin_top = Inches(0.12)
+        r0 = tf.paragraphs[0].add_run()
+        r0.text, r0.font.size, r0.font.color.rgb = m["label"] or "", Pt(11), _rgb(pal["muted"])
+        _set_font(r0, font)
+        r1 = tf.add_paragraph().add_run()
+        r1.text, r1.font.size, r1.font.bold = m["val"] or "—", Pt(26), True
+        r1.font.color.rgb = _rgb(pal["muted"] if m["gap"] else pal["ink"])
+        _set_font(r1, font)
+        if m["note"]:
+            r2 = tf.add_paragraph().add_run()
+            r2.text, r2.font.size, r2.font.color.rgb = m["note"], Pt(10), _rgb(pal["muted"])
+            _set_font(r2, font)
+    return top + card_h + Inches(0.3)
+
+
+def _pptx_big(slide, bigs, left, top, width, pal, accent, font):
+    """`.big` 큰 숫자 한 장 — 2026-12-21 추가(전엔 숫자·라벨이 평범한 글머리 기호 두 줄로 뭉개졌다)."""
+    from pptx.util import Inches, Pt
+
+    if not bigs:
+        return top
+    b = bigs[0]
+    tf = slide.shapes.add_textbox(left, top, width, Inches(2.3)).text_frame
+    tf.word_wrap = True
+    r0 = tf.paragraphs[0].add_run()
+    r0.text, r0.font.size, r0.font.bold, r0.font.color.rgb = b["num"] or "", Pt(72), True, _rgb(accent)
+    _set_font(r0, font)
+    if b["label"]:
+        r1 = tf.add_paragraph().add_run()
+        r1.text, r1.font.size, r1.font.color.rgb = b["label"], Pt(18), _rgb(pal["muted"])
+        _set_font(r1, font)
+    return top + Inches(2.3)
+
+
+def _pptx_chart(slide, ctype, labels, series, left, top, width, height, accent, pal):
+    """`.hair-chart`(Chart.js JSON)와 `.bars`(막대 비교) 둘 다 여기로 들어와 PowerPoint 고유 차트가 된다
+    — 2026-12-21 추가. 전엔 `.hair-chart`는 `<canvas>`라 정적 HTML에 아예 없어 통째로 빠졌고, `.bars`는
+    값이 `<span>`에 있어 `<p>`/`<li>` 스캔에 안 걸려 역시 통째로 빠졌다."""
+    from pptx.chart.data import CategoryChartData
+    from pptx.enum.chart import XL_CHART_TYPE, XL_LEGEND_POSITION
+
+    chart_type = {
+        "line": XL_CHART_TYPE.LINE_MARKERS, "pie": XL_CHART_TYPE.PIE, "doughnut": XL_CHART_TYPE.DOUGHNUT,
+        "hbar": XL_CHART_TYPE.BAR_CLUSTERED,  # "hbar"는 `.bars`가 넘기는 내부 전용 표시(가로 막대)
+    }.get(ctype, XL_CHART_TYPE.COLUMN_CLUSTERED)
+    data = CategoryChartData()
+    data.categories = labels
+    for name, values in series.items():
+        data.add_series(name, values)
+    chart = slide.shapes.add_chart(chart_type, left, top, width, height, data).chart
+    is_round = chart_type in (XL_CHART_TYPE.PIE, XL_CHART_TYPE.DOUGHNUT)
+    chart.has_legend = is_round or len(series) > 1
+    if chart.has_legend:
+        chart.legend.position = XL_LEGEND_POSITION.BOTTOM
+        chart.legend.include_in_layout = False
+    palette = [accent, pal["muted"], "A1A1A6", "C7C7CC", "5B6B7A", "D9D9DE"]
+    try:  # 색 지정은 꾸밈용 — python-pptx 차트 서식 API가 드문 케이스에서 막혀도 차트 자체는 살린다
+        plot = chart.plots[0]
+        if is_round:
+            for i, pt in enumerate(plot.series[0].points):
+                pt.format.fill.solid()
+                pt.format.fill.fore_color.rgb = _rgb(palette[i % len(palette)])
+        else:
+            for i, ser in enumerate(plot.series):
+                ser.format.fill.solid()
+                ser.format.fill.fore_color.rgb = _rgb(palette[i % len(palette)])
+                if chart_type == XL_CHART_TYPE.LINE_MARKERS:
+                    ser.format.line.color.rgb = _rgb(palette[i % len(palette)])
+    except Exception:
+        pass
+
+
+def _pptx_steps(slide, steps, left, top, width, pal, accent, font):
+    """`.steps` 절차·단계 — 2026-12-21 추가(전엔 번호·소제목·설명이 구분 없이 평범한 글머리 기호로 뭉개졌다).
+    `.now`(현재 단계)는 강조 테두리로 표시한다."""
+    from pptx.enum.shapes import MSO_SHAPE
+    from pptx.util import Inches, Pt
+
+    n = len(steps)
+    if not n:
+        return top
+    gap = Inches(0.25)
+    card_w = int((width - gap * (n - 1)) / n)
+    card_h = Inches(2.3)
+    for i, st in enumerate(steps):
+        box = slide.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, left + i * (card_w + gap), top, card_w, card_h)
+        box.fill.solid()
+        box.fill.fore_color.rgb = _rgb(pal["bg2"])
+        box.line.color.rgb = _rgb(accent if st["now"] else pal["rule"])
+        box.line.width = Pt(1.75 if st["now"] else 0.75)
+        tf = box.text_frame
+        tf.word_wrap = True
+        tf.margin_left = tf.margin_right = Inches(0.15)
+        tf.margin_top = Inches(0.12)
+        r0 = tf.paragraphs[0].add_run()
+        r0.text, r0.font.size, r0.font.bold, r0.font.color.rgb = st["n"] or str(i + 1), Pt(16), True, _rgb(accent)
+        _set_font(r0, font)
+        if st["title"]:
+            r1 = tf.add_paragraph().add_run()
+            r1.text, r1.font.size, r1.font.bold, r1.font.color.rgb = st["title"], Pt(14), True, _rgb(pal["ink"])
+            _set_font(r1, font)
+        if st["text"]:
+            r2 = tf.add_paragraph().add_run()
+            r2.text, r2.font.size, r2.font.color.rgb = st["text"][:200], Pt(11), _rgb(pal["muted"])
+            _set_font(r2, font)
+    return top + card_h + Inches(0.3)
+
+
+def _pptx_ask(slide, ask, left, top, width, pal, accent, font):
+    """`.ask`(요청 사항) 강조 상자 — 2026-12-21 추가(전엔 제목·목록이 평범한 글머리 기호로 뭉개져 다른
+    글과 구분이 안 됐다)."""
+    from pptx.enum.shapes import MSO_SHAPE
+    from pptx.util import Inches, Pt
+
+    if not ask or not (ask["title"] or ask["items"]):
+        return top
+    height = Inches(0.9 + 0.4 * max(1, len(ask["items"])))
+    box = slide.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, left, top, width, height)
+    box.fill.solid()
+    box.fill.fore_color.rgb = _rgb(pal["bg2"])
+    box.line.color.rgb = _rgb(accent)
+    box.line.width = Pt(1.75)
+    tf = box.text_frame
+    tf.word_wrap = True
+    tf.margin_left = tf.margin_right = Inches(0.2)
+    tf.margin_top = Inches(0.15)
+    r0 = tf.paragraphs[0].add_run()
+    r0.text, r0.font.size, r0.font.bold, r0.font.color.rgb = ask["title"] or "요청 사항", Pt(16), True, _rgb(accent)
+    _set_font(r0, font)
+    for item in ask["items"][:8]:
+        r = tf.add_paragraph().add_run()
+        r.text, r.font.size, r.font.color.rgb = "• " + item[:200], Pt(14), _rgb(pal["ink"])
+        _set_font(r, font)
+    return top + height + Inches(0.3)
+
+
+def _pptx_quotes(slide, quotes, left, top, width, pal, font):
+    """`blockquote` 인용 — 2026-12-21 추가(전엔 본문·"누구" 줄이 구분 없이 평범한 글머리 기호로 뭉개졌다)."""
+    from pptx.util import Inches, Pt
+
+    if not quotes:
+        return top
+    q = quotes[0]
+    tf = slide.shapes.add_textbox(left, top, width, Inches(2.2)).text_frame
+    tf.word_wrap = True
+    r0 = tf.paragraphs[0].add_run()
+    r0.text, r0.font.size, r0.font.italic, r0.font.color.rgb = "\u201c" + (q["text"] or "") + "\u201d", Pt(22), True, _rgb(pal["ink"])
+    _set_font(r0, font)
+    if q["who"]:
+        # 스킬 예시(SKILL_OUTPUT_FORMAT)가 `.who` 안에 이미 "— 출처"로 대시를 포함해 두므로 여기서 또
+        # 붙이지 않는다(붙이면 "— — 출처"처럼 두 번 나온다 — 실측으로 찾은 버그).
+        r1 = tf.add_paragraph().add_run()
+        r1.text, r1.font.size, r1.font.color.rgb = q["who"], Pt(13), _rgb(pal["muted"])
+        _set_font(r1, font)
+    return top + Inches(2.2)
+
+
+def _deck_to_pptx(prs, slides: list[dict], theme: dict) -> None:
+    """발표자료 덱을 테마대로 칠한다 — 장마다 밝은/어두운 바탕(그라디언트 표지 포함), 제목 색·글꼴, 머리말 강조색, 표, 꼬리말·쪽 번호.
+
+    2026-12-21 — 지표·큰 숫자·막대 비교·차트·절차·요청·인용 전용 레이아웃을 추가했다(위 `_pptx_*` 함수들).
+    한 장에 이 중 하나만 있는 게 스킬의 기본 설계(한 장 = 한 메시지 형태)라, 겹칠 때의 정밀한 높이 계산은
+    본문/표가 원래 그랬듯 하지 않는다 — 실제로 거의 안 겹친다."""
     from pptx.enum.text import MSO_ANCHOR
     from pptx.util import Inches, Pt
 
-    def rgb(hex_color: str) -> RGBColor:
-        return RGBColor.from_string(hex_color)
+    rgb = _rgb
 
     def write(frame, text: str, size: int, color: str, font: str, bold: bool = False) -> None:
         frame.word_wrap = True
@@ -441,23 +745,47 @@ def _deck_to_pptx(prs, slides: list[dict], theme: dict) -> None:
                 _set_font(run, theme["font_body"])
         if s["table"]:
             header, rows = s["table"]["header"], s["table"]["rows"][:12]
+            hl = s["table"].get("hl")
             cols = max(len(header), *(len(r) for r in rows)) if rows else len(header)
             left = Inches(6.3) if body else Inches(0.8)
             shape = slide.shapes.add_table(1 + len(rows), cols, left, top, Inches(6.2) if body else Inches(11.7),
                                            Inches(0.42 * (1 + len(rows))))
             for r, cells in enumerate([header, *rows]):
+                # 비교 표의 강조 행(`tr.hl`, 2026-12-21) — 전엔 짝수·홀수 줄무늬에 묻혀 어느 행이 핵심인지
+                # 표시가 안 됐다. 강조 행은 테두리 색으로 칠하고 글자도 강조색으로 굵게 쓴다.
+                is_hl = hl is not None and r - 1 == hl
                 for c in range(cols):
                     cell = shape.table.cell(r, c)
                     cell.fill.solid()
-                    cell.fill.fore_color.rgb = rgb(pal["head"] if r == 0 else (pal["bg2"] if r % 2 else pal["bg"]))
+                    cell.fill.fore_color.rgb = rgb(pal["head"] if r == 0 else (pal["rule"] if is_hl
+                                                                               else (pal["bg2"] if r % 2 else pal["bg"])))
                     cell.text = ""
                     para = cell.text_frame.paragraphs[0]
                     run = para.add_run()
                     run.text = _plain(cells[c]) if c < len(cells) else ""
                     run.font.size = Pt(12)
-                    run.font.bold = r == 0
-                    run.font.color.rgb = rgb(pal["bg"] if r == 0 else pal["ink"])
+                    run.font.bold = r == 0 or is_hl
+                    run.font.color.rgb = rgb(pal["bg"] if r == 0 else (accent if is_hl else pal["ink"]))
                     _set_font(run, theme["font_body"])
+        # 2026-12-21 추가 — 지표·큰 숫자·막대 비교·차트·절차·요청·인용. 스킬 설계상 한 장엔 이 중 보통 하나만
+        # 있어 겹칠 걱정은 적지만, 혹시 여럿이면 순서대로 아래로 쌓는다.
+        content_left, content_width = Inches(0.8), Inches(11.7)
+        top = _pptx_metrics(slide, s.get("metrics") or [], content_left, top, content_width, pal, accent, theme["font_body"])
+        top = _pptx_big(slide, s.get("big") or [], content_left, top, content_width, pal, accent, theme["font_body"])
+        if s.get("bars"):
+            bar_h = Inches(3.2)
+            _pptx_chart(slide, "hbar", [b["label"] for b in s["bars"]], {"값": [b["pct"] for b in s["bars"]]},
+                        content_left, top, content_width, bar_h, accent, pal)
+            top += bar_h + Inches(0.3)
+        charts = s.get("charts") or []
+        chart_h = Inches(3.2) if len(charts) < 2 else Inches(1.9)  # 한 장에 차트 2개 이상이면 줄인다(_CHART_RUNTIME와 같은 원칙)
+        for spec in charts:
+            _pptx_chart(slide, spec["type"], spec["labels"], spec["series"], content_left, top, content_width, chart_h,
+                        accent, pal)
+            top += chart_h + Inches(0.25)
+        top = _pptx_steps(slide, s.get("steps") or [], content_left, top, content_width, pal, accent, theme["font_body"])
+        top = _pptx_ask(slide, s.get("ask"), content_left, top, content_width, pal, accent, theme["font_body"])
+        top = _pptx_quotes(slide, s.get("quotes") or [], content_left, top, content_width, pal, theme["font_body"])
         if s["src"]:
             src = slide.shapes.add_textbox(Inches(0.8), Inches(6.55), Inches(11.7), Inches(0.35)).text_frame
             write(src, s["src"][:200], 10, pal["muted"], theme["font_body"])
