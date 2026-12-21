@@ -10,8 +10,8 @@ HAIR(Human-AI Resource Management)는 사람과 AI 에이전트를 하나의 조
 |---|---|
 | **형태** | Python 패키지 하나(`hair-platform`) — 웹 화면·API·CLI(`hair`)가 함께 들어 있고, 데이터는 SQLite 파일 하나 |
 | **AI 모델** | Anthropic·OpenAI(클라우드) 또는 Ollama(로컬, 무료) — 에이전트마다 다르게 고를 수 있음 |
-| **규모(지금 기준)** | 화면 43개 · API 538개 · 기본 에이전트 39개 · 스킬 85개 · 도구 24개 · 파이프라인 템플릿 8개 · 테스트 3,200건 이상(단위+통합+화면+기본 설치) |
-| **버전** | 0.6.3(`pyproject.toml`) — 변경 이력은 맨 아래 |
+| **규모(지금 기준)** | 화면 44개 · API 538개 · 기본 에이전트 39개 · 스킬 85개 · 도구 24개 · 파이프라인 템플릿 8개 · 테스트 3,200건 이상(단위+통합+화면+기본 설치) |
+| **버전** | 0.6.4(`pyproject.toml`) — 변경 이력은 맨 아래 |
 | **라이선스** | MIT |
 
 **문서 안내**
@@ -538,7 +538,7 @@ python scripts/js_deps.py --check     # 화면 JS 파일 머리의 쓰는·내�
 - **CI**(`.github/workflows/ci.yml`): 단위 테스트를 파일별 실행 시간으로 나눠 병렬로(`scripts/ci_shard.py` — Python 3.11은 8묶음, 3.12·3.13은 4묶음씩),
   설치는 uv(+캐시), 커버리지 합계(실행 요약에 표), 의존성 충돌 검사(`pip check` — 충돌이 있으면 실패), 기본 설치 점검(extra 없이
   설치해 `tests/smoke` — 기본 설치만으로 대화 스킬 도구가 동작하는지), 화면 테스트, ruff, ESLint(화면 JS)·파일 사이 의존 머리 확인.
-- **화면 코드**: 빌드 없는 바닐라 JS. `webui_assets/js/NN-화면.js` 32개를 `js/ORDER` 순서로 이어 붙여 `index.html`에 넣습니다 —
+- **화면 코드**: 빌드 없는 바닐라 JS. `webui_assets/js/NN-화면.js` 33개를 `js/ORDER` 순서로 이어 붙여 `index.html`에 넣습니다 —
   JS 안에 `<!--`·`</script`를 쓰지 마세요. 파일마다 맨 위 `/* global … */`(다른 파일에서 쓰는 이름)·`/* exported … */`(내주는
   이름)가 파일 사이 의존입니다 — 이름을 더하거나 옮기면 `python scripts/js_deps.py --write`(CI가 `--check`와 파일별 ESLint로 확인). 이용 가이드는 `webui_assets/manual/`에 절마다 한 파일(`00-toc.md`~`14-trouble-ops.md`, 이름 순서로 이어 붙임 — 화면의 ❓ 도움말이 절 제목으로 찾음).
 - **권한 확인**: 새 API를 만들면 허용·불허 역할을 테스트로 확인합니다(`.claude/skills/rbac-permission-audit`).
@@ -555,7 +555,7 @@ hair eval --db-path /srv/hair/hair.db --days 90 --json
 ```
 src/hair_platform/          # 모듈 224개 — 각 파일 맨 위에 하는 일과 배경 설명
   app.py, routes_*.py       # FastAPI 앱 조립(create_app) + 영역별 API 20개 모듈(엔드포인트 538개 — 업무·리소스는 도메인별로 나눔)
-  webui.py, webui_assets/   # 단일 페이지 화면(43개) — index.html·app.css·js/32개·manual/(이용 가이드, 절마다 한 파일)
+  webui.py, webui_assets/   # 단일 페이지 화면(44개) — index.html·app.css·js/33개·manual/(이용 가이드, 절마다 한 파일)
   cli.py, env_setup.py      # hair 명령 11개, .env 정의·점검
   db.py, db_migrations.py, db_seed.py, reference_pipeline_seeds.py, domain_packs.py   # 스키마·마이그레이션·기본 데이터
   schema_versions.py        # 스키마 버전(PRAGMA user_version) — 새 스키마 변경은 여기 번호를 붙여 더한다
@@ -620,6 +620,7 @@ PostgreSQL 구성은 아직 없습니다. 자세한 내용은 [`docs/OVERVIEW.md
 
 | 버전 | 날짜 | 핵심 변경 |
 |------|------|-----------|
+| v0.6.4 | 2026-12-21 | 모델 설정 한 화면으로(모델 추천·최적화·모델 목록·임베딩·RAG 설정을 화면 위 탭으로 묶음) · 지식 베이스 온톨로지 확인 기능(설치·개념/관계/문서 수·개념 이름 검색) · 보안 점검 여부를 에이전트 목록·개요에서 구분 + 일괄 점검 · 시스템 상태 "넘어간 오류" 확인(ack) · .env·hair.db 기본 경로가 실행 위치에 무관하게 동작(없으면 `~/.hair/`) |
 | v0.6.3 | 2026-12-20 | 지식 등록 시 온톨로지 자동 추출(pyoxigraph, `ontology` extra) + 하이브리드 검색 보조 신호·지식 라이프사이클 관리 · 문서 업로드 이벤트 루프 차단 해소·청크 임베딩 동시 호출·uvicorn[standard] 적용(성능) · MCP 원격 서버(GitHub·Slack·Notion) 프리셋 추가 |
 | v0.6.2 | 2026-12-20 | 누구나 긴급정지·책임자 없는 자동 실행 금지·고위험 쓰기 사람 확인 · 거버넌스 설정 네 가지 한 화면·결정권 매트릭스 폐지 · 지식 인용 확인·재인증 주기·퇴역 심사 20%·표본 검토 10% · 책임자 인계 메모·책임 쏠림 알림·민감 권한 세 가지 집중 표시 · 등급 내리기는 누구나(사후 알림)·보안 점검 안 함 알림 · 파이프라인 단계까지 지식 인용 추적 |
 | v0.6.1 | 2026-12-16 | 벤더/역할 간 이중 확인(킬스위치·재인증 강등은 다른 사람이 24시간 내 재확인) · 사고 포스트모템(다섯 가지 함정 분류와 연결) · 지식 장기 승급에 독립 프로젝트 확인 게이트 · 절차적 지식("배경") 캡처 · 분기 운영 리뷰 화면 · 에이전트 생애주기 문서화 |
