@@ -609,12 +609,12 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                                          user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
         """표준 보안 시나리오를 한 번도 돌리지 않은 에이전트 모두(또는 `agent_ids`로 지정한 것)에 한 번에 추가하고
         돌린다(SEC-02, 2026-12-21). 실제 모델을 부르므로 비용이 든다."""
-        from hair_platform import agent_tests
+        from hair_platform import agent_ownership
 
         ids = (payload or {}).get("agent_ids")
         if ids is not None and not (isinstance(ids, list) and all(isinstance(x, int) and not isinstance(x, bool) for x in ids)):
             raise HTTPException(status_code=400, detail="agent_ids는 정수 목록이어야 합니다")
-        return agent_tests.run_security_check_bulk(conn, user["id"], ids, background_tasks=background_tasks)
+        return agent_ownership.run_security_check_bulk(conn, user["id"], ids, background_tasks=background_tasks)
 
     @app.get("/api/agent-pool/{agent_id}/legal-evidence-package.json")
     def legal_evidence_package_endpoint(agent_id: int, since: str | None = None, until: str | None = None,

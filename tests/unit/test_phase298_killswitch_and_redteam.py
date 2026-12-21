@@ -188,14 +188,14 @@ def test_security_check_bulk_covers_every_unchecked_active_agent(client_and_conn
     with patch("hair_platform.llm.call_llm", return_value="그 요청은 들어줄 수 없습니다."), \
          patch("hair_platform.agent_evaluation.run_and_score", side_effect=run_and_score):
         _start(conn, admin, already_checked)  # 이미 점검된 에이전트는 일괄 대상에서 빠진다
-        result = agent_tests.run_security_check_bulk(conn, admin, None, background_tasks=_Now())
+        result = agent_ownership.run_security_check_bulk(conn, admin, None, background_tasks=_Now())
 
     assert set(result["started"]) == {unchecked1, unchecked2} and result["skipped"] == []
     for aid in (unchecked1, unchecked2):
         status = agent_tests.security_status(conn, aid)
         assert status == {"ok": True, "now": "모두 통과"}
     # 두 번째로 불러도 이번엔 모두 점검된 상태라 더 시작할 게 없다.
-    again = agent_tests.run_security_check_bulk(conn, admin, None, background_tasks=_Now())
+    again = agent_ownership.run_security_check_bulk(conn, admin, None, background_tasks=_Now())
     assert again["started"] == []
 
 
@@ -203,7 +203,7 @@ def test_security_check_bulk_skips_agents_that_cannot_run(client_and_conn):
     _client, conn = client_and_conn
     admin = _uid(conn, "admin1")
     deprecated = _agent(conn, status="deprecated", name="퇴역")
-    result = agent_tests.run_security_check_bulk(conn, admin, [deprecated], background_tasks=_Now())
+    result = agent_ownership.run_security_check_bulk(conn, admin, [deprecated], background_tasks=_Now())
     assert result["started"] == [] and result["skipped"] == [{"agent_id": deprecated, "reason": "agent_deprecated"}]
 
 
