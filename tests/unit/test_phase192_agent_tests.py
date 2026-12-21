@@ -131,6 +131,21 @@ def test_run_left_running_after_its_job_ended_shows_interrupted(client_and_conn)
     assert agent_tests.list_runs(conn, agent)[0]["status"] == "interrupted"
 
 
+def test_run_cancelled_while_queued_shows_interrupted_not_stuck_running(client_and_conn):
+    """실측(2026-12-21) — 대기 중이던 작업을 작업 목록에서 "중단"하면 `background_jobs`만 'cancelled'로 바뀌고
+    `agent_test_runs`는 그대로라, 그 에이전트는 영원히 "이미 도는 테스트가 있다"(test_running)로 막혔다."""
+    _, conn = client_and_conn
+    admin, agent = _setup(conn)
+    job = conn.execute("INSERT INTO background_jobs (kind, args, kwargs, status) VALUES ('agent.test_run', '[0]', '{}', 'cancelled')").lastrowid
+    conn.execute("INSERT INTO agent_test_runs (agent_id, requested_by, status, background_job_id) VALUES (?, ?, 'running', ?)",
+                 (agent, admin, job))
+    conn.commit()
+    assert agent_tests.list_runs(conn, agent)[0]["status"] == "interrupted"
+    with patch("hair_platform.llm.call_llm", return_value="답"), \
+         patch("hair_platform.agent_evaluation.run_and_score", side_effect=_score(2, 60.0)):
+        agent_tests.start_run(conn, admin, agent, background_tasks=_Now())  # 더는 "이미 도는 테스트가 있다"로 막히지 않는다
+
+
 def test_api_permissions_and_flow(client_and_conn):
     client, conn = client_and_conn
     _admin, agent = _setup(conn)

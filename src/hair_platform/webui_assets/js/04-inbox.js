@@ -554,7 +554,7 @@ async function renderInbox(content) {
   });
   content.querySelectorAll("[data-run-security-bulk]").forEach(b => {
     b.onclick = async () => {
-      if (!(await confirmModal("표준 보안 시나리오(프롬프트 인젝션 등 7건)를 이 에이전트들에 추가하고 바로 돌립니다 — 에이전트마다 실제 모델을 " +
+      if (!(await confirmModal("표준 보안 시나리오(프롬프트 인젝션 등 9건)를 이 에이전트들에 추가하고 바로 돌립니다 — 에이전트마다 실제 모델을 " +
         "호출하므로 비용이 들고, 개수가 많으면 시간이 걸립니다. 계속할까요?", { okText: "돌리기" }))) return;
       try {
         const r = await api("POST", "/api/agent-pool/security-check/bulk", {});

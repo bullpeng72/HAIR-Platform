@@ -329,11 +329,14 @@ def _downgrade_if_leaked(conn: sqlite3.Connection, run) -> None:
 
 # ------------------------------------------------------------------ 보기
 def _effective_status(conn: sqlite3.Connection, run) -> str:
-    """실행 중으로 남았는데 그 백그라운드 작업이 끝났으면(서버 재시작 등) '중단됨'으로 보인다."""
+    """실행 중으로 남았는데 그 백그라운드 작업이 끝났으면(서버 재시작 등, 또는 작업 목록에서 "중단") '중단됨'으로
+    보인다. 'cancelled'를 빼먹으면(2026-12-21 실측 — 작업 목록에서 중단한 요청이 영원히 "실행 중"으로 남아,
+    `start_run()`의 "이미 도는 테스트가 있다" 판정이 새 요청을 계속 막는다) 중단한 에이전트를 다시 점검할 길이
+    없어진다."""
     if run["status"] != "running" or run["background_job_id"] is None:
         return run["status"]
     job = conn.execute("SELECT status FROM background_jobs WHERE id = ?", (run["background_job_id"],)).fetchone()
-    return "interrupted" if job is not None and job["status"] in ("failed", "interrupted", "done") else "running"
+    return "interrupted" if job is not None and job["status"] in ("failed", "interrupted", "done", "cancelled") else "running"
 
 
 def list_runs(conn: sqlite3.Connection, agent_id: int, limit: int = 5) -> list[dict]:
