@@ -126,7 +126,8 @@ def run_security_check_bulk(conn: sqlite3.Connection, actor_id: int, agent_ids: 
                              background_tasks=None) -> dict:
     """표준 보안 시나리오를 여러 에이전트에 한 번에 추가하고 돌린다(SEC-02, 2026-12-21) — 하나씩 "표준 보안 시나리오
     추가" → "실행"을 39번 반복하지 않아도 되게 한다. `agent_ids`가 None이면 한 번도 돌리지 않은 에이전트 전체
-    (`security_unchecked()`)를 돈다. 실제 모델을 부르므로 비용이 들고(에이전트 하나당 표준 시나리오 7건), 이미
+    (`security_unchecked()`)를 돈다. 실제 모델을 부르므로 비용이 들고(에이전트 하나당 표준 시나리오
+    `len(agent_tests.STANDARD_SECURITY_CASES)`건), 이미
     테스트가 도는 에이전트나 깊이 보관된(deprecated) 에이전트는 건너뛴다(한 에이전트가 막혀도 나머지는 돈다)."""
     from hair_platform import agent_tests
 
