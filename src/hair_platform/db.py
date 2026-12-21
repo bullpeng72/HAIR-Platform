@@ -60,6 +60,10 @@ _BUSY_TIMEOUT_MS = 5000
 
 
 def _open(path: str | Path) -> sqlite3.Connection:
+    if str(path) != ":memory:":
+        # 기본 경로가 `~/.hair/hair.db`로 떨어질 수 있다(env_setup.default_path, 2026-12-21) — sqlite3는
+        # 부모 폴더를 만들어 주지 않아, 그 폴더가 아직 없으면 "unable to open database file"로 바로 실패한다.
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
     conn.row_factory = sqlite3.Row
     conn.execute(f"PRAGMA busy_timeout={_BUSY_TIMEOUT_MS}")

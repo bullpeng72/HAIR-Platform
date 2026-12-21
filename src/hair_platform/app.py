@@ -45,6 +45,7 @@ from hair_platform import deliverable_execution
 from hair_platform import (
     conversations,
     db,
+    env_setup,
     pipeline_runtime,
     retention,
     webui,
@@ -80,7 +81,9 @@ def create_app(db_path: str | None = None) -> FastAPI:
     # ANTHROPIC_API_KEY/OPENAI_API_KEY/HAIR_PLATFORM_SECRET_KEY 등을 읽는다.
     # `.env`가 없으면 조용히 아무 일도 하지 않는다(기존 동작과 동일).
     # 이미 설정된 실제 환경변수를 덮어쓰지 않는다(override=False, 기본값).
-    load_dotenv()
+    # 지금 폴더에 `.env`가 없으면(실행 위치가 매번 다를 수 있다, 2026-12-21) `hair init`이 쓴 자리
+    # (`~/.hair/.env`)를 본다 — `cli.py`의 `hair serve`/`hair worker` 기본값과 같은 규칙(env_setup.default_path).
+    load_dotenv(env_setup.default_path(".env"))
 
     # API 문서(/openapi.json)의 버전도 `hair --version`·화면 상단과 같은 설치 메타데이터에서(2026-11-27 — 예전엔 지정하지
     # 않아 FastAPI 기본값 0.1.0으로 보였다).

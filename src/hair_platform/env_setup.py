@@ -22,6 +22,22 @@ from pathlib import Path
 from hair_platform import diagnostics  # 삼킨 오류 기록(2026-12-02)
 
 
+def hair_home() -> Path:
+    """실행 위치와 무관하게 항상 같은 곳을 가리키는 폴더(2026-12-21 실측 — 터미널마다 CWD가 달라, `hair serve`를
+    실행할 때마다 다른 빈 DB·.env가 새로 생기곤 했다). `pip install`로 깐 패키지 자체엔 정해진 위치가 없어, 사람이
+    `--db-path`/`--path`로 직접 고르지 않는 한 늘 여기를 쓴다."""
+    return Path.home() / ".hair"
+
+
+def default_path(filename: str) -> str:
+    """`.env`·`hair.db`의 기본 경로 — 지금 폴더에 이미 그 파일이 있으면(특정 폴더에서 운영해 온 기존 습관) 그대로
+    쓰고, 없으면 실행 위치에 무관하게 `hair_home()`을 쓴다. `--db-path`/`--path`로 직접 지정하면 이 기본값은
+    전혀 쓰이지 않는다."""
+    if Path(filename).exists():
+        return filename
+    return str(hair_home() / filename)
+
+
 @dataclass(frozen=True)
 class EnvVar:
     key: str

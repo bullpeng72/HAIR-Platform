@@ -21,6 +21,16 @@ from hair_platform import db
 # 예전 DB와의 호환은 보장하지 않는다는 사용자 결정). 지금 코드로 한 번이라도 돈 DB에는 모든 열이 있다.
 
 
+def test_get_connection_creates_missing_parent_folder(tmp_path):
+    """실측(2026-12-21) — 기본 DB 경로가 `~/.hair/hair.db`로 떨어질 수 있는데(env_setup.default_path), sqlite3는
+    부모 폴더를 만들어 주지 않아 그 폴더가 없으면 "unable to open database file"로 바로 실패했다."""
+    db_path = tmp_path / "not_yet_created" / "hair.db"
+    assert not db_path.parent.exists()
+    conn = db.get_connection(str(db_path))
+    assert conn.execute("SELECT 1").fetchone()[0] == 1
+    assert db_path.exists()
+
+
 def test_gc96_init_schema_is_idempotent_on_fresh_db():
     """새 DB에서는 컬럼이 이미 SCHEMA에 있으므로 마이그레이션이 아무 것도 안
     해야 하고, 두 번 불러도 에러가 없어야 한다."""

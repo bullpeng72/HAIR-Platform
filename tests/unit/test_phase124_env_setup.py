@@ -39,6 +39,24 @@ def test_leftover_assignments_preserves_unknown_keys(tmp_path):
     assert env_setup.leftover_assignments(path) == ["CUSTOM_FLAG=1"]
 
 
+def test_default_path_prefers_an_existing_file_in_the_current_folder(tmp_path, monkeypatch):
+    """실측(2026-12-21) — 터미널마다 CWD가 달라, `hair serve`를 실행할 때마다 다른 빈 DB·.env가 새로 생겼다.
+    지금 폴더에 이미 파일이 있으면(특정 폴더에서 운영해 온 기존 습관) 그대로 쓴다."""
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "hair.db").write_text("", encoding="utf-8")
+    assert env_setup.default_path("hair.db") == "hair.db"
+
+
+def test_default_path_falls_back_to_hair_home_when_absent_from_cwd(tmp_path, monkeypatch):
+    """지금 폴더에 파일이 없으면 실행 위치에 무관하게 늘 같은 곳(`~/.hair/`)을 가리킨다."""
+    empty_cwd, fake_home = tmp_path / "somewhere_else", tmp_path / "fake_home"
+    empty_cwd.mkdir()
+    monkeypatch.chdir(empty_cwd)
+    monkeypatch.setattr(env_setup.Path, "home", classmethod(lambda cls: fake_home))
+    assert env_setup.default_path("hair.db") == str(fake_home / ".hair" / "hair.db")
+    assert env_setup.default_path(".env") == str(fake_home / ".hair" / ".env")
+
+
 def test_effective_values_env_takes_priority_over_file(tmp_path, monkeypatch):
     path = tmp_path / ".env"
     path.write_text("ANTHROPIC_API_KEY=from-file\n", encoding="utf-8")

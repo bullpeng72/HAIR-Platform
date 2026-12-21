@@ -27,6 +27,8 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+from hair_platform import env_setup
+
 
 # 사용자 보고(2026-11-12, "아무 동작없이도 메시지가 출력되는 원인을
 # 분석하고, 오류 등 꼭 필요한 메시지만 노출되도록 개선해줘") — 처음엔
@@ -67,7 +69,7 @@ _EPILOG_TOP = """\
 예시:
   hair init                               .env 환경변수 설정(대화형, 최초 1회)
   hair check                              .env/환경변수 점검
-  hair serve                              서버 실행 + 브라우저 자동 열기(http://127.0.0.1:8000, hair.db)
+  hair serve                              서버 실행 + 브라우저 자동 열기(http://127.0.0.1:8000, 지금 폴더의 hair.db 없으면 ~/.hair/hair.db)
   hair serve --port 9000 --reload         개발 중 코드 변경 자동 반영
   hair serve --no-browser                 브라우저 자동 열기 끄기(서버만 실행)
   hair worker                             작업 프로세스 실행(HAIR_WORKER_MODE=external일 때 — 웹 서버를 재시작해도 AI 실행 유지)
@@ -131,6 +133,13 @@ def _localize(parser: argparse.ArgumentParser) -> None:
                 _localize(sub_parser)
 
 
+# 실행 위치에 무관하게 동작하도록(2026-12-21 실측 — 터미널마다 CWD가 달라 `hair serve`를 띄울 때마다 다른 빈
+# DB·.env가 새로 생기곤 했다) 기본값은 지금 폴더에 파일이 있으면 그걸 쓰고, 없으면 늘 같은 곳(`~/.hair/`)을
+# 쓴다(`env_setup.default_path`). `--db-path`/`--path`로 직접 지정하면 이 기본값은 전혀 쓰이지 않는다.
+_DB_HELP = "기본: 지금 폴더의 hair.db, 없으면 ~/.hair/hair.db"
+_ENV_HELP = "기본: 지금 폴더의 .env, 없으면 ~/.hair/.env"
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="hair",
@@ -168,7 +177,7 @@ def _build_parser() -> argparse.ArgumentParser:
             "저장한 값 확인: hair check\n"
         ),
     )
-    p_init.add_argument("--path", default=".env", help=".env 파일 경로(기본: ./.env)")
+    p_init.add_argument("--path", default=env_setup.default_path(".env"), help=f".env 파일 경로({_ENV_HELP})")
     p_init.add_argument(
         "--yes", action="store_true",
         help="대화형 질문 없이 바로 저장(세션 서명 키가 없으면 자동 생성, 나머지는 기존 값 그대로)",
@@ -195,10 +204,10 @@ def _build_parser() -> argparse.ArgumentParser:
             "문제가 있거나 값을 바꾸려면: hair init\n"
         ),
     )
-    p_check.add_argument("--path", default=".env", help=".env 파일 경로(기본: ./.env)")
+    p_check.add_argument("--path", default=env_setup.default_path(".env"), help=f".env 파일 경로({_ENV_HELP})")
     p_check.add_argument(
-        "--db-path", default="hair.db",
-        help="연동(사내 DB·메일 수신함·캘린더)에 등록된 비밀 환경변수와 작업 프로세스 상태를 함께 점검할 DB(기본: hair.db, 없으면 건너뜀)",
+        "--db-path", default=env_setup.default_path("hair.db"),
+        help=f"연동(사내 DB·메일 수신함·캘린더)에 등록된 비밀 환경변수와 작업 프로세스 상태를 함께 점검할 DB({_DB_HELP}, 없으면 건너뜀)",
     )
     p_check.set_defaults(func=_cmd_check)
 
@@ -258,8 +267,8 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     p_serve.add_argument(
         "--db-path",
-        default="hair.db",
-        help="SQLite DB 파일 경로(기본: hair.db). ':memory:'를 주면 종료 시 전부 사라진다.",
+        default=env_setup.default_path("hair.db"),
+        help=f"SQLite DB 파일 경로({_DB_HELP}). ':memory:'를 주면 종료 시 전부 사라진다.",
     )
     p_serve.add_argument(
         "--reload",
@@ -294,7 +303,7 @@ def _build_parser() -> argparse.ArgumentParser:
             "작업 프로세스를 재시작하면 실행 중이던 작업은 '중단됨'이 되고 화면에서 이어서 실행할 수 있다.\n"
         ),
     )
-    p_worker.add_argument("--db-path", default="hair.db", help="SQLite DB 파일 경로(웹 서버와 같은 파일, 기본: hair.db)")
+    p_worker.add_argument("--db-path", default=env_setup.default_path("hair.db"), help=f"SQLite DB 파일 경로(웹 서버와 같은 파일, {_DB_HELP})")
     p_worker.add_argument("--concurrency", type=int, default=4, help="동시에 실행할 작업 수(기본: 4)")
     p_worker.set_defaults(func=_cmd_worker)
 
@@ -316,7 +325,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "-p", "--password", required=True, help="생성할 관리자 계정 비밀번호"
     )
     p_boot.add_argument(
-        "-d", "--db-path", default="hair.db", help="SQLite DB 파일 경로(기본: hair.db)"
+        "-d", "--db-path", default=env_setup.default_path("hair.db"), help=f"SQLite DB 파일 경로({_DB_HELP})"
     )
     p_boot.set_defaults(func=_cmd_bootstrap_admin)
 
@@ -333,7 +342,7 @@ def _build_parser() -> argparse.ArgumentParser:
         epilog="예시:\n  hair reindex-vectors\n  hair reindex-vectors --rebuild\n",
     )
     p_reindex.add_argument(
-        "-d", "--db-path", default="hair.db", help="SQLite DB 파일 경로(기본: hair.db)"
+        "-d", "--db-path", default=env_setup.default_path("hair.db"), help=f"SQLite DB 파일 경로({_DB_HELP})"
     )
     p_reindex.add_argument(
         "--rebuild", action="store_true", help="기존 벡터 색인을 비우고 처음부터 다시 만든다"
@@ -387,7 +396,7 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
     p_reset.add_argument(
-        "-d", "--db-path", default="hair.db", help="SQLite DB 파일 경로(기본: hair.db)"
+        "-d", "--db-path", default=env_setup.default_path("hair.db"), help=f"SQLite DB 파일 경로({_DB_HELP})"
     )
     p_reset.add_argument(
         "--yes", action="store_true", help="확인 프롬프트 없이 바로 실행"
@@ -414,7 +423,7 @@ def _build_parser() -> argparse.ArgumentParser:
             "  hair backup --list\n"
         ),
     )
-    p_backup.add_argument("-d", "--db-path", default="hair.db", help="SQLite DB 파일 경로(기본: hair.db)")
+    p_backup.add_argument("-d", "--db-path", default=env_setup.default_path("hair.db"), help=f"SQLite DB 파일 경로({_DB_HELP})")
     p_backup.add_argument("--dest", help="저장 폴더(기본: HAIR_BACKUP_DIR 또는 DB 옆 backups/)")
     p_backup.add_argument("--list", action="store_true", help="백업 목록만 보기")
     p_backup.set_defaults(func=_cmd_backup)
@@ -432,7 +441,7 @@ def _build_parser() -> argparse.ArgumentParser:
             "  hair export-all --out /tmp/hair-export.zip\n"
         ),
     )
-    p_export.add_argument("-d", "--db-path", default="hair.db", help="SQLite DB 파일 경로(기본: hair.db)")
+    p_export.add_argument("-d", "--db-path", default=env_setup.default_path("hair.db"), help=f"SQLite DB 파일 경로({_DB_HELP})")
     p_export.add_argument("--out", default="hair-export.zip", help="저장할 zip 경로(기본: hair-export.zip)")
     p_export.set_defaults(func=_cmd_export_all)
 
@@ -449,7 +458,7 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
     p_restore.add_argument("archive", help="백업 파일(.tar.gz)")
-    p_restore.add_argument("-d", "--db-path", default="hair.db", help="되돌릴 SQLite DB 파일 경로(기본: hair.db)")
+    p_restore.add_argument("-d", "--db-path", default=env_setup.default_path("hair.db"), help=f"되돌릴 SQLite DB 파일 경로({_DB_HELP})")
     p_restore.add_argument("--yes", action="store_true", help="확인 프롬프트 없이 바로 실행")
     p_restore.set_defaults(func=_cmd_restore)
 
@@ -471,12 +480,12 @@ def _build_parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
             "예시:\n"
-            "  hair eval                              지금 폴더의 hair.db, 최근 180일\n"
+            "  hair eval                              지금 폴더의 hair.db(없으면 ~/.hair/hair.db), 최근 180일\n"
             "  hair eval --db-path /srv/hair/hair.db --days 90\n"
             "  hair eval --json                       같은 내용을 JSON으로(다른 도구에 넘길 때)\n"
         ),
     )
-    p_eval.add_argument("-d", "--db-path", default="hair.db", help="SQLite DB 파일 경로(기본: hair.db)")
+    p_eval.add_argument("-d", "--db-path", default=env_setup.default_path("hair.db"), help=f"SQLite DB 파일 경로({_DB_HELP})")
     p_eval.add_argument("--days", type=int, default=180, help="사람 판정과 비교할 기간(일, 기본 180)")
     p_eval.add_argument("--json", action="store_true", help="JSON으로 출력")
     p_eval.set_defaults(func=_cmd_eval)
@@ -537,8 +546,9 @@ def _cmd_serve(args: argparse.Namespace) -> int:
     # 읽지만, 이 경고는 그보다 먼저(`uvicorn.run()` 호출 전) 평가돼
     # `.env`가 아직 안 읽힌 `os.environ`만 보고 있었다 — 실제로는
     # 안전한데 거짓 경고가 뜨는 상태. `create_app()`과 같은 시점에
-    # `load_dotenv()`를 먼저 호출해 같은 값을 보고 판단하게 한다.
-    load_dotenv()
+    # `load_dotenv()`를 먼저 호출해 같은 값을 보고 판단하게 한다. 지금 폴더에 `.env`가 없으면 `hair init`이
+    # 쓴 자리(`~/.hair/.env`)를 본다(2026-12-21 — `--path`를 받지 않는 명령이라 기본값 규칙을 그대로 따른다).
+    load_dotenv(env_setup.default_path(".env"))
     if args.host not in ("127.0.0.1", "localhost", "::1") and not os.environ.get(
         "HAIR_PLATFORM_SECRET_KEY"
     ):
@@ -582,7 +592,7 @@ def _cmd_serve(args: argparse.Namespace) -> int:
 def _cmd_worker(args: argparse.Namespace) -> int:
     import signal
 
-    load_dotenv()
+    load_dotenv(env_setup.default_path(".env"))
     if args.db_path == ":memory:":
         print("작업 프로세스는 웹 서버와 같은 DB 파일을 써야 합니다(:memory:는 쓸 수 없음).", file=sys.stderr)
         return 2
@@ -894,6 +904,7 @@ def _cmd_init(args: argparse.Namespace) -> int:
     else:
         _run_init_wizard(values)
 
+    path.parent.mkdir(parents=True, exist_ok=True)  # 기본값이 ~/.hair/일 수 있다(2026-12-21, 아직 없는 폴더)
     path.write_text(env_setup.render_env_file(values, extra), encoding="utf-8")
 
     set_keys = [v.key for v in env_setup.ENV_VARS if (values.get(v.key) or "").strip()]
