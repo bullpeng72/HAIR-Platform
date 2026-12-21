@@ -104,7 +104,11 @@ def test_gc_bootstrap_admin_subcommand_creates_first_user_then_refuses(
     assert "최초 1회만" in capsys.readouterr().err
 
 
-def test_gc_bootstrap_admin_db_path_defaults_to_hair_db():
+def test_gc_bootstrap_admin_db_path_defaults_to_hair_db(tmp_path, monkeypatch):
+    """CI 회귀(2026-12-21) — 저장소 체크아웃엔 `hair.db`가 없어(gitignore됨) 실패했다. 지금 폴더에 `hair.db`가
+    있을 때만 그걸 기본값으로 쓴다는 규칙(env_setup.default_path)을 직접 재현해 검증한다."""
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "hair.db").write_text("", encoding="utf-8")
     args = cli._build_parser().parse_args(["bootstrap-admin", "-u", "a", "-p", "b"])
     assert args.db_path == "hair.db"
 
@@ -114,7 +118,9 @@ def test_gc_bootstrap_admin_db_path_defaults_to_hair_db():
 # 초기화 상태로 배포되도록") ----------
 
 
-def test_gc_reset_data_db_path_defaults_to_hair_db():
+def test_gc_reset_data_db_path_defaults_to_hair_db(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "hair.db").write_text("", encoding="utf-8")
     args = cli._build_parser().parse_args(["reset-data"])
     assert args.db_path == "hair.db"
     assert args.yes is False
@@ -182,7 +188,9 @@ def test_gc_reset_data_then_bootstrap_admin_end_to_end(tmp_path, capsys, monkeyp
     conn.close()
 
 
-def test_gc_serve_db_path_defaults_to_hair_db():
+def test_gc_serve_db_path_defaults_to_hair_db(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "hair.db").write_text("", encoding="utf-8")
     args = cli._build_parser().parse_args(["serve"])
     assert args.db_path == "hair.db"
     assert args.host == "127.0.0.1"
