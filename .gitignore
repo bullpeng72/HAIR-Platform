@@ -25,6 +25,9 @@ build/
 
 # 지식 베이스 벡터 DB(ChromaDB) 색인 — `<db>-vectors/` (2026-11-25, vector_backends.py)
 *.db-vectors/
+# 온톨로지(RDF, pyoxigraph) 저장 폴더 — `<db>-ontology/` (ontology.py, 선택 설치). 빠져 있어 git status에
+# 계속 떴다(2026-12-21 실측).
+*.db-ontology/
 # 열 수 없게 된 색인을 옆으로 옮겨 둔 폴더 — `<db>-vectors.unusable-<시각>/` (vector_backends.py, 2026-12-12)
 *.db-vectors.unusable-*/
 
