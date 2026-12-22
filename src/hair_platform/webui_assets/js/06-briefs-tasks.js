@@ -24,9 +24,11 @@ function briefPhaseLine(p) {
     '><span class="step-dot"></span>' + (i === at ? "<b>" + esc(BRIEF_PROGRESS[k][0]) + "</b>" : esc(BRIEF_PROGRESS[k][0])) + "</li>").join("") + "</ol>";
 }
 function _briefPlainText(t) { return String(t || "").replace(/\s*\[추천 실행 방식\].*$/s, ""); }
+// 결재와 헷갈리지 않게(2026-12-22, IA·사용성 분석 P1) — 결재를 거친 일도 안 거친 일도 마지막엔 똑같이 이
+// 단추가 뜬다. "결재까지 받았는데 왜 또 확인하나"는 의문이 들지 않도록, 결재와는 다른 절차임을 말로 밝힌다.
 function briefConfirmButton(briefId, runId) {
   return briefId ? '<button type="button" class="small" data-brief-confirm="' + briefId + '"' + (runId ? ' data-confirm-run="' + runId + '"' : "") +
-    ">확인했습니다 — 완료</button>" : "";
+    ' title="결재와는 별개입니다 — 결과가 맞는지 요청한 사람이 마지막으로 보고 확인해야 업무가 끝납니다">확인했습니다 — 완료</button>' : "";
 }
 function taskChangesButton(taskId) {
   return taskId ? '<button type="button" class="small" data-task-changes="' + taskId + '">고쳐 주세요</button>' : "";
