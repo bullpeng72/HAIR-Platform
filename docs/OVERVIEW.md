@@ -301,12 +301,12 @@ HAIR는 **파이썬 프로그램 하나**입니다. `hair serve` 명령 하나�
 
 | 층 | 무엇으로 | 설명 |
 |---|---|---|
-| 웹 서버 | FastAPI(Python 3.11 이상) | `app.py`의 `create_app()`이 앱을 만들고, `routes_*.py` 20개 모듈이 API 538개를 등록합니다. |
+| 웹 서버 | FastAPI(Python 3.11 이상) | `app.py`의 `create_app()`이 앱을 만들고, `routes_*.py` 18개 모듈이 API 533개를 등록합니다(그 외 3개는 라우트 없는 묶음·헬퍼 모듈). |
 | 화면 | 빌드 없는 바닐라 JavaScript 단일 페이지(화면 44개) | `webui_assets/`의 HTML·CSS·JS 33개·이용 가이드 15개를 서버가 기동할 때 이어 붙여 `GET /` 한 장으로 내려보냅니다(4.11절). |
 | 데이터 | SQLite 한 파일(WAL 모드) + 지식 벡터 폴더(ChromaDB, 선택) + 온톨로지 폴더(pyoxigraph, 선택) | 업로드 문서·평가 리포트도 DB 안에 압축해 둡니다(4.10절). |
 | 실행 | 백그라운드 작업 큐 + 선택적 작업 프로세스(`hair worker`) | AI가 하는 일은 모두 작업 큐를 거칩니다(4.6절). |
 | AI 호출 | Anthropic·OpenAI·Ollama를 직접 호출(`llm.py`) | 대화·스킬·팀·파이프라인 단계·평가 채점이 모두 같은 함수를 지납니다. 모델별 동시 호출 상한·우선순위·백업 모델이 호출마다 걸립니다. 도구와 추론 설정을 함께 받지 않는 OpenAI 추론형 모델(gpt-6 계열)은 거절되면 추론을 끄고 한 번 더 부르고, 그 뒤로는 처음부터 그렇게 부릅니다. |
-| 평가 | Agent-Evaluator SDK 1.5.0 + 플랫폼 점검 | SDK가 Gate A~G·근거 대조·확인할 점·리포트를, 플랫폼이 코드 테스트·화면 실행·낱말 확인을 맡습니다(4.9절). |
+| 평가 | Agent-Evaluator SDK 1.5.2 + 플랫폼 점검 | SDK가 Gate A~G·근거 대조·확인할 점·리포트를, 플랫폼이 코드 테스트·화면 실행·낱말 확인을 맡습니다(4.9절). |
 | 자동화 | `hair serve` 안에서 30초마다 도는 루프(`automation.py`) | 정기 실행·트리거·외부 입력·알림·개인 메일·지식 후보·자동 백업·인사 발령 적용·기다리던 실행 시작 |
 
 ```mermaid
@@ -315,7 +315,7 @@ flowchart LR
     UI["화면(단일 페이지, 바닐라 JS)<br/>이용 가이드·확인할 점 문구 주입"]
   end
   subgraph Server["hair serve(FastAPI)"]
-    RT["routes_*.py 20개<br/>권한 검사(admin·manager·member·viewer)"]
+    RT["routes_*.py 18개<br/>권한 검사(admin·manager·member·viewer)"]
     DOM["업무 모듈<br/>업무 요청·담당 정하기·할 일·배정·결재선<br/>결과물·확인·대화·지식·조직"]
     AUTO["자동화 루프(30초)<br/>정기 실행·트리거·외부 입력·알림·백업<br/>인사 발령·앞선 할 일이 끝난 일 시작"]
   end
@@ -376,7 +376,7 @@ flowchart LR
 | 찾는 것 | 파일 |
 |---|---|
 | 앱 조립·서버 기동 | `app.py`(`create_app`), `cli.py`(`hair` 명령), `webui.py`(화면 한 장 만들기) |
-| API(라우트) | `routes_planning.py`(업무 요청·담당 목록), `routes_tasks.py`(할 일·배정), `routes_execution.py`(실행·사람 작업), `routes_approvals.py`(결재), `routes_deliverables.py`(결과물), `routes_conversations.py`(대화·지식), `routes_knowledge_ops.py`(지식 운영 표준 — `routes_conversations`에서 분리), `routes_agents.py`·`routes_people.py`·`routes_org.py`·`routes_teams_pipelines.py`·`routes_tools_skills.py`·`routes_models.py`·`routes_users.py`·`routes_reports.py`·`routes_integrations.py`·`routes_governance.py`(경영 화면·거버넌스). `routes_work.py`·`routes_resources.py`는 여러 모듈을 묶어 등록만 하고, `routes_common.py`는 라우트 없이 다른 `routes_*` 모듈이 함께 쓰는 헬퍼만 둡니다. |
+| API(라우트) | `routes_planning.py`(업무 요청·담당 목록), `routes_tasks.py`(할 일·배정), `routes_execution.py`(실행·사람 작업), `routes_approvals.py`(결재), `routes_deliverables.py`(결과물), `routes_conversations.py`(대화·지식), `routes_knowledge_ops.py`(지식 운영 표준 — `routes_conversations`에서 분리), `routes_knowledge_documents.py`(문서·지식 조각·지식 등록 결재·조직 관계 그래프·온톨로지 — `routes_conversations`에서 분리), `routes_agents.py`·`routes_people.py`·`routes_org.py`·`routes_teams_pipelines.py`·`routes_tools_skills.py`·`routes_models.py`·`routes_users.py`·`routes_reports.py`·`routes_integrations.py`·`routes_governance.py`(경영 화면·거버넌스). `routes_work.py`·`routes_resources.py`는 여러 모듈을 묶어 등록만 하고, `routes_common.py`는 라우트 없이 다른 `routes_*` 모듈이 함께 쓰는 헬퍼만 둡니다. |
 | 로그인·권한 | `auth.py`(`get_current_user`·`require_role`), `user_sessions.py`, `csrf.py`, `login_guard.py` |
 | 업무 요청의 진행·확인 | `brief_flow.py` |
 | 담당 정하기·추천 | `assign_options.py`(한 목록), `assignment.py`(점수 계산), `agent_start.py`(바로 시작·앞선 할 일 기다리기) |
@@ -454,7 +454,8 @@ erDiagram
 - **파이프라인 엔진** — LangGraph 그래프 엔진 하나입니다(`execution_graph.py`). 단계마다 체크포인트를 남겨 서버가 재시작돼도 그 지점부터
   이어 갑니다. 결재 결정·사람 작업 완료·"이어서 실행"·"단계 골라 다시 진행"은 DB 기록을 기준으로 지금(또는 고른) 단계부터 잇습니다
   (`continue_pipeline_graph`). 실행은 **시작할 때의 설정으로 끝까지** 돕니다(`run_versions.py`). 실행 중에 바꾼 설정은 다음 실행부터 씁니다.
-- **멈춤 감시** — 단계가 45분 동안 진척이 없으면 정리하고, 모든 스레드의 스택을 활동 기록에 남깁니다(`HAIR_STAGE_STALL_SECONDS`).
+- **멈춤 감시** — 단계가 45분 동안 진척이 없으면 정리하고, 모든 스레드의 스택을 활동 기록에 남깁니다(`HAIR_STAGE_STALL_SECONDS`). 단독 에이전트·임시 팀·팀
+  실행("직접 실행")도 같은 방식으로 감시합니다(`HAIR_EXECUTION_STALL_SECONDS`, 활동 기록은 `agent_execution_stalled`).
 - **진행 표시와 추적** — 실행 중 단계·에이전트·도구 호출·작성 중인 글이 진행 기록으로 남고, 화면이 몇 초마다 읽습니다. 실제로 부른 도구
   (`tool_calls`)와 모델 호출(`llm_usage` — 단계·시도·걸린 시간·토큰)을 저장해, 실행 추적이 시간 순으로 보여 주고 OpenTelemetry로 내보낼 수 있습니다.
 - **로컬 모델** — 추론(생각) 끄기를 에이전트 설정에서 실제 호출의 `think` 값으로 보냅니다. 생각이 너무 길어지면(`HAIR_THINKING_LIMIT`, 기본
@@ -637,7 +638,7 @@ erDiagram
 
 ## 5. 지금 쓸 수 있는 기능
 
-아래는 전부 실제로 동작하는 코드입니다(스텁이나 겉보기 목업이 아님). 지금 기준 실측값: 테스트 3,200건 이상 통과(단위 3,092·화면 162·통합 5·기본 설치 2), API 538개,
+아래는 전부 실제로 동작하는 코드입니다(스텁이나 겉보기 목업이 아님). 지금 기준 실측값: 테스트 3,200건 이상 통과(단위 3,095·화면 162·통합 5·기본 설치 2), API 533개,
 화면 44개, 기본 에이전트 39개, 스킬 85개, 도구 24개, 파이프라인 템플릿 8개.
 
 ### 5.1 일 맡기기 — 홈과 대화
@@ -709,7 +710,7 @@ erDiagram
 
 ### 5.4 품질 검증
 
-- **Gate A~G**와 평가 리포트(2.6절·4.9절, 평가 SDK Agent-Evaluator 1.5.0 이상). 완료율은 확인된 결과만 세고(결과물로 볼 수 없는 답은 완료 0), 응답 시간은 D 하나로
+- **Gate A~G**와 평가 리포트(2.6절·4.9절, 평가 SDK Agent-Evaluator 1.5.2 이상). 완료율은 확인된 결과만 세고(결과물로 볼 수 없는 답은 완료 0), 응답 시간은 D 하나로
   실행 성격에 맞는 등급(여러 호출 10분 · 로컬 모델 60초)으로 잽니다. 숫자·인용·용어는 근거 자료와 대조하고, 확인할 점은 화면·결재
   도우미·평가 리포트가 같은 규칙과 문구로 고릅니다. 에이전트 1명 실행의 F와 코드·HTML·표 위주 결과물의 G는 "측정 안 됨". 실행 기록
   없이 인용한 도구 결과는 B 미달. 기본 기준은 평가 골든셋(사람 판정 15건) 실측으로 정했습니다 — A~F 0.7, G(근거 설명) 0.3(2026-12-08 재실측). LLM 채점(기본 켬·결과물의 20%·플랫폼 공통 기본 모델, 대화 답 제외)은 근거 설명 점수를 G에 0.7 비중으로 섞고, 이 플랫폼의 모델 큐로 돌고, 평가 프로필·채점 규칙 버전을 남기며, 평가 기준
