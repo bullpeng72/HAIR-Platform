@@ -47,7 +47,13 @@ dependencies = [
     # 추가로 깔린다)는 쓴다(2026-12-21) — agent-evaluator 자체 CLI인 `agent-eval dashboard`가 내부적으로
     # `Jinja2Templates`를 쓰는데, jinja2가 전이 의존성 어디에도 없어 extras 없는 설치에서는 그 CLI만
     # "jinja2 must be installed to use Jinja2Templates"로 깨졌다 — HAIR 자신은 jinja2를 쓰지 않는다.
-    "agent-evaluator[serve]>=1.5.0",  # 1.5.0: 실제 요청·받아들일 조건으로 채점·코드 결과·사람 판정 보정·위험 기반 채점·한국어 리포트 / 1.4.0: 민감 정보(Gate E)·한국어 리포트·독립 채점 모델 / 1.3.4: 확인된 실패 = 완료 0·용어 오탐 / 1.3.3: 점검 규칙·문구 하나
+    # 1.5.2(2026-12-22 PyPI 배포 확인됨): 실행 가능성 점검(code_execution/browser_execution)·
+    # 응답 내용 LiveGuardrail(check_response)·
+    # 적대적 주입(adversarial_injection)·궤적 판정(judge_trajectory) / 1.5.1: targets.json 스코프 덮어쓰기·
+    # 폐쇄망 토큰 추정 수정 / 1.5.0: 실제 요청·받아들일 조건으로 채점·코드 결과·사람 판정 보정·위험 기반
+    # 채점·한국어 리포트 / 1.4.0: 민감 정보(Gate E)·한국어 리포트·독립 채점 모델 / 1.3.4: 확인된 실패 = 완료
+    # 0·용어 오탐 / 1.3.3: 점검 규칙·문구 하나
+    "agent-evaluator[serve]>=1.5.2",
     "python-dotenv>=1.0.0",
     # `llm.py`/`vectorstore.py`/`model_registry.py`/`websearch.py` 4곳이
     # 전부 지연 import로 httpx를 쓴다(2026-10-27 패키징 점검 발견) —
