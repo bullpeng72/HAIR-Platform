@@ -201,7 +201,7 @@ def _build_parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
             "예시:\n"
-            "  hair check                점검(기본: ./.env)\n"
+            "  hair check                점검(기본: 홈 폴더의 .env, 없으면 ~/.hair/.env)\n"
             "  hair check --path config/.env\n"
             "  hair check --db-path /srv/hair/hair.db   운영 DB의 연동 비밀값·작업 프로세스까지\n"
             "\n"
