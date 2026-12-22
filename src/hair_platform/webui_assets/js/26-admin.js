@@ -676,6 +676,7 @@ async function renderSystemStatus(content) {
     helpBox('<ul class="muted help-list">' +
       "<li>서버·데이터베이스·디스크 여유·작업 큐·AI 모델 연결·외부 연결·기본 구성을 한 화면에 모았습니다. 이 화면에 있는 동안 30초마다 다시 확인합니다.</li>" +
       "<li>바깥 감시 도구(가동 모니터링)는 로그인 없이 <code>/health</code> 주소로 상태를 확인할 수 있습니다(DB를 읽을 수 없으면 503).</li>" +
+      '<li>"넘어간 오류" 경고 옆 <b>확인</b> 버튼은 경고를 가라앉힐 뿐 원인을 고치지 않습니다 — 기록(횟수·마지막 오류)은 남고, 같은 오류가 다시 나면 바로 다시 경고합니다.</li>' +
       "</ul>") +
     '<p class="sys-overall"><span class="gate-badge ' + cls[st.status] + '">' + icon[st.status] + " " + overall + "</span> " +
     '<span class="muted">확인 ' + esc(st.checked_at) + '</span> <button class="small" id="sys-refresh">다시 확인</button></p>' +
@@ -684,7 +685,7 @@ async function renderSystemStatus(content) {
       sec.items.map(it => '<li class="sys-item sys-' + it.status + '"><span class="gate-badge ' + cls[it.status] + '">' + icon[it.status] + " " + word[it.status] + "</span> " +
         "<b>" + esc(it.label) + "</b> — " + esc(it.detail) +
         // 확인(ack, 2026-12-21) — 지금은 "넘어간 오류"(key=swallowed)만 지원. 기록은 남고 가라앉기만 한다.
-        (it.status === "warn" && it.key === "swallowed" ? ' <button class="small sys-ack" data-key="' + esc(it.key) + '">확인</button>' : "") +
+        (it.status === "warn" && it.key === "swallowed" ? ' <button class="small sys-ack" data-key="' + esc(it.key) + '" title="가라앉히기만 합니다 — 원인은 그대로 있고, 같은 오류가 다시 나면 1시간을 기다리지 않고 바로 다시 경고합니다">확인</button>' : "") +
         "</li>").join("") + "</ul>"
     ).join("") +
     "</section>";
