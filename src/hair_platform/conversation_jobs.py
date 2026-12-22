@@ -18,6 +18,7 @@ from hair_platform import (
     context_policy,
     conversation_memory,
     deliverables,
+    diagnostics,
     knowledge_citation,
     knowledge_access,
     language_qa,
@@ -1367,7 +1368,10 @@ def auto_knowledge_skill(conn: sqlite3.Connection, question: str) -> str | None:
             return None
         if conn.execute("SELECT 1 FROM knowledge_chunks LIMIT 1").fetchone() is None:
             return None
-    except sqlite3.OperationalError:
+    except sqlite3.OperationalError as exc:
+        # "테이블이 아직 없다"는 조용히 넘어간다 — 그 밖의 경우("database is locked" 등)는 흔적을 남긴다(2026-12-22)
+        if "no such table" not in str(exc):
+            diagnostics.swallowed("conversation_jobs.auto_knowledge_skill", exc)
         return None
     return KNOWLEDGE_SKILL
 

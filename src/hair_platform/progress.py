@@ -133,3 +133,87 @@ def reporting(conn: sqlite3.Connection, table: str, job_id: int):
             conn.commit()
         except Exception as _exc:  # noqa: BLE001, S110
             diagnostics.swallowed("progress.reporting", _exc)
+
+
+class Abandoned(RuntimeError):
+    """멈춤 감시가 이미 이 실행을 정리했다 — 뒤늦게 끝난 결과는 쓰지 않는다."""
+
+
+class StallWatchdog:
+    """실행 멈춤 감시(2026-12-22, AI 실행 엔진 점검 P0-3). `pipeline_runtime.StageWatchdog`(2026-11-26, P1-7
+    3단계)와 같은 생각이다 — 그 watchdog는 실측 사고(그래프 엔진 **+ 직접 실행**에서 도구 호출 직후 멈춤) 뒤에
+    파이프라인 단계에만 붙었는데, 바로 그 "직접 실행" 경로(임시 팀 실행·팀 실행·단독 Agent 실행)에는 끝내
+    이식되지 않아 같은 사고가 나도 그 업무의 모든 새 실행을 서버 재시작 전까지 영구히 막을 수 있었다. 이 쪽은 표
+    구조가 저마다 달라(`pipeline_runs`의 "이어서 실행" 재개 열과 달리 `agent_execution_jobs`는 그냥 실패로
+    끝난다) `pipeline_runtime`의 것을 그대로 재사용하지 않고, 실패 처리만 호출자가 `on_abandon`으로 준다 — 감시
+    자체(활동 추적·스택 덤프·정리)는 `progress.last_activity`를 쓰는 테이블이라면 공통이다."""
+
+    def __init__(self, table: str, job_id: int, stall_seconds: float, poll_seconds: float,
+                 on_abandon: Callable[[float, str], None]):
+        self.table, self.job_id = table, job_id
+        self.stall_seconds, self.poll_seconds = stall_seconds, poll_seconds
+        self.on_abandon = on_abandon
+        self.abandoned = False
+        self._stop = threading.Event()
+        self._started: float | None = None
+        self._thread = threading.Thread(target=self._watch, name=f"hair-stall-watchdog-{table}-{job_id}", daemon=True)
+
+    def start(self) -> None:
+        import time
+
+        self._started = time.monotonic()
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+
+    def _idle_seconds(self) -> float:
+        import time
+
+        last = last_activity(self.table, self.job_id) or 0.0
+        return time.monotonic() - max(last, self._started or 0.0)
+
+    def _watch(self) -> None:
+        while not self._stop.wait(self.poll_seconds):
+            idle = self._idle_seconds()
+            if idle >= self.stall_seconds:
+                self._abandon(idle)
+                return
+
+    def _abandon(self, idle: float) -> None:
+        import faulthandler
+        import tempfile
+
+        self.abandoned = True
+        stacks = ""
+        try:
+            with tempfile.TemporaryFile("w+") as f:
+                faulthandler.dump_traceback(file=f, all_threads=True)
+                f.seek(0)
+                stacks = f.read()[-30000:]
+        except Exception as _exc:  # noqa: BLE001 — 스택을 못 남겨도 정리는 한다
+            diagnostics.swallowed("progress.StallWatchdog._abandon", _exc)
+            stacks = "(스택을 남기지 못했습니다)"
+        try:
+            self.on_abandon(idle, stacks)
+        except Exception as _exc:  # noqa: BLE001 — 멈춤을 기록하는 마지막 시도가 실패해도 흔적은 남긴다
+            diagnostics.swallowed("progress.StallWatchdog._abandon.on_abandon", _exc)
+
+
+@contextlib.contextmanager
+def stall_watchdog(table: str, job_id: int, on_abandon: Callable[[float, str], None], *,
+                    stall_seconds: float, poll_seconds: float = 30.0):
+    """`reporting(conn, table, job_id)` 블록 바깥을 감싼다(그 안에서 들어오는 `touch()`를 본다). `on_abandon(idle_seconds,
+    stacks)`가 실행을 실패로 기록한다. 멈춘 스레드는 강제로 끝낼 수 없으므로, 나중에 깨어나도 결과를 쓰지 못하게
+    `Abandoned`를 올린다 — 호출자는 이 블록을 나온 뒤 결과를 저장하기 전에 걸러야 한다."""
+    if stall_seconds <= 0:
+        yield
+        return
+    watchdog = StallWatchdog(table, job_id, stall_seconds, poll_seconds, on_abandon)
+    watchdog.start()
+    try:
+        yield
+    finally:
+        watchdog.stop()
+    if watchdog.abandoned:
+        raise Abandoned(f"{table} {job_id}: 멈춤 감시가 정리한 실행 — 결과를 쓰지 않습니다")

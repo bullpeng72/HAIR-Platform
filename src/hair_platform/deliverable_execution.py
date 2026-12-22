@@ -34,6 +34,46 @@ from hair_platform.deliverables import (  # noqa: E402 — 결과물 쪽 공용 
 )
 
 
+def _execution_stall_seconds() -> float:
+    """`pipeline_runtime._stall_seconds()`와 같은 생각, 다른 환경변수(2026-12-22, AI 실행 엔진 점검 P0-3) — 임시 팀
+    실행·팀 실행·단독 Agent 실행은 파이프라인 단계와 운영 특성이 다를 수 있어 따로 조절한다."""
+    import os
+
+    try:
+        return float(os.environ.get("HAIR_EXECUTION_STALL_SECONDS", "2700"))
+    except ValueError:
+        return 2700.0
+
+
+def _execution_watchdog_poll_seconds() -> float:
+    import os
+
+    try:
+        return float(os.environ.get("HAIR_EXECUTION_WATCHDOG_POLL_SECONDS", "30") or 30)
+    except ValueError:
+        return 30.0
+
+
+def _mark_execution_jobs_stalled(conn: sqlite3.Connection, job_ids: list[int], task_id: int, actor_id: int,
+                                  idle: float, stacks: str) -> None:
+    """멈춤 감시가 정리한 실행(단독·임시 팀·팀 Crew 공통) — 아직 'running'인 job을 전부 실패로 표시해, task별
+    "이미 실행 중" 가드(`already_running` 조회)가 서버 재시작 전까지 영구히 막히지 않게 한다."""
+    from hair_platform import db
+
+    minutes = int(idle // 60)
+    message = f"멈춤 감지 — {minutes}분 동안 진척이 없어 중단했습니다"
+    with db.transaction(conn):
+        for job_id in job_ids:
+            conn.execute(
+                "UPDATE agent_execution_jobs SET status = 'failed', error = ?, finished_at = datetime('now') "
+                "WHERE id = ? AND status = 'running'",
+                (message, job_id),
+            )
+    audit.record(conn, actor_id, "agent_execution_stalled", "agent_execution_jobs", job_ids[0],
+                 after={"task_id": task_id, "job_ids": job_ids, "idle_seconds": int(idle), "stacks": stacks})
+    conn.commit()
+
+
 def execution_eligibility(
     conn: sqlite3.Connection,
     task_id: int,
@@ -334,7 +374,7 @@ def _run_agent_execution_job(
         conn.execute(
             "UPDATE agent_execution_jobs SET status = 'succeeded', deliverable_id = ?, "
             "retrieved_context = ?, prompt_snapshot = ?, finished_at = datetime('now') "
-            "WHERE id = ?",
+            "WHERE id = ? AND status = 'running'",
             (
                 deliverable_id,
                 retrieval_sink.get("retrieved_context"),
@@ -363,7 +403,7 @@ def _run_agent_execution_job(
         friendly_error = _friendly_execution_error(exc)
         conn.execute(
             "UPDATE agent_execution_jobs SET status = 'failed', error = ?, "
-            "prompt_snapshot = ?, finished_at = datetime('now') WHERE id = ?",
+            "prompt_snapshot = ?, finished_at = datetime('now') WHERE id = ? AND status = 'running'",
             (friendly_error, _prompt_snapshot_json(retrieval_sink), job_id),
         )
         # 실측으로 발견한 갭(리뷰 3회차) — "모든 쓰기 액션... 조회"
@@ -621,7 +661,7 @@ def _persist_partial_crew_outputs(
         approvals.create_approval_chain(conn, actor_id, "deliverable", deliverable_id)
         conn.execute(
             "UPDATE agent_execution_jobs SET status = 'succeeded', deliverable_id = ?, "
-            "finished_at = datetime('now') WHERE id = ?",
+            "finished_at = datetime('now') WHERE id = ? AND status = 'running'",
             (deliverable_id, job_id),
         )
         audit.record(
@@ -641,8 +681,7 @@ def _persist_partial_crew_outputs(
         )
 
 
-@llm_usage.with_scope(task_id="task_id")
-def run_adhoc_crew_job(
+def _run_adhoc_crew_job(
     conn: sqlite3.Connection,
     job_by_agent_id: dict[int, int],
     task_id: int,
@@ -778,7 +817,7 @@ def run_adhoc_crew_job(
             )
             conn.execute(
                 "UPDATE agent_execution_jobs SET status = 'succeeded', deliverable_id = ?, "
-                "finished_at = datetime('now') WHERE id = ?",
+                "finished_at = datetime('now') WHERE id = ? AND status = 'running'",
                 (deliverable_id, job_id),
             )
             audit.record(
@@ -811,7 +850,7 @@ def run_adhoc_crew_job(
                 continue  # 위에서 이미 'succeeded'로 처리됨
             conn.execute(
                 "UPDATE agent_execution_jobs SET status = 'failed', error = ?, "
-                "finished_at = datetime('now') WHERE id = ?",
+                "finished_at = datetime('now') WHERE id = ? AND status = 'running'",
                 (friendly_error, job_id),
             )
             audit.record(
@@ -830,7 +869,57 @@ def run_adhoc_crew_job(
 
 
 @llm_usage.with_scope(task_id="task_id")
-def run_team_crew_job(
+def run_adhoc_crew_job(
+    conn: sqlite3.Connection,
+    job_by_agent_id: dict[int, int],
+    task_id: int,
+    actor_id: int,
+    agent_ids: list[int],
+    task_descriptions: list[str],
+    process: str,
+    provider: str | None,
+    model: str | None,
+    manager_agent_id: int | None,
+    content_type: str = "text",
+    memory: bool = True,
+    planning: bool = False,
+    manager_provider: str | None = None,
+    manager_model: str | None = None,
+    parallel_agent_ids: list[int] | None = None,
+    self_review: bool = False,
+) -> None:
+    """`_run_adhoc_crew_job()`을 진행 표시·멈춤 감시로 감싼다(2026-12-22, AI 실행 엔진 점검 P0-3 — 임시 팀 실행은
+    `StageWatchdog`가 막던 바로 그 "직접 실행" 멈춤 사고에 그대로 노출돼 있었다). 이 job들엔 진행 표시가 아예
+    없었다(`team_runtime`·`plan_merge`의 `progress.report()`가 지금까지 받아 줄 `reporting()` 블록이 없어 전부
+    조용히 버려졌다) — `job_by_agent_id`의 가장 작은 id를 대표로 삼아 그 job 행에 진행 문구가 쌓이게 한다."""
+    from hair_platform import progress
+
+    if not job_by_agent_id:
+        return _run_adhoc_crew_job(
+            conn, job_by_agent_id, task_id, actor_id, agent_ids, task_descriptions, process, provider, model,
+            manager_agent_id, content_type, memory, planning, manager_provider, manager_model,
+            parallel_agent_ids, self_review,
+        )
+    representative = min(job_by_agent_id.values())
+
+    def _on_abandon(idle: float, stacks: str) -> None:
+        _mark_execution_jobs_stalled(conn, sorted(job_by_agent_id.values()), task_id, actor_id, idle, stacks)
+
+    try:
+        with progress.reporting(conn, "agent_execution_jobs", representative), \
+                progress.stall_watchdog("agent_execution_jobs", representative, _on_abandon,
+                                         stall_seconds=_execution_stall_seconds(),
+                                         poll_seconds=_execution_watchdog_poll_seconds()):
+            return _run_adhoc_crew_job(
+                conn, job_by_agent_id, task_id, actor_id, agent_ids, task_descriptions, process, provider, model,
+                manager_agent_id, content_type, memory, planning, manager_provider, manager_model,
+                parallel_agent_ids, self_review,
+            )
+    except progress.Abandoned:
+        return None  # 멈춤 감시가 이미 정리했다(`pipeline_runtime.StageAbandoned`와 같은 관례) — 상태를 더 건드리지 않는다
+
+
+def _run_team_crew_job(
     conn: sqlite3.Connection,
     job_by_agent_id: dict[int, int],
     task_id: int,
@@ -940,7 +1029,7 @@ def run_team_crew_job(
             )
             conn.execute(
                 "UPDATE agent_execution_jobs SET status = 'succeeded', deliverable_id = ?, "
-                "finished_at = datetime('now') WHERE id = ?",
+                "finished_at = datetime('now') WHERE id = ? AND status = 'running'",
                 (deliverable_id, job_id),
             )
             audit.record(
@@ -974,7 +1063,7 @@ def run_team_crew_job(
                 continue  # 위에서 이미 'succeeded'로 처리됨
             conn.execute(
                 "UPDATE agent_execution_jobs SET status = 'failed', error = ?, "
-                "finished_at = datetime('now') WHERE id = ?",
+                "finished_at = datetime('now') WHERE id = ? AND status = 'running'",
                 (friendly_error, job_id),
             )
             audit.record(
@@ -990,6 +1079,50 @@ def run_team_crew_job(
                 },
             )
         conn.commit()
+
+
+@llm_usage.with_scope(task_id="task_id")
+def run_team_crew_job(
+    conn: sqlite3.Connection,
+    job_by_agent_id: dict[int, int],
+    task_id: int,
+    team_id: int,
+    actor_id: int,
+    process: str,
+    provider: str | None,
+    model: str | None,
+    manager_agent_id: int | None,
+    content_type: str = "text",
+    memory: bool = True,
+    planning: bool = False,
+    manager_provider: str | None = None,
+    manager_model: str | None = None,
+) -> None:
+    """`_run_team_crew_job()`을 진행 표시·멈춤 감시로 감싼다(2026-12-22, AI 실행 엔진 점검 P0-3 — `run_adhoc_crew_job`
+    바로 위와 같은 이유)."""
+    from hair_platform import progress
+
+    if not job_by_agent_id:
+        return _run_team_crew_job(
+            conn, job_by_agent_id, task_id, team_id, actor_id, process, provider, model, manager_agent_id,
+            content_type, memory, planning, manager_provider, manager_model,
+        )
+    representative = min(job_by_agent_id.values())
+
+    def _on_abandon(idle: float, stacks: str) -> None:
+        _mark_execution_jobs_stalled(conn, sorted(job_by_agent_id.values()), task_id, actor_id, idle, stacks)
+
+    try:
+        with progress.reporting(conn, "agent_execution_jobs", representative), \
+                progress.stall_watchdog("agent_execution_jobs", representative, _on_abandon,
+                                         stall_seconds=_execution_stall_seconds(),
+                                         poll_seconds=_execution_watchdog_poll_seconds()):
+            return _run_team_crew_job(
+                conn, job_by_agent_id, task_id, team_id, actor_id, process, provider, model, manager_agent_id,
+                content_type, memory, planning, manager_provider, manager_model,
+            )
+    except progress.Abandoned:
+        return None  # 멈춤 감시가 이미 정리했다(`pipeline_runtime.StageAbandoned`와 같은 관례) — 상태를 더 건드리지 않는다
 
 
 def start_crew_run_retry(
@@ -1141,11 +1274,23 @@ def run_agent_execution_job(
 ) -> None:
     from hair_platform import progress, tool_calling
 
+    def _on_abandon(idle: float, stacks: str) -> None:
+        _mark_execution_jobs_stalled(conn, [job_id], task_id, actor_id, idle, stacks)
+
     # MCP 도구 세션(2026-11-24, P1-7) — 워크스페이스 단일 Agent 실행도 MCP 도구를 쓸 수 있게.
-    with progress.reporting(conn, "agent_execution_jobs", job_id), tool_calling.mcp_session():
-        return _run_agent_execution_job(
-            conn, job_id, task_id, agent_id, actor_id, role_name, prompt, provider, model,
-            content_type,
-        )
+    # 멈춤 감시(2026-12-22, AI 실행 엔진 점검 P0-3) — `pipeline_runtime.StageWatchdog`와 같은 실측 사고(그래프 엔진
+    # **+ 직접 실행**에서 멈춤)가 이 "직접 실행" 경로엔 끝내 이식되지 않아, 멈춘 스레드가 이 task의 모든 새 실행을
+    # 서버 재시작 전까지 막을 수 있었다.
+    try:
+        with progress.reporting(conn, "agent_execution_jobs", job_id), tool_calling.mcp_session(), \
+                progress.stall_watchdog("agent_execution_jobs", job_id, _on_abandon,
+                                         stall_seconds=_execution_stall_seconds(),
+                                         poll_seconds=_execution_watchdog_poll_seconds()):
+            return _run_agent_execution_job(
+                conn, job_id, task_id, agent_id, actor_id, role_name, prompt, provider, model,
+                content_type,
+            )
+    except progress.Abandoned:
+        return None  # 멈춤 감시가 이미 정리했다(`pipeline_runtime.StageAbandoned`와 같은 관례) — 상태를 더 건드리지 않는다
 
 

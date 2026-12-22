@@ -337,6 +337,7 @@ hair check --db-path hair.db     # + 연동 비밀값이 채워졌는지, 작업
 | `HAIR_COOKIE_SECURE` | `0` | `1`이면 로그인 쿠키를 HTTPS에서만 보냄 — HTTPS로 운영할 때 |
 | `HAIR_TRUSTED_ORIGINS` | (비움) | 쿠키 로그인으로 바꾸기 요청을 보내도 되는 다른 출처(쉼표 구분) — 리버스 프록시 뒤에서 주소가 다를 때만(CSRF 보호) |
 | `HAIR_STAGE_STALL_SECONDS` | `2700`(45분) | 단계가 이 시간 동안 진척이 없으면 정리하고(모든 스레드 스택을 활동 기록에) "이어서 실행" 가능하게. `0`이면 끔 |
+| `HAIR_EXECUTION_STALL_SECONDS` | `2700`(45분) | 단독·임시 팀·팀 Agent 실행(파이프라인이 아닌 "직접 실행")이 이 시간 동안 진척이 없으면 정리. `HAIR_STAGE_STALL_SECONDS`와 같되 이쪽 경로용. `0`이면 끔 |
 | `HAIR_VECTOR_BACKEND` | `chroma` | 지식 검색 엔진. `sqlite`면 SQLite 임베딩 전체 비교. chromadb가 없거나 메모리 DB면 자동으로 `sqlite` |
 | `HAIR_VECTOR_DIR` | `<db 파일>-vectors` | 벡터 색인 폴더. 원본은 SQLite라 지워도 `hair reindex-vectors`가 비용 없이 다시 만듦 |
 | `HAIR_ONTOLOGY_DIR` | `<db 파일>-ontology` | 온톨로지(개념·관계) 저장 폴더(`ontology` extra, pyoxigraph) |
@@ -362,6 +363,7 @@ hair check --db-path hair.db     # + 연동 비밀값이 채워졌는지, 작업
 | `HAIR_PLATFORM_DB_PATH` | `:memory:` | SQLite DB 경로. 보통 `hair serve --db-path`가 자동으로 맞춤 |
 | `HAIR_AUTOMATION` | `hair serve`가 `1`로 설정 | 정기 실행·트리거·알림 자동화 루프. `hair serve`로 띄운 서버에서만 돎(테스트·외부 uvicorn 실행에서는 꺼짐) |
 | `HAIR_STAGE_WATCHDOG_POLL_SECONDS` | `30` | 단계 멈춤 감시가 확인하는 간격(초). 시험용 |
+| `HAIR_EXECUTION_WATCHDOG_POLL_SECONDS` | `30` | 단독·임시 팀·팀 실행 멈춤 감시가 확인하는 간격(초). 시험용 |
 
 **연동 비밀값 — 이름은 연동 설정 화면에서 정합니다**
 

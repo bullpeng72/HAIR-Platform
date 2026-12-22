@@ -1398,7 +1398,14 @@ class StageWatchdog:
             stacks = "(스택을 남기지 못했습니다)"
         minutes = int(idle // 60)
         try:
-            with self.conn:
+            from hair_platform import db
+
+            # `with self.conn:`이 아니다(2026-12-22, 더 심각한 걸 발견) — `self.conn`은 보통 `db.ThreadLocalConnection`인데,
+            # 그 `__exit__`은 트랜잭션을 끝내는 게 아니라 **연결 전체를 닫는다**(`db.py`의 `with db.get_connection(path) as
+            # conn:` 용법과 맞추려고 정의됨). 멈춤이 한 번이라도 나면 이 줄에서 서버 전체가 쓰는 연결이 닫혀, 그 뒤 모든
+            # 요청의 DB 접근이 "Cannot operate on a closed database"로 죽었을 것이다(흔적도 못 남길 뻔했다 — 바로 다음
+            # 줄들이 전부 이 예외로 실패해 `except sqlite3.Error`에 걸리는데, 그마저 2026-12-22 전엔 조용히 삼켰다).
+            with db.transaction(self.conn):
                 self.conn.execute(
                     "UPDATE pipeline_runs SET status = 'failed', finished_at = datetime('now'), "
                     "interrupted_at = datetime('now'), progress = ? WHERE id = ? AND status = 'running'",
@@ -1409,8 +1416,8 @@ class StageWatchdog:
                 audit.record(self.conn, actor[0], "pipeline_stage_stalled", "pipeline_runs", self.run_id,
                              after={"stage": self.stage["name"], "idle_seconds": int(idle), "stacks": stacks})
                 self.conn.commit()
-        except sqlite3.Error:
-            pass
+        except sqlite3.Error as exc:  # 멈춤을 기록하는 마지막 시도 — DB 경합으로 이마저 실패해도 흔적은 남긴다(2026-12-22)
+            diagnostics.swallowed("pipeline_runtime.StageWatchdog._abandon.mark_failed", exc)
 
 
 def _stall_seconds() -> float:

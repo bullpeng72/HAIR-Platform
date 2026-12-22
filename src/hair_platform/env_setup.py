@@ -149,6 +149,9 @@ ENV_VARS: tuple[EnvVar, ...] = (
     EnvVar("HAIR_STAGE_STALL_SECONDS", GROUP_ADVANCED,
            "파이프라인 단계가 이 초 동안 진행 없이 멈추면 정리하고 '이어서 실행'할 수 있게 함(기본 2700=45분, 0=끔)",
            default="2700"),
+    EnvVar("HAIR_EXECUTION_STALL_SECONDS", GROUP_ADVANCED,
+           "단독·임시 팀·팀 Agent 실행이 이 초 동안 진행 없이 멈추면 정리함(기본 2700=45분, 0=끔) — "
+           "`HAIR_STAGE_STALL_SECONDS`와 같되 파이프라인이 아닌 '직접 실행' 경로", default="2700"),
     EnvVar("HAIR_VECTOR_BACKEND", GROUP_ADVANCED,
            "지식 베이스 검색 엔진 — chroma(기본) | sqlite(예전 방식, 청크가 많으면 느림)", default="chroma"),
     EnvVar("HAIR_VECTOR_DIR", GROUP_ADVANCED,
@@ -341,8 +344,8 @@ def cross_check(values: dict[str, str]) -> list[tuple[str, str]]:
                 "HAIR_ALLOW_LOCAL_CODE_RUN"):
         if _v(key) and _v(key) not in ("0", "1"):
             issues.append(("warn", f"{key}={_v(key)!r} — 0 또는 1로 적으세요"))
-    for key in ("HAIR_STAGE_STALL_SECONDS", "HAIR_OLLAMA_MAX_OUTPUT_TOKENS", "HAIR_OLLAMA_MAX_CONCURRENT",
-                "HAIR_BACKUP_KEEP"):
+    for key in ("HAIR_STAGE_STALL_SECONDS", "HAIR_EXECUTION_STALL_SECONDS", "HAIR_OLLAMA_MAX_OUTPUT_TOKENS",
+                "HAIR_OLLAMA_MAX_CONCURRENT", "HAIR_BACKUP_KEEP"):
         if _v(key) and not _v(key).isdigit():
             issues.append(("error", f"{key}={_v(key)!r}가 숫자가 아닙니다"))
     if _v("HAIR_PUBLIC_URL") and not re.match(r"^https?://[^\s/]+", _v("HAIR_PUBLIC_URL")):

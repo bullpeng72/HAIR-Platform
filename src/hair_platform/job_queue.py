@@ -84,6 +84,11 @@ STALE_SECONDS = 30.0  # 이 시간 넘게 소식이 없는 작업 프로세스�
 POLL_SECONDS = 1.0
 MAX_CONCURRENT = 4
 
+# embedded 모드 전용 동시 실행 상한(2026-12-22, AI 실행 엔진 점검 P0-2) — `MAX_CONCURRENT`는 원래 external 모드
+# `Worker`에서만 지켜졌다. embedded(기본 모드)의 `enqueue()`는 들어오는 즉시 스레드를 새로 띄워 상한이 전혀 없었다 —
+# 몰리면(대화 멘션 폭주·지식 일괄 등록·파이프라인의 연쇄 후속 작업) 스레드가 무제한으로 쌓일 수 있었다.
+_EMBEDDED_SLOTS = threading.BoundedSemaphore(MAX_CONCURRENT)
+
 
 def mode() -> str:
     m = (os.environ.get("HAIR_WORKER_MODE") or "embedded").strip().lower()
@@ -164,15 +169,22 @@ def enqueue(conn: sqlite3.Connection, kind: str, *args: Any, background_tasks: A
     job_id = int(cur.lastrowid or 0)
     if mode() == "embedded":
         if background_tasks is not None:
-            background_tasks.add_task(run_job, conn, job_id, _server_worker_name(), reraise=True)
+            background_tasks.add_task(_run_job_embedded, conn, job_id, _server_worker_name(), reraise=True)
         else:
-            threading.Thread(target=run_job, args=(conn, job_id, _server_worker_name()), kwargs={"reraise": True},
-                             name=f"hair-job-{job_id}", daemon=True).start()
+            threading.Thread(target=_run_job_embedded, args=(conn, job_id, _server_worker_name()),
+                             kwargs={"reraise": True}, name=f"hair-job-{job_id}", daemon=True).start()
     return job_id
 
 
 def _server_worker_name() -> str:
     return f"server-{os.getpid()}"
+
+
+def _run_job_embedded(conn: sqlite3.Connection, job_id: int, worker: str, *, reraise: bool) -> str:
+    """embedded 모드 전용 진입점 — `_EMBEDDED_SLOTS` 자리를 잡은 뒤에만 실제로 돈다. 몰린 나머지는 여기서 자리가
+    빌 때까지 기다린다(그동안도 '대기 중' 작업으로 보인다 — `queued` 상태 그대로)."""
+    with _EMBEDDED_SLOTS:
+        return run_job(conn, job_id, worker, reraise=reraise)
 
 
 # ------------------------------------------------------------------ 실행(공통)

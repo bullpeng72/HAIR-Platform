@@ -83,6 +83,7 @@ from hair_platform import (
     audit,
     dashboard,
     deliverables,
+    diagnostics,
     evaluation_reports,  # 리포트 토큰을 저장에서 뺀다(2026-11-25)
     llm_usage,  # 업무 맥락별 사용량(2026-11-23, P2-11)
     presentation_deck,
@@ -1132,8 +1133,8 @@ def _fail_run_on_error(fn):
                         audit.record(conn, actor[0], "pipeline_run_failed", "pipeline_run", run_id,
                                      after={"error": str(exc), "engine": "graph"})
                     conn.commit()
-                except sqlite3.Error:
-                    pass
+                except sqlite3.Error as db_exc:  # 실패로 기록하는 마지막 시도 — 이마저 안 되면 흔적은 남긴다(2026-12-22)
+                    diagnostics.swallowed("execution_graph._fail_run_on_error.mark_failed", db_exc)
             return None
 
     return wrapper

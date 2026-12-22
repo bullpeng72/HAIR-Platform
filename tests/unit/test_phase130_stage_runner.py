@@ -18,6 +18,16 @@ def conn():
     return c
 
 
+@pytest.fixture
+def file_conn(tmp_path):
+    """파일 DB(`db.ThreadLocalConnection`) — `:memory:`(위 `conn`)와 달리 실제 운영처럼 `with conn:`이 트랜잭션이 아니라
+    연결 전체를 닫는 그 차이가 드러난다(2026-12-22, AI 실행 엔진 점검 P0-3 중 발견)."""
+    c = db.get_connection(str(tmp_path / "hair.db"))
+    db.init_schema(c)
+    yield c
+    c.close()
+
+
 def _ids(conn, *roles):
     return [conn.execute("SELECT id FROM agent_pool WHERE role_name = ?", (r,)).fetchone()[0] for r in roles]
 
@@ -162,6 +172,107 @@ def test_stall_watchdog_abandons_stuck_stage_and_allows_resume(conn, monkeypatch
     assert audit is not None and "Thread" in audit[0]  # 모든 스레드 스택이 남는다
     # 이어서 실행 가능(P1-6과 같은 경로)
     assert pr.resume_interrupted_run(conn, admin, run_id) == "graph"  # 실행 엔진은 LangGraph 하나(2026-12-01)
+
+
+def test_stall_watchdog_on_a_file_db_does_not_close_the_shared_connection(file_conn, monkeypatch):
+    """운영에서 쓰는 연결(`db.ThreadLocalConnection`)로 멈춤 감시가 발동했을 때 — `__exit__`이 연결 전체를 닫아 버리면
+    이후 그 서버의 모든 DB 접근이 죽는다. `:memory:`로 도는 `test_stall_watchdog_abandons_stuck_stage_and_allows_resume`는
+    이 차이를 가리므로 파일 DB로 따로 확인한다."""
+    import threading
+
+    conn = file_conn
+    monkeypatch.setenv("HAIR_STAGE_STALL_SECONDS", "0.5")
+    monkeypatch.setenv("HAIR_STAGE_WATCHDOG_POLL_SECONDS", "0.1")
+    admin = create_user(conn, "wd_file_admin", "pw", Role.ADMIN)
+    tid = pr.create_pipeline_template(conn, admin, "stall-file", "", "general")
+    pr.add_stage(conn, admin, tid, "작성", "single", [("기획서 작성자", "")], is_primary_deliverable=True)
+    brief = conn.execute("INSERT INTO briefs (submitted_by, raw_text, stub_roles) VALUES (?, 'x', '[]')", (admin,)).lastrowid
+    task = conn.execute("INSERT INTO tasks (brief_id, role_name, required_skills) VALUES (?, 'x', '[]')", (brief,)).lastrowid
+    conn.commit()
+    assert task is not None
+    release = threading.Event()
+
+    def stuck_agent(*a, **k):
+        import time
+
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline:
+            row = conn.execute("SELECT status FROM pipeline_runs WHERE id = ?", (run_id,)).fetchone()
+            if row[0] != "running":
+                break
+            time.sleep(0.05)
+        release.set()
+        return "뒤늦은 결과"
+
+    run_id = pr.start_pipeline_run(conn, admin, tid, task)
+    with patch("hair_platform.agent_runtime.execute_agent", side_effect=stuck_agent):
+        execution_graph.continue_pipeline_graph_job(conn, run_id, admin)
+    assert release.is_set()
+    # 핵심 확인 — 감시가 정리한 뒤에도 이 연결로 계속 쿼리할 수 있다(닫히지 않았다).
+    row = conn.execute("SELECT status FROM pipeline_runs WHERE id = ?", (run_id,)).fetchone()
+    assert row["status"] == "failed"
+    assert conn.execute("SELECT 1").fetchone()[0] == 1
+
+
+def test_adhoc_crew_stall_watchdog_unblocks_the_task_for_a_new_run(client_and_conn, monkeypatch):
+    """임시 팀 실행이 멈추면(바로 이 "직접 실행" 경로에서 실측된 사고 — `StageWatchdog`의 docstring 참고) 멈춤 감시가
+    남은 `agent_execution_jobs`를 전부 실패로 표시해, 서버 재시작 없이도 이 task에 새 실행을 다시 시작할 수 있다
+    (2026-12-22, AI 실행 엔진 점검 P0-3 — 이전엔 `already_running` 가드가 영구히 막았다)."""
+    import threading
+
+    from hair_platform import deliverable_execution
+
+    client, conn = client_and_conn
+    monkeypatch.setenv("HAIR_EXECUTION_STALL_SECONDS", "0.5")
+    monkeypatch.setenv("HAIR_EXECUTION_WATCHDOG_POLL_SECONDS", "0.1")
+    resp = client.post("/login", json={"username": "admin1", "password": "adminpass"})
+    assert resp.status_code == 200, resp.text
+    admin_id = conn.execute("SELECT id FROM users WHERE username = 'admin1'").fetchone()["id"]
+
+    resp = client.post("/api/briefs", json={"raw_text": "역할"})
+    brief_id = resp.json()["id"]
+    resp = client.post(f"/api/briefs/{brief_id}/tasks",
+                       json={"tasks": [{"role_name": "역할", "required_skills": []}]})
+    task_id = resp.json()["tasks"][0]["id"]
+    agent1 = conn.execute("INSERT INTO agent_pool (role_name, skill_tags, status) VALUES ('백엔드 개발자', '[]', 'active')"
+                          ).lastrowid
+    agent2 = conn.execute("INSERT INTO agent_pool (role_name, skill_tags, status) VALUES ('프론트엔드 개발자', '[]', "
+                          "'active')").lastrowid
+    conn.commit()
+
+    job = deliverable_execution.start_adhoc_crew_execution(conn, task_id, admin_id, [agent1, agent2],
+                                                            allow_supervisor_override=True)
+    job_ids = sorted(job["job_by_agent_id"].values())
+    release = threading.Event()
+
+    def stuck_team_run(*a, **k):
+        import time
+
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline:
+            rows = conn.execute("SELECT status FROM agent_execution_jobs WHERE id IN (?, ?)",
+                                job_ids).fetchall()
+            if any(r["status"] != "running" for r in rows):
+                break
+            time.sleep(0.05)
+        release.set()
+        return {"agents": []}
+
+    with patch("hair_platform.team_runtime.run", side_effect=stuck_team_run):
+        deliverable_execution.run_adhoc_crew_job(
+            conn, job["job_by_agent_id"], task_id, admin_id, [agent1, agent2], ["작업1", "작업2"],
+            "sequential", None, None, None,
+        )
+    assert release.is_set()
+    rows = conn.execute("SELECT status, error FROM agent_execution_jobs WHERE id IN (?, ?)", job_ids).fetchall()
+    assert all(r["status"] == "failed" and "멈춤 감지" in (r["error"] or "") for r in rows)
+    audit_row = conn.execute("SELECT after_value FROM audit_log WHERE action = 'agent_execution_stalled'").fetchone()
+    assert audit_row is not None and "Thread" in audit_row[0]
+    # 핵심 확인 — "이미 실행 중" 가드가 더는 막지 않는다(재시작 없이 새 실행 가능).
+    still_blocked = conn.execute(
+        "SELECT id FROM agent_execution_jobs WHERE task_id = ? AND status = 'running'", (task_id,)
+    ).fetchone()
+    assert still_blocked is None
 
 
 def test_watchdog_does_not_fire_while_progress_keeps_coming(conn, monkeypatch):
