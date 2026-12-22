@@ -39,16 +39,30 @@ def test_leftover_assignments_preserves_unknown_keys(tmp_path):
     assert env_setup.leftover_assignments(path) == ["CUSTOM_FLAG=1"]
 
 
-def test_default_path_prefers_an_existing_file_in_the_current_folder(tmp_path, monkeypatch):
-    """실측(2026-12-21) — 터미널마다 CWD가 달라, `hair serve`를 실행할 때마다 다른 빈 DB·.env가 새로 생겼다.
-    지금 폴더에 이미 파일이 있으면(특정 폴더에서 운영해 온 기존 습관) 그대로 쓴다."""
-    monkeypatch.chdir(tmp_path)
-    (tmp_path / "hair.db").write_text("", encoding="utf-8")
-    assert env_setup.default_path("hair.db") == "hair.db"
+def test_default_path_prefers_an_existing_file_directly_in_home(tmp_path, monkeypatch):
+    """예전부터 홈 폴더에 바로 두고 써 온 사용자를 위한 하위 호환 — 홈에 파일이 있으면 그대로 쓴다."""
+    fake_home = tmp_path / "fake_home"
+    fake_home.mkdir()
+    (fake_home / "hair.db").write_text("", encoding="utf-8")
+    monkeypatch.setattr(env_setup.Path, "home", classmethod(lambda cls: fake_home))
+    assert env_setup.default_path("hair.db") == str(fake_home / "hair.db")
 
 
-def test_default_path_falls_back_to_hair_home_when_absent_from_cwd(tmp_path, monkeypatch):
-    """지금 폴더에 파일이 없으면 실행 위치에 무관하게 늘 같은 곳(`~/.hair/`)을 가리킨다."""
+def test_default_path_ignores_current_folder_regardless_of_cwd(tmp_path, monkeypatch):
+    """실측(2026-12-22) — 홈 폴더에서 실행할 때만 로그인되고 다른 폴더에서는 아이디·비밀번호를 못 알아봤다.
+    "지금 폴더"(실행 당시 작업 디렉터리)에 파일이 있어도, 홈 폴더가 아니면 더는 쓰지 않는다 — 그래야 실행 위치와
+    무관하게 항상 같은 DB·.env를 가리킨다."""
+    cwd, fake_home = tmp_path / "somewhere_else", tmp_path / "fake_home"
+    cwd.mkdir()
+    fake_home.mkdir()
+    (cwd / "hair.db").write_text("", encoding="utf-8")  # 홈이 아닌 "지금 폴더"에만 있음.
+    monkeypatch.chdir(cwd)
+    monkeypatch.setattr(env_setup.Path, "home", classmethod(lambda cls: fake_home))
+    assert env_setup.default_path("hair.db") == str(fake_home / ".hair" / "hair.db")
+
+
+def test_default_path_falls_back_to_hair_home_when_absent_from_home(tmp_path, monkeypatch):
+    """홈 폴더에도 파일이 없으면 실행 위치에 무관하게 늘 같은 곳(`~/.hair/`)을 가리킨다."""
     empty_cwd, fake_home = tmp_path / "somewhere_else", tmp_path / "fake_home"
     empty_cwd.mkdir()
     monkeypatch.chdir(empty_cwd)

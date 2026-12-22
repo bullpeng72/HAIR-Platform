@@ -69,7 +69,7 @@ _EPILOG_TOP = """\
 예시:
   hair init                               .env 환경변수 설정(대화형, 최초 1회)
   hair check                              .env/환경변수 점검
-  hair serve                              서버 실행 + 브라우저 자동 열기(http://127.0.0.1:8000, 지금 폴더의 hair.db 없으면 ~/.hair/hair.db)
+  hair serve                              서버 실행 + 브라우저 자동 열기(http://127.0.0.1:8000, 홈 폴더의 hair.db 없으면 ~/.hair/hair.db)
   hair serve --port 9000 --reload         개발 중 코드 변경 자동 반영
   hair serve --no-browser                 브라우저 자동 열기 끄기(서버만 실행)
   hair worker                             작업 프로세스 실행(HAIR_WORKER_MODE=external일 때 — 웹 서버를 재시작해도 AI 실행 유지)
@@ -104,6 +104,7 @@ HAIR-Platform 통합 CLI — 사람과 AI 에이전트를 하나의 조직도에
   backup            데이터 백업(.tar.gz 한 파일) · --list로 목록
   restore           백업으로 되돌리기(서버를 끄고 실행)
   eval              평가 요약(팀 평균·확인할 점 정확도·사람 판정 일치)
+  export-all        열린 형식으로 통째로 내보내기(JSON Lines zip — 다른 시스템으로 옮길 때)
   reindex-vectors   지식 베이스 벡터 색인 다시 맞추기(ChromaDB)
 
 환경변수 목록·지금 값: hair check (--db-path로 연동 비밀값·작업 프로세스까지) · 설정: hair init
@@ -134,10 +135,12 @@ def _localize(parser: argparse.ArgumentParser) -> None:
 
 
 # 실행 위치에 무관하게 동작하도록(2026-12-21 실측 — 터미널마다 CWD가 달라 `hair serve`를 띄울 때마다 다른 빈
-# DB·.env가 새로 생기곤 했다) 기본값은 지금 폴더에 파일이 있으면 그걸 쓰고, 없으면 늘 같은 곳(`~/.hair/`)을
-# 쓴다(`env_setup.default_path`). `--db-path`/`--path`로 직접 지정하면 이 기본값은 전혀 쓰이지 않는다.
-_DB_HELP = "기본: 지금 폴더의 hair.db, 없으면 ~/.hair/hair.db"
-_ENV_HELP = "기본: 지금 폴더의 .env, 없으면 ~/.hair/.env"
+# DB·.env가 새로 생기곤 했다) 기본값은 홈 폴더에 파일이 있으면 그걸 쓰고, 없으면 늘 같은 곳(`~/.hair/`)을
+# 쓴다(`env_setup.default_path`) — "지금 폴더"(실행 당시 작업 디렉터리)는 더는 보지 않는다(2026-12-22 실측 —
+# 그걸 보던 동안은 홈에서 실행할 때만 로그인되고 다른 폴더에서는 다른 DB로 조용히 바뀌었다). `--db-path`/
+# `--path`로 직접 지정하면 이 기본값은 전혀 쓰이지 않는다.
+_DB_HELP = "기본: 홈 폴더의 hair.db, 없으면 ~/.hair/hair.db"
+_ENV_HELP = "기본: 홈 폴더의 .env, 없으면 ~/.hair/.env"
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -192,7 +195,8 @@ def _build_parser() -> argparse.ArgumentParser:
             "어떻게 설정돼 있는지 보여주고, provider/API 키 불일치·SMTP 설정 누락·잘못된 값(작업 방식·시간대·\n"
             "0/1 플래그·숫자) 같은 흔한 실수를 찾아낸다. --db-path의 DB가 있으면 연동 설정(사내 DB·메일 수신함·\n"
             "캘린더)에 등록된 비밀 환경변수가 채워졌는지와, HAIR_WORKER_MODE=external일 때 작업 프로세스가\n"
-            "떠 있는지도 본다. 값을 바꾸지는 않는다(점검만)."
+            "떠 있는지도 본다. 설치된 핵심 패키지(crewai 등) 버전이 검증된 조합과 다르면 경고도 한다.\n"
+            "값을 바꾸지는 않는다(점검만)."
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
@@ -480,7 +484,7 @@ def _build_parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
             "예시:\n"
-            "  hair eval                              지금 폴더의 hair.db(없으면 ~/.hair/hair.db), 최근 180일\n"
+            "  hair eval                              홈 폴더의 hair.db(없으면 ~/.hair/hair.db), 최근 180일\n"
             "  hair eval --db-path /srv/hair/hair.db --days 90\n"
             "  hair eval --json                       같은 내용을 JSON으로(다른 도구에 넘길 때)\n"
         ),
@@ -546,7 +550,7 @@ def _cmd_serve(args: argparse.Namespace) -> int:
     # 읽지만, 이 경고는 그보다 먼저(`uvicorn.run()` 호출 전) 평가돼
     # `.env`가 아직 안 읽힌 `os.environ`만 보고 있었다 — 실제로는
     # 안전한데 거짓 경고가 뜨는 상태. `create_app()`과 같은 시점에
-    # `load_dotenv()`를 먼저 호출해 같은 값을 보고 판단하게 한다. 지금 폴더에 `.env`가 없으면 `hair init`이
+    # `load_dotenv()`를 먼저 호출해 같은 값을 보고 판단하게 한다. 홈 폴더에 `.env`가 없으면 `hair init`이
     # 쓴 자리(`~/.hair/.env`)를 본다(2026-12-21 — `--path`를 받지 않는 명령이라 기본값 규칙을 그대로 따른다).
     load_dotenv(env_setup.default_path(".env"))
     if args.host not in ("127.0.0.1", "localhost", "::1") and not os.environ.get(

@@ -4,7 +4,7 @@
 
 이전에는 `vectorstore.search()`가 관련성 임계값 없이 항상 top_k개를
 반환했다(무관한 결과도 그대로 섞여 나옴). `embedding_config`와 같은
-`id=1` 싱글턴 패턴(`rag_search_config`)으로 admin/manager가 top_k와
+`id=1` 싱글턴 패턴(`rag_search_config`)으로 admin이 top_k와
 min_score(코사인 유사도 하한)를 조정할 수 있게 하고, 코사인 0.8 +
 키워드 부분일치 0.2 블렌드 점수로 재순위화한다.
 
@@ -130,6 +130,7 @@ def test_rag_search_config_endpoint_rbac(client_and_conn):
     for username, password in (
         ("member1", "memberpass"),
         ("viewer1", "viewerpass"),
+        ("manager1", "managerpass"),  # admin 전용(2026-12-22) — manager도 403.
     ):
         _login(client, username, password)
         assert client.get("/api/rag-search-config").status_code == 403, username
@@ -139,13 +140,9 @@ def test_rag_search_config_endpoint_rbac(client_and_conn):
             ).status_code
             == 403
         ), username
-    # admin/manager 둘 다 허용.
-    for username, password in (
-        ("admin1", "adminpass"),
-        ("manager1", "managerpass"),
-    ):
-        _login(client, username, password)
-        assert client.get("/api/rag-search-config").status_code == 200, username
+    # admin만 허용.
+    _login(client, "admin1", "adminpass")
+    assert client.get("/api/rag-search-config").status_code == 200
 
 
 def test_rag_search_config_endpoint_shows_default_when_unset(client_and_conn):
@@ -161,7 +158,7 @@ def test_rag_search_config_endpoint_shows_default_when_unset(client_and_conn):
 
 def test_rag_search_config_put_then_get_roundtrip(client_and_conn):
     client, _conn = client_and_conn
-    _login(client, "manager1", "managerpass")
+    _login(client, "admin1", "adminpass")
     put_resp = client.put(
         "/api/rag-search-config", json={"top_k": 6, "min_score": 0.35}
     )

@@ -105,12 +105,13 @@ def test_gc_bootstrap_admin_subcommand_creates_first_user_then_refuses(
 
 
 def test_gc_bootstrap_admin_db_path_defaults_to_hair_db(tmp_path, monkeypatch):
-    """CI 회귀(2026-12-21) — 저장소 체크아웃엔 `hair.db`가 없어(gitignore됨) 실패했다. 지금 폴더에 `hair.db`가
-    있을 때만 그걸 기본값으로 쓴다는 규칙(env_setup.default_path)을 직접 재현해 검증한다."""
-    monkeypatch.chdir(tmp_path)
+    """CI 회귀(2026-12-21) — 저장소 체크아웃엔 `hair.db`가 없어(gitignore됨) 실패했다. 홈 폴더에 `hair.db`가
+    있을 때만 그걸 기본값으로 쓴다는 규칙(env_setup.default_path)을 직접 재현해 검증한다. 실행 당시 폴더
+    (CWD)는 더는 안 본다(2026-12-22 — 그걸 보면 홈에서 실행할 때만 로그인되는 문제가 있었다)."""
+    monkeypatch.setattr(cli.env_setup.Path, "home", classmethod(lambda cls: tmp_path))
     (tmp_path / "hair.db").write_text("", encoding="utf-8")
     args = cli._build_parser().parse_args(["bootstrap-admin", "-u", "a", "-p", "b"])
-    assert args.db_path == "hair.db"
+    assert args.db_path == str(tmp_path / "hair.db")
 
 
 # ---------- `hair reset-data`(사용자 요청, 2026-10-27, "pip 설치나 패키지
@@ -119,10 +120,10 @@ def test_gc_bootstrap_admin_db_path_defaults_to_hair_db(tmp_path, monkeypatch):
 
 
 def test_gc_reset_data_db_path_defaults_to_hair_db(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(cli.env_setup.Path, "home", classmethod(lambda cls: tmp_path))
     (tmp_path / "hair.db").write_text("", encoding="utf-8")
     args = cli._build_parser().parse_args(["reset-data"])
-    assert args.db_path == "hair.db"
+    assert args.db_path == str(tmp_path / "hair.db")
     assert args.yes is False
 
 
@@ -189,10 +190,10 @@ def test_gc_reset_data_then_bootstrap_admin_end_to_end(tmp_path, capsys, monkeyp
 
 
 def test_gc_serve_db_path_defaults_to_hair_db(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(cli.env_setup.Path, "home", classmethod(lambda cls: tmp_path))
     (tmp_path / "hair.db").write_text("", encoding="utf-8")
     args = cli._build_parser().parse_args(["serve"])
-    assert args.db_path == "hair.db"
+    assert args.db_path == str(tmp_path / "hair.db")
     assert args.host == "127.0.0.1"
     assert args.port == 8000
     assert args.reload is False

@@ -370,7 +370,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
     @app.get("/api/embedding-config/fetch")
     def fetch_embedding_config_candidates(
         provider: str,
-        user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER)),
+        user: sqlite3.Row = Depends(require_role(Role.ADMIN)),
     ):
         """임베딩 설정 폼이 provider 선택 시 자동으로 불러오는 모델
         후보(`GET /api/model-registry/fetch`와 같은 관례) — 조회만으로는
@@ -390,7 +390,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
 
     @app.get("/api/embedding-config")
     def get_embedding_config_endpoint(
-        user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER)),
+        user: sqlite3.Row = Depends(require_role(Role.ADMIN)),
     ):
         """admin이 명시적으로 설정해둔 값이 있으면 그걸, 없으면 지금
         실제로 쓰이는 자동판별 결과를 `is_explicit=False`로 알려준다 —
@@ -404,7 +404,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
     @app.put("/api/embedding-config")
     def set_embedding_config_endpoint(
         payload: EmbeddingConfigUpdate,
-        user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER)),
+        user: sqlite3.Row = Depends(require_role(Role.ADMIN)),
     ):
         try:
             vectorstore.set_embedding_config(
@@ -416,7 +416,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
 
     @app.get("/api/rag-search-config")
     def get_rag_search_config_endpoint(
-        user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER)),
+        user: sqlite3.Row = Depends(require_role(Role.ADMIN)),
     ):
         """사용자 요청(2026-11-03, "RAG 검색 품질 향상... 우선순위를
         정해 진행해줘") — `/api/embedding-config`와 같은 모양: admin이
@@ -431,7 +431,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
     @app.put("/api/rag-search-config")
     def set_rag_search_config_endpoint(
         payload: RagSearchConfigUpdate,
-        user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER)),
+        user: sqlite3.Row = Depends(require_role(Role.ADMIN)),
     ):
         try:
             vectorstore.set_rag_search_config(

@@ -521,7 +521,12 @@ def test_gc_fetch_embedding_config_candidates_rbac_blocks_member_and_viewer(
     client_and_conn,
 ):
     client, _conn = client_and_conn
-    for username, password in (("member1", "memberpass"), ("viewer1", "viewerpass")):
+    # admin 전용(2026-12-22) — manager도 403.
+    for username, password in (
+        ("member1", "memberpass"),
+        ("viewer1", "viewerpass"),
+        ("manager1", "managerpass"),
+    ):
         _login(client, username, password)
         resp = client.get(
             "/api/embedding-config/fetch", params={"provider": "ollama"}
@@ -556,16 +561,18 @@ def test_gc_search_and_index_text_use_configured_embedding_without_explicit_args
 
 def test_gc_embedding_config_endpoints_rbac_and_roundtrip(client_and_conn):
     client, _conn = client_and_conn
-    _login(client, "member1", "memberpass")
-    assert client.get("/api/embedding-config").status_code == 403
-    assert (
-        client.put(
-            "/api/embedding-config", json={"provider": "ollama", "model": "x"}
-        ).status_code
-        == 403
-    )
+    # admin 전용(2026-12-22) — manager도 403.
+    for username, password in (("member1", "memberpass"), ("manager1", "managerpass")):
+        _login(client, username, password)
+        assert client.get("/api/embedding-config").status_code == 403, username
+        assert (
+            client.put(
+                "/api/embedding-config", json={"provider": "ollama", "model": "x"}
+            ).status_code
+            == 403
+        ), username
 
-    _login(client, "manager1", "managerpass")
+    _login(client, "admin1", "adminpass")
     resp = client.get("/api/embedding-config")
     assert resp.status_code == 200
     assert resp.json()["is_explicit"] is False  # 아직 설정 안 함 — 자동판별

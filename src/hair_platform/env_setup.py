@@ -30,11 +30,17 @@ def hair_home() -> Path:
 
 
 def default_path(filename: str) -> str:
-    """`.env`·`hair.db`의 기본 경로 — 지금 폴더에 이미 그 파일이 있으면(특정 폴더에서 운영해 온 기존 습관) 그대로
-    쓰고, 없으면 실행 위치에 무관하게 `hair_home()`을 쓴다. `--db-path`/`--path`로 직접 지정하면 이 기본값은
-    전혀 쓰이지 않는다."""
-    if Path(filename).exists():
-        return filename
+    """`.env`·`hair.db`의 기본 경로 — 늘 같은 두 곳만 본다: 홈 폴더에 이미 그 파일이 있으면(예전부터 홈에
+    바로 두고 써 온 습관) 그대로 쓰고, 없으면 `hair_home()`을 쓴다. `--db-path`/`--path`로 직접 지정하면
+    이 기본값은 전혀 쓰이지 않는다.
+
+    "지금 폴더"(실행 당시 작업 디렉터리)를 보던 예전 방식은 뺐다(2026-12-22 실측 — 홈 폴더에서 `hair serve`를
+    실행할 때는 홈의 파일을 바로 찾아 로그인이 되는데, 다른 폴더에서 실행하면 그 폴더엔 파일이 없어 `hair_home()`의
+    — 다른 사용자가 들어있거나 비어 있는 — DB로 조용히 바뀌어 "아이디·비밀번호를 못 알아본다"로 보였다. 홈 폴더
+    자체는 실행 위치와 무관하게 항상 같은 곳이라, 이 함수의 결과는 이제 어디서 실행하든 똑같다."""
+    home_candidate = Path.home() / filename
+    if home_candidate.exists():
+        return str(home_candidate)
     return str(hair_home() / filename)
 
 

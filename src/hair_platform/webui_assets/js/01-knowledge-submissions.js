@@ -755,8 +755,7 @@ const TABS = [
   { id: "pipelines", label: "파이프라인 관리", group: "admin", roles: ["admin", "manager"], render: renderPipelines },
   { id: "modelregistry", label: "모델 목록", group: "admin", roles: ["admin"], adminOnly: true, render: renderModelRegistry },
   // "모든 모델 설정을 한곳에서"(2026-12-21) — 모델 추천·최적화·모델 목록과 나란히 SUB_TABS로 묶는다(아래).
-  // admin 전용이 아니다 — 지식 베이스(manager도 봄)와 같은 역할: 백엔드 PUT /api/embedding-config도 admin+manager.
-  { id: "embeddingconfig", label: "임베딩·RAG 설정", group: "admin", roles: ["admin", "manager"], render: renderEmbeddingConfig },
+  { id: "embeddingconfig", label: "임베딩·RAG 설정", group: "admin", roles: ["admin"], adminOnly: true, render: renderEmbeddingConfig },
   { id: "knowledgebase", label: "지식 베이스", group: "admin", roles: ["admin", "manager"], render: renderKnowledgeBase },
   { id: "crew", label: "임시 팀 실행", group: "admin", roles: ["admin", "manager"], render: renderCrewBuilder },
   { id: "admin", label: "사용자 관리", group: "admin", roles: ["admin"], adminOnly: true, render: renderAdmin },
