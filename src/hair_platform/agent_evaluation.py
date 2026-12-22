@@ -179,7 +179,9 @@ def _reason_ko(gate_id: str, measurement: dict | None) -> str | None:
         return measurement.get("reason") or None
     if measurement.get("state") == "error":
         return _NOT_MEASURED_REASONS["gate_error"]
-    return reason_text(code) or reason_text(f"profile:{code}") or measurement.get("reason") or None
+    # `reason_text`의 `locale` 기본값은 "en"(2026-12-22 확인 — 빠뜨리면 늘 None이라 그 다음 `or`로 영어 원문/None까지 샌다).
+    return (reason_text(code, locale="ko") or reason_text(f"profile:{code}", locale="ko")
+            or measurement.get("reason") or None)
 
 
 def _local_only_unmeasured(calls: list) -> bool:
