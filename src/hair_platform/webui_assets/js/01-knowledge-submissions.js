@@ -814,16 +814,6 @@ async function boot() {
 // 둔다. "공정성 지표"는 사용자 지정 목록에 없었으나(사용자 결정)
 // 운영 성격상 운영관리 끝에 둔다.
 //
-// 사용자 요청(2026-11-02, "그라운딩 관리, 모델관리, 운영관리 3메뉴
-// 영역은 숨겨져 있다가 펼쳐 보는 방식으로") — 가장 자주 쓰는 "리소스
-// 관리"만 항상 펼쳐두고 나머지 3그룹은 기본 접힌 상태로 시작한다.
-// 커스텀 토글 상태/아이콘을 직접 관리하는 대신 네이티브
-// `<details>/<summary>`(이 파일의 다른 곳에서도 이미 쓰는 패턴 — 예:
-// "팀에 배정 요청", "실행 이력 보기")를 쓴다 — 펼침 여부를 브라우저가
-// 알아서 관리해주고, JS 쪽엔 상태 변수가 하나도 늘지 않는다.
-// `collapsible: true`인 그룹만 `<details>`+`<summary>`로, 아니면 기존
-// 그대로 `<div>`+평범한 `<span>` 라벨로 렌더링한다(`buildNav()` 참고).
-//
 // 사용자 요청(2026-11-02, "'인력 매칭/배정'을 '사람·AI 배정'으로
 // 변경, 가장 먼저 위치 및 구분선 추가, agent 관리 문구 삭제") — 가장
 // 자주 누르는 동작이라 그룹 맨 앞으로 옮기고 구분선(`"__divider__"`
@@ -890,17 +880,14 @@ const SETTINGS_GROUPS = [
   {
     label: "지식·데이터",  // 예전 "그라운딩 관리"(2026-11-27, 사용성 평가 7번 — 전문 용어라 뜻이 안 전해졌다)
     entries: ["pipelines", "poolregistry", "knowledgebase"],
-    collapsible: true,
   },
   {
-    label: "모델 관리",
-    entries: ["agentoptimize", "modelregistry", "embeddingconfig"],
-    collapsible: true,
+    label: "모델 관리",  // 나머지 둘(모델 목록·임베딩·RAG 설정)은 이 화면 위 탭(2026-12-22, IA·사용성 분석 P0 — 중복 노출 제거)
+    entries: ["agentoptimize"],
   },
   {
     label: "운영 관리",
     entries: ["systemstatus", "evalconfig", "admin"],  // 대시보드·비용·공정성·활동 기록은 "현황"으로(2026-11-27)
-    collapsible: true,
   },
 ];
 
