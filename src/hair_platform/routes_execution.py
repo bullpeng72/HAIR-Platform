@@ -798,6 +798,17 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         first = args[0] if args else None
         if isinstance(first, dict):
             first = next(iter(first.values()), None)
+        if kind == "agent.test_run" and isinstance(first, int):
+            # 사용자 보고(2026-12-23, "모든 에이전트가 '에이전트 테스트 #'으로 표시되어 어떤 에이전트인지 알지 못함")
+            # — `agent_test_runs`는 `_ROW_TABLE`에 없다(진행 기록·고아 작업 정리 대상이 아님, `protected_ids` 영향 피함).
+            row = conn.execute("SELECT a.name, a.role_name FROM agent_test_runs r JOIN agent_pool a ON a.id = r.agent_id "
+                               "WHERE r.id = ?", (first,)).fetchone()
+            return {"title": row["name"] or row["role_name"]} if row else {}
+        if kind == "pipeline.examples" and isinstance(first, int):
+            # 같은 보고 — "예시 업무로 품질 비교"도 어느 파이프라인인지 안 보였다.
+            row = conn.execute("SELECT t.name FROM pipeline_example_batches b JOIN pipeline_templates t ON t.id = b.template_id "
+                               "WHERE b.id = ?", (first,)).fetchone()
+            return {"title": row["name"]} if row else {}
         if not isinstance(first, int):
             return {}
         if table == "agent_execution_jobs":
@@ -837,7 +848,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             if not _may_see(user, owner):
                 continue
             calls.append({**c, "user": names.get(owner) if owner else None, "user_id": owner})
-        requests = [{**r, "user": names.get(r["user_id"])} for r in work.active_requests() if _may_see(user, r["user_id"])]
+        requests = [{**r, "user": names.get(r["user_id"])} for r in work.active_requests(conn) if _may_see(user, r["user_id"])]
         # 결재를 기다리며 멈춘 파이프라인(2026-12-10) — 작업 큐에는 없어 여기서 빠졌다. 어디서 멈췄는지·중단하는 곳을 찾을 수
         # 없었다(작업 수에는 세지 않는다).
         waiting = [{**work_titles.for_run(conn, r["id"]), "requested_by": names.get(r["actor_id"]), "since": r["progress_at"]}

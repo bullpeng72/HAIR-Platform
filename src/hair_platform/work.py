@@ -50,28 +50,49 @@ KIND_LABELS = {
 }
 
 # 모델을 바로 부르는 화면 요청 → 이름. 같은 사람이 같은 요청을 겹쳐 보내면 막는다(`duplicate_key`).
-REQUEST_LABELS: list[tuple[re.Pattern[str], str]] = [(re.compile(p), name) for p, name in (
-    (r"^/api/model-registry/\d+/benchmark$", "모델 성능 테스트"),
-    (r"^/api/agent-pool/\d+/optimize-recommendation/refine$", "AI 의견 보기"),
-    (r"^/api/agent-pool/\d+/execute$", "AI 에이전트 실행(관리 화면)"),
-    (r"^/api/briefs/\d+/decompose-suggest$", "할 일 나누기 제안"),
-    (r"^/api/briefs/\d+/generate$", "AI 에이전트 만들기"),
-    (r"^/api/tasks/\d+/match$", "AI 후보 추천"),
-    (r"^/api/pipeline-templates/draft$", "파이프라인 초안 만들기"),
-    (r"^/api/pipeline-templates/from-draft$", "파이프라인 초안 만들기"),
-    (r"^/api/deliverables/\d+/suggest-fix$", "결과물 고칠 점 제안"),
-    (r"^/api/deliverables/\d+/edit-proposals$", "결과물 부분 수정"),
-    (r"^/api/conversations/\d+/brief-draft$", "대화로 업무 요청 초안 만들기"),
-    (r"^/api/conversations/\d+/messages/\d+/suggest-fix$", "대화 메시지 고칠 점 제안"),
-    (r"^/api/tasks/\d+/assist$", "AI 도움으로 결과물 만들기"),
-    (r"^/api/jobs/\d+/items/\d+/retry$", "에이전트 만들기 실패 항목 다시 실행"),
+# 셋째 값은 "어느 테이블의 몇 번"인지(경로의 첫 숫자를 그 표의 id로) — 있으면 `request_label`이 이름을
+# 찾아 붙인다(2026-12-23, 사용자 보고 "모든 에이전트가 '에이전트 테스트 #'으로 표시되어 어떤 에이전트인지
+# 알지 못함" — 같은 문제가 여기도 있었다: "모델 성능 테스트"·"AI 의견 보기" 등이 어느 모델·에이전트인지
+# 안 보임). 없으면(None) 이름만 그대로.
+REQUEST_LABELS: list[tuple[re.Pattern[str], str, str | None]] = [(re.compile(p), name, table) for p, name, table in (
+    (r"^/api/model-registry/\d+/benchmark$", "모델 성능 테스트", "model_registry"),
+    (r"^/api/agent-pool/\d+/optimize-recommendation/refine$", "AI 의견 보기", "agent_pool"),
+    (r"^/api/agent-pool/\d+/execute$", "AI 에이전트 실행(관리 화면)", "agent_pool"),
+    (r"^/api/briefs/\d+/decompose-suggest$", "할 일 나누기 제안", None),
+    (r"^/api/briefs/\d+/generate$", "AI 에이전트 만들기", None),
+    (r"^/api/tasks/\d+/match$", "AI 후보 추천", None),
+    (r"^/api/pipeline-templates/draft$", "파이프라인 초안 만들기", None),
+    (r"^/api/pipeline-templates/from-draft$", "파이프라인 초안 만들기", None),
+    (r"^/api/deliverables/\d+/suggest-fix$", "결과물 고칠 점 제안", None),
+    (r"^/api/deliverables/\d+/edit-proposals$", "결과물 부분 수정", None),
+    (r"^/api/conversations/\d+/brief-draft$", "대화로 업무 요청 초안 만들기", None),
+    (r"^/api/conversations/\d+/messages/\d+/suggest-fix$", "대화 메시지 고칠 점 제안", None),
+    (r"^/api/tasks/\d+/assist$", "AI 도움으로 결과물 만들기", None),
+    (r"^/api/jobs/\d+/items/\d+/retry$", "에이전트 만들기 실패 항목 다시 실행", None),
 )]
 
+# 테이블 → (조회 SQL, 행에서 이름 뽑기). `request_label`의 `conn`이 있을 때만 쓴다.
+_REQUEST_NAME_LOOKUP = {
+    "model_registry": ("SELECT name FROM model_registry WHERE id = ?", lambda r: r["name"]),
+    "agent_pool": ("SELECT name, role_name FROM agent_pool WHERE id = ?", lambda r: r["name"] or r["role_name"]),
+}
 
-def request_label(path: str) -> str | None:
-    for rx, name in REQUEST_LABELS:
-        if rx.match(path):
-            return name
+
+def request_label(path: str, conn=None) -> str | None:
+    """`conn`을 주면(화면 요청 미들웨어가 `request.app.state.db`를 넘김) 경로의 id로 실제 이름을 찾아 붙인다
+    — 없거나 못 찾으면 이름만(이전과 같은 동작, 하위 호환). `REQUEST_LABELS`의 정규식엔 괄호를 안 둔다 —
+    화면 쪽 `AI_REQUEST_LABELS`와 패턴 문자열이 글자 그대로 같아야 하는 테스트(`test_screen_busy_labels_match_server_request_labels`)가 있어서다."""
+    for rx, name, table in REQUEST_LABELS:
+        if not rx.match(path):
+            continue
+        if conn is not None and table is not None:
+            digits = re.search(r"\d+", path)
+            if digits is not None:
+                sql, extract = _REQUEST_NAME_LOOKUP[table]
+                row = conn.execute(sql, (int(digits.group()),)).fetchone()
+                if row is not None:
+                    return f"{name} — {extract(row)}"
+        return name
     return None
 
 
@@ -214,8 +235,8 @@ def end_request(user_id: int | None, path: str) -> None:
         _ACTIVE_REQUESTS.pop((user_id, path), None)
 
 
-def active_requests() -> list[dict]:
+def active_requests(conn=None) -> list[dict]:
     with _LOCK:
         items = list(_ACTIVE_REQUESTS.items())
-    return [{"user_id": u, "path": p, "label": request_label(p) or p, "seconds": int(time.time() - t)}
+    return [{"user_id": u, "path": p, "label": request_label(p, conn) or p, "seconds": int(time.time() - t)}
             for (u, p), t in items]

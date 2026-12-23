@@ -93,7 +93,8 @@ function inboxItemDetail(item) {
 
 // 서명 요청이 얼마나 기다렸나(ACC-03, 2026-12-19) — 기한은 3영업일, 답이 없으면 지금 등급 그대로다.
 function _signWaitHtml(item) {
-  return item.overdue ? '<div class="gate-warn">' + item.waited_days + "영업일째 기다리는 중 — 기한(3영업일)이 지났습니다. 답하기 전까지 지금 등급을 유지합니다.</div>" : "";
+  // 실측(2026-12-23) — `gate-warn`만으론(`.gate-badge`·`.msg` 없이) 색이 안 붙어 평문으로 묻혔다.
+  return item.overdue ? '<div class="msg warn">' + item.waited_days + "영업일째 기다리는 중 — 기한(3영업일)이 지났습니다. 답하기 전까지 지금 등급을 유지합니다.</div>" : "";
 }
 
 async function renderInbox(content) {

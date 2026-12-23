@@ -40,7 +40,7 @@ class WorkRequestMiddleware(BaseHTTPMiddleware):
         if request.method not in _UNSAFE or not path.startswith("/api/"):
             return await call_next(request)
         user_id = _user_id(request)
-        label = work.request_label(path)
+        label = work.request_label(path, getattr(request.app.state, "db", None))
         if label is None:
             with work.context(f"{request.method} {path}", user_id=user_id, kind="request"):
                 return await call_next(request)

@@ -113,6 +113,21 @@ def test_work_api_lists_and_cancels_queued_jobs(client_and_conn, monkeypatch):
     assert other in {j["id"] for j in client.get("/api/work").json()["jobs"]}  # 매니저는 모두
 
 
+def test_agent_test_run_job_shows_the_agent_name(client_and_conn, monkeypatch):
+    """사용자 보고(2026-12-23, "모든 에이전트가 '에이전트 테스트 #'으로 표시되어 어떤 에이전트인지 알지 못함")
+    — 제목에 에이전트 이름이 붙어야 한다(`label`은 그대로 번호를 보여 주고, 화면은 `title`을 우선한다)."""
+    client, conn = client_and_conn
+    monkeypatch.setenv("HAIR_WORKER_MODE", "external")
+    agent = conn.execute("INSERT INTO agent_pool (role_name, name, skill_tags, status) VALUES ('보안점검관', '보안이', '[]', 'active')").lastrowid
+    run_id = conn.execute("INSERT INTO agent_test_runs (agent_id, requested_by) VALUES (?, ?)", (agent, _uid(conn, "admin1"))).lastrowid
+    job_id = job_queue.enqueue(conn, "agent.test_run", run_id)
+    conn.commit()
+    _login(client, "admin1", "adminpass")
+    listed = {j["id"]: j for j in client.get("/api/work").json()["jobs"]}
+    assert listed[job_id]["title"] == "보안이"
+    assert listed[job_id]["label"] == f"에이전트 테스트 #{run_id}"  # 번호는 그대로 보조 정보로 남는다
+
+
 def test_enqueue_records_who_started_it(client_and_conn, monkeypatch):
     _client, conn = client_and_conn
     monkeypatch.setenv("HAIR_WORKER_MODE", "external")
@@ -120,6 +135,34 @@ def test_enqueue_records_who_started_it(client_and_conn, monkeypatch):
         job_id = job_queue.enqueue(conn, "agent.test_run", 3)
     assert conn.execute("SELECT requested_by FROM background_jobs WHERE id = ?", (job_id,)).fetchone()[0] == \
         _uid(conn, "manager1")
+
+
+def test_request_label_adds_the_model_or_agent_name_when_conn_is_given(client_and_conn):
+    """같은 보고 — "모델 성능 테스트"·"AI 의견 보기"도 어느 모델·에이전트인지 안 보였다. `conn` 없이는
+    이전처럼 이름만(하위 호환), `conn`을 주면(화면 요청 미들웨어가 하듯) 뒤에 실제 이름이 붙는다."""
+    _client, conn = client_and_conn
+    model_id = conn.execute("INSERT INTO model_registry (provider, name) VALUES ('ollama', 'm-named')").lastrowid
+    agent_id = conn.execute("INSERT INTO agent_pool (role_name, name, skill_tags, status) VALUES ('분석가', '분석봇', '[]', 'active')").lastrowid
+    conn.commit()
+    assert work.request_label(f"/api/model-registry/{model_id}/benchmark") == "모델 성능 테스트"  # 하위 호환
+    assert work.request_label(f"/api/model-registry/{model_id}/benchmark", conn) == "모델 성능 테스트 — m-named"
+    assert work.request_label(f"/api/agent-pool/{agent_id}/execute", conn) == "AI 에이전트 실행(관리 화면) — 분석봇"
+    assert work.request_label("/api/briefs/1/decompose-suggest", conn) == "할 일 나누기 제안"  # 조회 대상 아닌 건 그대로
+    assert work.request_label("/api/model-registry/999999/benchmark", conn) == "모델 성능 테스트"  # 못 찾으면 이름만
+
+
+def test_pipeline_examples_job_shows_the_pipeline_name(client_and_conn, monkeypatch):
+    """같은 보고 — "예시 업무로 품질 비교"도 어느 파이프라인인지 안 보였다."""
+    client, conn = client_and_conn
+    monkeypatch.setenv("HAIR_WORKER_MODE", "external")
+    tid = conn.execute("INSERT INTO pipeline_templates (name) VALUES ('품질 비교용 파이프라인')").lastrowid
+    batch_id = conn.execute("INSERT INTO pipeline_example_batches (template_id, requested_by) VALUES (?, ?)",
+                            (tid, _uid(conn, "admin1"))).lastrowid
+    job_id = job_queue.enqueue(conn, "pipeline.examples", batch_id)
+    conn.commit()
+    _login(client, "admin1", "adminpass")
+    listed = {j["id"]: j for j in client.get("/api/work").json()["jobs"]}
+    assert listed[job_id]["title"] == "품질 비교용 파이프라인"
 
 
 def test_duplicate_model_request_is_refused(client_and_conn, monkeypatch):
@@ -144,7 +187,7 @@ def test_screen_busy_labels_match_server_request_labels():
     js = (Path(__file__).resolve().parents[2] / "src/hair_platform/webui_assets/js/00-core.js").read_text()
     block = js.split("const AI_REQUEST_LABELS = [", 1)[1].split("];", 1)[0]
     screen = re.findall(r'\[/\^(.+?)\$/, "([^"]+)"\]', block)
-    server = [(rx.pattern.lstrip("^").rstrip("$"), name) for rx, name in work.REQUEST_LABELS]
+    server = [(rx.pattern.lstrip("^").rstrip("$"), name) for rx, name, _table in work.REQUEST_LABELS]
     norm = [(p.replace("\\/", "/"), n) for p, n in screen]
     assert norm == server
 

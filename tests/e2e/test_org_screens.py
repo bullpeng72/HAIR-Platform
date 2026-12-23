@@ -102,7 +102,10 @@ def test_an_hr_member_sees_only_the_people_screens(login, live_server):
         assert page.evaluate("TABS.filter(t => t.group === 'admin' && t.roles.includes(ME.role)).map(t => t.id)") == ["humanpool", "orgunits", "joblevels", "personnelorders"]
         for tab in ("humanpool", "orgunits", "joblevels", "personnelorders"):
             _tab(page, tab)
-        assert page.locator(".nav-dropdown-trigger", has_text="리소스 관리").count() == 1
+        # "리소스 관리" 그룹에 보이는 화면이 "사람 인력 관리" 하나뿐이라(이 역할엔 AI 에이전트 관리·팀 관리가 안 보임),
+        # "현황"의 단일 항목 그룹과 같은 규칙으로 드롭다운이 아니라 그 화면으로 바로 가는 단일 버튼으로 뜬다(2026-12-23).
+        assert page.locator(".admin-group .nav-dropdown-trigger", has_text="리소스 관리").count() == 0
+        assert page.locator(".admin-group > button", has_text="사람 인력 관리").count() == 1
         _shot(page, "hr_member")
         assert not page.errors  # type: ignore[attr-defined]
     finally:
@@ -116,18 +119,28 @@ def test_agent_owners_and_settings_tabs(login, live_server):
     conn.commit()
     try:
         page = login("admin")
+        # 책임자·소속·자율 등급 편집은 "에이전트 소속·책임자" 화면에서 "AI 에이전트 관리"의 ⚙ 설정 → 운영 탭으로
+        # 옮겨졌다(2026-12-23, "AI 에이전트 관리·에이전트 소속·책임 통합" B안 — governanceFormHtml, 11-agents.js).
+        # "에이전트 소속·책임자" 화면은 이제 확인이 필요한 에이전트만 모으는 읽기 전용 목록이라 따로 확인한다.
         _tab(page, "agentowners")
+        assert page.locator("[data-owner-row]").count() == 0  # 편집 위젯은 더 이상 이 화면에 없다
+        assert str(agent) in page.content()  # 책임자가 없어 "확인이 필요한" 목록에 뜬다
+        _tab(page, "agentpool")
+        page.click(f"[data-open-agent-settings='{agent}']")
+        page.click("#agent-settings-overlay [data-as-tab='운영']")
         page.click(f"[data-owner-row='{agent}'] summary")
         page.wait_for_function(f"document.querySelector(\"[data-ao-evidence='{agent}']\").innerText.includes('자동 실행 기준')")
         page.select_option(f"#ao-owner-{agent}", label="e2e_member")
         _shot(page, "owners")
         page.click(f"[data-ao-save='{agent}']")
         page.wait_for_function("document.body.innerText.includes('책임자와 소속을 저장했습니다')")
+        # 저장 뒤 목록이 다시 그려져도 열린 탭은 그대로(`_agentSettingsTab`) — details만 새로 접혀 다시 편다.
         page.click(f"[data-owner-row='{agent}'] summary")
         page.select_option(f"#ao-level-{agent}", "draft")
         page.click(f"[data-ao-level='{agent}']")
         page.wait_for_function("document.body.innerText.includes('자율 등급을 저장했습니다')")
         assert conn.execute("SELECT autonomy FROM agent_pool WHERE id = ?", (agent,)).fetchone()[0] == "draft"
+        page.keyboard.press("Escape")
         _tab(page, "agentapprovals")
         _tab(page, "jobs")
         assert page.locator("#content section.card h2").first.inner_text() == "바로 만들기"

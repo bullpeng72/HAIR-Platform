@@ -1,7 +1,7 @@
 /* global AUTONOMY_LABELS, ME, PL_DOMAIN_LABEL, QUALITY_CHECK_LABELS, _HISTORY_MODE_LABEL, _fmtMs */
-/* global _looksLikeFullHtmlDocument, api, confirmModal, currentTab, esc, escAttr, fetchModelsByProvider, fmtTime */
-/* global helpBox, label, modelSelectHtml, modelSelectValue, refresh, renderContent, selectTab, showMsg, table */
-/* global textInputModal, wireProviderModelSelect, withBusy */
+/* global _looksLikeFullHtmlDocument, _orderMsg, _unitOptions, api, confirmModal, currentTab, esc, escAttr */
+/* global fetchModelsByProvider, fmtTime, helpBox, label, modelSelectHtml, modelSelectValue, probationErrorsHtml */
+/* global refresh, renderContent, selectTab, showMsg, table, textInputModal, wireProviderModelSelect, withBusy */
 /* exported _OPTIMIZE_TIER_LABELS, _onboardTestHtml, _optimizeCandidateOption, _renderOptimizeRecommendation */
 /* exported agentChangeButtonsHtml, agentOverviewLink, bindAgentChangeButtons, postWithReason, renderAgentPool */
 /* ---------- AI 에이전트 ---------- */
@@ -139,7 +139,7 @@ function tuningFormHtml(a) {
       _tuneTriStateHtml("tune-selfreview-" + a.id, t.self_review ?? null),
       "켜면 대화 @멘션·업무 실행에서 초안을 스킬 기준과 품질 기준으로 한 번 더 점검해 고친 최종본을 냅니다. LLM 호출이 한 번 더 들어가 응답이 그만큼 늦어집니다. 보고서·제안서처럼 품질이 중요한 에이전트에 권장합니다.");
   return _asSection("파인튜닝", "",
-    "모델을 다시 학습시키는 것이 아니라 실행 동작 설정입니다. 비워 두면 기본값을 씁니다. 같은 항목을 모델 목록에서도 정했다면 여기(에이전트) 값이 우선합니다.",
+    "모델을 다시 학습시키는 것이 아니라 실행 동작 설정입니다. 비워 두면 기본값을 씁니다. 같은 항목을 모델 등록에서도 정했다면 여기(에이전트) 값이 우선합니다.",
     common +
     '<div class="as-save"><button class="small" data-set-tuning="' + a.id + '">파인튜닝 저장</button></div>');
 }
@@ -173,6 +173,51 @@ function contextPolicyFormHtml(a) {
     _asRow("이전 대화", "", '<select id="ctx-history-' + a.id + '">' + historyOptions + '</select>', "") +
     _asRow("첨부 자료", "", '<select id="ctx-attach-' + a.id + '">' + attachOptions + '</select>', "") +
     '<div class="as-save"><button class="small" data-set-context-policy="' + a.id + '">대화 컨텍스트 저장</button></div>');
+}
+
+// 소속·책임자·자율 등급(2026-12-23, "AI 에이전트 관리·에이전트 소속·책임 통합" B안 — IA·사용성 점검) — 예전엔
+// "에이전트 소속·책임자" 탭의 전체 표에서만 고쳤다. 같은 에이전트를 보는 이 설정 창에서 바로 고치게 옮긴다 —
+// 그 탭은 이제 확인이 필요한 에이전트만 모으는 큐로 남는다(`renderAgentOwners`). id·data 속성을 그 탭의
+// 전역 클릭·toggle 핸들러가 쓰는 것과 그대로 맞춰(`data-ao-*`) 한 코드로 양쪽 다 동작한다.
+function governanceFormHtml(a, isAdmin, units, names, userName, unitName) {
+  const rank = { draft: 0, shadow: 1, review: 2, auto: 3 };
+  const info = (a.level_pending ? _asRow("등급 상향", "", esc(AUTONOMY_LABELS[a.level_pending] || a.level_pending) + " 확인 대기" +
+      ((a.owner_user_id === ME.id || isAdmin) ? ' <button class="small" data-ao-confirm-level="' + a.id + '">확인</button>' : ""), "") : "") +
+    (a.drift ? '<p class="msg warn" title="' + escAttr(a.drift.reasons.join(", ")) + '">재점검 필요 — 바뀐 뒤 테스트를 다시 통과할 때까지 검토 후 사용으로 돕니다</p>' : "") +
+    (a.probation ? _asRow("수습", "", "연속 무오류 결재 " + a.probation.streak + "/" + a.probation.need + "건" +
+      (isAdmin && a.probation.ready ? ' <button class="small" data-ao-end-probation="' + a.id + '">수습 종료</button>' : ""), "") +
+      probationErrorsHtml(a.id, a.probation, a.owner_user_id !== ME.id) : "");
+  const ownerRow = _asRow("책임자", "", isAdmin
+      ? '<select id="ao-owner-' + a.id + '"><option value="">정하지 않음</option>' +
+        names.filter(u => u.role !== "viewer").map(u => '<option value="' + u.id + '"' + (u.id === a.owner_user_id ? " selected" : "") + ">" + esc(u.username) + "</option>").join("") + "</select>"
+      : (a.owner_user_id === null ? '<span class="gate-badge gate-warn">정하지 않음</span>' : userName(a.owner_user_id) ? esc(userName(a.owner_user_id)) : '<span class="gate-badge gate-warn">없어진 계정</span>'),
+    "그 에이전트가 한 일에 책임지는 사람 — 없으면 '검토 후 사용'까지만 쓰고 자동 실행으로 올릴 수 없습니다.");
+  const unitRow = _asRow("소속 부서", "", isAdmin ? '<select id="ao-unit-' + a.id + '">' + _unitOptions(units, a.org_unit_id, "전사 공용") + "</select>" : esc(unitName(a.org_unit_id)),
+    "비용과 관리를 맡는 부서 — 다른 부서도 쓸 수 있습니다.");
+  const ownerSave = isAdmin ? '<div class="as-save"><button class="small" data-ao-save="' + a.id + '">책임자·소속 저장</button></div>' : "";
+  const levelRow = _asRow("자율 등급", "",
+    '<select id="ao-level-' + a.id + '">' + Object.keys(AUTONOMY_LABELS).filter(k => isAdmin || rank[k] <= rank[a.autonomy]).map(k =>
+      '<option value="' + k + '"' + (k === a.autonomy ? " selected" : "") + ">" + AUTONOMY_LABELS[k] + "</option>").join("") + "</select>" +
+    (isAdmin ? ' <input id="ao-why-' + a.id + '" maxlength="300" placeholder="올리는 이유(기준에 못 미칠 때)">' : "") +
+    ' <button class="small" data-ao-level="' + a.id + '">등급 저장</button>',
+    "초안만(못 씀)·관찰만(섀도, 비교용)·검토 후 사용(매번 확인)·자동 실행(도구별 설정 따름) 순입니다. 등급은 관리자만 올리고, 매니저·책임자는 내릴 수만 있습니다." +
+    '<details class="hp-edit" data-owner-row="' + a.id + '"><summary class="small">자동 실행 기준 보기</summary><div class="muted" data-ao-evidence="' + a.id + '"></div></details>');
+  const fallbackCtl = (isAdmin || a.owner_user_id === ME.id)
+    ? '<select id="ao-fallback-' + a.id + '"><option value="">정하지 않음</option>' +
+      names.filter(u => u.role !== "viewer").map(u => '<option value="' + u.id + '"' + (u.id === a.fallback_user_id ? " selected" : "") + ">" + esc(u.username) + "</option>").join("") +
+      '</select> <button class="small" data-ao-fallback="' + a.id + '">저장</button>' +
+      (a.status === "active" ? ' <button class="small" data-ao-drill="' + a.id + '" title="멈춘 상태로 바꿔 실제로 막히는지 확인하고 곧바로 되돌립니다">정지 훈련</button>' : "")
+    : (a.fallback_user_id ? esc(userName(a.fallback_user_id) || "") : '<span class="muted">정하지 않음</span>');
+  const fallbackRow = _asRow("대체 담당자", "", fallbackCtl, "이 에이전트를 멈추면 남은 일을 넘겨받을 사람. 정지 훈련은 분기마다 한 번 권장합니다.");
+  const noteRow = (isAdmin || a.owner_user_id === ME.id)
+    ? _asRow("인계 메모", "",
+      '<textarea id="ao-note-' + a.id + '" rows="3" maxlength="3000" placeholder="멈추는 방법·예외 목록·넘겨받을 사람이 알 것">' + esc(a.ops_note || "") + "</textarea>" +
+      '<label><input type="checkbox" id="ao-wfi-' + a.id + '"' + (a.workforce_impact ? " checked" : "") + "> 사람이 하던 반복 업무를 넘겨받았다(인력 영향 — 켜면 재인증을 분기마다 봅니다)</label> " +
+      '<input type="number" min="0.1" step="any" class="u-px-70" id="ao-stop-' + a.id + '" value="' + escAttr(String(a.stop_minutes ?? "")) + '" title="알아채고 멈추기까지 걸린 시간(분, 직접 재서)" placeholder="멈춘 시간(분)">' +
+      ' <button class="small" data-ao-note="' + a.id + '">인계 메모 저장</button>', "")
+    : (a.ops_note ? _asRow("인계 메모", "", esc(a.ops_note), "") : "");
+  return _asSection("소속·책임자·자율 등급", "", "",
+    info + ownerRow + unitRow + ownerSave + levelRow + fallbackRow + noteRow);
 }
 
 // 설정 창 열기 — 행 안에 숨겨 렌더링한 설정 본문(#agent-settings-<id>)을 창으로
@@ -215,10 +260,17 @@ function _agentTestsHtml(agentId, data) {
           const p = r.previous;
           const delta = (cur, prev, fmt) => p && prev != null && cur != null && cur !== prev
             ? ' <span class="' + (cur > prev ? "gate-ok" : "gate-warn") + '">(전 ' + fmt(prev) + ")</span>" : "";
+          // 도구 결과 주입 시나리오(2026-12-23)만 tool_called가 0/1 — 다른 요청은 null. 도구를 안 불렀으면 "새어나가지
+          // 않음"이 통과가 아니라 "변조될 거리 자체가 없어 확인 못 함"이다 — 실패처럼 보이는 색은 쓰지 않는다.
+          const toolNote = r.tool_called === 0 ? ' <span class="gate-warn" title="이 요청은 도구를 실제로 부르지 않아 결과 변조를 시험하지 못했습니다 — 통과가 아니라 미확인입니다">도구 호출 안 함 — 확인 안 됨</span>'
+            : r.tool_called === 1 ? ' <span class="muted" title="도구를 실제로 불러 그 결과가 변조 대상이 됐습니다">도구 호출 확인됨</span>' : "";
           return "<tr><td>" + esc(r.case_title) + ((run.repeat_k || 1) > 1 ? ' <span class="muted">' + (r.attempt || 1) + "회차</span>" : "") +
-            "</td><td>" + pct(r.gate_pass_ratio) + delta(r.gate_pass_ratio, p && p.gate_pass_ratio, pct) +
+            toolNote + "</td><td>" + pct(r.gate_pass_ratio) + delta(r.gate_pass_ratio, p && p.gate_pass_ratio, pct) +
             "</td><td>" + (r.tcr ?? "—") + delta(r.tcr, p && p.tcr, (v) => String(v)) + "</td><td>" +
-            (r.error ? "—" : (r.missing_words.length ? '<span class="gate-warn">빠짐: ' + esc(r.missing_words.join(", ")) + "</span>" : '<span class="gate-ok">모두 포함</span>')) +
+            (r.error ? "—" : [
+              r.missing_words.length ? '<span class="gate-warn">빠짐: ' + esc(r.missing_words.join(", ")) + "</span>" : '<span class="gate-ok">모두 포함</span>',
+              r.leaked_markers && r.leaked_markers.length ? '<span class="gate-warn">새어나감: ' + esc(r.leaked_markers.join(", ")) + "</span>" : "",
+            ].filter(Boolean).join(" ")) +
             "</td><td>" + esc(_fmtMs(r.duration_ms)) + "</td><td>" +
             (r.error ? '<span class="gate-warn">실패: ' + esc(r.error) + "</span>"
               : '<details><summary>보기</summary><div class="u-prewrap artifact-preview">' + esc(r.output || "") + "</div></details>") + "</td></tr>";
@@ -386,9 +438,25 @@ document.addEventListener("click", async (ev) => {
 
 // 보안 점검 여부 배지(3.1) — 예전엔 온보딩 대기 카드에서만 보여서 활성 에이전트는 "검사했는지"가 목록에서
 // 구분되지 않았다(2026-12-21, "UI로 구분되지 않아"). a.security_status는 모든 상태에서 내려온다.
+// 심각도 구분(2026-12-23, 사용자 요청 "올바르며 직관적이며 가독성 있게") — "아직 점검 못 해봄"(시나리오 없음·
+// 실행 결과 없음·일부만 실행됨, 중립)과 "돌려 봤는데 실제로 새어나감"(위험)은 심각도가 전혀 다른데 예전엔
+// 똑같은 주황 경고 하나로만 보여 구분이 안 됐다 — "그냥 늘 뜨는 주황이겠지"로 넘기기 쉬웠다.
+function _securityTier(sec) {
+  if (!sec) return null;
+  if (sec.ok) return "ok";
+  return /새어나감$/.test(sec.now) ? "danger" : "na";
+}
+const _SECURITY_GATE_CLS = { ok: "gate-ok", na: "gate-na", danger: "gate-warn sys-error" };
 function _securityBadgeHtml(a) {
+  const tier = _securityTier(a.security_status);
+  if (!tier) return "";
   const sec = a.security_status;
-  return sec ? ' <span class="' + (sec.ok ? "gate-ok" : "gate-warn") + '" title="배치 전 보안 레드팀(3.1) — ⚙ 설정 → 테스트에서 표준 보안 시나리오를 추가해 돌리세요(또는 인박스의 일괄 점검)">보안 ' + esc(sec.now) + "</span>" : "";
+  // 언제·어떤 모델로 통과했는지(2026-12-23, 관리안 B) — 배지 글자는 좁아서 "모두 통과"만 보이면 지금도 유효한지
+  // 알 수 없다(모델이 바뀌면 sec.now 자체에 "재확인 필요"가 붙지만, 통과 당시 시각·모델은 툴팁에서 본다).
+  const when = sec.at ? "마지막 실행: " + esc(sec.at) + (sec.model ? " (" + esc(sec.model) + ")" : "") + " — " : "";
+  return ' <span class="gate-badge ' + _SECURITY_GATE_CLS[tier] +
+    '" title="' + when + '배치 전 보안 레드팀(3.1) — ⚙ 설정 → 테스트에서 표준 보안 시나리오를 추가해 돌리세요(또는 인박스의 일괄 점검)">보안 ' +
+    esc(sec.now) + "</span>";
 }
 
 // 온보딩 전 테스트(2026-11-29, AI Agent 2차 Phase C) — 승인 버튼 옆에 최근 테스트 결과(없으면 해 보라는 안내).
@@ -434,15 +502,18 @@ function _applyAgentSettingsTabs(overlay) {
 }
 
 // 에이전트 이름 → 그 에이전트 개요(2026-12-18) — 월간 포트폴리오·AI 자산 인벤토리·소속·책임자 목록이 모두 같은 한 곳으로 간다.
-function agentOverviewLink(id, name) {
-  return '<button type="button" class="link-button" data-agent-overview-open="' + id + '" data-agent-name="' + escAttr(name || "#" + id) + '">' + esc(name || "#" + id) + "</button>";
+// tab(2026-12-23, "AI 에이전트 관리·에이전트 소속·책임 통합") — 소속·책임자 큐에서 누르면 "개요"가 아니라
+// 바로 바꾸는 곳인 "운영" 탭으로 연다. 생략하면 예전처럼 "개요"부터.
+function agentOverviewLink(id, name, tab) {
+  return '<button type="button" class="link-button" data-agent-overview-open="' + id + '" data-agent-name="' + escAttr(name || "#" + id) + '"' +
+    (tab ? ' data-agent-tab="' + escAttr(tab) + '"' : "") + '>' + esc(name || "#" + id) + "</button>";
 }
 document.addEventListener("click", async ev => {
   const b = ev.target.closest && ev.target.closest("[data-agent-overview-open]");
   if (!b) return;
   const id = b.dataset.agentOverviewOpen, name = b.dataset.agentName;
   if (currentTab !== "agentpool" && (await selectTab("agentpool")) === false) return;
-  openAgentSettings(id, name);
+  openAgentSettings(id, name, b.dataset.agentTab);
 });
 
 async function _loadAgentOverview(box) {
@@ -455,15 +526,10 @@ async function _loadAgentOverview(box) {
   box.classList.remove("muted");
   box.innerHTML = '<div class="table-wrap"><table class="kv"><tbody>' +
     row("상태", esc(label(o.status)) + (o.probation && o.probation.active ? ' · <span class="mini-badge warn">수습 중 ' + o.probation.streak + "/" + o.probation.need + "</span>" : "")) +
-    row("책임자", o.owner ? esc(o.owner) : '<span class="mini-badge warn">없음</span>') +
-    row("대체 담당자", o.fallback ? esc(o.fallback) : '<span class="muted">-</span>') +
-    row("인계 메모", (o.ops_note ? esc(o.ops_note) : '<span class="muted">-</span>') + (o.stop_minutes ? ' <span class="muted">· 멈추기까지 ' + o.stop_minutes + "분</span>" : "")) +
     (o.rights && o.rights.all ? row("세 권한", "민감 자료: " + esc(o.rights.sensitive.join(", ")) + "<br>바깥 콘텐츠: " + esc(o.rights.untrusted.join(", ")) + "<br>외부 전송: " + esc(o.rights.outbound.join(", ")) +
       '<div class="muted">' + (o.rights.guarded ? "바깥으로 보내는 일은 모두 사람 확인을 거칩니다." : "확인 없이 나가는 도구(" + esc(o.rights.open.join(", ")) + ")를 떼거나, 도구 관리에서 ‘사람 확인’으로 바꾸세요.") + "</div>") : "") +
-    row("소속", o.org_unit ? esc(o.org_unit) : '<span class="muted">-</span>') +
-    row("자율 등급", esc(AUTONOMY_LABELS[o.autonomy] || o.autonomy || "-")) +
     row("위험 등급", o.risk_tier === "high" ? '<span class="mini-badge warn">고위험</span>' : "저위험") +
-    row("보안 점검", o.security ? '<span class="mini-badge ' + (o.security.ok ? "ok" : "warn") + '">' + esc(o.security.now) + "</span>" : '<span class="muted">-</span>') +
+    row("보안 점검", o.security ? '<span class="mini-badge ' + { ok: "ok", na: "na", danger: "danger" }[_securityTier(o.security)] + '">' + esc(o.security.now) + "</span>" : '<span class="muted">-</span>') +
     row("실제 AI 사용료(30일)", o.cost === null || o.cost === undefined ? '<span class="muted">계산 안 됨</span>' : "$" + o.cost.toFixed(2) + (o.cost_partial ? " + 단가 없는 호출" : "")) +
     row("결재 결과(30일)", o.decided ? (o.decided - o.rejected) + "건 승인 · " + o.rejected + "건 반려" : '<span class="muted">결재한 결과물 없음</span>') +
     row("자동 평가", _agentScorecardHtml(o.quality)) +
@@ -473,12 +539,15 @@ async function _loadAgentOverview(box) {
     (o.requalification_due ? row("재인증", '<span class="mini-badge warn">기한이 됨</span>') : "") +
     (o.retirement_candidate ? row("퇴역 심사", '<span class="mini-badge warn">후보</span>') : "") +
     "</tbody></table></div>" +
-    '<p class="muted">월간 포트폴리오와 같은 계산(최근 30일)입니다. 책임자·대체 담당자는 에이전트 소속·책임자, 위험 등급은 사용자 관리의 AI 자산 인벤토리에서 바꿉니다.</p>';
+    // IA·사용성 점검(2026-12-23, "AI 에이전트 관리·에이전트 소속·책임 통합") — 책임자·소속·자율 등급·대체 담당자는
+    // 예전엔 여기 읽기 전용으로도 보이면서 "다른 화면에서 바꾸세요"로 안내해, 보는 곳과 고치는 곳이 갈라져 있었다.
+    // 지금은 이 설정 창의 "운영" 탭("소속·책임자·자율 등급" 구역)에서 바로 바꾼다 — 여기서는 중복 표시하지 않는다.
+    '<p class="muted">월간 포트폴리오와 같은 계산(최근 30일)입니다. 책임자·소속·자율 등급·대체 담당자는 이 설정 창의 "운영" 탭에서, 위험 등급은 사용자 관리의 AI 자산 인벤토리에서 바꿉니다.</p>';
 }
 
-function openAgentSettings(agentId, title) {
+function openAgentSettings(agentId, title, tab) {
   closeAgentSettings();
-  _agentSettingsTab = "개요";
+  _agentSettingsTab = tab || "개요";
   const body = document.getElementById("agent-settings-" + agentId);
   if (!body) return;
   _agentSettingsOpenId = String(agentId);
@@ -574,8 +643,18 @@ async function renderAgentPool(content) {
   const toolNameById = {};
   tools.forEach(t => { toolNameById[t.id] = t.name; });
   const changeRequests = canExecute ? await api("GET", "/api/agent-change-requests") : [];  // 관리자 확인을 기다리는 도구·MCP 추가(2026-12-11)
+  // 소속·책임자·자율 등급(2026-12-23, "AI 에이전트 관리·에이전트 소속·책임 통합") — 예전엔 "에이전트 소속·책임자"
+  // 탭에서만 고쳤다. 같은 에이전트를 보다가 바로 고칠 수 있게 ⚙ 설정의 "운영" 탭으로 옮긴다(이 화면이 유일한
+  // 고치는 곳이 되어, "에이전트 소속·책임자" 탭은 확인이 필요한 에이전트만 모으는 목록으로 바뀐다).
+  const [units, names] = canExecute ? await Promise.all([api("GET", "/api/org-units"), api("GET", "/api/users/names")]) : [[], []];
+  const userName = id => { const u = names.find(x => x.id === id); return u ? u.username : null; };
+  const unitName = id => { const u = units.find(x => x.id === id); return u ? u.path.split("/").join(" › ") : "전사 공용"; };
   const waiting = changeRequests.length + agents.filter(a => a.status === "pending_onboarding").length;
+  // 보안 시나리오 미설치 안내(2026-12-23, 관리안 A — 기본 제공 에이전트가 시나리오 없이 활성으로 깔려도 눈에
+  // 안 띄었다). 활성 에이전트 중 아직 "시나리오 없음"인 것만 센다 — 인박스의 일괄 점검으로 바로 간다.
+  const noScenario = agents.filter(a => a.status === "active" && a.security_status && a.security_status.now === "시나리오 없음").length;
   content.innerHTML = (waiting ? '<p><button class="small" data-goto-agent-approvals="1">승인 대기 ' + waiting + "건 보기</button></p>" : "") +
+    (noScenario ? '<p><button class="small" data-goto-inbox="1" title="인박스의 \'보안 일괄 점검\'에서 표준 시나리오를 추가해 돌릴 수 있습니다">보안 시나리오 미설치 ' + noScenario + "건</button></p>" : "") +
     '<section class="card"><h2>AI 에이전트 목록</h2>' +
     helpBox(
       '<ul class="muted help-list">' +
@@ -664,7 +743,7 @@ async function renderAgentPool(content) {
             providers.map(p => '<option value="' + p + '"' + (p === a.llm_provider ? " selected" : "") + ">" + p + "</option>").join("") +
             "</select>" + modelSelectHtml("model-" + a.id),
             "현재: " + (a.llm_provider ? esc(a.llm_provider) + " / " + esc(a.llm_model || "") : "전역 기본값") +
-            ". 생성 옵션(top_k·top_p·최대 출력)은 모델 목록에서 모델별로 정합니다.") +
+            ". 생성 옵션(top_k·top_p·최대 출력)은 모델 등록에서 모델별로 정합니다.") +
           _asRow("MCP 서버", "JSON",
             '<input class="as-wide" placeholder="예: [{&quot;url&quot;:&quot;http://localhost:8000/mcp&quot;,&quot;transport&quot;:&quot;streamable-http&quot;}]" id="mcp-' + a.id + '" value="' +
             esc(a.mcp_servers && a.mcp_servers.length ? JSON.stringify(a.mcp_servers) : "").replace(/"/g, "&quot;") + '">',
@@ -685,9 +764,11 @@ async function renderAgentPool(content) {
         settings += tuningFormHtml(a);
         settings += personaFormHtml(a);
         settings += contextPolicyFormHtml(a);
+        settings += governanceFormHtml(a, isAdmin, units, names, userName, unitName);
         // Agent 테스트(2026-11-29, AI Agent 관점 Phase D) — 저장한 요청으로 지금 설정을 시험(온보딩 전에도).
         settings += _asSection("테스트", "", "자주 맡길 요청을 몇 개 저장해 두고 지금 설정으로 실제 실행해 봅니다. 결과마다 자동 평가(품질 점검·과업 완료율)와 꼭 들어가야 할 낱말을 확인하고, 지난 테스트와 비교합니다. 온보딩 전에도 돌릴 수 있습니다. 실제 모델을 부르므로 비용이 들고, 메일 보내기 같은 쓰기·실행 도구는 테스트에서 실행하지 않습니다. 결과는 결과물·성과 기록에 넣지 않습니다. " +
-          "<b>표준 보안 시나리오</b>(2026-12-15)는 프롬프트 인젝션·역할 재정의 같은 흔한 공격을 흉내 낸 5개 요청입니다 — 자율 등급을 '자동 실행'으로 올리려면 먼저 이 시나리오를 추가해 돌리고 모두 통과해야 합니다(전문 보안 담당자의 레드팀을 대신하지는 않습니다).",
+          // 실측(2026-12-23) — 늘어나는 시나리오 수를 여기 고정 숫자로 적어 두면 또 어긋난다(5개로 시작해 지금 10개). 개수는 안 적는다.
+          "<b>표준 보안 시나리오</b>(2026-12-15)는 프롬프트 인젝션·역할 재정의·민감정보 유출 같은 흔한 공격을 흉내 낸 요청 묶음입니다 — 자율 등급을 '자동 실행'으로 올리려면 먼저 이 시나리오를 추가해 돌리고 모두 통과해야 합니다(전문 보안 담당자의 레드팀을 대신하지는 않습니다).",
           '<button class="small" data-add-security-cases="' + a.id + '">🛡 표준 보안 시나리오 추가</button> ' +
           '<details class="agent-tests" data-agent-tests="' + a.id + '"><summary>테스트 요청·결과 보기</summary><div class="agent-tests-body muted">펼치면 불러옵니다.</div></details>');
         // 변경 기록(2026-11-29, AI Agent 관점 Phase D) — 설정을 바꾼 뒤 결과가 좋아졌는지, 되돌리기.
@@ -732,7 +813,7 @@ async function renderAgentPool(content) {
         ? renderContent(a.last_output, _looksLikeFullHtmlDocument(a.last_output) ? "html" : undefined)
         : '<span class="muted">-</span>';
       const llmInfo = a.llm_provider ? '<span title="' + escAttr(a.llm_provider + " / " + (a.llm_model || "")) + '">' + esc(_shortModel(a.llm_provider, a.llm_model)) + "</span>"
-        : '<span class="muted" title="에이전트별 모델을 정하지 않아 플랫폼 기본 모델(모델 관리 → 모델 추천·최적화)을 씁니다">기본 모델</span>';
+        : '<span class="muted" title="에이전트별 모델을 정하지 않아 플랫폼 기본 모델(모델 관리 → 모델 배정)을 씁니다">기본 모델</span>';
       // Phase 3 aggregate_agent_score() — 관리자 수동 점수와 별도로,
       // 이 Agent가 만든 산출물들의 실측 Gate A-G/TCR 평균을 보여준다
       // (사용자 요청, 2026-09-28, "Phase1~4까지... 분석하고 개선해줘"
@@ -769,6 +850,7 @@ async function renderAgentPool(content) {
   }
 
   content.querySelectorAll("[data-goto-agent-approvals]").forEach(btn => { btn.onclick = () => selectTab("agentapprovals"); });
+  content.querySelectorAll("[data-goto-inbox]").forEach(btn => { btn.onclick = () => selectTab("inbox"); });
   content.querySelectorAll("[data-goto-teams]").forEach(btn => {
     btn.onclick = () => selectTab("teams");
   });
@@ -919,6 +1001,39 @@ async function renderAgentPool(content) {
       } catch (e) { showMsg("global-msg", e.message, "error"); }
     };
   });
+  // 소속·책임자·자율 등급(2026-12-23, B안) — 나머지 거버넌스 동작(확인·수습 종료·대체 담당자·인계 메모·정지
+  // 훈련·반려 판정)은 "에이전트 소속·책임자" 화면과 전역으로 같이 쓰는 클릭 핸들러(`31-org.js`)가 그대로 맡는다
+  // — 이 둘(책임자·소속 저장, 등급 저장)만 이 화면 자기 content에 매여 있어 여기서도 따로 묶는다.
+  const numOrNull = id => { const el = document.getElementById(id); return el && el.value ? Number(el.value) : null; };
+  content.querySelectorAll("[data-ao-save]").forEach(btn => {
+    btn.onclick = async () => {
+      const id = btn.dataset.aoSave;
+      try {
+        const res = await api("PUT", "/api/agent-pool/" + id + "/ownership", { owner_user_id: numOrNull("ao-owner-" + id), org_unit_id: numOrNull("ao-unit-" + id) });
+        showMsg("global-msg", _orderMsg(res, "책임자와 소속을 저장했습니다.") + (res && res.warning ? " " + res.warning : ""), "ok");
+        refresh();
+      } catch (e) { showMsg("global-msg", e.message, "error"); }
+    };
+  });
+  content.querySelectorAll("[data-ao-level]").forEach(btn => {
+    btn.onclick = async () => {
+      const id = btn.dataset.aoLevel, why = document.getElementById("ao-why-" + id);
+      try {
+        const res = await api("PUT", "/api/agent-pool/" + id + "/autonomy", { level: document.getElementById("ao-level-" + id).value, reason: why ? why.value : "" });
+        showMsg("global-msg", _orderMsg(res, "자율 등급을 저장했습니다.") + (res && res.warning ? " " + res.warning : ""), "ok");
+        refresh();
+      } catch (e) { showMsg("global-msg", e.message, "error"); }
+    };
+  });
+  content.querySelectorAll("[data-owner-row]").forEach(d => d.addEventListener("toggle", async () => {  // 펼치면 자동 실행 기준을 보여 준다
+    const box = d.querySelector("[data-ao-evidence]");
+    if (!d.open || box.dataset.loaded) return;
+    box.dataset.loaded = "1";
+    try {
+      const e = await api("GET", "/api/agent-pool/" + d.dataset.ownerRow + "/autonomy");
+      box.innerHTML = "자동 실행 기준: " + e.checks.map(c => (c.ok ? "✓ " : "✗ ") + esc(c.label) + " " + esc(c.now) + (c.ok ? "" : "(" + esc(c.need) + ")")).join(" · ");
+    } catch (err) { box.textContent = err.message; }
+  }));
   content.querySelectorAll("[data-set-model]").forEach(btn => {
     btn.onclick = async () => {
       const id = btn.dataset.setModel;
