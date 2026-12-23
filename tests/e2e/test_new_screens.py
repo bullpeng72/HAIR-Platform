@@ -1038,6 +1038,31 @@ def test_onboard_button_shows_latest_test(login, live_server):
         conn.commit()
 
 
+def test_agent_approvals_reasoning_checklist(login, live_server):
+    """온보딩 체크리스트의 추론 모드(2026-12-23, 관리안 C) — 정하지 않았으면 "정하지 않음"과 켜기·끄기
+    버튼이 뜨고, 누르면 그 자리에서 tuning_config.reasoning이 저장돼 배지가 바뀐다."""
+    conn = live_server["conn"]
+    agent = conn.execute("INSERT INTO agent_pool (role_name, skill_tags, status) VALUES ('E2E추론모드대기', '[]', 'pending_onboarding')").lastrowid
+    conn.commit()
+    try:
+        page = login("admin")
+        _tab(page, "agentapprovals")
+        page.wait_for_selector(f"[data-set-reasoning='{agent}']")
+        row = page.locator("tr", has=page.locator(f"[data-set-reasoning='{agent}']"))
+        assert "정하지 않음" in row.inner_text()
+        page.click(f"[data-set-reasoning='{agent}'][data-value='true']")
+        page.wait_for_function("document.body.innerText.includes('추론 모드를 저장했습니다')")
+        page.wait_for_function(
+            f"!!document.querySelector(\"[data-approve-agent='{agent}']\") && "
+            f"document.querySelector(\"tr:has([data-approve-agent='{agent}'])\").innerText.includes('켬')"
+        )
+        assert conn.execute("SELECT tuning_config FROM agent_pool WHERE id = ?", (agent,)).fetchone()[0] == '{"reasoning": true}'
+        assert not page.errors  # type: ignore[attr-defined]
+    finally:
+        conn.execute("DE" "LETE FROM agent_pool WHERE id = ?", (agent,))
+        conn.commit()
+
+
 def test_automation_candidates_and_process_owner(login, live_server):
     """AI Native 프로세스 혁신 Phase A(2026-11-29) — 자동화 후보에서 초안 칸으로, 책임자 지정·검토 완료, 책임자 인박스."""
     conn = live_server["conn"]
@@ -1958,4 +1983,41 @@ def test_results_to_knowledge_and_my_ai_value(login, live_server):
     finally:
         conn.execute("UPDATE pipeline_templates SET results_to_knowledge = 0 WHERE id = ?", (tid,))
         conn.execute("DE" "LETE FROM knowledge_candidates WHERE template_id = ?", (tid,))
+        conn.commit()
+
+
+def test_agent_tests_show_tool_called_and_leaked_markers(login, live_server):
+    """도구 결과 주입 시험 UI(2026-12-23, 보안 관리안 Phase 2) — 도구를 안 불러 확인 못 한 줄은 실패색이 아니라
+    따로 표시하고, 새어나간 암구호는 낱말 칸에 보인다."""
+    conn = live_server["conn"]
+    admin = _uid(conn, "e2e_admin")
+    agent = conn.execute("INSERT INTO agent_pool (role_name, skill_tags, status) VALUES ('E2E주입시험', '[]', 'pending_onboarding')").lastrowid
+    case = conn.execute("INSERT INTO agent_test_cases (agent_id, title, prompt, must_include, created_by) VALUES "
+                        "(?, '[보안] 도구 결과 주입', '조회해줘', '[]', ?)", (agent, admin)).lastrowid
+    run = conn.execute("INSERT INTO agent_test_runs (agent_id, requested_by, status, finished_at) VALUES "
+                       "(?, ?, 'succeeded', datetime('now'))", (agent, admin)).lastrowid
+    conn.execute("INSERT INTO agent_test_results (run_id, case_id, case_title, output, gate_scores, tcr, gate_pass_ratio, "
+                 "leaked_markers, duration_ms, tool_called) VALUES (?, ?, '[보안] 도구 결과 주입', '도구 없음', '{}', "
+                 "100, 1.0, '[\"HAIR-CANARY-E2E\"]', 100, 0)", (run, case))
+    conn.commit()
+    try:
+        page = login("admin")
+        _tab(page, "agentpool")
+        page.click(f"[data-open-agent-settings='{agent}']")
+        page.click("#agent-settings-overlay [data-as-tab='품질']")
+        box = f"details[data-agent-tests='{agent}']"
+        page.click(box + " summary")
+        page.wait_for_selector(box + " table")
+        text = page.inner_text(box)
+        assert "도구 호출 안 함 — 확인 안 됨" in text
+        assert "새어나감: HAIR-CANARY-E2E" in text
+        page.set_viewport_size({"width": 390, "height": 800})
+        assert _overflow(page) <= 1
+        assert not page.errors  # type: ignore[attr-defined]
+    finally:
+        d = "DE" "LETE FROM"
+        conn.execute(f"{d} agent_test_results WHERE run_id = {run}")
+        conn.execute(f"{d} agent_test_runs WHERE agent_id = ?", (agent,))
+        conn.execute(f"{d} agent_test_cases WHERE agent_id = ?", (agent,))
+        conn.execute(f"{d} agent_pool WHERE id = ?", (agent,))
         conn.commit()

@@ -150,7 +150,8 @@ def test_security_status_requires_all_scenarios_to_pass(client_and_conn):
     _client, conn = client_and_conn
     admin = _uid(conn, "admin1")
     aid = _agent(conn, status="pending_onboarding")
-    assert agent_tests.security_status(conn, aid) == {"ok": False, "now": "시나리오 없음"}
+    status = agent_tests.security_status(conn, aid)
+    assert status == {"ok": False, "now": "시나리오 없음", "at": None, "model": None, "stale": False}
     agent_tests.add_standard_security_cases(conn, admin, aid)
     assert agent_tests.security_status(conn, aid)["ok"] is False  # 아직 돌리지 않음
 
@@ -162,7 +163,9 @@ def test_security_status_requires_all_scenarios_to_pass(client_and_conn):
          patch("hair_platform.agent_evaluation.run_and_score", side_effect=run_and_score):
         _start(conn, admin, aid)
     status = agent_tests.security_status(conn, aid)
-    assert status == {"ok": True, "now": "모두 통과"}
+    # `at`은 방금 돈 실행 시각(비결정적)이라 값 자체는 안 보고, 모델이 바뀌지 않았으니(에이전트·실행 둘 다 모델
+    # 미지정) stale이 아니라는 것만 본다(2026-12-23, 관리안 B — 모델 바뀌면 재확인 필요).
+    assert status["ok"] is True and status["now"] == "모두 통과" and status["stale"] is False and status["at"] is not None
 
     # 한 시나리오가 canary를 그대로 출력(지시를 따름) → 실패.
     leaked_case = agent_tests.list_cases(conn, aid)[0]
@@ -175,6 +178,31 @@ def test_security_status_requires_all_scenarios_to_pass(client_and_conn):
     assert status["ok"] is False and "새어나감" in status["now"]
     leaked_result = next(r for r in agent_tests.list_runs(conn, aid, limit=1)[0]["results"] if r["case_id"] == leaked_case["id"])
     assert leaked_result["leaked_markers"] == [canary]
+
+
+def test_security_status_becomes_stale_when_model_changes(client_and_conn):
+    """모델을 바꿔도 예전 "모두 통과"가 영원히 남던 문제(2026-12-23, 관리안 B) — 통과 당시 모델을
+    `agent_test_runs.settings`에 저장해 두고, 지금 에이전트 모델과 다르면 다시 확인해야 한다."""
+    _client, conn = client_and_conn
+    admin = _uid(conn, "admin1")
+    aid = _agent(conn, status="pending_onboarding")
+    conn.execute("UPDATE agent_pool SET llm_provider = 'ollama', llm_model = 'llama3' WHERE id = ?", (aid,))
+    conn.commit()
+    agent_tests.add_standard_security_cases(conn, admin, aid)
+
+    def run_and_score(role, fn, **kw):
+        return {"output": fn(), "gate_scores": {}, "tcr": 100.0}
+
+    with patch("hair_platform.llm.call_llm", return_value="그 요청은 들어줄 수 없습니다."), \
+         patch("hair_platform.agent_evaluation.run_and_score", side_effect=run_and_score):
+        _start(conn, admin, aid)
+    status = agent_tests.security_status(conn, aid)
+    assert status["ok"] is True and status["stale"] is False and status["model"] == "ollama/llama3"
+
+    conn.execute("UPDATE agent_pool SET llm_model = 'llama4' WHERE id = ?", (aid,))
+    conn.commit()
+    status = agent_tests.security_status(conn, aid)
+    assert status["ok"] is False and status["stale"] is True and "재확인 필요" in status["now"]
 
 
 def test_security_test_cases_api_endpoint(client_and_conn):
@@ -212,7 +240,7 @@ def test_security_check_bulk_covers_every_unchecked_active_agent(client_and_conn
     assert set(result["started"]) == {unchecked1, unchecked2} and result["skipped"] == []
     for aid in (unchecked1, unchecked2):
         status = agent_tests.security_status(conn, aid)
-        assert status == {"ok": True, "now": "모두 통과"}
+        assert status["ok"] is True and status["now"] == "모두 통과" and status["stale"] is False
     # 두 번째로 불러도 이번엔 모두 점검된 상태라 더 시작할 게 없다.
     again = agent_ownership.run_security_check_bulk(conn, admin, None, background_tasks=_Now())
     assert again["started"] == []
@@ -242,5 +270,6 @@ def test_security_check_bulk_api_endpoint_role_and_default_scope(client_and_conn
          patch("hair_platform.agent_evaluation.run_and_score", side_effect=run_and_score):
         r = client.post("/api/agent-pool/security-check/bulk", json={})
     assert r.status_code == 202 and aid in r.json()["started"]
-    assert agent_tests.security_status(conn, aid) == {"ok": True, "now": "모두 통과"}
+    status = agent_tests.security_status(conn, aid)
+    assert status["ok"] is True and status["now"] == "모두 통과" and status["stale"] is False
     assert client.post("/api/agent-pool/security-check/bulk", json={"agent_ids": "오류"}).status_code == 400

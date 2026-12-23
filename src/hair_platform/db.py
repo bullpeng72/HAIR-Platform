@@ -495,7 +495,7 @@ CREATE TABLE IF NOT EXISTS model_benchmarks (
     chars_per_second REAL,
     recommended_tier TEXT,
     error TEXT
-, mode TEXT NOT NULL DEFAULT 'quick', details TEXT);
+, mode TEXT NOT NULL DEFAULT 'quick', details TEXT, version_id TEXT);
 
 -- 사용자 요청(2026-10-26, "embedding 모델 설정 기능을 구현해줘 (하드코딩
 -- 하지않도록)") — `vectorstore.py`의 임베딩 provider/모델명이 지금까지

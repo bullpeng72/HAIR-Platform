@@ -107,6 +107,12 @@ async function renderModelRegistry(content) {
     } else {
       html += '<br><span class="muted">능력 점검 전</span>';
     }
+    // 벤치마크 신선도(2026-12-23, 관리안 개선 5순위) — 버전 식별자를 바꾼 뒤에도 "점검 N/N 통과" 배지가
+    // 옛 측정 그대로 남아, 지금 모델이 그때 그 모델인지 알 수 없었다. 서버가 측정 당시 버전과 지금 버전을
+    // 비교해 `benchmark_stale`로 내려준다.
+    if (m.benchmark_stale) {
+      html += '<br><span class="gate-badge gate-warn" title="버전 식별자가 측정 뒤 바뀌었습니다 — 위 결과는 그때 모델 기준입니다">이 버전으로는 능력 점검 안 함</span>';
+    }
     return html;
   };
   // 설정 패널 — 이름 붙은 입력칸. 저장 한 번에 바뀐 묶음만 각 API로 보낸다.
@@ -215,7 +221,7 @@ async function renderModelRegistry(content) {
   };
 
   content.innerHTML =
-    '<section class="card"><h2>모델 목록</h2>' +
+    '<section class="card"><h2>모델 등록</h2>' +
     helpBox(
       '<ul class="muted help-list">' +
       '<li>여기 등록한 모델이 "새 AI 에이전트 만들기"·"AI 에이전트 관리(모델 설정)"·"팀 실행"·협업 워크스페이스의 "모델명" 입력창 자동완성에 뜹니다 — 목록에 없는 이름도 그대로 입력할 수 있습니다(참고용 자동완성).</li>' +

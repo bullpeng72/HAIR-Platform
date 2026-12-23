@@ -451,6 +451,43 @@ def test_gc226_benchmark_success_records_speed_and_tier_recommendation(
     assert history[0]["status"] == "success"
 
 
+def test_benchmark_marked_stale_when_model_version_changes_after(client_and_conn):
+    """능력 점검 뒤 모델 버전이 바뀌면 "이 버전으로는 점검 안 함"(2026-12-23, 관리안 개선 5순위) — 측정 당시
+    버전을 `model_benchmarks.version_id`에 남겨 두고, 지금 버전과 비교한다."""
+    client, conn = client_and_conn
+    _login(client, "admin1", "adminpass")
+    model_id = client.post("/api/model-registry", json={"provider": "ollama", "name": "test-model"}).json()["id"]
+    assert client.patch(f"/api/model-registry/{model_id}/version", json={"version_id": "abc123"}).status_code == 200
+
+    import itertools
+
+    with patch("hair_platform.llm.call_llm", return_value="가" * 300), \
+         patch("hair_platform.model_benchmark.time") as mock_time, \
+         patch("hair_platform.model_benchmark._capabilities", return_value=None):
+        mock_time.monotonic.side_effect = itertools.count(0.0, 1.5)
+        assert client.post(f"/api/model-registry/{model_id}/benchmark").status_code == 201
+
+    rows = client.get("/api/model-registry").json()
+    row = next(r for r in rows if r["id"] == model_id)
+    assert row["benchmark_stale"] is False  # 방금 쟀고, 아직 버전도 안 바뀜
+
+    assert client.patch(f"/api/model-registry/{model_id}/version", json={"version_id": "def456"}).status_code == 200
+    rows = client.get("/api/model-registry").json()
+    row = next(r for r in rows if r["id"] == model_id)
+    assert row["benchmark_stale"] is True  # 측정 뒤 버전이 바뀜 — 지금 모델로는 확인 안 됨
+
+    # 버전을 아예 안 적어 둔 모델(API 모델처럼)은 비교할 게 없어 조용히 넘어간다.
+    model_id2 = client.post("/api/model-registry", json={"provider": "ollama", "name": "no-version-model"}).json()["id"]
+    with patch("hair_platform.llm.call_llm", return_value="가" * 300), \
+         patch("hair_platform.model_benchmark.time") as mock_time, \
+         patch("hair_platform.model_benchmark._capabilities", return_value=None):
+        mock_time.monotonic.side_effect = itertools.count(0.0, 1.5)
+        assert client.post(f"/api/model-registry/{model_id2}/benchmark").status_code == 201
+    rows = client.get("/api/model-registry").json()
+    row2 = next(r for r in rows if r["id"] == model_id2)
+    assert row2["benchmark_stale"] is False
+
+
 def test_gc227_benchmark_failure_recorded_with_error(client_and_conn):
     client, _conn = client_and_conn
     _login(client, "admin1", "adminpass")

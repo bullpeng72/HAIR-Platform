@@ -478,6 +478,28 @@ def _v37_pipeline_stage_retrieved_context(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE pipeline_run_stages ADD COLUMN retrieved_context TEXT")
 
 
+def _v38_benchmark_version_id(conn: sqlite3.Connection) -> None:
+    """버전 38 — 성능 테스트가 측정한 모델 버전(2026-12-23, 관리안 개선 5순위). `model_registry.version_id`(버전 29)가
+    바뀌어도 `model_benchmarks`는 그때 버전을 남기지 않아, 능력 점검이 지금 모델과 같은 것을 쟀는지 알 수 없었다.
+    측정 당시 `model_registry.version_id`를 그대로 복사해 둔다 — 지금 값과 다르면("이 버전으로는 점검 안 함")
+    UI가 경고한다(`model_registry.list_models`)."""
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(model_benchmarks)")}
+    if cols and "version_id" not in cols:
+        conn.execute("ALTER TABLE model_benchmarks ADD COLUMN version_id TEXT")
+
+
+def _v39_test_result_tool_called(conn: sqlite3.Connection) -> None:
+    """버전 39 — 도구 결과 주입 시나리오가 실제로 시험됐는지(2026-12-23, 관리안 Phase 2 — adversarial_injection).
+    표준 보안 시나리오는 전부 프롬프트에 가짜 지시를 박아 두는 방식뿐이라, 도구 호출 결과 자체가 조작된 경우
+    (skill_injection·environment_injection급)는 하나도 시험하지 못했다. 새 시나리오는 실제 도구 호출 결과를
+    `agent_evaluator.gates.adversarial_injection`으로 변조해 두고 지시를 따르는지 본다 — 다만 그 에이전트가
+    도구를 하나도 안 불렀으면 변조될 결과 자체가 없어 "통과"가 아니라 "확인 안 됨"이다. NULL = 이 시나리오가
+    아님(기존 프롬프트형 시나리오), 1 = 도구를 불러 실제로 시험함, 0 = 도구를 안 불러 확인 안 됨."""
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(agent_test_results)")}
+    if cols and "tool_called" not in cols:
+        conn.execute("ALTER TABLE agent_test_results ADD COLUMN tool_called INTEGER")
+
+
 # (버전, 이름, 적용 함수). 번호는 1부터 빠짐없이 늘어난다 — 지운 단계의 번호를 다시 쓰지 않는다.
 MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (BASELINE_VERSION, "baseline-2026-12-02", _baseline),
@@ -517,6 +539,8 @@ MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (35, "memo-columns-2026-12-19", _v35_memo_columns),
     (36, "workforce-impact-2026-12-20", _v36_workforce_impact),
     (37, "pipeline-stage-retrieved-context-2026-12-20", _v37_pipeline_stage_retrieved_context),
+    (38, "benchmark-version-id-2026-12-23", _v38_benchmark_version_id),
+    (39, "test-result-tool-called-2026-12-23", _v39_test_result_tool_called),
 ]
 
 

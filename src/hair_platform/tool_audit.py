@@ -205,6 +205,25 @@ def security_since(start_id: int) -> dict | None:
             "blocked": sum(1 for r in rows if r[2]), "notes": sorted({r[0] for r in rows if r[2]})}
 
 
+# SDK 보안 트래커 입력(2026-12-23, agent-evaluator 활용 1순위) — `security_since`와 같은 범위를 쓰지만 집계 대신
+# 호출 순서(이름·인자 미리보기)를 그대로 돌려준다. `agent_evaluation.py`가 권한 상승·도구 체인 공격 탐지에 쓴다.
+def calls_since(start_id: int) -> list[dict] | None:
+    conn = run_context.CONN
+    if conn is None:
+        return None
+    clauses, params = _scope_clauses(capture())
+    if not clauses:
+        return None
+    try:
+        with run_context.LOCK:
+            rows = conn.execute(
+                f"SELECT tool_name, args_preview FROM tool_calls WHERE id > ? AND ({' OR '.join(clauses)}) ORDER BY id",  # noqa: S608
+                [start_id, *params]).fetchall()
+    except sqlite3.Error:
+        return None
+    return [{"tool_name": r[0], "args_preview": r[1]} for r in rows] if rows else None
+
+
 def is_tainted(ctx: dict | None = None) -> bool:
     """이 실행(같은 파이프라인 실행·대화·작업 행)에서 외부 데이터를 이미 읽었는지 — 기록(DB)으로 판단해 단계·턴을
     넘어서도 이어진다(앞 단계에서 읽은 메일이 산출물을 타고 다음 단계로 넘어가므로)."""

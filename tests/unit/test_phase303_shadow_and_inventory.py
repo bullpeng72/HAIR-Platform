@@ -283,8 +283,8 @@ def test_agent_pool_list_carries_security_status_for_every_status(client_and_con
 
     rows = {r["id"]: r for r in client.get("/api/agent-pool").json()}
 
-    assert rows[pending]["security_status"] == {"ok": False, "now": "시나리오 없음"}
-    assert rows[active]["security_status"] == {"ok": False, "now": "시나리오 없음"}
+    assert rows[pending]["security_status"] == {"ok": False, "now": "시나리오 없음", "at": None, "model": None, "stale": False}
+    assert rows[active]["security_status"] == {"ok": False, "now": "시나리오 없음", "at": None, "model": None, "stale": False}
 
 
 # ---------- 3.5 사고 대응 프로세스 ----------

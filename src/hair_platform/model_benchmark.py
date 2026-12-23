@@ -298,11 +298,11 @@ def recommend_tiers_full(est: float | None, checks: dict, thinking_capable: bool
 # ------------------------------------------------------------------ 실행
 
 
-def _record_failure(conn, model_id, actor_id, provider, name, elapsed, exc, mode) -> dict:
+def _record_failure(conn, model_id, actor_id, provider, name, elapsed, exc, mode, version_id=None) -> dict:
     cur = conn.execute(
-        "INSERT INTO model_benchmarks (model_registry_id, tested_by, status, latency_seconds, error, mode) "
-        "VALUES (?, ?, 'failed', ?, ?, ?)",
-        (model_id, actor_id, elapsed, str(exc), mode),
+        "INSERT INTO model_benchmarks (model_registry_id, tested_by, status, latency_seconds, error, mode, version_id) "
+        "VALUES (?, ?, 'failed', ?, ?, ?, ?)",
+        (model_id, actor_id, elapsed, str(exc), mode, version_id),
     )
     audit.record(conn, actor_id, "model_benchmark_failed", "model_registry", model_id,
                  after={"provider": provider, "name": name, "error": str(exc), "mode": mode})
@@ -320,12 +320,13 @@ def run_benchmark(conn: sqlite3.Connection, model_id: int, actor_id: int, mode: 
     if row is None:
         raise ValueError("model_not_found")
     provider, name = row["provider"], row["name"]
+    version_id = row["version_id"] if "version_id" in row.keys() else None
 
     start = time.monotonic()
     try:
         warm = _timed_call(provider, name, _TEST_SYSTEM_PROMPT, _TEST_PROMPT)
     except Exception as exc:  # noqa: BLE001 — 호출자가 사람이 읽을 메시지로 바꿔 보여준다
-        return _record_failure(conn, model_id, actor_id, provider, name, time.monotonic() - start, exc, mode)
+        return _record_failure(conn, model_id, actor_id, provider, name, time.monotonic() - start, exc, mode, version_id)
 
     caps = _capabilities(provider, name)
     thinking_capable = provider != "ollama" or (caps is not None and "thinking" in caps)
@@ -343,7 +344,7 @@ def run_benchmark(conn: sqlite3.Connection, model_id: int, actor_id: int, mode: 
             off_runs = [_timed_call(provider, name, _TEST_SYSTEM_PROMPT, _TEST_PROMPT, think=False) for _ in range(REPEATS)]
             details["think_off"] = _summary(off_runs)
     except Exception as exc:  # noqa: BLE001
-        return _record_failure(conn, model_id, actor_id, provider, name, time.monotonic() - start, exc, mode)
+        return _record_failure(conn, model_id, actor_id, provider, name, time.monotonic() - start, exc, mode, version_id)
 
     # 단계 예상에는 그 모델로 실제 낼 수 있는 가장 빠른 설정(생각 끔이 가능하면 그쪽) 생성 속도를 쓴다.
     best = details.get("think_off") or details["default"]
@@ -378,8 +379,8 @@ def run_benchmark(conn: sqlite3.Connection, model_id: int, actor_id: int, mode: 
     primary = tiers[0] if tiers else None
     cur = conn.execute(
         "INSERT INTO model_benchmarks (model_registry_id, tested_by, status, latency_seconds, output_chars, "
-        "chars_per_second, recommended_tier, mode, details) VALUES (?, ?, 'success', ?, ?, ?, ?, ?, ?)",
-        (model_id, actor_id, latency, chars, cps, primary, mode, json.dumps(details, ensure_ascii=False)),
+        "chars_per_second, recommended_tier, mode, details, version_id) VALUES (?, ?, 'success', ?, ?, ?, ?, ?, ?, ?)",
+        (model_id, actor_id, latency, chars, cps, primary, mode, json.dumps(details, ensure_ascii=False), version_id),
     )
     audit.record(conn, actor_id, "model_benchmark_completed", "model_registry", model_id,
                  after={"provider": provider, "name": name, "mode": mode, "gen_tps": gen_tps,

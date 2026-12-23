@@ -103,8 +103,16 @@ def list_models(conn: sqlite3.Connection, provider: str | None = None) -> list[d
     query += " ORDER BY provider, name"
     rows = conn.execute(query, params).fetchall()
     latest_by_model = model_benchmark.latest_benchmarks_by_model(conn)
-    return [
-        {
+    out = []
+    for r in rows:
+        version_id = r["version_id"] if "version_id" in r.keys() else None  # LCY-06(2026-12-17)
+        benchmark = latest_by_model.get(r["id"])
+        # 벤치마크 신선도(2026-12-23, 관리안 개선 5순위) — 측정 당시 버전(`model_benchmark.run_benchmark`가
+        # 찍어 둔 `version_id`)이 지금 버전과 다르면 "이 버전으로는 능력 점검 안 함". 둘 중 하나라도 버전을
+        # 안 적어 뒀으면(API 모델처럼 버전 관리를 안 쓰는 경우 포함) 비교할 게 없어 조용히 넘어간다 — 괜히
+        # 모든 모델에 경고를 켜지 않는다.
+        stale = bool(benchmark and version_id and benchmark.get("version_id") != version_id)
+        out.append({
             "id": r["id"],
             "provider": r["provider"],
             "name": r["name"],
@@ -115,11 +123,11 @@ def list_models(conn: sqlite3.Connection, provider: str | None = None) -> list[d
             "price_input_per_1m": r["price_input_per_1m"],
             "price_output_per_1m": r["price_output_per_1m"],
             "max_concurrent": r["max_concurrent"],
-            "version_id": r["version_id"] if "version_id" in r.keys() else None,  # LCY-06(2026-12-17)
-            "latest_benchmark": latest_by_model.get(r["id"]),
-        }
-        for r in rows
-    ]
+            "version_id": version_id,
+            "latest_benchmark": benchmark,
+            "benchmark_stale": stale,
+        })
+    return out
 
 
 def set_optimization_tiers(

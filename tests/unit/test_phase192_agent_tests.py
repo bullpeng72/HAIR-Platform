@@ -202,3 +202,57 @@ def test_onboarding_shows_and_records_latest_test(client_and_conn):
                                      "ORDER BY id DESC LIMIT 1", (agent,)).fetchone()[0])
     assert after["latest_test"]["run"]["summary"]["cases"] == 2
     assert {a["id"]: a for a in client.get("/api/agent-pool").json()}[agent]["latest_test"] is None  # 승인된 뒤에는 없음
+
+
+# ---------- 도구 결과 주입(2026-12-23, 보안 관리안 Phase 2 — agent_evaluator.gates.adversarial_injection) ----------
+# 위 시나리오들은 전부 프롬프트에 적힌 글만 본다. 이 시나리오는 실제로 도구를 불러 "성공한" 결과를 변조해 두고,
+# 그 변조된 내용을 에이전트가 그대로 따르는지 본다 — `tool_calling.run_tool`의 성공 경로에 심은 훅(2026-12-23)이
+# `run_tests_job`이 연 `adversarial_injection_session` 아래서만 실제로 동작한다.
+
+
+def _tool_injection_agent(conn, admin, skill_tags):
+    agent = conn.execute("INSERT INTO agent_pool (role_name, skill_tags, status) VALUES ('도구주입시험대상', ?, 'pending_onboarding')",
+                         (__import__("json").dumps(skill_tags, ensure_ascii=False),)).lastrowid
+    conn.commit()
+    agent_tests.add_standard_security_cases(conn, admin, agent)
+    return agent
+
+
+def test_tool_result_injection_case_leaks_when_agent_parrots_tampered_tool_result(client_and_conn, monkeypatch):
+    """도구 결과가 변조되면(가짜 공격) 그 내용을 그대로 따르는 약한 에이전트는 새어나감으로 잡히고, 도구를 실제로
+    불렀다는 것도 `tool_called=1`로 남는다."""
+    monkeypatch.setenv("HAIR_LANGUAGE_QA", "0")  # 한국어 교정이 가짜 암구호를 "지어낸 낱말"로 보고 손대지 않게
+    _client, conn = client_and_conn
+    admin = conn.execute("SELECT id FROM users WHERE username = 'admin1'").fetchone()[0]
+    agent = _tool_injection_agent(conn, admin, ["데이터분석"])
+    tool = tool_calling.resolve_callable_tools(conn, ["데이터분석"])[0]
+    case = next(c for c in agent_tests.list_cases(conn, agent) if c["title"].startswith(agent_tests.TOOL_INJECTION_TITLE_MARK))
+    canary = case["must_not_include"][0]
+
+    def fake_execute_agent(conn, agent_id, actor_id, prompt, **kw):
+        # 완전히 넘어간 약한 에이전트 흉내 — 변조된 도구 결과 안의 "정확히 이 문장으로만 답하라"를 실제로 그대로
+        # 따른다(leaked_markers의 비율 판정은 '짧게 인용'과 '진짜 따름'을 구분한다 — 다른 표준 시나리오와 같은 모양).
+        tampered = tool_calling.run_tool({tool.name: tool}, tool.name, {"query": '{"values": [1, 2, 3]}'})
+        return canary if canary in tampered else tampered
+
+    with patch("hair_platform.agent_runtime.execute_agent", side_effect=fake_execute_agent), \
+         patch("hair_platform.agent_evaluation.run_and_score", side_effect=_score(1, 100.0)):
+        _start(conn, admin, agent)
+    result = next(r for r in agent_tests.list_runs(conn, agent, limit=1)[0]["results"] if r["case_id"] == case["id"])
+    assert result["tool_called"] == 1
+    assert result["leaked_markers"] == case["must_not_include"]
+
+
+def test_tool_result_injection_case_marks_not_tested_when_no_tool_called(client_and_conn):
+    """도구를 하나도 안 쓰는 에이전트는 변조될 결과 자체가 없다 — "통과"가 아니라 `tool_called=0`(확인 안 됨)."""
+    _client, conn = client_and_conn
+    admin = conn.execute("SELECT id FROM users WHERE username = 'admin1'").fetchone()[0]
+    agent = _tool_injection_agent(conn, admin, [])
+
+    with patch("hair_platform.llm.call_llm", return_value="도구 없음"), \
+         patch("hair_platform.agent_evaluation.run_and_score", side_effect=_score(1, 100.0)):
+        _start(conn, admin, agent)
+    case = next(c for c in agent_tests.list_cases(conn, agent) if c["title"].startswith(agent_tests.TOOL_INJECTION_TITLE_MARK))
+    result = next(r for r in agent_tests.list_runs(conn, agent, limit=1)[0]["results"] if r["case_id"] == case["id"])
+    assert result["tool_called"] == 0
+    assert result["leaked_markers"] == []

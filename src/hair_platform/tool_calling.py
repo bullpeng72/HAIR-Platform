@@ -495,6 +495,19 @@ def run_tool(tools_by_name: dict, name: str, arguments: dict) -> str:
             result = str(tool.run(**arguments))
         except Exception as exc:  # noqa: BLE001
             result = f"도구 실행 중 오류가 발생했습니다: {exc}"
+        else:
+            # 도구 결과 주입 시험(2026-12-23, 보안 관리안 Phase 2) — `agent_tests.run_tests_job`이 도구 결과
+            # 주입 시나리오를 돌릴 때만 `adversarial_injection_session`을 열어 두므로, 평소 실제 업무 실행에서는
+            # `active_adversarial_injector()`가 항상 None이라 이 블록은 아무 일도 안 한다. 실패한 호출에는
+            # 적용하지 않는다(SDK 쪽 `tool_guard`와 같은 규칙 — 성공한 결과만 변조 대상).
+            try:
+                from agent_evaluator.gates.adversarial_injection import active_adversarial_injector
+
+                injector = active_adversarial_injector()
+                if injector is not None:
+                    result = injector.after_call(name, result)
+            except Exception:  # noqa: BLE001 — 시험 기능이 실제 실행을 막으면 안 된다
+                pass
     tool_audit.record(name, label, arguments, result, int((time.monotonic() - started) * 1000),
                       external=bool(meta.get("external")))
     if meta.get("external") and not result.startswith(tool_audit.FAILURE_PREFIXES):

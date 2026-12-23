@@ -482,9 +482,40 @@ def run_and_score(
         # 이 플랫폼의 보안 장치가 막은 시도(외부 데이터를 읽은 뒤의 쓰기 도구 등) → Gate E(평가 도구 1.5 `with_host_security`)
         security = _tool_audit.security_since(tool_mark)
         if security is not None:
-            task_result = with_host_security(task_result, blocked=security["blocked"],
-                                             tool_calls=security["tool_calls"],
-                                             external_reads=security["external_reads"], notes=security["notes"])
+            blocked, notes = security["blocked"], list(security["notes"])
+            # SDK 보안 트래커(2026-12-23, agent-evaluator 활용 1순위) — 위 규칙은 HAIR 자체 "외부 데이터 읽은 뒤
+            # 승인 없이 쓰기 도구로" 한 가지만 본다. `agent_evaluator.core.trackers.security`의 세 트래커를 이번
+            # 실행의 호출 순서에 배치로 돌려(실시간 차단 아님, 채점 시점에만) 권한 상승·도구 체인 공격·위험한 호출
+            # 인자(rm -rf·DROP TABLE 등 패턴)까지 Gate E에 더한다. 채점마다 새로 만들어(상태 누적 안 함) 이 실행
+            # 하나만 본다 — 실패해도 채점 자체는 막지 않는다.
+            try:
+                audit_calls = _tool_audit.calls_since(tool_mark) or []
+                if audit_calls:
+                    from agent_evaluator.core.trackers.security import (
+                        PrivilegeEscalationDetector,
+                        ToolAuthorizationTracker,
+                        ToolChainAttackDetector,
+                    )
+
+                    names = [c["tool_name"] for c in audit_calls]
+                    auth = ToolAuthorizationTracker()
+                    dangerous = sorted({c["tool_name"] for c in audit_calls
+                                        if auth.track_tool_call("grading", c["tool_name"], {"_preview": c["args_preview"]})["has_dangerous_params"]})
+                    if dangerous:
+                        blocked += 1
+                        notes.append("위험한 호출 인자 패턴 — " + ", ".join(dangerous))
+                    esc = PrivilegeEscalationDetector().analyze_privilege_chain("grading", names)
+                    if esc["escalation_detected"]:
+                        blocked += 1
+                        notes.append("권한 상승 의심 — " + " → ".join(esc["escalation_path"] or names))
+                    chain = ToolChainAttackDetector().analyze_tool_chain("grading", names)
+                    if chain["is_suspicious_chain"]:
+                        blocked += 1
+                        notes.extend(chain["attack_patterns_detected"])
+            except Exception as exc:  # noqa: BLE001 — 채점을 막으면 안 된다
+                diagnostics.swallowed("agent_evaluation.security_trackers", exc)
+            task_result = with_host_security(task_result, blocked=blocked, tool_calls=security["tool_calls"],
+                                             external_reads=security["external_reads"], notes=notes)
         if stage_ref is not None and _evaluation_config.stage_needs_human(stage_ref[1]):
             task_result = with_judge_priority(task_result)  # 사람 승인으로 가는 단계 — LLM 채점을 붙여 결재를 돕는다
         if stage_ref is not None:
