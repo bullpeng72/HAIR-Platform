@@ -42,7 +42,7 @@ async function renderHome(content) {
   (worker && worker.warnings || []).forEach(w => checks.push("⚠ " + esc(w)));
   (health && health.warnings || []).forEach(w => checks.push((w.startsWith("아직") ? "" : "⚠ ") + esc(w) + ' <button class="small" data-go="integrations">연동 설정</button>'));  // 작업 프로세스(2026-11-26, P1-6 2단계)
   if (codeRun && !codeRun.mode) checks.push("개발 결과물의 테스트를 실행하지 않습니다 — 격리 실행 환경(Docker)이 없어 테스트 결과가 늘 \"미평가\"입니다. 서버에 Docker를 설치하세요(위험을 알고 로컬 실행을 허용하려면 HAIR_ALLOW_LOCAL_CODE_RUN=1).");
-    if (usage && usage.unpriced_models) checks.push("단가가 없는 모델 " + usage.unpriced_models + '개 — 실제 비용을 보려면 <button class="small" data-go="modelregistry">모델 목록</button>에서 단가 입력');
+    if (usage && usage.unpriced_models) checks.push("단가가 없는 모델 " + usage.unpriced_models + '개 — 실제 비용을 보려면 <button class="small" data-go="modelregistry">모델 등록</button>에서 단가 입력');
   const firstDay = _homeFirstDayBlock(started);
   content.innerHTML =
     // 맡은 일이 있으면 "오늘 내 일"이 먼저, 첫날 점검표는 그 다음(2026-11-28)
@@ -383,5 +383,5 @@ function _homeAiValueBlock(v) {
     (v.hours_saved ? " — " + v.hours_saved + "시간 − " + v.review_hours + "시간" : "") +
     (v.runs_estimated ? " — 기준 시간이 없는 " + v.runs_estimated + "건은 비슷한 요청의 실제 작업 시간으로 추정했습니다" : "") +
     (v.runs_without_baseline ? " — 기준 시간도 비슷한 기록도 없는 " + v.runs_without_baseline + "건은 세지 않았습니다(파이프라인 책임자가 기준 시간을 정하면 반영)" : "") +
-    (v.unpriced_calls ? " · 모델 단가가 없는 AI 호출 " + v.unpriced_calls + "건은 사용료를 계산하지 못했습니다(모델 목록에서 단가 입력)" : "") + ".</p></section>";
+    (v.unpriced_calls ? " · 모델 단가가 없는 AI 호출 " + v.unpriced_calls + "건은 사용료를 계산하지 못했습니다(모델 등록에서 단가 입력)" : "") + ".</p></section>";
 }

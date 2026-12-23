@@ -744,7 +744,7 @@ const TABS = [
   { id: "agentpool", label: "AI 에이전트 관리", group: "admin", roles: ["admin", "manager"], render: renderAgentPool },
   { id: "agentapprovals", label: "에이전트 승인 대기", group: "admin", roles: ["admin", "manager"], render: renderAgentApprovals },
   { id: "agentowners", label: "에이전트 소속·책임자", group: "admin", roles: ["admin", "manager"], render: renderAgentOwners },
-  { id: "agentoptimize", label: "모델 추천·최적화", group: "admin", roles: ["admin"], adminOnly: true, render: renderAgentOptimization },
+  { id: "agentoptimize", label: "모델 배정", group: "admin", roles: ["admin"], adminOnly: true, render: renderAgentOptimization },
   // hr — 이 유형에 더해 인사 관리자도 본다(2026-12-11, boot()에서 roles를 정한다)
   { id: "humanpool", label: "사람 인력 관리", group: "admin", roles: ["admin", "manager"], hr: ["admin", "manager"], render: renderHumanPool },
   { id: "orgunits", label: "조직 관리", group: "admin", roles: ["admin", "manager"], hr: ["admin", "manager"], render: renderOrgUnits },
@@ -753,7 +753,7 @@ const TABS = [
   { id: "poolregistry", label: "도구·스킬", group: "admin", roles: ["admin", "manager"], render: renderPoolRegistry },
   { id: "teams", label: "팀 관리", group: "admin", roles: ["admin", "manager"], render: renderTeams },
   { id: "pipelines", label: "파이프라인 관리", group: "admin", roles: ["admin", "manager"], render: renderPipelines },
-  { id: "modelregistry", label: "모델 목록", group: "admin", roles: ["admin"], adminOnly: true, render: renderModelRegistry },
+  { id: "modelregistry", label: "모델 등록", group: "admin", roles: ["admin"], adminOnly: true, render: renderModelRegistry },
   // "모든 모델 설정을 한곳에서"(2026-12-21) — 모델 추천·최적화·모델 목록과 나란히 SUB_TABS로 묶는다(아래).
   { id: "embeddingconfig", label: "임베딩·RAG 설정", group: "admin", roles: ["admin"], adminOnly: true, render: renderEmbeddingConfig },
   { id: "knowledgebase", label: "지식 베이스", group: "admin", roles: ["admin", "manager"], render: renderKnowledgeBase },
@@ -832,7 +832,16 @@ const SUB_TABS = [
   { tabs: [["teams", "팀 관리"], ["crew", "임시 팀 실행"]] },  // 탭 이름 = 화면 이름(2026-11-30 — 도움말·가이드가 한 이름을 쓰게)
   // 모델 설정을 한곳에서(2026-12-21, 사용자 요청) — 모델 추천·최적화(공통 기본·보조·백업)·모델 목록(등록)·
   // 임베딩·RAG 설정이 서로 떨어져 있어 찾기 어려웠다. 세 화면을 그대로 두고 화면 위 탭으로만 묶는다.
-  { nav: "모델 설정", navHint: "모델 등록·추천·임베딩 설정을 한 화면에서", tabs: [["agentoptimize", "모델 추천·최적화"], ["modelregistry", "모델 목록"], ["embeddingconfig", "임베딩·RAG 설정"]] },
+  // 등록·배정 두 동작 중심 재구성(2026-12-23, 사용자 지적 — "모델 관리" 하위가 "모델 추천·최적화" 하나뿐인데도
+  // 눌러야 들어가는 드롭다운이라 '대화·업무·결과물'처럼 바로 이동하는 다른 단일 항목 메뉴와 동작이 달랐고,
+  // 정작 "모델 등록"(모델 목록) 화면은 메뉴에 없이 이 화면 안 탭으로만 숨어 있었다) — 모델 목록 label을
+  // "모델 등록", 모델 추천·최적화 label을 "모델 배정"으로 바꾸고 둘 다 SETTINGS_GROUPS에 바로 노출한다(아래).
+  // 임베딩·RAG 설정은 "등록된 모델을 RAG 검색에 배정"하는 특수 케이스라 메뉴에는 안 올리고 이 화면 위 탭으로 남긴다.
+  // "모델 등록"은 이 묶음에서 뺀다(2026-12-23, 사용자 지적 재차 — 위 드롭다운에 이미 "모델 등록"·"모델 배정"이
+  // 둘 다 바로 떠 있는데, 그 아래에 똑같은 "모델 등록·모델 배정·임베딩·RAG 설정" 탭 줄을 또 보여주면 중복이다.
+  // "모델 등록" 화면엔 이 탭 줄 자체가 없어야(allowed.length < 2) 하고, "모델 배정"/"임베딩·RAG 설정" 화면엔
+  // 메뉴에 없는 "임베딩·RAG 설정"을 찾을 수 있게 둘만 남긴다).
+  { nav: "모델 설정", navHint: "모델 배정·임베딩 설정을 한 화면에서", tabs: [["agentoptimize", "모델 배정"], ["embeddingconfig", "임베딩·RAG 설정"]] },
   { tabs: [["orgchart", "조직도"], ["assignmentmap", "업무 배정 현황"]] },  // 조직도는 조직을, 배정 그림은 따로(2026-12-11)
   // 현황을 질문 셋으로(2026-12-07, UX 개선 P1-5) — 열두 개 화면이 한 메뉴에 나란히 있어 무엇을 보러 어디로 갈지 몰랐다.
   // 메뉴에는 질문 셋만 두고, 같은 질문에 답하는 화면은 그 화면 위 탭으로 묶는다(`NAV_STATUS_GROUPS`).
@@ -853,6 +862,11 @@ function _hideRepeatedTitle(content) {
 function _subTabGroup(id) { return SUB_TABS.find(g => g.tabs.some(([t]) => t === id)) || null; }
 // 묶음에서 이 역할이 열 수 있는 첫 화면 — 메뉴는 그 화면을 가리킨다(구성원은 "사람·자원" 중 성과 리뷰만 본다)
 function _subTabEntry(id) {
+  // 이미 "설정" 메뉴에 직접 있는 화면이면 자기 자신을 그대로(2026-12-23, 사용자 지적 — "모델 관리"처럼 한 SUB_TABS
+  // 묶음에 메뉴 항목이 둘(모델 등록·모델 배정)이면, 전엔 이 규칙이 항상 묶음의 "첫 화면"으로 덮어써 "모델 배정"을
+  // 보는데도 드롭다운 트리거·강조 표시는 "모델 관리 · 모델 등록"으로 어긋났다). 묶음 안에 메뉴 항목이 하나뿐인
+  // 다른 그룹(사람 인력 관리·AI 에이전트 관리 등)은 그 하나가 항상 맨 앞이라 결과가 전과 같다.
+  if (SETTINGS_GROUPS.some(g => g.entries.includes(id))) return id;
   const g = _subTabGroup(id);
   if (!g) return id;
   return (g.tabs.map(([t]) => t).find(t => TABS.some(x => x.id === t && x.roles.includes(ME.role)))) || id;
@@ -881,8 +895,10 @@ const SETTINGS_GROUPS = [
     entries: ["pipelines", "poolregistry", "knowledgebase"],
   },
   {
-    label: "모델 관리",  // 나머지 둘(모델 목록·임베딩·RAG 설정)은 이 화면 위 탭(2026-12-22, IA·사용성 분석 P0 — 중복 노출 제거)
-    entries: ["agentoptimize"],
+    // 등록·배정 두 동작 중심(2026-12-23) — 전엔 "모델 추천·최적화" 하나만 메뉴에 있고 "모델 목록"(등록)은
+    // 화면 안 탭으로만 숨어 있었다. 둘 다 바로 누를 수 있게 올린다. 임베딩·RAG 설정은 이 두 화면 위 탭으로 남긴다.
+    label: "모델 관리",
+    entries: ["modelregistry", "agentoptimize"],
   },
   {
     label: "운영 관리",
@@ -1055,10 +1071,13 @@ function buildNav() {
     }
     while (items.length && items[items.length - 1] === "__divider__") items.pop();
     if (!items.length) continue;
-    const wrap = makeDropdown(group.label, items);
+    // 항목이 하나면 그 화면으로 바로 가는 단일 버튼으로(2026-12-23, 사용자 지적) — "현황"(statusGroups)은 이미 이
+    // 규칙이었지만 "설정" 쪽만 예외라, 항목이 하나(예전 "모델 관리" = "모델 추천·최적화" 하나)여도 늘 드롭다운이라
+    // "대화·업무·결과물"과 달리 한 번 더 눌러야 들어갔다. 지금은 그룹마다 2개 이상이라 이 길을 안 타지만, 규칙은 통일해 둔다.
+    const wrap = items.length > 1 ? makeDropdown(group.label, items) : makeButton(items[0]);
     settingsRow.appendChild(wrap);
   }
-  if (settingsRow.querySelector(".nav-dropdown")) {
+  if (settingsRow.children.length > 1) {
     // 두 줄이면 윗줄에도 영역 이름을 — 아랫줄에만 "설정"이 있어 단추 시작 위치가 어긋났다(2026-12-11)
     const workTag = document.createElement("span");
     workTag.className = "nav-label";

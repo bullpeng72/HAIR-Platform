@@ -63,13 +63,13 @@ async function renderAgentOptimization(content) {
       '</select>' +
       '<button type="submit" class="small primary">저장</button>' +
       '</form>'
-    : '<p class="msg error">등록·활성화된 모델이 없습니다 — "모델 목록" 탭에서 먼저 모델을 등록하세요.</p>';
+    : '<p class="msg error">등록·활성화된 모델이 없습니다 — "모델 등록" 화면에서 먼저 모델을 등록하세요.</p>';
   const platformLlmHtml =
     '<section class="card" data-section-group="platform"><h2>플랫폼 공통 기본 LLM</h2>' +
     helpBox(
       '<ul class="muted help-list">' +
       '<li>에이전트별 설정이 없는 공통 동작(모델 추천·최적화 보정, 대화창 "기본 AI"/요약 등)이 쓰는 기본값입니다 — 설정하면 환경변수보다 먼저 적용됩니다. 각 에이전트 자체의 모델 설정과는 별개입니다.</li>' +
-      '<li>"모델 목록" 탭에 등록되고 활성화된 모델만 고를 수 있습니다.</li>' +
+      '<li>"모델 등록" 화면에 등록되고 활성화된 모델만 고를 수 있습니다.</li>' +
       '</ul>'
     ) +
     (platformLlm.provider
@@ -88,12 +88,12 @@ async function renderAgentOptimization(content) {
       '<li>결과물의 한자·외국 문자 교정과 근거 없는 수치 문장 교정처럼 <b>짧고 기계적인 보조 호출</b>만 이 모델로 보냅니다. 결과물 작성 자체는 각 에이전트의 모델을 그대로 씁니다.</li>' +
       '<li>로컬 대형 모델 하나를 모든 작업이 순서대로 기다리면 짧은 교정도 앞 작업이 끝날 때까지 밀립니다. <b>대기가 실제로 줄어드는 경우는 보조 모델이 본 작업 모델과 동시에 돌 수 있을 때뿐</b>입니다 — 클라우드 모델(예: OpenAI의 소형 모델)이거나, 메모리가 두 로컬 모델을 함께 올릴 만큼 넉넉할 때.</li>' +
       '<li>⚠️ 메모리가 부족한 PC에서 로컬 모델 두 개를 쓰면 Ollama가 모델을 번갈아 내렸다 올리며 하나씩 처리해 오히려 느려질 수 있습니다(실측: 32GB Mac에서 35B 본 모델 + 7.8B 보조 모델 → 교정 대기 시간 변화 없음).</li>' +
-      '<li>비워 두면 예전처럼 본 작업과 같은 모델을 씁니다. "모델 목록"에 등록·활성화된 모델만 고를 수 있습니다.</li>' +
+      '<li>비워 두면 예전처럼 본 작업과 같은 모델을 씁니다. "모델 등록"에 등록·활성화된 모델만 고를 수 있습니다.</li>' +
       '</ul>'
     ) +
     '<p>' + (auxConfigured
       ? '<b>설정됨</b> — ' + esc(auxLlm.provider) + ' / <b>' + esc(auxLlm.model) + '</b>' +
-        (auxLlm.in_use ? '' : ' <span class="msg error">모델 목록에서 비활성화돼 지금은 쓰이지 않습니다</span>')
+        (auxLlm.in_use ? '' : ' <span class="msg error">모델 등록에서 비활성화돼 지금은 쓰이지 않습니다</span>')
       : '<span class="muted">설정 안 함 — 보조 호출도 본 작업 모델을 씁니다</span>') + '</p>' +
     (activeModels.length
       ? '<form class="inline" id="aux-llm-config-form">' +
@@ -123,7 +123,7 @@ async function renderAgentOptimization(content) {
     ) +
     '<p>' + (fbConfigured
       ? '<b>설정됨</b> — ' + esc(fbLlm.provider) + ' / <b>' + esc(fbLlm.model) + '</b>' +
-        (fbLlm.in_use ? '' : ' <span class="msg error">모델 목록에서 비활성화돼 지금은 쓰이지 않습니다</span>')
+        (fbLlm.in_use ? '' : ' <span class="msg error">모델 등록에서 비활성화돼 지금은 쓰이지 않습니다</span>')
       : '<span class="muted">설정 안 함 — 모델 호출이 실패하면 그대로 실패로 알립니다</span>') + '</p>' +
     (activeModels.length
       ? '<form class="inline" id="fb-llm-config-form">' +
@@ -154,7 +154,7 @@ async function renderAgentOptimization(content) {
   content.innerHTML = mapHtml + platformLlmHtml + auxLlmHtml + fbLlmHtml + '<section class="card" data-section-group="agents"><h2>에이전트별 모델 일괄 적용</h2>' +
     helpBox(
       '<ul class="muted help-list">' +
-      '<li>모델 순위: ① 이 에이전트에 <b>쓸 수 없는 모델은 제외</b>(✗ — 에이전트가 도구를 쓰는데 성능 테스트에서 도구 호출을 못 한 모델) → ② 관리자가 "모델 목록"에서 그 tier에 매핑한 모델(★) → ③ 성능 테스트 점검에서 문제가 적은 모델(⚠ 수치 변형·한국어 혼입·추론 끔 무시) → ④ 성능 테스트가 그 tier를 추천한 모델 → ⑤ 모델 이름 추정. 성능 테스트(전체 점검)를 하지 않은 모델은 능력을 판단하지 않습니다.</li>' +
+      '<li>모델 순위: ① 이 에이전트에 <b>쓸 수 없는 모델은 제외</b>(✗ — 에이전트가 도구를 쓰는데 성능 테스트에서 도구 호출을 못 한 모델) → ② 관리자가 "모델 등록"에서 그 tier에 매핑한 모델(★) → ③ 성능 테스트 점검에서 문제가 적은 모델(⚠ 수치 변형·한국어 혼입·추론 끔 무시) → ④ 성능 테스트가 그 tier를 추천한 모델 → ⑤ 모델 이름 추정. 성능 테스트(전체 점검)를 하지 않은 모델은 능력을 판단하지 않습니다.</li>' +
     '<li>이 화면은 <b>일괄 적용</b> 화면입니다 — 체크한 에이전트는 "선택 적용"을 누르면 미리보기 없이 바로 모델/파인튜닝 설정이 저장됩니다. 하나씩 검토하려면 "AI 에이전트 관리" 화면의 "⚡ 최적화 추천" 버튼을 쓰세요(그쪽은 입력란에 채우기만 하고 저장은 admin이 직접 합니다).</li>' +
     // 사용자 요청(2026-10-26, "llm 설정 최적화에는 에이전트를 추천
     // 설정된 에이전트도 재선택하고 다시 추천 모델을 적용할 수 있도록
@@ -266,7 +266,7 @@ async function renderAgentOptimization(content) {
   }).catch(() => {});
   // 구역 탭 — 에이전트별 추천 / 공통 모델 설정(플랫폼 기본·보조·백업)
   sectionTabs(content, "agentoptimize", [
-    { key: "agents", label: "에이전트별 추천", heads: [] },
+    { key: "agents", label: "에이전트별 배정", heads: [] },
     { key: "platform", label: "공통 모델 설정(기본·보조·백업)", heads: [] },
   ]);
 

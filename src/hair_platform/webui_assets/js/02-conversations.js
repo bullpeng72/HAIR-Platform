@@ -954,7 +954,7 @@ async function renderConversationDetail(conversationId, containerId) {
     // `llm.resolve_provider_and_model(conn=)`의 플랫폼 공통 기본 LLM). ② 이 설정은 기본 AI 응답 말고도 오래된
     // 메시지 요약(`_ensure_context_summary` — @Agent·@Team 응답의 맥락에도 들어감)과 "업무 요청으로 전환"의 AI
     // 정리(`brief_draft_from_conversation`)에 쓰인다. 메시지마다 실제 모델은 작성자 줄(`_conversationAuthorLabel`).
-    '<p class="muted">⚠️ 이 모델 설정은 <b>멘션 없는 기본 AI 응답</b>에 쓰입니다(비워 두면 "모델 추천·최적화 → 공통 모델 설정"의 플랫폼 공통 기본 LLM). ' +
+    '<p class="muted">⚠️ 이 모델 설정은 <b>멘션 없는 기본 AI 응답</b>에 쓰입니다(비워 두면 "모델 배정 → 공통 모델 설정"의 플랫폼 공통 기본 LLM). ' +
     '<code>@에이전트이름</code>으로 부르면 그 에이전트에 저장된 모델이, ' +
     '<code>@Team이름</code>으로 부르면 팀 전체가 한 모델(매니저가 있는 팀은 매니저 에이전트의 모델, 없으면 플랫폼 공통 기본 LLM)을 씁니다. ' +
     '다만 대화가 10건을 넘으면 오래된 메시지를 요약하는 데와 "업무 요청으로 전환"의 AI 정리에는 멘션과 관계없이 이 설정이 쓰입니다. ' +

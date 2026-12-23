@@ -376,7 +376,7 @@ async function _renderResourceCosts(slot) {
   const st = { over: '<span class="gate-badge gate-warn sys-error">초과</span>', warn: '<span class="gate-badge gate-warn">주의</span>', ok: '<span class="gate-badge gate-ok">여유</span>' };
   const money = v => "$" + (v >= 100 ? Math.round(v).toLocaleString() : v.toFixed(2));
   slot.innerHTML = "<h3>비용·예산</h3>" +
-    '<p class="muted">업무 요청마다 <b>인건비(기록)</b> = 할 일에 기록한 작업 시간 × 시간당 단가, <b>인건비(추정)</b> = 시간을 기록하지 않은 사람의 시간당 단가 × 그 사람 몫의 예상 시간(할 일 예상 시간 ÷ 배정 인원), <b>AI(실측)</b> = 그 할 일들로 쓴 실제 AI 사용 금액(모델 목록 단가). 예산을 넣으면 ' +
+    '<p class="muted">업무 요청마다 <b>인건비(기록)</b> = 할 일에 기록한 작업 시간 × 시간당 단가, <b>인건비(추정)</b> = 시간을 기록하지 않은 사람의 시간당 단가 × 그 사람 몫의 예상 시간(할 일 예상 시간 ÷ 배정 인원), <b>AI(실측)</b> = 그 할 일들로 쓴 실제 AI 사용 금액(모델 등록 단가). 예산을 넣으면 ' +
     Math.round(c.budget_warn * 100) + "% 이상 주의, 넘으면 초과로 표시합니다." +
     (c.people_missing_rate ? " 시간당 단가가 없는 사람 " + c.people_missing_rate + "명 — '사람 인력 관리'에서 admin이 넣으면 인건비에 들어갑니다." : "") + "</p>" +
     '<div class="pm-wide">' + table(["업무 요청", "할 일", "인건비(기록)", "인건비(추정)", "AI(실측)", "합계", "예산", "상태", "설정"], c.briefs.map(b => [

@@ -44,7 +44,7 @@ def role_steps(conn: sqlite3.Connection, user_id: int, role: str) -> list[dict]:
             notified = False
         return [
             {"key": "model", "title": "기본 AI 모델 정하기", "go": "agentoptimize",
-             "how": "모델 추천·최적화의 \"공통 모델 설정\"에서 모든 실행이 기본으로 쓸 모델(로컬 Ollama 또는 클라우드)과 보조·백업 모델을 정합니다. 쓸 모델은 먼저 모델 목록에 등록합니다.",
+             "how": "모델 배정의 \"공통 모델 설정\"에서 모든 실행이 기본으로 쓸 모델(로컬 Ollama 또는 클라우드)과 보조·백업 모델을 정합니다. 쓸 모델은 먼저 모델 등록에서 등록합니다.",
              "done": _exists(conn, "SELECT 1 FROM platform_llm_config WHERE id = 1")},
             {"key": "users", "title": "사용자와 부서 정하기", "go": "admin",
              "how": "사용자 관리에서 계정을 만들고, 조직 관리에서 부서와 부서장을 정한 뒤 사람 인력 관리에서 사람을 부서에 배치합니다. 그러면 결재와 새 업무 요청이 직속 상사(부서장)에게 갑니다.",

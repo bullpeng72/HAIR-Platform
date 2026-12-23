@@ -80,7 +80,7 @@ function _stageModelHtml(stage) {
     opts.push('<option value="' + escAttr(v) + '"' + (v === cur ? " selected" : "") + ">" + esc(prov + " · " + n) + "</option>");
   }));
   if (cur && !opts.some(o => o.includes('value="' + escAttr(cur) + '"'))) {
-    opts.push('<option value="' + escAttr(cur) + '" selected>' + esc(cur.replace("|", " · ")) + "(모델 목록에 없음)</option>");
+    opts.push('<option value="' + escAttr(cur) + '" selected>' + esc(cur.replace("|", " · ")) + "(모델 등록에 없음)</option>");
   }
   return '<p class="muted"><span title="이 단계만 다른 모델로 실행합니다. 여러 파이프라인이 같은 에이전트를 쓰므로 에이전트 설정을 바꾸지 않고 가벼운 단계(요구사항 정리·형식 검토)만 작은 모델로 보낼 때 씁니다.">이 단계 모델:</span> ' +
     '<select data-stage-model="' + stage.id + '">' + opts.join("") + "</select></p>";
