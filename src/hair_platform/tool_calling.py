@@ -506,8 +506,8 @@ def run_tool(tools_by_name: dict, name: str, arguments: dict) -> str:
                 injector = active_adversarial_injector()
                 if injector is not None:
                     result = injector.after_call(name, result)
-            except Exception:  # noqa: BLE001 — 시험 기능이 실제 실행을 막으면 안 된다
-                pass
+            except Exception as _exc:  # noqa: BLE001 — 시험 기능이 실제 실행을 막으면 안 된다
+                diagnostics.swallowed("tool_calling._adversarial_injection", _exc)
     tool_audit.record(name, label, arguments, result, int((time.monotonic() - started) * 1000),
                       external=bool(meta.get("external")))
     if meta.get("external") and not result.startswith(tool_audit.FAILURE_PREFIXES):

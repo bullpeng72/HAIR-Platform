@@ -673,7 +673,8 @@ AGENT_SPECS: list[tuple[str, list[str], dict]] = [
     # 정해진 틀로 정리·판정하는 일이라 긴 사고 과정이 필요 없다. 기존 설치는 db._light_roles_reasoning_off가 맞춘다.
     ("업무 요구사항 분석가", ["업무요구사항정리", "문서작성"], {"reasoning": False, "temperature": 0.3}),
     ("문서 검토자", ["문서품질검토", "커버리지체크"], {"temperature": 0.2, "reasoning": True}),  # 추론 켬(2026-12-11 실측)
-    ("문서 교정자", ["문서교정"], {"temperature": 0.3}),
+    # reasoning 끔 — 2026-12-23 실측(동일 배경 정보로 on/off 둘 다 호출): 결과 품질이 같고 off가 4배 이상 빨랐다.
+    ("문서 교정자", ["문서교정"], {"reasoning": False, "temperature": 0.3}),
     # --- Harness Methodology 개발 파이프라인(2026-10-13) ---
     (
         "요구사항 분석가",
@@ -716,7 +717,10 @@ AGENT_SPECS: list[tuple[str, list[str], dict]] = [
         # 걸 확인했다(실측: 2026-10-15~18 사이 동일 원인으로 5회+
         # 재현). 사용자 결정으로 이 팀 12명 전원 reasoning을 끈다 —
         # 호출 수가 절반 이하로 줄어 실패 표면적이 그만큼 작아진다.
-        {"temperature": 0.2},
+        # 위 결정이 2026-12-23까지 실제로는 이 dict에 반영되지 않고 있었다(코멘트만 있고 "reasoning": False가
+        # 빠져 있어 모델 기본값대로 생각이 계속 켜져 있었다 — 사용자 지적 "Agent 39종... 추론... 사전 점검"으로
+        # 발견). 기존 설치는 `db_migrations._dev_crew_reasoning_off`가 맞춘다.
+        {"reasoning": False, "temperature": 0.2},
     ),
     (
         "코드 검증가",
@@ -736,19 +740,19 @@ AGENT_SPECS: list[tuple[str, list[str], dict]] = [
         # 수립용 추가 LLM 호출"까지 겹쳐 응답이 매우 느려지고, 실제로
         # QA/품질관리자 호출에서 타임아웃까지 발생했다 — 아래 세 역할과
         # 함께 끈다(14번째 줄 "개발자" 12명 reasoning 끄기와 같은 원칙).
-        {"temperature": 0.2},
+        {"reasoning": False, "temperature": 0.2},
     ),
     (
         "QA 기능테스터",
         # "장애회고" 추가 — "백엔드 개발자" 항목의 주석 참고
-        # (2026-10-27 품질 감사).
+        # (2026-10-27 품질 감사). 같은 "자율 개발 크루" 12명 reasoning 끄기 결정 대상(위 "백엔드 개발자" 주석).
         [
             "tdd-ai-workflow-checklist",
             "커버리지체크",
             "승인루프",
             "장애회고",
         ],
-        {"temperature": 0.3},
+        {"reasoning": False, "temperature": 0.3},
     ),
     # --- 경영/사업 전략 파이프라인(2026-10-14) ---
     (
@@ -828,19 +832,19 @@ AGENT_SPECS: list[tuple[str, list[str], dict]] = [
         "개발 계획 수립가",
         ["모듈분해업무배분", "설계결정기록"],
         # "자율 개발 크루" 매니저 — 아래 reasoning 끄기 조치 참고(25번 줄).
-        {"temperature": 0.2},
+        {"reasoning": False, "temperature": 0.2},
     ),
     (
         "프론트엔드 개발자",
         # "장애회고" 추가 — "백엔드 개발자" 항목의 주석 참고
-        # (2026-10-27 품질 감사).
+        # (2026-10-27 품질 감사). 같은 "자율 개발 크루" 12명 reasoning 끄기 결정 대상.
         [
             "프론트엔드구현",
             "tdd-ai-workflow-checklist",
             "커밋메시지작성",
             "장애회고",
         ],
-        {"temperature": 0.2},
+        {"reasoning": False, "temperature": 0.2},
     ),
     # --- "자율 개발 크루" 확장(2026-10-14 도입, 2026-10-26 정리) — 사용자
     # 요청(2026-10-14): "기획서가 제시되면 이를 받아 자율적으로 개발을
@@ -862,31 +866,32 @@ AGENT_SPECS: list[tuple[str, list[str], dict]] = [
     (
         "데이터/인프라 개발자",
         # "장애회고" 추가 — "백엔드 개발자" 항목의 주석 참고
-        # (2026-10-27 품질 감사).
+        # (2026-10-27 품질 감사). 같은 "자율 개발 크루" 12명 reasoning 끄기 결정 대상.
         [
             "데이터인프라구현",
             "tdd-ai-workflow-checklist",
             "커밋메시지작성",
             "장애회고",
         ],
-        {"temperature": 0.2},
+        {"reasoning": False, "temperature": 0.2},
     ),
     (
         "풀스택 개발자",
         # "장애회고" 추가 — "백엔드 개발자" 항목의 주석 참고
-        # (2026-10-27 품질 감사).
+        # (2026-10-27 품질 감사). 같은 "자율 개발 크루" 12명 reasoning 끄기 결정 대상.
         [
             "tdd-ai-workflow-checklist",
             "커밋메시지작성",
             "프론트엔드구현",
             "장애회고",
         ],
-        {"temperature": 0.2},
+        {"reasoning": False, "temperature": 0.2},
     ),
     (
         "UI 기획자",
         ["UIUX기획", "문서작성"],
-        {"temperature": 0.4},
+        # reasoning 끔 — 2026-12-23 실측: on/off 결과 품질이 같고 off가 거의 2배 빨랐다.
+        {"reasoning": False, "temperature": 0.4},
     ),
     (
         "테스트 계획 수립가",
@@ -895,7 +900,8 @@ AGENT_SPECS: list[tuple[str, list[str], dict]] = [
             "테스트케이스도출",
             "요구사항검증",
         ],
-        {"temperature": 0.3},
+        # reasoning 끔 — 2026-12-23 실측: on/off 결과 품질이 같고 off가 5배 이상 빨랐다.
+        {"reasoning": False, "temperature": 0.3},
     ),
     (
         "품질 관리자",
@@ -905,7 +911,9 @@ AGENT_SPECS: list[tuple[str, list[str], dict]] = [
             "gate-improvement-loop",
             "evidence-based-gate-fix",
         ],
-        {"temperature": 0.2},
+        # reasoning 끔 — 2026-12-23 실측: on으로 호출하면 150초 타임아웃으로 빈 응답(생각만 하다가 소진,
+        # 사용자가 지적한 바로 그 증상)이 났고 off는 멀쩡히 답했다.
+        {"reasoning": False, "temperature": 0.2},
     ),
     # 사용자 요청(2026-11-08, "사업/기획 업무 처리 파이프라인" 신설) —
     # 라이브 DB에는 이미 수동으로 추가돼 있었지만(스킬 태그 1개짜리
@@ -916,7 +924,8 @@ AGENT_SPECS: list[tuple[str, list[str], dict]] = [
     (
         "콘텐츠 카피라이팅",
         ["카피라이팅"],
-        {"temperature": 0.5},
+        # reasoning 켬 — 2026-12-23 실측: off는 빠르지만(9초 대 53초) 배경의 핵심 수치를 빠뜨렸고 on은 정확했다.
+        {"reasoning": True, "temperature": 0.5},
     ),
     # --- 데이터 분석/제안서/실적서 작성(2026-11-11, "기획/전략/자료조사/
     # 보고서작성/데이터분석/제안서작성/실적서작성 개선 방안을 기획해줘"

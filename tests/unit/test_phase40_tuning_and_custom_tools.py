@@ -315,6 +315,13 @@ def test_create_agent_directly_persists_fields_and_starts_pending_onboarding(
     assert row["expected_output"] == "취약점 리포트"
     assert row["status"] == "pending_onboarding"
     assert row["framework"] == "manual"
+    # 추론 최적값·표준 보안 시나리오 사전 셋팅(2026-12-23, 사용자 요청 "신규 에이전트 생성 시 설정 작업 진행")
+    from hair_platform import agent_tests
+
+    assert json.loads(row["tuning_config"] or "{}")  # 비어 있지 않다 — classify_role() 추천이 들어갔다
+    cases = agent_tests.list_cases(conn, agent_id)
+    assert len(cases) == len(agent_tests.STANDARD_SECURITY_CASES)
+    assert all(c["category"] == "security" for c in cases)
 
 
 def test_create_agent_directly_rejects_empty_role_name(client_and_conn):

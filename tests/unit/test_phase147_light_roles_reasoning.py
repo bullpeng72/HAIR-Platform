@@ -18,8 +18,8 @@ def test_new_install_has_reasoning_off_for_light_roles_only():
     db.init_schema(conn)
     for role in ("업무 요구사항 분석가", "요구사항 분석가"):
         assert _tuning(conn, role)["reasoning"] is False, role
-    # 본 결과물을 쓰거나 깊은 사고가 필요한 역할은 그대로
-    assert "reasoning" not in _tuning(conn, "계약서 검토자")
+    # 본 결과물을 쓰거나 깊은 사고가 필요한 역할은 켠 채로 — 계약서 검토자는 이후 자체 실측(2026-12-23,
+    # test_phase49의 reasoning 결정 참고)으로 꺼졌으므로 여기서는 더 이상 "미정" 대조군으로 쓰지 않는다.
     assert _tuning(conn, "C-level 보고서 작성자")["reasoning"] is True
 
 

@@ -1682,6 +1682,91 @@ def _light_roles_reasoning_off(conn: sqlite3.Connection) -> None:
             continue  # admin이 바꾼 설정
         tuning["reasoning"] = False
         conn.execute("UPDATE agent_pool SET tuning_config = ? WHERE id = ?", (json.dumps(tuning, ensure_ascii=False), row["id"]))
+
+
+# "자율 개발 크루" 12명 reasoning 끄기 — 2026-10-18 실측(CrewAI hierarchical 위임 체인이 길어지면 빈 완성 응답→
+# JSONDecodeError로 전체 실행 실패, 5회+ 재현)으로 이미 내려진 결정인데, `reference_pipeline_seeds.AGENT_SPECS`의
+# 코멘트에만 남고 실제 tuning_config dict에는 `"reasoning": False`가 빠져 있었다(2026-12-23 발견 — 사용자 지적
+# "Agent 39종... 추론... 사전 점검"). 새 설치는 AGENT_SPECS 수정으로 바로 맞지만, 기존 설치는 여기서 맞춘다.
+_DEV_CREW_OLD_TUNING = {
+    "백엔드 개발자": {"temperature": 0.2},
+    "코드 검증가": {"temperature": 0.2},
+    "QA 기능테스터": {"temperature": 0.3},
+    "개발 계획 수립가": {"temperature": 0.2},
+    "프론트엔드 개발자": {"temperature": 0.2},
+    "데이터/인프라 개발자": {"temperature": 0.2},
+    "풀스택 개발자": {"temperature": 0.2},
+}
+
+
+def _dev_crew_reasoning_off(conn: sqlite3.Connection) -> None:
+    for role, old in _DEV_CREW_OLD_TUNING.items():
+        row = conn.execute("SELECT id, tuning_config FROM agent_pool WHERE role_name = ?", (role,)).fetchone()
+        if row is None:
+            continue
+        try:
+            tuning = json.loads(row["tuning_config"] or "{}")
+        except ValueError:
+            continue
+        if tuning != old:
+            continue  # admin이 이미 뭔가 바꿔 둠(reasoning을 명시했거나, temperature 등을 바꿨거나) — 그대로 둔다
+        tuning["reasoning"] = False
+        conn.execute("UPDATE agent_pool SET tuning_config = ? WHERE id = ?", (json.dumps(tuning, ensure_ascii=False), row["id"]))
+
+
+# 나머지 기본 Agent 39종 중 reasoning을 한 번도 정한 적 없던 14개 역할 — 2026-12-23, 실제 설치된 모델(Ornith 35B)에
+# 같은 배경 정보(예산·담당자 이름 등 암구호 포함)를 주고 reasoning on/off 둘 다 호출해 실측으로 정했다(사용자 지적
+# "에이전트의 경우 생각만 하다가 토큰을 다 소비하거나 기존 컨텍스트를 모두 잊는 경우가 있어. 이를 테스트해 초기
+# 추론 여부 설정에 반영해줘" — 키워드 추정이 아니라 실측이어야 한다는 명시적 교정). "품질 관리자"·"영업 분석가"·
+# "영업 제안 작성자"는 reasoning=True일 때 150초 타임아웃으로 빈 응답(생각만 하다 소진)이 났다. 새 설치는
+# `reference_pipeline_seeds.AGENT_SPECS`/`domain_packs.AGENT_SPECS` 수정으로 바로 맞지만, 기존 설치는 여기서 맞춘다.
+_UNTESTED_ROLE_OLD_TUNING = {
+    "문서 교정자": {"temperature": 0.3},
+    "UI 기획자": {"temperature": 0.4},
+    "테스트 계획 수립가": {"temperature": 0.3},
+    "품질 관리자": {"temperature": 0.2},
+    "콘텐츠 카피라이팅": {"temperature": 0.5},
+    "재무 분석가": {"temperature": 0.2},
+    "영업 분석가": {"temperature": 0.2},
+    "영업 제안 작성자": {"temperature": 0.5},
+    "고객지원 상담원": {"temperature": 0.3},
+    "계약서 검토자": {"temperature": 0.2},
+    "규정 요약가": {"temperature": 0.2},
+    "채용 담당자": {"temperature": 0.4},
+    "인사 분석가": {"temperature": 0.2},
+    "온보딩 플래너": {"temperature": 0.3},
+}
+_UNTESTED_ROLE_REASONING = {
+    "문서 교정자": False,
+    "UI 기획자": False,
+    "테스트 계획 수립가": False,
+    "품질 관리자": False,
+    "콘텐츠 카피라이팅": True,
+    "재무 분석가": True,
+    "영업 분석가": False,
+    "영업 제안 작성자": False,
+    "고객지원 상담원": False,
+    "계약서 검토자": False,
+    "규정 요약가": True,
+    "채용 담당자": True,
+    "인사 분석가": True,
+    "온보딩 플래너": False,
+}
+
+
+def _untested_roles_reasoning_fit(conn: sqlite3.Connection) -> None:
+    for role, old in _UNTESTED_ROLE_OLD_TUNING.items():
+        row = conn.execute("SELECT id, tuning_config FROM agent_pool WHERE role_name = ?", (role,)).fetchone()
+        if row is None:
+            continue
+        try:
+            tuning = json.loads(row["tuning_config"] or "{}")
+        except ValueError:
+            continue
+        if tuning != old:
+            continue  # admin이 이미 뭔가 바꿔 둠 — 그대로 둔다
+        tuning["reasoning"] = _UNTESTED_ROLE_REASONING[role]
+        conn.execute("UPDATE agent_pool SET tuning_config = ? WHERE id = ?", (json.dumps(tuning, ensure_ascii=False), row["id"]))
     conn.commit()
 
 def _mark_unknown_mcp_side_effects(conn: sqlite3.Connection) -> None:

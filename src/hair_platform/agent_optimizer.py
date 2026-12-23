@@ -45,7 +45,10 @@ _TIER_DEFAULT_TUNING: dict[str, dict] = {
         "reasoning": True,
         "temperature": 0.3,
     },
-    TIER_PRECISION_FAST: {"temperature": 0.2},
+    # "reasoning 오버헤드 회피"가 이 tier의 존재 이유인데(_TIER_LABELS 참고) 정작 기본값에는 `reasoning` 키가
+    # 없어 미지의 역할이 이 tier로 분류돼도 생각이 꺼지지 않았다(2026-12-23 발견 — 39개 기본 Agent 중 21개가
+    # reasoning을 한 번도 정하지 않은 채 배포돼 온 원인 중 하나). 알려진 역할(AGENT_SPECS)은 그대로 실측값을 쓴다.
+    TIER_PRECISION_FAST: {"reasoning": False, "temperature": 0.2},
     TIER_STANDARD: {"temperature": 0.3},
 }
 
@@ -513,6 +516,28 @@ def recommend_all(conn: sqlite3.Connection) -> list[dict]:
         "SELECT id FROM agent_pool WHERE status != 'deprecated' ORDER BY id"
     ).fetchall()
     return [recommend_for_agent(conn, r["id"]) for r in rows]
+
+
+def apply_initial_setup(conn: sqlite3.Connection, actor_id: int, agent_id: int) -> None:
+    """새로 만든 Agent에 추론(reasoning) 등 최적값과 표준 보안 시나리오를 admin이 손대기 전에 미리 깐다
+    (2026-12-23, 사용자 요청 "Agent... 추론/보안 등을 사전 점검 후... 신규 에이전트 생성 시 설정 작업
+    진행"). 이 모듈의 다른 함수(`recommend_for_agent` 등)는 읽기 전용이지만, 이 함수는 예외다 —
+    **이미 설정된 값은 절대 덮어쓰지 않는다**(막 만든 Agent는 보통 tuning_config가 비어 있어 전부 채워지고,
+    Brief→Task 생성 경로처럼 이미 llm_provider/model을 정해 온 경우에도 그 값은 그대로 둔다). 모델 추천은
+    자동 적용하지 않는다(이 함수 시점엔 그 역할이 실제로 쓸 도구가 아직 다 안 붙어 있을 수 있고, 모델 선택은
+    비용 영향이 커 admin 확인을 거치는 게 안전하다 — 기존 "최적화 추천" 화면에서 그대로 고를 수 있다)."""
+    from hair_platform import agent_tests
+
+    row = conn.execute("SELECT role_name, skill_tags, tuning_config FROM agent_pool WHERE id = ?", (agent_id,)).fetchone()
+    if row is None:
+        return
+    skill_tags = json.loads(row["skill_tags"] or "[]")
+    current_tuning = json.loads(row["tuning_config"] or "{}")
+    _tier, recommended_tuning, _source = classify_role(row["role_name"], skill_tags)
+    merged = {**recommended_tuning, **current_tuning}  # 이미 정해진 값이 추천값보다 우선
+    if merged != current_tuning:
+        conn.execute("UPDATE agent_pool SET tuning_config = ? WHERE id = ?", (json.dumps(merged, ensure_ascii=False), agent_id))
+    agent_tests.add_standard_security_cases(conn, actor_id, agent_id)
 
 
 _JSON_BLOCK_RE = re.compile(r"\{.*\}", re.DOTALL)

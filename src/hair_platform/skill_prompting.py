@@ -192,10 +192,12 @@ def compose(
     has_retrieval: bool = False,
     knowledge_label: str = "참고 지식",
 ) -> str:
-    """역할 소개(base) + 스킬 지식 + 스킬 활용 원칙 + 결과 품질 기준 + 도구 안내 + 결과물 언어 + 오늘 날짜."""
+    """역할 소개(base) + 스킬 지식 + 스킬 활용 원칙 + 결과 품질 기준 + 도구 안내 + 결과물 언어 + 오늘 날짜 +
+    프롬프트 인젝션 방어 지시."""
     from hair_platform import org_policy
 
-    tail = "\n\n".join(x for x in (org_policy.output_language_instruction(), org_policy.today_instruction()) if x)
+    tail = "\n\n".join(x for x in (org_policy.output_language_instruction(), org_policy.today_instruction(),
+                                    org_policy.injection_defense_instruction()) if x)
     knowledge = knowledge_block(conn, skills, request)
     if not knowledge:
         return f"{base}\n\n{tail}"

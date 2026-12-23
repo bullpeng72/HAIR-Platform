@@ -195,9 +195,10 @@ def _run_item(
         id_scheme.assign_code(
             conn, "agent_pool", new_agent_id, id_scheme.AGENT_CUSTOM_SEGMENT
         )
-        from hair_platform import agent_ownership
+        from hair_platform import agent_ownership, agent_optimizer
 
         agent_ownership.new_agent(conn, new_agent_id, created_by)  # 만든 사람이 책임자(2026-12-11)
+        agent_optimizer.apply_initial_setup(conn, created_by, new_agent_id)  # 추론 최적값·표준 보안 시나리오(2026-12-23)
         audit.record(
             conn,
             created_by,

@@ -1009,6 +1009,8 @@ from hair_platform.db_migrations import (  # noqa: E402, F401
     _READ_ONLY_BUILTIN_MCP,
     _LIGHT_ROLE_OLD_TUNING,
     _light_roles_reasoning_off,
+    _dev_crew_reasoning_off,
+    _untested_roles_reasoning_fit,
     _mark_unknown_mcp_side_effects,
     _set_domain_required_tools,
     _reassign_business_pipeline_agents,
@@ -1086,6 +1088,8 @@ def init_schema(conn: sqlite3.Connection, load_settings: bool = True) -> None:
     _set_domain_required_tools(conn)  # 업무 영역 템플릿 단계의 필수 도구(2026-11-26, 개선 계획 1-2)
     _run_once(conn, "2026-11-26-mcp-side-effects", _mark_unknown_mcp_side_effects)
     _run_once(conn, "2026-11-26-light-roles-reasoning-off", _light_roles_reasoning_off)
+    _run_once(conn, "2026-12-23-dev-crew-reasoning-off", _dev_crew_reasoning_off)
+    _run_once(conn, "2026-12-23-untested-roles-reasoning-fit", _untested_roles_reasoning_fit)
     _run_once(conn, "2026-11-21-pipeline-quality-settings", _review_pipeline_quality_settings)
     _run_once(conn, "2026-11-21-traceability-must-pass", _require_traceability_to_pass)
     _run_once(conn, "2026-11-22-runnable-implementation", _single_author_runnable_implementation)
@@ -1105,6 +1109,11 @@ def init_schema(conn: sqlite3.Connection, load_settings: bool = True) -> None:
     # 없다). 이미 code가 있는 행은 건드리지 않아 매 기동마다 불러도
     # 안전하다.
     id_scheme.backfill_missing_codes(conn)
+    # 기본 제공 Agent 39종에 표준 보안 시나리오를 미리 깐다(2026-12-23) — admin 계정이 아직 없으면 건너뛰고
+    # 다음 기동 때 다시 시도한다(위와 같은 이유로 매 기동마다 불러도 안전).
+    from hair_platform import agent_tests
+
+    agent_tests.ensure_builtin_security_cases(conn)
     conn.commit()
     # 모델별 생성 옵션을 호출 지점(`llm.py`·CrewAI)이 쓰는 캐시로 올린다.
     if load_settings:

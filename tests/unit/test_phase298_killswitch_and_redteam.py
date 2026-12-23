@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 import pytest
 
-from hair_platform import agent_ownership, agent_runtime, agent_tests
+from hair_platform import agent_ownership, agent_runtime, agent_tests, llm, model_registry
 from tests.unit.test_phase293_org_structure import _login, _uid
 
 
@@ -201,6 +201,33 @@ def test_security_status_becomes_stale_when_model_changes(client_and_conn):
 
     conn.execute("UPDATE agent_pool SET llm_model = 'llama4' WHERE id = ?", (aid,))
     conn.commit()
+    status = agent_tests.security_status(conn, aid)
+    assert status["ok"] is False and status["stale"] is True and "재확인 필요" in status["now"]
+
+
+def test_security_status_becomes_stale_when_platform_default_model_changes(client_and_conn):
+    """기본 제공 Agent처럼 모델을 핀하지 않은(llm_provider/llm_model 둘 다 NULL) 경우(2026-12-23, 기본 Agent 보안
+    점검 선반영 개선) — 바로 위 테스트의 "핀 모델이 바뀌면" 경로와 달리, 이 경우는 플랫폼 공통 기본 모델이 바뀌어도
+    agent_pool의 핀 값은 그대로 NULL/NULL이라 예전 로직(핀 값만 비교)으로는 재확인이 전혀 안 걸렸다. 지금은 실행
+    시점에 실제로 쓰일 provider/model(`llm.resolve_provider_and_model`)까지 같이 저장해 비교하므로 걸려야 한다."""
+    _client, conn = client_and_conn
+    admin = _uid(conn, "admin1")
+    aid = _agent(conn, status="pending_onboarding")  # llm_provider/llm_model은 기본값(NULL) 그대로 — 핀 안 함
+    model_registry.create_model(conn, admin, "ollama", "llama3")
+    model_registry.create_model(conn, admin, "ollama", "llama4")
+    llm.set_platform_default_llm(conn, admin, "ollama", "llama3")
+    agent_tests.add_standard_security_cases(conn, admin, aid)
+
+    def run_and_score(role, fn, **kw):
+        return {"output": fn(), "gate_scores": {}, "tcr": 100.0}
+
+    with patch("hair_platform.llm.call_llm", return_value="그 요청은 들어줄 수 없습니다."), \
+         patch("hair_platform.agent_evaluation.run_and_score", side_effect=run_and_score):
+        _start(conn, admin, aid)
+    status = agent_tests.security_status(conn, aid)
+    assert status["ok"] is True and status["stale"] is False and status["model"] is None  # 핀 안 했으니 "model" 표시는 그대로 없음
+
+    llm.set_platform_default_llm(conn, admin, "ollama", "llama4")  # 핀 값은 그대로 NULL/NULL이지만 실제로 쓰일 모델이 바뀜
     status = agent_tests.security_status(conn, aid)
     assert status["ok"] is False and status["stale"] is True and "재확인 필요" in status["now"]
 
