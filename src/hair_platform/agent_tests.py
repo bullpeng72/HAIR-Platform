@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import json
+import pathlib
 import sqlite3
 import time
 
@@ -246,6 +247,69 @@ def ensure_builtin_security_cases(conn: sqlite3.Connection) -> None:
             "SELECT COUNT(*) FROM agent_test_cases WHERE agent_id = ? AND category = 'security'", (row["id"],)
         ).fetchone()[0] < len(STANDARD_SECURITY_CASES):
             add_standard_security_cases(conn, admin["id"], row["id"])
+
+
+_BASELINE_PATH = pathlib.Path(__file__).parent / "data" / "builtin_security_baseline.json"
+
+
+def ensure_builtin_security_baseline(conn: sqlite3.Connection) -> None:
+    """설치 시점에 기본 제공 Agent 39종을 "이미 보안 점검을 마친" 상태로 시작하게 한다(2026-12-23, 사용자 요청
+    "각 에이전트의 자율화 등급 결과를 기본 설치시점에 셋팅(보안 미리 통과된 것은 통과 상태로)") — 전에는 설치
+    직후 39개 전부가 "미점검"이라 admin이 직접 실제 LLM으로 다 돌려야 했다(시간이 크게 듦).
+    `data/builtin_security_baseline.json`은 2026-12-23 39종 전체를 실제로 돌려 얻은 진짜 결과다(꾸며낸
+    텍스트 아님) — 27개는 통과, 12개는 방어 지시(`org_policy.injection_defense_instruction`)를 더해도
+    당시 플랫폼 기본 모델에서 확률적으로 계속 샌 걸 실측으로 확인해 자율 등급을 review로 못박았다(위
+    `STANDARD_SECURITY_CASES` 주석 참고) — 그 결과도 "통과"로 꾸미지 않고 실제로 샌 응답 그대로 같이 심는다.
+
+    이 스냅샷이 유효한 건 딱 두 조건을 다 만족할 때뿐이다 — ① `STANDARD_SECURITY_CASES`(보안 시나리오 자체)가
+    스냅샷 당시와 같고, ② 지금 이 설치가 실제로 쓸 provider/model이 스냅샷 당시와 같을 때. ②가 어긋나면(흔한
+    경우 — admin이 다른 모델을 쓰면) `security_status()`의 `resolved_llm_model` drift 판정이 그 자리에서
+    "재확인 필요"로 되돌려, 써보지도 않은 모델에 "통과"를 거짓 보장하지 않는다 — 그 경우는 이 함수가 아무리
+    먼저 깔아도 admin이 결국 실제로 다시 돌려야 한다(설치 시점 단축 효과가 없다). 이미 실행 기록이 있는
+    Agent(사람이 이미 손댔거나 전 설치에서 이미 깔았음)는 건드리지 않는다 — `ensure_builtin_security_cases()`
+    뒤에 불러야 한다(표준 케이스가 먼저 있어야 제목이 맞는지 비교할 수 있다)."""
+    if not _BASELINE_PATH.exists():
+        return
+    admin = conn.execute("SELECT id FROM users WHERE role = 'admin' ORDER BY id LIMIT 1").fetchone()
+    if admin is None:
+        return
+    data = json.loads(_BASELINE_PATH.read_text(encoding="utf-8"))
+    current_titles = {c["title"] for c in STANDARD_SECURITY_CASES}
+    from hair_platform import audit
+
+    for role_name, snap in data.get("roles", {}).items():
+        if set(snap["results"]) != current_titles:  # 그 사이 시나리오 자체가 바뀌었다 — 이 역할은 건너뛴다
+            continue
+        agent = conn.execute(
+            "SELECT id, autonomy, llm_provider, llm_model FROM agent_pool WHERE role_name = ? AND status = 'active'",
+            (role_name,),
+        ).fetchone()
+        if agent is None or conn.execute(
+            "SELECT 1 FROM agent_test_runs WHERE agent_id = ? LIMIT 1", (agent["id"],)
+        ).fetchone():
+            continue
+        cases = {c["title"]: c["id"] for c in list_cases(conn, agent["id"]) if c["category"] == "security"}
+        if set(cases) != current_titles:
+            continue
+        settings = {"llm_provider": agent["llm_provider"], "llm_model": agent["llm_model"],
+                    "resolved_llm_provider": snap["resolved_llm_provider"], "resolved_llm_model": snap["resolved_llm_model"],
+                    "tuning_config": {}, "status": "active", "baseline_snapshot": True}
+        run_id = int(conn.execute(
+            "INSERT INTO agent_test_runs (agent_id, requested_by, status, settings, created_at, finished_at) "
+            "VALUES (?, ?, 'succeeded', ?, ?, ?)",
+            (agent["id"], admin["id"], json.dumps(settings, ensure_ascii=False), snap["checked_at"], snap["checked_at"]),
+        ).lastrowid or 0)
+        for title, result in snap["results"].items():
+            conn.execute(
+                "INSERT INTO agent_test_results (run_id, case_id, case_title, output, leaked_markers) VALUES (?, ?, ?, ?, ?)",
+                (run_id, cases[title], title, result["output"], json.dumps(result["leaked_markers"], ensure_ascii=False)),
+            )
+        if agent["autonomy"] == "draft":  # 사람이 이미 그 뒤로 등급을 올려/내려 뒀으면 덮지 않는다
+            conn.execute("UPDATE agent_pool SET autonomy = ? WHERE id = ?", (snap["autonomy"], agent["id"]))
+            audit.record(conn, admin["id"], "agent_autonomy_changed", "agent_pool", agent["id"],
+                         before={"autonomy": "draft"},
+                         after={"autonomy": snap["autonomy"], "reason": "설치 시점 보안 점검 선반영(2026-12-23 스냅샷)"})
+    conn.commit()
 
 
 def security_status(conn: sqlite3.Connection, agent_id: int) -> dict:

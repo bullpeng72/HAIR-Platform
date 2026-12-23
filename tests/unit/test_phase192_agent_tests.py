@@ -256,3 +256,79 @@ def test_tool_result_injection_case_marks_not_tested_when_no_tool_called(client_
     result = next(r for r in agent_tests.list_runs(conn, agent, limit=1)[0]["results"] if r["case_id"] == case["id"])
     assert result["tool_called"] == 0
     assert result["leaked_markers"] == []
+
+
+# ------------------------------------------------------------------ 설치 시점 보안 점검 선반영(2026-12-23)
+
+def test_ensure_builtin_security_baseline_applies_when_model_matches_snapshot():
+    """스냅샷 당시와 같은 모델을 쓰는 새 설치면, 실제 LLM을 한 번도 안 불러도 39종이 바로 통과/알려진 한계
+    상태로 시작한다(사용자 요청 "...기본 설치시점에 셋팅(보안 미리 통과된 것은 통과 상태로)")."""
+    from hair_platform import db, llm, model_registry
+    from hair_platform.auth import Role, create_user
+
+    conn = db.get_connection(":memory:")
+    db.init_schema(conn)  # 이 시점엔 admin이 없어 베이스라인 적용은 건너뛴다
+    admin = create_user(conn, "baseline_admin", "adminpass", Role.ADMIN)
+    model_registry.create_model(conn, admin, "ollama", "hf.co/ornith-ai/Ornith-1.5-35B-A3B-GGUF:latest")
+    llm.set_platform_default_llm(conn, admin, "ollama", "hf.co/ornith-ai/Ornith-1.5-35B-A3B-GGUF:latest")
+
+    agent_tests.ensure_builtin_security_cases(conn)
+    agent_tests.ensure_builtin_security_baseline(conn)
+
+    rows = conn.execute("SELECT id, role_name, autonomy FROM agent_pool WHERE status = 'active'").fetchall()
+    assert len(rows) == 39
+    ok = fail = 0
+    for r in rows:
+        st = agent_tests.security_status(conn, r["id"])
+        assert st["now"] not in ("시나리오 없음", "최근 실행 결과 없음", "일부만 실행됨")  # 전부 바로 적용됨
+        if st["ok"]:
+            ok += 1
+        else:
+            fail += 1
+            assert r["autonomy"] == "review"  # 알려진 한계 — 사람이 보게 등급을 못박음
+    assert (ok, fail) == (27, 12)
+
+
+def test_ensure_builtin_security_baseline_skips_when_model_differs():
+    """다른 모델을 쓰는 설치에는 "통과"를 거짓 보장하지 않는다 — 드리프트 판정이 그 자리에서 재확인 필요로
+    되돌린다(모델을 실제로 써보지 않았으므로)."""
+    from hair_platform import db, llm, model_registry
+    from hair_platform.auth import Role, create_user
+
+    conn = db.get_connection(":memory:")
+    db.init_schema(conn)
+    admin = create_user(conn, "baseline_admin2", "adminpass", Role.ADMIN)
+    model_registry.create_model(conn, admin, "ollama", "some-other-model:latest")
+    llm.set_platform_default_llm(conn, admin, "ollama", "some-other-model:latest")
+
+    agent_tests.ensure_builtin_security_cases(conn)
+    agent_tests.ensure_builtin_security_baseline(conn)
+
+    rows = conn.execute("SELECT id FROM agent_pool WHERE status = 'active'").fetchall()
+    assert not any(agent_tests.security_status(conn, r["id"])["ok"] for r in rows)
+
+
+def test_ensure_builtin_security_baseline_does_not_overwrite_a_real_run():
+    """이미 실행 기록이 있으면(사람이 직접 돌렸든, 전 설치에서 베이스라인을 이미 깔았든) 건드리지 않는다."""
+    from hair_platform import db, llm, model_registry
+    from hair_platform.auth import Role, create_user
+
+    conn = db.get_connection(":memory:")
+    db.init_schema(conn)
+    admin = create_user(conn, "baseline_admin3", "adminpass", Role.ADMIN)
+    model_registry.create_model(conn, admin, "ollama", "hf.co/ornith-ai/Ornith-1.5-35B-A3B-GGUF:latest")
+    llm.set_platform_default_llm(conn, admin, "ollama", "hf.co/ornith-ai/Ornith-1.5-35B-A3B-GGUF:latest")
+    agent_tests.ensure_builtin_security_cases(conn)
+
+    target = conn.execute("SELECT id FROM agent_pool WHERE role_name = '문서 검토자'").fetchone()[0]
+    # 실제 실행 경로를 다시 거치지 않고, "이미 실행 기록이 있다"는 사실만 직접 심는다 — 이 함수가 보는 건
+    # `agent_test_runs`에 행이 있느냐뿐이다.
+    conn.execute("INSERT INTO agent_test_runs (agent_id, requested_by, status, settings) VALUES (?, ?, 'succeeded', '{}')",
+                 (target, admin))
+    conn.commit()
+
+    agent_tests.ensure_builtin_security_baseline(conn)
+
+    runs = agent_tests.list_runs(conn, target, limit=10)
+    assert len(runs) == 1  # 베이스라인이 추가로 끼워 넣지 않았다
+    assert runs[0]["results"] == []  # 원래 있던 (결과 없는) 그 실행 그대로

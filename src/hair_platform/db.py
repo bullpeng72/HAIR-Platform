@@ -1114,6 +1114,10 @@ def init_schema(conn: sqlite3.Connection, load_settings: bool = True) -> None:
     from hair_platform import agent_tests
 
     agent_tests.ensure_builtin_security_cases(conn)
+    # 그 39종을 "이미 보안 점검을 마친" 상태로 시작하게 한다(2026-12-23, 사용자 요청 "...기본 설치시점에
+    # 셋팅") — 위와 같은 이유로(아직 admin 없으면 건너뜀) 매 기동마다 불러도 안전하다(이미 실행 기록이 있는
+    # Agent는 건드리지 않음).
+    agent_tests.ensure_builtin_security_baseline(conn)
     conn.commit()
     # 모델별 생성 옵션을 호출 지점(`llm.py`·CrewAI)이 쓰는 캐시로 올린다.
     if load_settings:
