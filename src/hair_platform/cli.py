@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import getpass
 import logging
 import os
 import sys
@@ -67,13 +68,13 @@ def _build_log_config() -> dict:
 
 _EPILOG_TOP = """\
 예시:
-  hair init                               .env 환경변수 설정(대화형, 최초 1회)
+  hair init                               .env 환경변수 설정 + 첫 관리자 계정까지(대화형, 최초 1회)
   hair check                              .env/환경변수 점검
   hair serve                              서버 실행 + 브라우저 자동 열기(http://127.0.0.1:8000, 홈 폴더의 hair.db 없으면 ~/.hair/hair.db)
   hair serve --port 9000 --reload         개발 중 코드 변경 자동 반영
   hair serve --no-browser                 브라우저 자동 열기 끄기(서버만 실행)
   hair worker                             작업 프로세스 실행(HAIR_WORKER_MODE=external일 때 — 웹 서버를 재시작해도 AI 실행 유지)
-  hair bootstrap-admin -u admin -p ***    최초 관리자 계정 생성(최초 1회만)
+  hair bootstrap-admin -u admin -p ***    관리자 계정을 따로/다시 만들 때(hair init이 이미 만들었으면 필요 없음, hair reset-data 뒤에도 씀)
   hair reset-data                         운영 데이터 전부 초기화(에이전트·도구·스킬·파이프라인은 유지, 팀은 '초기화 시 보호' 팀만 유지 — 지우기 전 자동 백업)
   hair backup                             지금 데이터 백업(DB+지식 벡터, .tar.gz 한 파일 — 서버가 켜져 있어도 됨)
   hair backup --list                      백업 목록
@@ -95,11 +96,11 @@ _BRIEF_HELP = """\
 HAIR-Platform 통합 CLI — 사람과 AI 에이전트를 하나의 조직도에서 관리한다.
 
 명령어:
-  init              .env 환경변수 설정(최초 1회, 대화형)
+  init              .env 환경변수 설정 + 첫 관리자 계정까지(최초 1회, 대화형)
   check             .env/환경변수 점검
   serve             Web UI + API 서버 실행
   worker            작업 프로세스 실행(HAIR_WORKER_MODE=external — 웹 서버를 재시작해도 AI 실행 유지)
-  bootstrap-admin   첫 관리자(admin) 계정 만들기(계정이 하나도 없을 때 한 번만)
+  bootstrap-admin   관리자 계정을 따로/다시 만들기(hair init이 이미 만들었으면 필요 없음, reset-data 뒤에도 씀)
   reset-data        운영 데이터 초기화(에이전트·도구·스킬·파이프라인은 유지, 팀은 '초기화 시 보호' 팀만 유지)
   backup            데이터 백업(.tar.gz 한 파일) · --list로 목록
   restore           백업으로 되돌리기(서버를 끄고 실행)
@@ -159,32 +160,45 @@ def _build_parser() -> argparse.ArgumentParser:
 
     p_init = sub.add_parser(
         "init",
-        help=".env 환경변수 설정(최초 1회, 대화형)",
+        help=".env 환경변수 설정 + 첫 관리자 계정 만들기(최초 1회, 대화형)",
         description=(
-            "LLM API 키·세션 서명 키·메일(SMTP) 알림·작업 프로세스(HAIR_WORKER_MODE)·시간대 등 환경변수를\n"
-            "하나씩 물어보고 .env 파일로 저장한다. 메일 알림·고급 옵션은 원할 때만 묻는다. 전부 선택(optional)\n"
-            "이다 — 아무것도 입력하지 않아도 서버는 뜬다. 이미 .env가 있으면 기존 값을 보여주고 Enter로 그대로\n"
-            "둘 수 있다(덮어쓰지 않음). 사내 DB·메일 수신함·캘린더 연동의 비밀값은 연동 설정 화면에서 정한\n"
-            "환경변수 이름으로 .env에 직접 추가한다(예: HAIR_DB_SALES_PASSWORD=...) — 그대로 보존된다."
+            "LLM API 키·세션 서명 키·메일(SMTP) 알림·작업 프로세스(HAIR_WORKER_MODE)·시간대 등 필수 중심의\n"
+            "환경변수를 하나씩 물어보고 .env 파일로 저장한 뒤, 계정이 하나도 없으면 이어서 첫 관리자(admin)\n"
+            "계정까지 만든다(2026-12-24 — 예전엔 'hair init' 다음에 꼭 'hair bootstrap-admin'을 따로 해야\n"
+            "했다). 메일 알림·플랫폼 공통 기본 LLM(관리자 로그인 뒤 화면에서 정해도 됨)·고급 옵션은 원할 때만\n"
+            "묻는다. 전부 선택(optional)이다 — 아무것도 입력하지 않아도 서버는 뜬다. 이미 .env가 있으면 기존\n"
+            "값을 보여주고 Enter로 그대로 둘 수 있다(덮어쓰지 않음). 사내 DB·메일 수신함·캘린더 연동의\n"
+            "비밀값은 연동 설정 화면에서 정한 환경변수 이름으로 .env에 직접 추가한다\n"
+            "(예: HAIR_DB_SALES_PASSWORD=...) — 그대로 보존된다."
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
             "예시:\n"
-            "  hair init                      대화형으로 하나씩 묻고 .env에 저장\n"
-            "  hair init --yes                묻지 않고 저장(세션 서명 키가 없으면 자동 생성)\n"
-            "  hair init --path config/.env   다른 경로에 저장\n"
+            "  hair init                                대화형으로 하나씩 묻고 .env 저장 + 첫 관리자 계정까지\n"
+            "  hair init --yes                          묻지 않고 .env만 저장(세션 서명 키가 없으면 자동 생성)\n"
+            "  hair init --yes --admin-user admin --admin-password '...'   묻지 않고 .env 저장 + 관리자 계정도 생성\n"
+            "  hair init --path config/.env             다른 경로에 저장\n"
             "\n"
-            "묻는 그룹: LLM Provider API 키 · 로컬 LLM(Ollama) · 외부 웹 검색(Tavily) · 플랫폼 공통 기본 LLM ·\n"
-            "  서버/보안 · 코드 저장소 PR(GitHub) · 메일(SMTP) 알림(선택) · 서버 운영(작업 프로세스·시간대) ·\n"
-            "  고급 옵션(선택 — 로그인 세션·HTTPS 쿠키·검색 엔진·자동 검사 끄기·백업 등)\n"
+            "묻는 그룹(필수 중심) — LLM Provider API 키 · 로컬 LLM(Ollama) · 외부 웹 검색(Tavily) · 서버/보안 ·\n"
+            "  코드 저장소 PR(GitHub) · 서버 운영(작업 프로세스·시간대)\n"
+            "원할 때만 묻는 그룹 — 메일(SMTP) 알림 · 플랫폼 공통 기본 LLM(웹 화면 설정 → 모델 관리에서도 정함) ·\n"
+            "  고급 옵션(로그인 세션·HTTPS 쿠키·검색 엔진·자동 검사 끄기·백업 등)\n"
+            "계정이 이미 있으면 관리자 계정 생성은 건너뛴다(그 뒤 계정 추가는 로그인 후 사용자 관리 화면에서).\n"
             "저장한 값 확인: hair check\n"
         ),
     )
     p_init.add_argument("--path", default=env_setup.default_path(".env"), help=f".env 파일 경로({_ENV_HELP})")
     p_init.add_argument(
-        "--yes", action="store_true",
-        help="대화형 질문 없이 바로 저장(세션 서명 키가 없으면 자동 생성, 나머지는 기존 값 그대로)",
+        "-d", "--db-path", default=env_setup.default_path("hair.db"),
+        help=f"관리자 계정을 만들 SQLite DB 파일 경로({_DB_HELP})",
     )
+    p_init.add_argument(
+        "--yes", action="store_true",
+        help="대화형 질문 없이 바로 저장(세션 서명 키가 없으면 자동 생성, 나머지는 기존 값 그대로) — "
+             "--admin-user/--admin-password를 함께 주지 않으면 관리자 계정은 만들지 않는다",
+    )
+    p_init.add_argument("--admin-user", help="묻지 않고 만들 관리자 계정 이름(--admin-password와 둘 다 줘야 함, 계정이 이미 있으면 무시)")
+    p_init.add_argument("--admin-password", help="묻지 않고 만들 관리자 계정 비밀번호(--admin-user와 둘 다 줘야 함)")
     p_init.set_defaults(func=_cmd_init)
 
     p_check = sub.add_parser(
@@ -313,11 +327,13 @@ def _build_parser() -> argparse.ArgumentParser:
 
     p_boot = sub.add_parser(
         "bootstrap-admin",
-        help="첫 관리자(admin) 계정 만들기(계정이 하나도 없을 때 한 번만)",
+        help="첫 관리자(admin) 계정을 따로/다시 만들기(hair init이 이미 만들었으면 필요 없음)",
         description=(
             "첫 관리자(admin) 계정을 만든다. 계정이 하나도 없을 때만 동작한다(설치 직후·hair reset-data 직후).\n"
-            "그 뒤의 계정은 이 관리자로 로그인해 화면 설정 → 운영 관리 → 사용자 관리에서 만든다\n"
-            "(API로는 POST /api/users)."
+            "'hair init'이 대화형으로 실행됐다면 보통 그 안에서 이미 만들어져 이 명령이 따로 필요 없다 —\n"
+            "묻지 않고 스크립트로 만들 때(hair init --yes --admin-user/--admin-password), 또는\n"
+            "hair reset-data로 계정이 전부 지워진 뒤 다시 만들 때 쓴다. 그 뒤의 계정은 이 관리자로 로그인해\n"
+            "화면 설정 → 운영 관리 → 사용자 관리에서 만든다(API로는 POST /api/users)."
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="예시:\n  hair bootstrap-admin -u admin -p 'change-me'\n",
@@ -917,9 +933,68 @@ def _cmd_init(args: argparse.Namespace) -> int:
         print(f"  설정됨({len(set_keys)}개): {', '.join(set_keys)}")
     else:
         print("  설정된 값 없음 — 전부 선택(optional)이니 비워 둬도 서버는 뜹니다.")
-    print("다음: hair check   (설정 점검)")
+
+    admin_ready = _bootstrap_admin_in_init(args)
+
+    print("\n다음: hair check   (설정 점검)")
+    if not admin_ready:
+        print(f"      hair bootstrap-admin -u <계정> -p <비밀번호> --db-path {args.db_path}   (첫 관리자 계정)")
     print("      hair serve   (서버 실행)")
     return 0
+
+
+def _bootstrap_admin_in_init(args: argparse.Namespace) -> bool:
+    """`hair init`이 .env를 저장한 뒤, 계정이 하나도 없으면 이어서 첫 admin까지 만든다(2026-12-24, 사용자
+    요청 "지금은 pip 설치 후 init, bootstrap 두 단계 필요") — 반환값은 "이 DB로 바로 로그인할 수 있는가".
+    `hair bootstrap-admin`은 스크립트·`hair reset-data` 뒤 재사용을 위해 독립 명령으로 그대로 남긴다 —
+    여기서는 대화형 `hair init` 한 번으로 끝나도록 같은 함수(`bootstrap_admin`)를 부를 뿐이다."""
+    from hair_platform import db
+
+    conn = db.get_connection(args.db_path)
+    try:
+        db.init_schema(conn)
+        count = conn.execute("SELECT COUNT(*) AS c FROM users").fetchone()["c"]
+    finally:
+        conn.close()
+    if count > 0:
+        print(f"\n관리자 계정이 이미 있어({args.db_path}) 건너뜁니다 — 계정 추가는 로그인 후 "
+              "설정 → 운영 관리 → 사용자 관리에서 합니다.")
+        return True
+
+    if args.admin_user and args.admin_password:  # --yes 여부와 무관하게, 주어지면 그대로 쓰고 묻지 않는다
+        return _run_bootstrap_admin(args.db_path, args.admin_user, args.admin_password)
+
+    if args.yes:
+        print("\n관리자 계정이 아직 없습니다 — '--admin-user'·'--admin-password'를 함께 주지 않아 건너뜁니다.")
+        return False
+
+    print(f"\n이 DB({args.db_path})에는 아직 계정이 없습니다 — 관리자 계정이 없으면 로그인할 수 없습니다.")
+    answer = input("지금 첫 관리자 계정을 만들까요? [Y/n]: ").strip().lower()
+    if answer == "n":
+        return False
+    username = input("  계정 이름 [admin]: ").strip() or "admin"
+    while True:
+        password = getpass.getpass("  비밀번호: ")
+        if not password:
+            print("  비밀번호를 입력해야 합니다.")
+            continue
+        if getpass.getpass("  비밀번호 확인: ") != password:
+            print("  두 번 입력한 비밀번호가 서로 다릅니다 — 다시 입력하세요.")
+            continue
+        break
+    return _run_bootstrap_admin(args.db_path, username, password)
+
+
+def _run_bootstrap_admin(db_path: str, username: str, password: str) -> bool:
+    from hair_platform.bootstrap import bootstrap_admin
+
+    try:
+        user_id = bootstrap_admin(db_path, username, password)
+    except RuntimeError as exc:
+        print(f"  관리자 계정을 만들지 못했습니다: {exc}")
+        return False
+    print(f"  관리자 계정을 만들었습니다: id={user_id}, username={username}")
+    return True
 
 
 def _cmd_check(args: argparse.Namespace) -> int:

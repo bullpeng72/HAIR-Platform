@@ -61,10 +61,17 @@ def generate_secret_key() -> str:
 GROUP_OPERATION = "서버 운영(작업 프로세스·시간대)"
 GROUP_ADVANCED = "고급 옵션(기본값 권장)"
 GROUP_SMTP = "메일(SMTP) 알림"
+GROUP_PLATFORM_LLM = "플랫폼 공통 기본 LLM(선택적 폴백)"
 # 원할 때만 묻는 그룹(`hair init`) — 값이 하나라도 있으면 기본 답이 "예".
+# 사용자 요청(2026-12-24, "init 로 설정하는 값을 필수 중심으로 최소화 — 순서상 admin login 후 웹 UI로
+# 설정해도 되는 설정 정보의 경우 init에서 제외") — GROUP_PLATFORM_LLM은 두 EnvVar의 설명 그대로 "웹
+# 화면(모델 추천·최적화 → 공통 모델 설정)에서 아직 지정하지 않았을 때 쓰는 기본"일 뿐이라, 거기서 그대로
+# 정하면 되는 값을 설치 시점에 또 물을 필요가 없다 — 값이 전혀 없으면 기본 답을 "아니오"로 건너뛴다.
 OPTIONAL_GROUPS = {
     GROUP_SMTP: "결재·완료 등 알림을 메일로도 받으려면 설정하세요.",
     GROUP_ADVANCED: "보통은 기본값 그대로 둡니다(실행 방식·검색 엔진·자동 검사 끄기 등).",
+    GROUP_PLATFORM_LLM: "관리자 로그인 뒤 웹 화면(설정 → 모델 관리 → 모델 배정)에서 정하는 것을 권합니다 — "
+                        "여기서는 그보다 먼저 .env로 미리 고정해 둘 때만 설정하세요.",
 }
 
 # 연동 설정 화면(admin)에서 등록하는 연결이 "이름"만 저장하는 비밀 환경변수 — 이름은 등록하는 사람이 정한다
@@ -98,12 +105,12 @@ ENV_VARS: tuple[EnvVar, ...] = (
         secret=True,
     ),
     EnvVar(
-        "HAIR_PLATFORM_LLM_PROVIDER", "플랫폼 공통 기본 LLM(선택적 폴백)",
+        "HAIR_PLATFORM_LLM_PROVIDER", GROUP_PLATFORM_LLM,
         "웹 화면(모델 추천·최적화 → 공통 모델 설정)에서 아직 지정하지 않았을 때 쓰는 기본 provider"
         "(anthropic/openai/ollama 중 하나)",
     ),
     EnvVar(
-        "HAIR_PLATFORM_LLM_MODEL", "플랫폼 공통 기본 LLM(선택적 폴백)",
+        "HAIR_PLATFORM_LLM_MODEL", GROUP_PLATFORM_LLM,
         "위 provider와 함께 지정하는 기본 모델명(provider 없이 지정하면 무시된다)",
     ),
     EnvVar(

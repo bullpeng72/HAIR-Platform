@@ -149,7 +149,7 @@ def test_init_yes_flag_skips_prompts_and_autogenerates_secret_key(tmp_path):
         raise AssertionError("--yes면 input()을 부르면 안 된다")
 
     with patch("builtins.input", _fail_if_called):
-        code = cli.main(["init", "--yes", "--path", str(env_path)])
+        code = cli.main(["init", "--yes", "--path", str(env_path), "--db-path", str(tmp_path / "hair.db")])
     assert code == 0
     assert env_path.exists()
     values = env_setup.parse_env_file(env_path)
@@ -160,7 +160,7 @@ def test_init_yes_flag_keeps_existing_secret_key(tmp_path):
     env_path = tmp_path / ".env"
     env_path.write_text("HAIR_PLATFORM_SECRET_KEY=already-set\n", encoding="utf-8")
 
-    cli.main(["init", "--yes", "--path", str(env_path)])
+    cli.main(["init", "--yes", "--path", str(env_path), "--db-path", str(tmp_path / "hair.db")])
     assert env_setup.parse_env_file(env_path)["HAIR_PLATFORM_SECRET_KEY"] == "already-set"
 
 
@@ -173,8 +173,7 @@ def test_init_interactive_fills_values_and_preserves_unknown_keys(tmp_path):
         "",             # OPENAI_API_KEY
         "",             # OLLAMA_BASE_URL
         "",             # TAVILY_API_KEY
-        "",             # HAIR_PLATFORM_LLM_PROVIDER
-        "",             # HAIR_PLATFORM_LLM_MODEL
+        "n",            # 플랫폼 공통 기본 LLM 설정하시겠습니까?(2026-12-24 — 웹 화면 설정 → 모델 관리에서도 정함)
         "y",            # 세션 서명 키 자동 생성?
         "",             # HAIR_GITHUB_TOKEN(2026-11-25, P1-8)
         "n",            # 메일 알림 설정하시겠습니까?
@@ -183,14 +182,16 @@ def test_init_interactive_fills_values_and_preserves_unknown_keys(tmp_path):
         "",             # HAIR_PUBLIC_URL(2026-12-01 — 알림의 바로 열기 링크)
         "",             # HAIR_TIMEZONE
         "n",            # 고급 옵션 설정하시겠습니까?
+        "n",            # 지금 첫 관리자 계정을 만들까요?(2026-12-24, init+bootstrap 통합)
     ])
     with patch("builtins.input", lambda _prompt="": next(answers)):
-        code = cli.main(["init", "--path", str(env_path)])
+        code = cli.main(["init", "--path", str(env_path), "--db-path", str(tmp_path / "hair.db")])
     assert code == 0
 
     values = env_setup.parse_env_file(env_path)
     assert values["ANTHROPIC_API_KEY"] == "sk-ant-test"
     assert len(values["HAIR_PLATFORM_SECRET_KEY"]) == 64
+    assert "HAIR_PLATFORM_LLM_PROVIDER" not in values  # 플랫폼 공통 기본 LLM을 건너뜀(이제 선택 그룹)
     assert "HAIR_SMTP_HOST" not in values  # 메일 알림을 건너뜀
     assert values["HAIR_WORKER_MODE"] == "external" and "HAIR_STAGE_RUNTIME" not in values  # 고급 옵션은 건너뜀
     assert values["CUSTOM_FLAG"] == "1"  # 알 수 없는 기존 값은 보존
@@ -201,8 +202,13 @@ def test_init_interactive_enter_keeps_current_value(tmp_path):
     env_path.write_text("ANTHROPIC_API_KEY=existing-key\nHAIR_PLATFORM_SECRET_KEY=existing-secret\n",
                          encoding="utf-8")
 
-    with patch("builtins.input", lambda _prompt="": ""):  # 전부 Enter
-        code = cli.main(["init", "--path", str(env_path)])
+    # 전부 Enter — 단, 새 "첫 관리자 계정을 만들까요?"(2026-12-24)만은 "n"으로 건너뛴다(그래야 뒤이어
+    # getpass로 비밀번호를 또 묻지 않는다 — 이 테스트는 .env 값 보존만 본다).
+    def _answer(prompt=""):
+        return "n" if "관리자 계정" in prompt else ""
+
+    with patch("builtins.input", _answer):
+        code = cli.main(["init", "--path", str(env_path), "--db-path", str(tmp_path / "hair.db")])
     assert code == 0
     values = env_setup.parse_env_file(env_path)
     assert values["ANTHROPIC_API_KEY"] == "existing-key"
@@ -211,11 +217,108 @@ def test_init_interactive_enter_keeps_current_value(tmp_path):
 
 def test_init_prints_set_keys_summary(tmp_path, capsys):
     env_path = tmp_path / ".env"
-    cli.main(["init", "--yes", "--path", str(env_path)])
+    cli.main(["init", "--yes", "--path", str(env_path), "--db-path", str(tmp_path / "hair.db")])
     out = capsys.readouterr().out
     assert str(env_path) in out
     assert "HAIR_PLATFORM_SECRET_KEY" in out
     assert "hair check" in out
+
+
+# ---------- `hair init`이 이어서 첫 admin 계정도 만든다(2026-12-24, 사용자 요청 "지금은 pip 설치 후
+# init, bootstrap 두 단계 필요") ----------
+
+
+def _admin_count(db_path):
+    from hair_platform import db as db_mod
+
+    conn = db_mod.get_connection(str(db_path))
+    try:
+        return conn.execute("SELECT COUNT(*) AS c FROM users WHERE role = 'admin'").fetchone()["c"]
+    finally:
+        conn.close()
+
+
+def test_init_yes_with_admin_flags_creates_admin_in_one_step(tmp_path):
+    env_path, db_path = tmp_path / ".env", tmp_path / "hair.db"
+    code = cli.main(["init", "--yes", "--path", str(env_path), "--db-path", str(db_path),
+                      "--admin-user", "admin", "--admin-password", "pw-123456"])
+    assert code == 0
+    assert _admin_count(db_path) == 1
+
+    from hair_platform import auth, db as db_mod
+
+    conn = db_mod.get_connection(str(db_path))
+    try:
+        row = auth.authenticate(conn, "admin", "pw-123456")
+        assert row is not None
+        # 책임자 없던 레퍼런스 파이프라인 Agent가 이 admin 소유가 된다(bootstrap_admin과 같은 보장, ACC-02).
+        unowned = conn.execute("SELECT COUNT(*) AS c FROM agent_pool WHERE owner_user_id IS NULL").fetchone()["c"]
+        assert unowned == 0
+    finally:
+        conn.close()
+
+
+def test_init_yes_without_admin_flags_skips_admin_creation(tmp_path, capsys):
+    env_path, db_path = tmp_path / ".env", tmp_path / "hair.db"
+    code = cli.main(["init", "--yes", "--path", str(env_path), "--db-path", str(db_path)])
+    assert code == 0
+    assert _admin_count(db_path) == 0
+    out = capsys.readouterr().out
+    assert "bootstrap-admin" in out  # 나중에 만들 방법을 안내
+
+
+def test_init_second_run_skips_admin_when_one_already_exists(tmp_path, capsys):
+    env_path, db_path = tmp_path / ".env", tmp_path / "hair.db"
+    cli.main(["init", "--yes", "--path", str(env_path), "--db-path", str(db_path),
+              "--admin-user", "admin", "--admin-password", "pw-123456"])
+    capsys.readouterr()
+
+    def _fail_if_called(_prompt=""):
+        raise AssertionError("admin이 이미 있으면 다시 물으면 안 된다")
+
+    with patch("builtins.input", _fail_if_called):
+        code = cli.main(["init", "--yes", "--path", str(env_path), "--db-path", str(db_path)])
+    assert code == 0
+    assert _admin_count(db_path) == 1  # 더 늘지 않음
+    assert "이미 있어" in capsys.readouterr().out
+
+
+def test_init_interactive_creates_admin_with_matching_password_confirmation(tmp_path):
+    env_path, db_path = tmp_path / ".env", tmp_path / "hair.db"
+    env_answers = iter(["", "", "", "", "n", "y", "", "n", "", "", "", "", "n"])  # 위 interactive 테스트와 같은 순서
+    admin_name_answers = iter(["Y", "myadmin"])  # 만들까요?/계정 이름(비밀번호는 getpass로 별도)
+    passwords = iter(["pw-abcdef", "pw-abcdef"])  # 비밀번호/비밀번호 확인(일치)
+
+    def _answer(prompt=""):
+        return next(admin_name_answers) if "계정을 만들까요" in prompt or "계정 이름 [" in prompt else next(env_answers)
+
+    with patch("builtins.input", _answer), patch("getpass.getpass", lambda _prompt="": next(passwords)):
+        code = cli.main(["init", "--path", str(env_path), "--db-path", str(db_path)])
+    assert code == 0
+    assert _admin_count(db_path) == 1
+
+
+def test_init_interactive_reprompts_on_mismatched_password_confirmation(tmp_path):
+    env_path, db_path = tmp_path / ".env", tmp_path / "hair.db"
+    env_answers = iter(["", "", "", "", "n", "y", "", "n", "", "", "", "", "n"])
+    admin_name_answers = iter(["Y", "myadmin"])
+    passwords = iter(["first-try", "typo", "second-try", "second-try"])  # 첫 확인 불일치 → 다시 물어 일치
+
+    def _answer(prompt=""):
+        return next(admin_name_answers) if "계정을 만들까요" in prompt or "계정 이름 [" in prompt else next(env_answers)
+
+    with patch("builtins.input", _answer), patch("getpass.getpass", lambda _prompt="": next(passwords)):
+        code = cli.main(["init", "--path", str(env_path), "--db-path", str(db_path)])
+    assert code == 0
+    assert _admin_count(db_path) == 1
+
+    from hair_platform import auth, db as db_mod
+
+    conn = db_mod.get_connection(str(db_path))
+    try:
+        assert auth.authenticate(conn, "myadmin", "second-try") is not None
+    finally:
+        conn.close()
 
 
 # ---------- `hair check` ----------
