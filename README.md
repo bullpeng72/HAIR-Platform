@@ -332,7 +332,8 @@ hair init                        # 하나씩 물어 .env에 저장(Enter = 지�
 hair init --yes                  # 묻지 않고 저장(세션 서명 키가 없으면 자동 생성) — admin은 --admin-user/--admin-password를 줘야 만듦
 hair init --path .env.prod       # 다른 경로에
 hair check                       # .env + 셸 환경변수(셸이 우선)를 합쳐 보여 주고 흔한 실수를 찾음
-hair check --db-path hair.db     # + 연동 비밀값이 채워졌는지, 작업 프로세스가 떠 있는지
+                                  #   (기본 DB 경로도 자동으로 함께 봐서 연동 비밀값·작업 프로세스 상태까지 보여줌)
+hair check --db-path /srv/hair/hair.db   # 기본이 아닌 다른 DB를 볼 때만 필요
 ```
 
 값을 바꾼 뒤에는 `hair serve`(작업 프로세스를 쓰면 `hair worker`도)를 재시작합니다. 관리자 계정을 `hair init`에서
@@ -405,7 +406,8 @@ hair check --db-path hair.db     # + 연동 비밀값이 채워졌는지, 작업
 **연동 비밀값 — 이름은 연동 설정 화면에서 정합니다**
 
 사내 DB·메일 수신함·캘린더 연결은 비밀번호·iCal 주소를 DB에 저장하지 않고 **환경변수 이름만** 저장합니다. 이름은 등록하는
-admin이 정하고(대문자·숫자·`_`), 값은 `.env`에 넣습니다. `hair check --db-path`가 이름마다 값이 있는지 보여 줍니다(값은 표시 안 함).
+admin이 정하고(대문자·숫자·`_`), 값은 `.env`에 넣습니다. `hair check`가(기본 DB 경로를 자동으로 보고, 다른 DB면 `--db-path`로)
+이름마다 값이 있는지 보여 줍니다(값은 표시 안 함).
 
 | 연결 | 저장되는 것 | `.env` 예시 |
 |------|------|------|
@@ -487,7 +489,7 @@ hair restore backups/hair-backup-20261127-030000-auto.tar.gz   # hair serve·hai
 
 ```bash
 hair reset-data                          # 확인 프롬프트(--yes로 생략)
-hair bootstrap-admin -u admin -p '...'   # 계정도 지워지므로 바로 이어서 첫 관리자를 다시 만듦
+hair bootstrap-admin -u admin -p 'change-me'   # 계정도 지워지므로 바로 이어서 첫 관리자를 다시 만듦
 ```
 
 **지우는 것** — 운영 중 쌓인 데이터

@@ -74,14 +74,14 @@ _EPILOG_TOP = """\
   hair serve --port 9000 --reload         개발 중 코드 변경 자동 반영
   hair serve --no-browser                 브라우저 자동 열기 끄기(서버만 실행)
   hair worker                             작업 프로세스 실행(HAIR_WORKER_MODE=external일 때 — 웹 서버를 재시작해도 AI 실행 유지)
-  hair bootstrap-admin -u admin -p ***    관리자 계정을 따로/다시 만들 때(hair init이 이미 만들었으면 필요 없음, hair reset-data 뒤에도 씀)
-  hair reset-data                         운영 데이터 전부 초기화(에이전트·도구·스킬·파이프라인은 유지, 팀은 '초기화 시 보호' 팀만 유지 — 지우기 전 자동 백업)
+  hair bootstrap-admin -u admin -p 'change-me'   관리자 계정을 따로/다시 만들 때(hair init이 이미 만들었으면 필요 없음, hair reset-data 뒤에도 씀)
+  hair reindex-vectors                    지식 베이스 벡터 색인을 DB에 맞춰 다시 만들기(비용 없음)
+  hair reset-data                         운영 데이터 전부 초기화(에이전트·도구·스킬·파이프라인 템플릿은 유지, 팀은 '초기화 시 보호' 팀만 유지 — 지우기 전 자동 백업)
   hair backup                             지금 데이터 백업(DB+지식 벡터, .tar.gz 한 파일 — 서버가 켜져 있어도 됨)
   hair backup --list                      백업 목록
+  hair export-all --out export.zip        열린 형식으로 통째로 내보내기(JSON Lines zip — 다른 시스템으로 옮길 때)
   hair restore backups/hair-backup-….tar.gz   백업으로 되돌리기(서버를 끄고 실행 — 지금 데이터는 옆에 남겨 둠)
   hair eval                               평가 요약 — 팀 평균 점수·확인할 점 정확도·사람 판정 일치(읽기만)
-  hair export-all --out export.zip        열린 형식으로 통째로 내보내기(JSON Lines zip — 다른 시스템으로 옮길 때)
-  hair reindex-vectors                    지식 베이스 벡터 색인을 DB에 맞춰 다시 만들기(비용 없음)
 
 환경변수 목록·지금 값: hair check · 설정: hair init
 서브커맨드별 자세한 옵션: hair <subcommand> --help
@@ -98,17 +98,17 @@ HAIR-Platform 통합 CLI — 사람과 AI 에이전트를 하나의 조직도에
 명령어:
   init              .env 환경변수 설정 + 첫 관리자 계정까지(최초 1회, 대화형)
   check             .env/환경변수 점검
-  serve             Web UI + API 서버 실행
+  serve             웹 화면(UI) + API 서버 실행
   worker            작업 프로세스 실행(HAIR_WORKER_MODE=external — 웹 서버를 재시작해도 AI 실행 유지)
   bootstrap-admin   관리자 계정을 따로/다시 만들기(hair init이 이미 만들었으면 필요 없음, reset-data 뒤에도 씀)
-  reset-data        운영 데이터 초기화(에이전트·도구·스킬·파이프라인은 유지, 팀은 '초기화 시 보호' 팀만 유지)
+  reset-data        운영 데이터 초기화(에이전트·도구·스킬·파이프라인 템플릿은 유지, 팀은 '초기화 시 보호' 팀만 유지)
   backup            데이터 백업(.tar.gz 한 파일) · --list로 목록
   restore           백업으로 되돌리기(서버를 끄고 실행)
   eval              평가 요약(팀 평균·확인할 점 정확도·사람 판정 일치)
   export-all        열린 형식으로 통째로 내보내기(JSON Lines zip — 다른 시스템으로 옮길 때)
   reindex-vectors   지식 베이스 벡터 색인 다시 맞추기(ChromaDB)
 
-환경변수 목록·지금 값: hair check (--db-path로 연동 비밀값·작업 프로세스까지) · 설정: hair init
+환경변수 목록·지금 값: hair check · 설정: hair init
 자세한 도움말:       hair --help
 명령어별 도움말:     hair <command> --help
 버전 확인:           hair --version
@@ -176,7 +176,7 @@ def _build_parser() -> argparse.ArgumentParser:
             "예시:\n"
             "  hair init                                대화형으로 하나씩 묻고 .env 저장 + 첫 관리자 계정까지\n"
             "  hair init --yes                          묻지 않고 .env만 저장(세션 서명 키가 없으면 자동 생성)\n"
-            "  hair init --yes --admin-user admin --admin-password '...'   묻지 않고 .env 저장 + 관리자 계정도 생성\n"
+            "  hair init --yes --admin-user admin --admin-password 'change-me'   묻지 않고 .env 저장 + 관리자 계정도 생성\n"
             "  hair init --path config/.env             다른 경로에 저장\n"
             "\n"
             "묻는 그룹(필수 중심) — LLM Provider API 키 · 로컬 LLM(Ollama) · 외부 웹 검색(Tavily) · 서버/보안 ·\n"
@@ -231,7 +231,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
     p_serve = sub.add_parser(
         "serve",
-        help="Web UI + API 서버 실행",
+        help="웹 화면(UI) + API 서버 실행",
         description=(
             "FastAPI 서버를 띄운다. http://<host>:<port>/ 가 뜨면 브라우저를 자동으로 연다."
         ),
@@ -303,7 +303,7 @@ def _build_parser() -> argparse.ArgumentParser:
     # 별도 작업 프로세스(2026-11-26, P1-6 2단계 — `job_queue.py`).
     p_worker = sub.add_parser(
         "worker",
-        help="작업 프로세스 실행 — 웹 서버를 재시작해도 파이프라인·에이전트 실행이 계속 돈다",
+        help="작업 프로세스 실행(웹 서버를 재시작해도 파이프라인·에이전트 실행 유지)",
         description=(
             "대화 응답·에이전트·팀 실행·파이프라인·지식 등록을 웹 서버와 다른 프로세스에서 실행한다.\n"
             "웹 서버를 HAIR_WORKER_MODE=external로 띄우면 서버는 작업을 기록만 하고 이 프로세스가 가져가 실행한다.\n"
@@ -351,7 +351,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
     p_reindex = sub.add_parser(
         "reindex-vectors",
-        help="지식 베이스 벡터 DB를 SQLite 원본에 맞춰 다시 만든다(비용 없음)",
+        help="지식 베이스 벡터 DB를 SQLite 원본에 맞춰 다시 만들기(비용 없음)",
         description=(
             "지식 베이스(knowledge_chunks)의 벡터 검색 색인(ChromaDB, <db>-vectors 폴더)을 SQLite 원본에\n"
             "맞춘다. SQLite에 저장된 임베딩을 그대로 쓰므로 임베딩 API를 다시 부르지 않는다(비용 없음).\n"
@@ -371,7 +371,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
     p_reset = sub.add_parser(
         "reset-data",
-        help="운영 데이터 전부 초기화(에이전트·도구·스킬·파이프라인 템플릿은 유지, '초기화 시 보호' 팀만 유지)",
+        help="운영 데이터 전부 초기화(에이전트·도구·스킬·파이프라인 템플릿은 유지, 팀은 '초기화 시 보호' 팀만 유지)",
         # 지우는 범위는 data_admin._FACTORY_RESET_WIPE_TABLES와 맞춘다(테이블을 추가하면 여기도 갱신).
         description=(
             "운영 중 쌓인 데이터를 지운다. 되돌릴 수 없다.\n"
@@ -412,7 +412,7 @@ def _build_parser() -> argparse.ArgumentParser:
             "  hair reset-data\n"
             "  hair reset-data --db-path hair.db --yes   확인 프롬프트 생략\n\n"
             "초기화하면 계정도 지워지므로, 이어서 첫 관리자 계정을 다시 만든다:\n"
-            "  hair bootstrap-admin -u admin -p '...'\n"
+            "  hair bootstrap-admin -u admin -p 'change-me'\n"
         ),
     )
     p_reset.add_argument(
