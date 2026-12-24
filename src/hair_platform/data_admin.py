@@ -694,6 +694,13 @@ _FACTORY_RESET_WIPE_TABLES: tuple[str, ...] = (
     "model_benchmarks",
     "model_registry",
     "embedding_config",
+    # 플랫폼 공통 기본·보조·백업 모델 설정(2026-12-24 수정 — embedding_config와 같은 id=1 싱글턴 패턴인데 빠져 있었다.
+    # model_registry만 지우고 이 세 표를 남기면, 등록된 모델이 하나도 없는데 "기본 모델을 이미 정했다"는 유령 설정이
+    # 남아 홈의 관리자 첫 할 일 체크리스트가 잘못 완료 표시를 하고, 그 설정을 화면에서 다시 저장하려 하면
+    # "등록 안 된 모델"로 거부되는 앞뒤가 안 맞는 상태가 됐다).
+    "platform_llm_config",
+    "auxiliary_llm_config",
+    "fallback_llm_config",
     "audit_log",
     # 개인 API 키·정기 실행·알림 기록(2026-11-23, P1-5) — 사용자와 함께 지운다(남기면 지워진
     # 계정의 키·일정이 된다). 알림 웹훅 설정 자체는 조직 정책(org_policy)이라 남는다.

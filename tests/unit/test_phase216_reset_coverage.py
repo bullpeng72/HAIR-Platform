@@ -19,7 +19,7 @@ KEEP = {
     "red_lines", "tool_provenance", "vendor_contracts", "org_checks",
     "automated_decision_templates",  # '자동화된 결정' 표시(PPL-05) — 파이프라인 설정과 함께 남긴다
     "value_hypotheses",  # 파이프라인의 가치 가설 카드(VAL-01·03, 2026-12-17) — 파이프라인 설정과 함께 남긴다
-    "org_policy", "evaluation_config", "ai_budget_config", "platform_llm_config", "auxiliary_llm_config", "fallback_llm_config",
+    "org_policy", "evaluation_config", "ai_budget_config",
     "rag_search_config", "process_value_settings", "resource_settings", "job_levels",
     "teams", "team_members",  # protect_on_reset인 팀만 남기고 나머지는 지운다(행 단위)
     "schema_migrations", "worker_heartbeats",

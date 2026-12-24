@@ -941,3 +941,22 @@ def test_reset_wipes_model_benchmarks_with_the_registry(client_and_conn):
 
     assert counts["model_benchmarks"] == 1
     assert conn.execute("SELECT COUNT(*) FROM model_benchmarks").fetchone()[0] == 0
+
+
+def test_reset_wipes_platform_llm_config_with_the_registry(client_and_conn):
+    """2026-12-24 — model_registry를 지우면서 플랫폼 공통·보조·백업 모델 설정은 남아, 등록된 모델이 하나도
+    없는데 "기본 모델을 이미 정했다"는 유령 설정이 됐다(관리자 첫 할 일 체크리스트가 잘못 완료 표시)."""
+    _client, conn = client_and_conn
+    conn.execute("INSERT INTO platform_llm_config (id, provider, model) VALUES (1, 'ollama', 'ghost-model')")
+    conn.execute("INSERT INTO auxiliary_llm_config (id, provider, model) VALUES (1, 'ollama', 'ghost-model')")
+    conn.execute("INSERT INTO fallback_llm_config (id, provider, model) VALUES (1, 'ollama', 'ghost-model')")
+    conn.commit()
+
+    counts = data_admin.reset_to_factory_state(conn)
+
+    assert counts["platform_llm_config"] == 1
+    assert counts["auxiliary_llm_config"] == 1
+    assert counts["fallback_llm_config"] == 1
+    assert conn.execute("SELECT COUNT(*) FROM platform_llm_config").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM auxiliary_llm_config").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM fallback_llm_config").fetchone()[0] == 0
