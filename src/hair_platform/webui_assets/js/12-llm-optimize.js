@@ -310,7 +310,9 @@ async function renderAgentOptimization(content) {
       } catch (e) { fail++; }
     }
     showMsg("global-msg", ok + "개 적용 완료" + (fail ? ", " + fail + "개 실패" : "") + ".", fail ? "error" : "ok");
-    renderAgentOptimization(content);
+    // renderAgentOptimization(content)를 직접 부르면 selectTab()이 넣어 둔 화면 위 탭(모델 배정·임베딩·RAG 설정)이
+    // 지워진다(2026-12-24 회귀) — refresh()로 selectTab()을 다시 거쳐야 그 탭이 되살아난다.
+    refresh();
   };
 }
 

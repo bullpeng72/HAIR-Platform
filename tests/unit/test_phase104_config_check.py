@@ -125,6 +125,20 @@ def test_admin_screen_does_not_leave_orphaned_quarterly_review_placeholders():
     assert "renderQuarterlyReviewSection()" in ops_body
 
 
+def test_bulk_model_apply_refreshes_through_select_tab():
+    """2026-12-24 회귀(사용자 보고 — "모델 배정" 화면에서 에이전트별 일괄 "선택 적용" 뒤 화면 위 탭(모델 배정·
+    임베딩·RAG 설정)이 사라짐): 핸들러가 renderAgentOptimization(content)를 직접 불러 selectTab()이 넣어 둔
+    탭 줄을 지웠다. refresh()(=selectTab() 재호출)로 돌아가야 탭이 다시 그려진다."""
+    from hair_platform import webui
+
+    html = webui.INDEX_HTML
+    marker = 'document.getElementById("apply-selected-optimize").onclick'
+    body = html[html.index(marker):]
+    body = body[: body.index("\n  };\n")]
+    assert "renderAgentOptimization(content);" not in body
+    assert "refresh();" in body
+
+
 def test_old_default_relay_stage_is_offered_as_plan_merge_upgrade():
     """2026-11-25 — 사업/기획 "자료 조사·분석"이 계획 분담으로 바뀌었다. 예전 기본(순차 릴레이, 추가 역할 없음)인 설치본은
     반영 가능 항목으로 올리고, 반영하면 모드·리드(PM)가 바뀐다. admin이 역할을 더한 단계는 차이만 보여 준다."""
