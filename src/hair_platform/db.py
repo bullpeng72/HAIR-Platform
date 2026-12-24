@@ -683,7 +683,8 @@ CREATE TABLE IF NOT EXISTS conversation_jobs (
     error TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     finished_at TEXT
-, progress TEXT, progress_at TEXT, partial_output TEXT);
+, progress TEXT, progress_at TEXT, partial_output TEXT
+, trigger_message_id INTEGER REFERENCES conversation_messages(id) ON DELETE SET NULL);
 
 CREATE INDEX IF NOT EXISTS idx_conversation_participants_conversation_id
     ON conversation_participants(conversation_id);

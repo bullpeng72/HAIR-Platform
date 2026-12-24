@@ -248,12 +248,13 @@ def list_jobs(conn: sqlite3.Connection, conversation_id: int) -> list[dict]:
 
 
 def start_agent_mention_job(
-    conn: sqlite3.Connection, conversation_id: int, agent_id: int, actor_id: int
+    conn: sqlite3.Connection, conversation_id: int, agent_id: int, actor_id: int,
+    trigger_message_id: int | None = None,
 ) -> int:
     cur = conn.execute(
-        "INSERT INTO conversation_jobs (conversation_id, trigger_type, agent_id, status) "
-        "VALUES (?, 'agent_mention', ?, 'running')",
-        (conversation_id, agent_id),
+        "INSERT INTO conversation_jobs (conversation_id, trigger_type, agent_id, status, trigger_message_id) "
+        "VALUES (?, 'agent_mention', ?, 'running', ?)",
+        (conversation_id, agent_id, trigger_message_id),
     )
     job_id = cur.lastrowid
     assert job_id is not None
@@ -281,6 +282,9 @@ def _run_agent_mention_job(
     를 confirmed 배정 확인 없이 직접 호출한다(그 Agent 자신의 저장된
     provider/model을 그대로 쓴다)."""
     try:
+        trigger_message_id = conn.execute(
+            "SELECT trigger_message_id FROM conversation_jobs WHERE id = ?", (job_id,)
+        ).fetchone()["trigger_message_id"]
         # 버그 수정(2026-11-13, 사용자 보고 — "제안서작성" 스킬
         # 요청이 직전 메시지의 프레젠테이션 스타일을 그대로 베낌) 조사
         # 중 발견 — 이 경로(단일 Agent 멘션)도 team_mention과 똑같이
@@ -304,7 +308,7 @@ def _run_agent_mention_job(
         # 경로엔 별도 `system` 변수가 없어(`execute_agent()`가 내부에서
         # 직접 만듦) transcript 자체에 덧붙인다. 색인된 청크가 없으면
         # 비용 없이 바로 `None`.
-        last_human_for_memory = context_policy.latest_human_message(conn, conversation_id)
+        last_human_for_memory = context_policy.trigger_message(conn, conversation_id, trigger_message_id)
         question = last_human_for_memory["content"] if last_human_for_memory else ""
         # 대화 컨텍스트 정책(2026-11-20) — Agent에 덮어쓰기 값이 있으면 그것,
         # 없으면 그 Agent 스킬들의 가장 포괄적인 값(`context_policy.for_agent`).
@@ -346,6 +350,7 @@ def _run_agent_mention_job(
                 context_note + memory_note, budget_provider
             ),
             history_mode=policy["history"],
+            up_to_message_id=trigger_message_id,
         )
         sink: dict = {}
         # Gate 품질확인(2026-11-19, "다음 개선 진행해줘" → conversations.py
@@ -432,12 +437,13 @@ def _run_agent_mention_job(
 
 
 def start_team_mention_job(
-    conn: sqlite3.Connection, conversation_id: int, team_id: int, actor_id: int
+    conn: sqlite3.Connection, conversation_id: int, team_id: int, actor_id: int,
+    trigger_message_id: int | None = None,
 ) -> int:
     cur = conn.execute(
-        "INSERT INTO conversation_jobs (conversation_id, trigger_type, team_id, status) "
-        "VALUES (?, 'team_mention', ?, 'running')",
-        (conversation_id, team_id),
+        "INSERT INTO conversation_jobs (conversation_id, trigger_type, team_id, status, trigger_message_id) "
+        "VALUES (?, 'team_mention', ?, 'running', ?)",
+        (conversation_id, team_id, trigger_message_id),
     )
     job_id = cur.lastrowid
     assert job_id is not None
@@ -517,6 +523,9 @@ def run_team_mention_job(
         "SELECT pipeline_template_id FROM teams WHERE id = ?",
         (team_id,),
     ).fetchone()
+    trigger_message_id = conn.execute(
+        "SELECT trigger_message_id FROM conversation_jobs WHERE id = ?", (job_id,)
+    ).fetchone()["trigger_message_id"]
     if team_row is not None and team_row["pipeline_template_id"] is not None:
         _run_team_mention_via_pipeline(
             conn,
@@ -525,6 +534,7 @@ def run_team_mention_job(
             team_id,
             team_row["pipeline_template_id"],
             actor_id,
+            trigger_message_id,
         )
         return
     try:
@@ -581,11 +591,7 @@ def run_team_mention_job(
         # 수 있다 — 위에서 매니저 유무에 따라 이미 똑같이 계산해뒀다.
         # 대화 메모리(2026-11-18, 개선축 C) — "기본 AI"/단일 Agent
         # 멘션과 같은 원칙. 색인된 청크가 없으면 비용 없이 바로 `None`.
-        last_human_for_memory = conn.execute(
-            "SELECT content FROM conversation_messages WHERE conversation_id = ? "
-            "AND author_type = 'human' ORDER BY id DESC LIMIT 1",
-            (conversation_id,),
-        ).fetchone()
+        last_human_for_memory = context_policy.trigger_message(conn, conversation_id, trigger_message_id)
         memory_context = conversation_memory.retrieve_context_for_query(
             conn,
             conversation_id,
@@ -614,6 +620,7 @@ def run_team_mention_job(
                 reserved_tokens=token_budget.count_tokens(
                     _ANTI_ANCHORING_NOTE + memory_note, budget_provider
                 ),
+                up_to_message_id=trigger_message_id,
             )
             or "대화를 시작합니다."
         ) + memory_note + _ANTI_ANCHORING_NOTE
@@ -715,6 +722,7 @@ def _run_team_mention_via_pipeline(
     team_id: int,
     pipeline_template_id: int,
     actor_id: int,
+    trigger_message_id: int | None = None,
 ) -> None:
     """`run_team_mention_job()`이 `teams.pipeline_template_id`가 연결된
     팀일 때 위임한다 — `pipeline_runtime.py`의 단계 실행/Gate 재시도/
@@ -762,7 +770,7 @@ def _run_team_mention_via_pipeline(
         # deliverable**로 심어두면 `_stage_initial_input()`의 기존
         # "사람 작성 자료" 폴백이 그대로 집어가므로, 파이프라인 엔진은
         # 전혀 안 고치고 1단계가 받는 입력만 바로잡을 수 있다.
-        transcript = _build_transcript(conn, conversation_id) or "대화를 시작합니다."
+        transcript = _build_transcript(conn, conversation_id, up_to_message_id=trigger_message_id) or "대화를 시작합니다."
         team_row = conn.execute(
             "SELECT name FROM teams WHERE id = ?", (team_id,)
         ).fetchone()
@@ -1020,12 +1028,13 @@ def start_default_ai_job(
     conversation_id: int,
     actor_id: int,
     skill: str | None = None,
+    trigger_message_id: int | None = None,
 ) -> int:
     trigger_type = "skill" if skill else "auto_reply"
     cur = conn.execute(
-        "INSERT INTO conversation_jobs (conversation_id, trigger_type, status) "
-        "VALUES (?, ?, 'running')",
-        (conversation_id, trigger_type),
+        "INSERT INTO conversation_jobs (conversation_id, trigger_type, status, trigger_message_id) "
+        "VALUES (?, ?, 'running', ?)",
+        (conversation_id, trigger_type, trigger_message_id),
     )
     job_id = cur.lastrowid
     assert job_id is not None
@@ -1061,7 +1070,10 @@ def _run_default_ai_job(
         provider, model = llm.resolve_provider_and_model(
             conv["llm_provider"], conv["llm_model"], conn=conn
         )
-        last_human = context_policy.latest_human_message(conn, conversation_id)
+        trigger_message_id = conn.execute(
+            "SELECT trigger_message_id FROM conversation_jobs WHERE id = ?", (job_id,)
+        ).fetchone()["trigger_message_id"]
+        last_human = context_policy.trigger_message(conn, conversation_id, trigger_message_id)
         skills_for_augmentation: list[str] = []
         system_role = "대화 참여자"
         if skill:
@@ -1233,6 +1245,7 @@ def _run_default_ai_job(
             reserved_tokens=token_budget.count_tokens(system, provider)
             + token_budget.count_tokens(context_note, provider),
             history_mode=policy["history"],
+            up_to_message_id=trigger_message_id,
         ) + context_note
         # Tool 호출 제약 해소(2026-11-18, 개선축 A) — 이 경로("기본 AI")는
         # 지금까지 CrewAI Agent/Task/Tool 루프가 없어 custom_python/native

@@ -108,7 +108,13 @@ _ANTI_ANCHORING_NOTE = (
     '"위 코드는 이미 동작합니다"처럼 산출물 제시를 생략하거나 대화 '
     "기록의 다른 메시지를 가리키기만 하는 응답은 금지합니다. 그런 "
     "메시지가 보이더라도 당신이 맡은 작업의 결과물은 이번 응답 안에 "
-    "처음부터 끝까지 직접 작성하세요."
+    "처음부터 끝까지 직접 작성하세요. "
+    "사용자 보고(2026-12-24, 39개 Agent 전수 테스트 중 실측 — 카피라이팅 "
+    "요청인데 직전 대화의 로그인 기능 구현 내용을 주제로 삼아 답함) — "
+    "가장 최근 사용자 요청의 주제가 위 대화 기록의 주제와 다르면, 위 "
+    "대화 기록은 전혀 참고하지 말고 가장 최근 요청 하나만 보고 처음부터 "
+    "새로 답하세요. 직전 메시지의 소재·도메인(예: 로그인·회원가입 등)을 "
+    "새 요청에 억지로 이어 붙이지 마세요."
 )
 # agent_pool.id는 AUTOINCREMENT라 1부터 시작 — 0은 "실존하는 agent_pool
 # 행이 없는 대화 자체의 기본 AI"를 가리키는 예약 sentinel로 안전하게
@@ -1246,6 +1252,7 @@ def _build_transcript(
     model: str | None = None,
     reserved_tokens: int = 0,
     history_mode: str = "full",
+    up_to_message_id: int | None = None,
 ) -> str:
     """최근 N건 + (있으면) 그 이전 과거의 캐시된 요약을 이어붙인다(멀티턴
     대화 맥락). 모든 응답 경로(기본 AI/Agent 멘션/Team 멘션)가 이 함수
@@ -1266,20 +1273,32 @@ def _build_transcript(
     는 호출자가 이미 확정한 system 프롬프트 등 다른 소비처의 토큰 수 —
     2026-11-18 사고(첨부파일 하나가 입력 전체를 거의 다 차지해 모델이
     답변을 생성할 토큰 여유가 하나도 안 남아 빈 응답을 낸 것)를 막는
-    핵심 안전장치다."""
+    핵심 안전장치다.
+
+    `up_to_message_id`(2026-12-24 버그 수정) — 넘기면 그 id보다 늦게 들어온
+    메시지는 대화록에서 뺀다. 생략하면(옛 호출부·마이그레이션 전 job) 지금
+    DB에 있는 가장 최신 메시지까지 전부 — 느린 로컬 모델 환경에서 같은
+    대화에 메시지를 연달아 보내면, 먼저 보낸 요청의 job이 실제로 LLM을
+    부르는 시점엔 이미 더 나중 메시지가 들어와 있어 그 메시지까지 대화록
+    맨 끝에 들어갔다(모델은 관례상 "대화록의 마지막 사람 메시지"에 답하므로,
+    원래 답해야 할 메시지 대신 그 나중 메시지에 답해 버렸다). 이 경계를
+    넘겨 주면 그 job은 자신이 일으켜진 시점 이후의 메시지를 전혀 보지
+    않는다."""
+    id_bound = " AND id <= ? " if up_to_message_id is not None else ""
+    id_bound_arg = (up_to_message_id,) if up_to_message_id is not None else ()
     if history_mode == "none":
         rows = conn.execute(
             "SELECT author_type, content FROM conversation_messages "
-            "WHERE conversation_id = ? AND author_type = 'human' "
+            "WHERE conversation_id = ? AND author_type = 'human'" + id_bound +
             "ORDER BY created_at DESC, id DESC LIMIT 1",
-            (conversation_id,),
+            (conversation_id, *id_bound_arg),
         ).fetchall()
         summary = None
     elif history_mode == "recent":
         rows = conn.execute(
             "SELECT author_type, content FROM conversation_messages "
-            "WHERE conversation_id = ? ORDER BY created_at DESC, id DESC LIMIT ?",
-            (conversation_id, _RECENT_MESSAGE_LIMIT),
+            "WHERE conversation_id = ?" + id_bound + "ORDER BY created_at DESC, id DESC LIMIT ?",
+            (conversation_id, *id_bound_arg, _RECENT_MESSAGE_LIMIT),
         ).fetchall()
         summary = None
     else:
@@ -1288,11 +1307,13 @@ def _build_transcript(
             "FROM conversations WHERE id = ?",
             (conversation_id,),
         ).fetchone()
-        summary = _ensure_context_summary(conn, conversation_id, conv) if conv else None
+        # up_to_message_id가 있을 때는 요약도 그 경계 뒤 메시지를 보고 만들면 안 되므로 건너뛴다(요약 없이도
+        # 아래 최근 N건 자체가 이미 그 경계 안이라 맥락이 완전히 사라지지는 않는다 — 안전한 쪽으로 단순화).
+        summary = _ensure_context_summary(conn, conversation_id, conv) if conv and up_to_message_id is None else None
         rows = conn.execute(
             "SELECT author_type, content FROM conversation_messages "
-            "WHERE conversation_id = ? ORDER BY created_at DESC, id DESC LIMIT ?",
-            (conversation_id, limit),
+            "WHERE conversation_id = ?" + id_bound + "ORDER BY created_at DESC, id DESC LIMIT ?",
+            (conversation_id, *id_bound_arg, limit),
         ).fetchall()
     lines = [
         ("AI" if row["author_type"] == "agent" else "사용자")

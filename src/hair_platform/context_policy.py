@@ -115,6 +115,20 @@ def latest_human_message(conn: sqlite3.Connection, conversation_id: int) -> sqli
     ).fetchone()
 
 
+def trigger_message(conn: sqlite3.Connection, conversation_id: int, trigger_message_id: int | None) -> sqlite3.Row | None:
+    """이 job을 일으킨 그 사람 메시지(2026-12-24 버그 수정) — `trigger_message_id`가 있으면 그 메시지로 고정한다.
+    같은 대화에 메시지가 연달아 들어오면 `latest_human_message()`는 이 job이 아니라 **더 나중에** 들어온 메시지를
+    "최신"으로 집어, 먼저 들어온 요청의 답이 나중 메시지 내용에 답해 버리는 사고로 이어졌다(`conversation_jobs.py`
+    버전 40 마이그레이션 docstring 참고). `trigger_message_id`가 없으면(마이그레이션 전에 만들어진 옛 job) 예전
+    동작(최신 메시지)으로 내려간다 — 하위 호환."""
+    if trigger_message_id is None:
+        return latest_human_message(conn, conversation_id)
+    return conn.execute(
+        "SELECT id, content, context_override FROM conversation_messages WHERE id = ?",
+        (trigger_message_id,),
+    ).fetchone()
+
+
 def retrieval_query(
     conn: sqlite3.Connection, conversation_id: int, question: str, policy: dict
 ) -> str:

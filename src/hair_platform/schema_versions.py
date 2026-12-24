@@ -500,6 +500,22 @@ def _v39_test_result_tool_called(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE agent_test_results ADD COLUMN tool_called INTEGER")
 
 
+def _v40_conversation_job_trigger_message(conn: sqlite3.Connection) -> None:
+    """버전 40 — 대화 job이 자신을 일으킨 메시지를 기억한다(2026-12-24, 사용자 보고 — "회의록정리"로 보낸 요청인데
+    전혀 다른 "API설계" 내용의 답이 붙음). 원인: 기본 AI·Agent 멘션·Team 멘션이 응답할 때마다 `context_policy.
+    latest_human_message()`/직접 SQL로 "이 대화에서 지금 가장 최근인 사람 메시지"를 다시 찾았는데, 느린 로컬
+    모델이라 같은 대화에 메시지를 연달아 보내면(`job_queue.MAX_CONCURRENT`로 여러 job이 동시에 돈다) 먼저 보낸
+    요청의 job이 나중에 들어온 메시지를 "최신"으로 집어 그 내용에 답해 버렸다 — 스킬 이름표(`used_skill`)는 원래
+    것 그대로 붙은 채로. 이제 job을 만들 때 그 job을 일으킨 사람 메시지의 id를 저장해 두고, 실행할 때는 "최신"이
+    아니라 이 id로 그 메시지를 찾는다(`conversation_jobs.py`)."""
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(conversation_jobs)")}
+    if cols and "trigger_message_id" not in cols:
+        conn.execute(
+            "ALTER TABLE conversation_jobs ADD COLUMN trigger_message_id INTEGER "
+            "REFERENCES conversation_messages(id) ON DELETE SET NULL"
+        )
+
+
 # (버전, 이름, 적용 함수). 번호는 1부터 빠짐없이 늘어난다 — 지운 단계의 번호를 다시 쓰지 않는다.
 MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (BASELINE_VERSION, "baseline-2026-12-02", _baseline),
@@ -541,6 +557,7 @@ MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (37, "pipeline-stage-retrieved-context-2026-12-20", _v37_pipeline_stage_retrieved_context),
     (38, "benchmark-version-id-2026-12-23", _v38_benchmark_version_id),
     (39, "test-result-tool-called-2026-12-23", _v39_test_result_tool_called),
+    (40, "conversation-job-trigger-message-2026-12-24", _v40_conversation_job_trigger_message),
 ]
 
 

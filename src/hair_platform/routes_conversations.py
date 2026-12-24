@@ -455,7 +455,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         triggered_jobs = []
         for agent in result["mentioned_agents"]:
             job_id = conversation_jobs.start_agent_mention_job(
-                conn, conversation_id, agent["id"], user["id"]
+                conn, conversation_id, agent["id"], user["id"], result["id"]
             )
             job_queue.enqueue(
                 conn, "conversation.agent_mention",
@@ -474,7 +474,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             )
         for team in result["mentioned_teams"]:
             job_id = conversation_jobs.start_team_mention_job(
-                conn, conversation_id, team["id"], user["id"]
+                conn, conversation_id, team["id"], user["id"], result["id"]
             )
             job_queue.enqueue(
                 conn, "conversation.team_mention",
@@ -493,7 +493,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             )
         if not result["has_mentions"] and (result["skill"] or result["ai_auto_reply"]):
             job_id = conversation_jobs.start_default_ai_job(
-                conn, conversation_id, user["id"], result["skill"]
+                conn, conversation_id, user["id"], result["skill"], result["id"]
             )
             job_queue.enqueue(
                 conn, "conversation.default_ai",
