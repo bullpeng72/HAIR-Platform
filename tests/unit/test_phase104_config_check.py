@@ -104,6 +104,26 @@ def test_admin_screen_fills_config_check_after_content_is_drawn():
     assert body.index('id="config-check-section"') < body.index("renderConfigCheckSection();")
 
 
+def test_admin_screen_does_not_leave_orphaned_quarterly_review_placeholders():
+    """2026-12-24 회귀(사용자 보고 — 사용자 관리에 "자기요청승인금지 예외"·"에이전트 자기 서명 예외"·"사고 대응" 등
+    6칸이 "불러오는 중…"에서 영영 멈춤): 분기 운영 리뷰 화면 분리(2026-12-18) 때 그 자리를 채우던
+    renderQuarterlyReviewSection() 호출은 renderOpsReview로 옮겼는데, renderAdmin의 빈 칸 HTML은 지우지 않고
+    남겨 둬 아무도 채우지 않았다. renderAdmin에는 이 칸들이 없어야 하고, renderOpsReview에는 있어야 한다."""
+    from hair_platform import webui
+
+    html = webui.INDEX_HTML
+    orphaned_ids = ("sole-approver-section", "self-signed-section", "incident-section",
+                    "halt-drill-section", "cross-check-section", "postmortem-section")
+    admin_body = html[html.index("async function renderAdmin(content) {"):]
+    admin_body = admin_body[: admin_body.index("\n}\n")]
+    for section_id in orphaned_ids:
+        assert f'id="{section_id}"' not in admin_body, section_id
+    ops_body = html[html.index("async function renderOpsReview(content) {"):]
+    ops_body = ops_body[: ops_body.index("\n}\n")]
+    for section_id in orphaned_ids:
+        assert f'id="{section_id}"' in ops_body, section_id
+    assert "renderQuarterlyReviewSection()" in ops_body
+
 
 def test_old_default_relay_stage_is_offered_as_plan_merge_upgrade():
     """2026-11-25 — 사업/기획 "자료 조사·분석"이 계획 분담으로 바뀌었다. 예전 기본(순차 릴레이, 추가 역할 없음)인 설치본은

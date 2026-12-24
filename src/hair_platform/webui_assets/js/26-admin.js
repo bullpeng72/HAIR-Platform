@@ -478,12 +478,6 @@ async function renderAdmin(content) {
     // 기본 구성 점검(2026-11-23, P2-10) — 아래 함수가 이 자리를 채운다.
     '<section class="card" id="config-check-section"><h2>기본 구성 점검</h2><p class="muted">불러오는 중…</p></section>' +
     '<section class="card" id="governance-section"><h2>거버넌스</h2><p class="muted">불러오는 중…</p></section>' +
-    '<section class="card" id="sole-approver-section"><h2>자기요청승인금지 예외(5.3)</h2><p class="muted">불러오는 중…</p></section>' +
-    '<section class="card" id="self-signed-section"><h2>에이전트 자기 서명 예외</h2><p class="muted">불러오는 중…</p></section>' +
-    '<section class="card" id="incident-section"><h2>사고 대응 — 다섯 단계와 역할표</h2><p class="muted">불러오는 중…</p></section>' +
-    '<section class="card" id="halt-drill-section"><h2>정지 훈련·대체 담당자</h2><p class="muted">불러오는 중…</p></section>' +
-    '<section class="card" id="cross-check-section"><h2>이중 확인 체계(3.2)</h2><p class="muted">불러오는 중…</p></section>' +
-    '<section class="card" id="postmortem-section"><h2>사고 포스트모템(3.5)</h2><p class="muted">불러오는 중…</p></section>' +
     '<section class="card" id="asset-inventory-section"><h2>AI 자산 인벤토리</h2><p class="muted">불러오는 중…</p></section>' +
     '<section class="card"><h2>사용자 목록</h2>' +
     // 사용자 요청(2026-09-29, "생성과 상사 지정만 가능... (1) 비밀번호
@@ -755,7 +749,16 @@ async function renderOpsReview(content) {
   content.innerHTML =
     '<section class="card"><h2>운영 리뷰</h2><p>AI 도입 단계·감독 부하·월간 포트폴리오(경영 화면)와 분기마다 볼 재인증·퇴역 심사·비용 7범주를 한곳에 모았습니다. 계정·정책은 설정 › 사용자 관리에 있습니다.</p></section>' +
     '<section class="card" id="operating-review-section"><h2>경영 화면</h2><p class="muted">불러오는 중…</p></section>' +
-    '<section class="card" id="quarterly-review-section"><h2>분기 운영 리뷰</h2><p class="muted">불러오는 중…</p></section>';
+    '<section class="card" id="quarterly-review-section"><h2>분기 운영 리뷰</h2><p class="muted">불러오는 중…</p></section>' +
+    // 2026-12-24 회귀 수정 — 화면 분리(2026-12-18) 때 이 여섯 칸을 채우는 renderQuarterlyReviewSection() 호출은
+    // 여기로 옮겼는데, 그 함수가 채우는 빈 칸 자체는 옛 renderAdmin HTML에만 남아 있어 아무도 채우지 못하고
+    // "불러오는 중…"에서 영영 멈췄다. 칸을 이 화면으로 함께 옮긴다.
+    '<section class="card" id="sole-approver-section"><h2>자기요청승인금지 예외(5.3)</h2><p class="muted">불러오는 중…</p></section>' +
+    '<section class="card" id="self-signed-section"><h2>에이전트 자기 서명 예외</h2><p class="muted">불러오는 중…</p></section>' +
+    '<section class="card" id="incident-section"><h2>사고 대응 — 다섯 단계와 역할표</h2><p class="muted">불러오는 중…</p></section>' +
+    '<section class="card" id="halt-drill-section"><h2>정지 훈련·대체 담당자</h2><p class="muted">불러오는 중…</p></section>' +
+    '<section class="card" id="cross-check-section"><h2>이중 확인 체계(3.2)</h2><p class="muted">불러오는 중…</p></section>' +
+    '<section class="card" id="postmortem-section"><h2>사고 포스트모템(3.5)</h2><p class="muted">불러오는 중…</p></section>';
   await Promise.all([renderOperatingReviewSection(), renderQuarterlyReviewSection()]);
   content.querySelectorAll("[data-go]").forEach(btn => { btn.onclick = () => selectTab(btn.dataset.go); });
 }
