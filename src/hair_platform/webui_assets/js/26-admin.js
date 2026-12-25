@@ -129,7 +129,7 @@ async function renderQuarterlyReviewSection() {
       "<h3>훈련 기록이 없는 자동 실행 에이전트</h3>" + list(hd.undrilled, a => "<li>" + esc(a.name) + "</li>") +
       "<h3>대체 담당자가 없는 자동 실행 에이전트</h3>" + list(hd.no_fallback, a => "<li>" + esc(a.name) + "</li>") +
       "<h3>사람이 알아채고 멈추기까지</h3>" + list(hd.stop_times || [], a => "<li>" + esc(a.name) + " · " + a.stop_minutes + "분 · " + esc(fmtTime(a.stop_measured_at)) + "</li>") +
-      ((hd.no_stop_time || []).length ? '<p class="muted">재지 않은 자동 실행 에이전트: ' + esc(hd.no_stop_time.map(a => a.name).join(", ")) + " — 에이전트 소속·책임자의 편집에서 적습니다.</p>" : "");
+      ((hd.no_stop_time || []).length ? '<p class="muted">재지 않은 자동 실행 에이전트: ' + esc(hd.no_stop_time.map(a => a.name).join(", ")) + " — \"AI 에이전트 관리\"의 ⚙ 설정 › 운영 탭에서 적습니다.</p>" : "");
     const boxInc = document.getElementById("incident-section");  // LCY-10(2026-12-17)
     if (boxInc) {
       const STEP_LABELS = { contain: "정지·보존", scope: "영향 범위 산정", remedy: "고객 시정", report: "신고 의무 확인", cause: "원인 분류·재인증" };
