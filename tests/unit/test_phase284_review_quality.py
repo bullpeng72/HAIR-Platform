@@ -212,6 +212,17 @@ def test_the_reviewer_is_told_which_requested_figures_are_gone():
     assert stage_checks.missing_figures(None, "x") == []
 
 
+def test_the_reviewer_is_told_which_written_figures_are_not_in_the_source():
+    """제안 C1(2026-12-25) — 결과물에만 있고 자료엔 없는 수치를 검토자에게 미리 알린다. 자료에 있거나
+    '(제안)'·'(가정)'·'(추정)'로 스스로 표시한 것은 걸리지 않는다(오탐 줄이기)."""
+    source = "요청: 매출 2분기 100억 원. 1,200명 대상."
+    assert stage_checks.unverified_figures(source, "매출 100억 원, 신규 매출 30억 원 전망") == ["30억 원"]
+    assert stage_checks.unverified_figures(source, "매출 100억 원, 신규 매출 30억 원(추정) 전망") == []
+    assert stage_checks.unverified_figures(source, "비교 사례 86.8%(가정) — 바로양식 [2]") == []
+    assert stage_checks.unverified_figures(source, "1,200명 대상, 100억 원") == []
+    assert stage_checks.unverified_figures("", "x") == []
+
+
 # ---------------------------------------------------------------- 역할 카드
 
 def test_every_default_agent_has_a_role_card(client_and_conn):

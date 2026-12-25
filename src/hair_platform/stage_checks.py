@@ -81,6 +81,31 @@ def missing_figures(request: str | None, body: str) -> list[str]:
     return out[:8]
 
 
+_GROUNDING_MARKER_RE = re.compile(r"\(?(?:제안|가정|추정)\)?")
+
+
+def unverified_figures(source: str, body: str) -> list[str]:
+    """결과물에만 있고 자료(요청·앞 단계 산출물)엔 없는 수치 — `missing_figures()`의 반대 방향(2026-12-25,
+    파이프라인 품질 테스트 실측·제안 C1). GROUNDING_NOTE가 모델 스스로 '(제안)'·'(가정)'·'(추정)'을
+    붙이라고 지시해도, 출처를 인용했지만 그 출처 자체가 불확실한 경우("바로양식 [2]")처럼 놓치는
+    사례가 있었다 — 기계적으로 뽑은 후보를 검토 단계에 덧붙여 검토자가 놓치지 않게 돕는다. 계산식·
+    문맥으로 유도되는 값도 자료에 없으면 걸릴 수 있어(오탐 가능) 차단 사유로 쓰지 않고 참고만 준다."""
+    flat_source = re.sub(r"[\s,*]", "", source or "")
+    out = []
+    for m in _FIGURE_RE.finditer(body or ""):
+        figure = m.group(0).strip()
+        if figure in out:
+            continue
+        number = re.sub(r"[\s,]", "", re.match(r"[\d,]+(?:\.\d+)?", figure).group(0))  # type: ignore[union-attr]
+        if re.search(rf"(?<!\d)(?<!\d\.){re.escape(number)}(?!\d)", flat_source):
+            continue  # 자료에 있음 — 근거 있음
+        window = body[max(0, m.start() - 15):m.end() + 15]
+        if _GROUNDING_MARKER_RE.search(window):
+            continue  # 이미 스스로 '(제안)'·'(가정)'·'(추정)' 표시함
+        out.append(figure)
+    return out[:8]
+
+
 def context(conn: sqlite3.Connection, run_id: int, stage, base_input: str) -> str:
     """검토 단계 입력에 덧붙일 자료. 이미 입력에 들어 있는 것은 다시 넣지 않는다."""
     parts = []
@@ -102,6 +127,11 @@ def context(conn: sqlite3.Connection, run_id: int, stage, base_input: str) -> st
         left_out = missing_figures(brief["raw_text"] if brief else "", body)
         if body and left_out:
             facts = "\n".join(x for x in (facts, "- 요청에는 있는데 결과물에 없는 수치: " + ", ".join(left_out) + " (빠뜨렸는지 확인하세요)") if x)
+        unverified = unverified_figures((brief["raw_text"] if brief else "") + "\n" + base_input, body)
+        if body and unverified:
+            facts = "\n".join(x for x in (facts, "- 결과물에만 있고 자료엔 없는 수치(자동 추출 — 오탐 가능, 참고만): "
+                                               + ", ".join(unverified) + " (근거가 있는지, '(제안)'·'(가정)'·'(추정)' 표시가 "
+                                                 "필요한지 확인하세요)") if x)
     parts.append("[플랫폼이 실제로 실행해 본 결과 — 사실로 다루세요]\n" + (facts or "- 실행해 본 기록 없음")
                  + "\n직접 실행하지 않은 시험을 통과했다고 쓰지 마세요. 실행하지 못한 것은 '실행 필요'로 적으세요. "
                    "결과물을 고쳐 다시 쓰지 말고, 문제와 고칠 방법만 적으세요.")
