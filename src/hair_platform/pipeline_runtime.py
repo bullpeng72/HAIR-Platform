@@ -1152,6 +1152,20 @@ def _gate_failure_summary(gate_scores: dict) -> str:
             "필수 도구를 실제로 부르지 않았습니다(" + ", ".join(tools.get("missing") or []) + ") — 결과를 적기 전에 "
             "반드시 그 도구를 호출하고, 도구가 돌려준 결과를 그대로 근거로 쓰세요(호출 기록이 남아 확인됩니다)"
         )
+    # 용어·수치 불일치(2026-12-25, 파이프라인 8개 전수 재검증) — 점수만 보여주면("term_consistency(0.8)")
+    # 재시도해도 "어느 쪽이 맞는지" 몰라 다른 방식으로 다시 틀렸다(재무 분석: "건건비"↔"인건비" 표기 혼동,
+    # 계약서 검토: 이자율 연율 환산이 문서 안에서 월 30%·연 365%로 계속 바뀜). 찾은 낱말·문장을 그대로 짚어준다.
+    term = gate_scores.get("term_consistency")
+    if isinstance(term, dict) and term.get("suspects"):
+        pairs = "; ".join(f"'{s['found']}'→'{s['expected']}'(문맥: {s['context']})" for s in term["suspects"][:5])
+        failed.append(f"용어 표기가 근거 자료와 다릅니다({pairs}) — 근거 자료의 표기를 그대로 쓰고, 문서 전체에서 하나로 통일하세요")
+    numeric = gate_scores.get("numeric_grounding")
+    if isinstance(numeric, dict) and numeric.get("unsupported"):
+        claims = "; ".join(f"'{c['text']}'(문장: {c['sentence']})" for c in numeric["unsupported"][:5])
+        failed.append(
+            f"근거 자료 숫자로 재현되지 않는 수치가 있습니다({claims}) — 계산이 맞으면 계산식을 덧붙이고, "
+            "틀렸으면 근거대로 고치되, 문서 전체에서 같은 계산 기준으로 통일하세요"
+        )
     return ", ".join(failed) if failed else "(세부 사유 없음)"
 
 
