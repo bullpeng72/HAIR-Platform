@@ -212,6 +212,30 @@ def test_the_reviewer_is_told_which_requested_figures_are_gone():
     assert stage_checks.missing_figures(None, "x") == []
 
 
+def test_the_code_reviewer_is_told_about_xss_and_unguarded_api_candidates(client_and_conn):
+    """제안 C3(2026-12-25) — 브라우저 실행으로는 못 잡는 두 패턴(XSS 속성 주입, 가드 없는 브라우저
+    API)을 "코드 검증" 단계 컨텍스트에 자동으로 끼워 넣는다."""
+    _client, conn = client_and_conn
+    admin = conn.execute("SELECT id FROM users WHERE username = 'admin1'").fetchone()[0]
+    impl = conn.execute(
+        "SELECT ps.* FROM pipeline_stages ps JOIN pipeline_templates pt ON pt.id = ps.pipeline_template_id "
+        "WHERE pt.name = '소프트웨어 개발 파이프라인' AND ps.name = '구현'").fetchone()
+    review = conn.execute(
+        "SELECT ps.* FROM pipeline_stages ps JOIN pipeline_templates pt ON pt.id = ps.pipeline_template_id "
+        "WHERE pt.name = '소프트웨어 개발 파이프라인' AND ps.name = '코드 검증'").fetchone()
+    brief = conn.execute("INSERT INTO briefs (submitted_by, raw_text) VALUES (?, '요청')", (admin,)).lastrowid
+    task = conn.execute("INSERT INTO tasks (brief_id, role_name) VALUES (?, '풀스택 개발자')", (brief,)).lastrowid
+    run = conn.execute("INSERT INTO pipeline_runs (pipeline_template_id, task_id, actor_id, status) VALUES (?, ?, ?, 'running')",
+                       (impl["pipeline_template_id"], task, admin)).lastrowid
+    code = 'checkbox.setAttribute("aria-label", "표시: " + todo.text); const id = crypto.randomUUID();'
+    conn.execute("INSERT INTO pipeline_run_stages (pipeline_run_id, stage_id, status, output, gate_scores) "
+                "VALUES (?, ?, 'passed', ?, '{}')", (run, impl["id"], code))
+    conn.commit()
+    ctx = stage_checks.context(conn, run, review, "")
+    assert "XSS" in ctx and "setAttribute" in ctx
+    assert "crypto.randomUUID" in ctx
+
+
 def test_the_reviewer_is_told_which_written_figures_are_not_in_the_source():
     """제안 C1(2026-12-25) — 결과물에만 있고 자료엔 없는 수치를 검토자에게 미리 알린다. 자료에 있거나
     '(제안)'·'(가정)'·'(추정)'로 스스로 표시한 것은 걸리지 않는다(오탐 줄이기)."""

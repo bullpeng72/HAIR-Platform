@@ -1190,6 +1190,9 @@ IMPLEMENTATION_INSTRUCTION = (
     "존재 여부를 확인하거나 대체 수단을 준비하세요."
 )
 # 구현 단계 Gate — 실행 가능성(`agent_evaluation.compute_deliverable_runnable`)이 통과해야 넘어간다.
+# `browser_execution`은 별도로 gate_ids에 넣지 않아도 이미 `pipeline_runtime._merge_browser_result()`가
+# deliverable_runnable에 합쳐 판정에 반영한다(2026-12-10) — 2026-12-25 파이프라인 품질 테스트 때
+# 중복으로 추가해 봤지만 항상 같은 결과라 판정에 아무 차이가 없어 뺐다(검토만 남김, 코드 참고).
 IMPLEMENTATION_GATE_IDS = ["deliverable_runnable"]
 # 검증 단계 Gate — 파이프라인(CrewAI) 경로에서 C(실행 안정성)·D(응답 30초 SLA)·F(크루 협업
 # 구조)·G(추론 노출)는 산출물 내용과 무관하게 늘 같은 값이라(실측 2026-11-21) 통과 판정에서

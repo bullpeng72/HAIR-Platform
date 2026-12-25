@@ -38,7 +38,7 @@ def requirements_output(conn: sqlite3.Connection, run_id: int, stage) -> str | N
 def _subject(conn: sqlite3.Connection, run_id: int, stage):
     """검토할 결과물 — 이 단계보다 앞선 '최종 결과물' 단계의 최신 통과분."""
     return conn.execute(
-        "SELECT prs.output, prs.gate_scores, ps.name, ps.seq_order FROM pipeline_run_stages prs "
+        "SELECT prs.output, prs.gate_scores, ps.name, ps.seq_order, ps.output_content_type FROM pipeline_run_stages prs "
         "JOIN pipeline_stages ps ON ps.id = prs.stage_id WHERE prs.pipeline_run_id = ? AND ps.is_primary_deliverable = 1 "
         "AND ps.seq_order < ? AND prs.status IN ('passed', 'approved') ORDER BY prs.id DESC LIMIT 1",
         (run_id, stage["seq_order"])).fetchone()
@@ -132,6 +132,12 @@ def context(conn: sqlite3.Connection, run_id: int, stage, base_input: str) -> st
             facts = "\n".join(x for x in (facts, "- 결과물에만 있고 자료엔 없는 수치(자동 추출 — 오탐 가능, 참고만): "
                                                + ", ".join(unverified) + " (근거가 있는지, '(제안)'·'(가정)'·'(추정)' 표시가 "
                                                  "필요한지 확인하세요)") if x)
+        if body and subject["output_content_type"] == "code":
+            from hair_platform import code_pitfall_checks
+
+            pitfalls = code_pitfall_checks.check(body)
+            if pitfalls:
+                facts = "\n".join(x for x in (facts, *pitfalls) if x)
     parts.append("[플랫폼이 실제로 실행해 본 결과 — 사실로 다루세요]\n" + (facts or "- 실행해 본 기록 없음")
                  + "\n직접 실행하지 않은 시험을 통과했다고 쓰지 마세요. 실행하지 못한 것은 '실행 필요'로 적으세요. "
                    "결과물을 고쳐 다시 쓰지 말고, 문제와 고칠 방법만 적으세요.")
