@@ -1170,11 +1170,24 @@ PERFORMANCE_DATA_ANALYSIS_INSTRUCTION = (
 # 끝났다(구현 산출물 12.8만 자, 완전한 HTML 문서는 1천 자 미만 골격뿐).
 IMPLEMENTATION_ROLE = "풀스택 개발자"
 IMPLEMENTATION_RELAY_ROLES_V1 = ["데이터/인프라 개발자", "백엔드 개발자", "프론트엔드 개발자", "풀스택 개발자"]
-IMPLEMENTATION_INSTRUCTION = (
+IMPLEMENTATION_INSTRUCTION_V1 = (
     "앞 단계의 개발 계획(요구사항-모듈 매핑)에 있는 모든 모듈을 직접 구현해, 요청한 형태(예: 단일 "
     "HTML 파일)로 바로 실행되는 완성본 하나를 제출하세요. 설계 논의·의사코드·코드 조각 나열로 끝내지 "
     "말고, 생략('...')이나 자리표시자 없이 처음부터 끝까지 전체 코드를 한 번에 쓰세요. 모든 요구사항이 "
     "코드에 실제로 구현돼야 합니다."
+)
+# 2026-12-24 파이프라인 전수 테스트 실측(Harness Methodology §14 "실패 모드 카탈로그" 참고) — "코드
+# 검증" 단계는 아래 두 결함을 재시도분에서도 정확히 잡아 반려했지만("구현" 지시문엔 이런 흔한 실수를
+# 미리 피하라는 말이 없어, 검증에서야 걸렸다), 재작성에서도 같은 종류의 결함이 반복됐다: (1) 사용자
+# 입력을 HTML 속성(aria-label)에 그대로 이어붙여 속성 주입/XSS 가능, (2) crypto.randomUUID()를 가용성
+# 확인 없이 호출해 그 API가 없는 환경에서 핵심 기능(추가 등)이 그대로 깨짐. 사후 검증(Gate)에만 맡기지
+# 않고, 구현 시점에 흔한 실수 두 가지를 미리 알려 재발을 줄인다.
+IMPLEMENTATION_INSTRUCTION = (
+    IMPLEMENTATION_INSTRUCTION_V1 + " 다음 두 가지는 특히 자주 나는 실수이니 피하세요 — 사용자 입력을 "
+    "HTML 속성(aria-label 등)이나 innerHTML에 넣을 때 문자열을 그대로 이어붙이지 마세요(속성 주입·XSS로 "
+    "이어집니다 — textContent를 쓰거나 따옴표·꺾쇠를 이스케이프하세요). crypto.randomUUID()처럼 모든 "
+    "환경에 있다고 보장할 수 없는 브라우저 API를 쓸 때는, 그 API가 없어도 핵심 기능이 멈추지 않도록 "
+    "존재 여부를 확인하거나 대체 수단을 준비하세요."
 )
 # 구현 단계 Gate — 실행 가능성(`agent_evaluation.compute_deliverable_runnable`)이 통과해야 넘어간다.
 IMPLEMENTATION_GATE_IDS = ["deliverable_runnable"]

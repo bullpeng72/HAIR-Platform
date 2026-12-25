@@ -229,7 +229,7 @@ def _node_run_stage(state: PipelineGraphState, config) -> dict:
         verdict_note += stage_checks.requirements_note(stage)
     relay = stage["mode"] == "sequential_relay"
     stage_instructions = (
-        pr.plain_document_note(conn, stage, state["task_id"])
+        pr.plain_document_note(conn, stage, state["task_id"]) + pr.grounding_note()
         + (check_input + "\n\n" if check_input else "") + stage["instructions"] + ("" if relay else verdict_note)
         + process_learning.lessons_prompt(conn, stage["id"]) + state["retry_feedback"]
     )
@@ -565,8 +565,12 @@ def _node_prepare_retry(state: PipelineGraphState, config) -> dict:
     if any((scores.get(k) or {}).get("status") == "fail" for k in ("deliverable_runnable", "document_check")):
         row = conn.execute("SELECT output FROM pipeline_run_stages WHERE id = ?", (state.get("stage_row_id"),)).fetchone()
         if row is not None and len(row["output"] or "") > 1500:
-            draft = ("\n\n[직전 시도의 결과물 — 처음부터 다시 쓰지 말고 여기서 위 문제를 고친 전체를 내세요]\n"
-                     + pr.document_body(conn, stage, state["task_id"], row["output"]))
+            # 같은 단계를 다시 시도하는 이 경로도 되돌아온 재작성(`pr.rework_feedback`)과 같은 체크리스트를
+            # 쓴다(2026-12-25 실측 — "표현 검토" 단계가 바로 이 경로에서 같은 분량 축소·섹션 유실을 냈다).
+            draft = ("\n\n[직전 시도의 결과물 — 처음부터 다시 쓰지 말고 여기서 위 문제를 고친 전체를 내세요. "
+                     "분량을 줄이거나 섹션을 통째로 빼지 마세요]\n"
+                     + pr.document_body(conn, stage, state["task_id"], row["output"])
+                     + pr.no_shortening_checklist(row["output"]))
     return {
         "attempt": state["attempt"] + 1,
         "retry_feedback": (

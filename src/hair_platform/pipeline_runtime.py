@@ -1057,11 +1057,28 @@ def review_decision_gates(stage, gate_scores: dict, stage_gate_ids, verdict: dic
     return ids
 
 
+def no_shortening_checklist(previous_output: str | None) -> str:
+    """재작성 때 앞 원고 섹션이 사라지지 않게 — 소제목을 체크리스트로 못박는다(2026-12-25, 파이프라인
+    품질 테스트 실측). "지적되지 않은 부분은 유지하라"는 말만으로는 다시 쓰다가 분량이 크게 줄거나
+    기존 섹션이 통째로 빠지는 일이 반복됐다(제안서 작성·영업 제안 메일에서 같은 경로로, '표현 검토'
+    같은 같은 단계 재시도 경로에서도 재현). 검토가 실제로 거는 기준(`doc_checks.check()`의 "앞 원고에
+    있던 섹션이 사라졌습니다")과 지시문을 일치시킨다 — 같은 단계 재시도·되돌아온 재작성 두 경로 모두
+    이 함수를 공유한다."""
+    from hair_platform import doc_checks
+
+    heading_list = doc_checks.headings(previous_output) if previous_output else []
+    if not heading_list:
+        return ""
+    return "\n\n[유지해야 할 소제목 목록 — 다시 쓴 글에 이 중 하나라도 빠지면 안 됩니다] " + "; ".join(heading_list)
+
+
 def rework_feedback(conn: sqlite3.Connection, run_id: int, stage) -> str:
     """이 단계로 되돌아온 검토 의견(2026-11-22, 하드코딩·스텁 점검 4순위) — 이 단계를 되돌아갈
     곳으로 지정한 검토 단계가 이 단계의 마지막 시도 뒤에 Gate 미달로 끝났으면, 그 검토 산출물과
     미통과 사유를 다시 쓰기 지시로 돌려준다. 예전에는 검토 단계만 재시도해, 검토자가 결함을
-    짚어도 고칠 사람이 없어 결국 사람 검토로 넘어갔다(사업/기획 2차 실측)."""
+    짚어도 고칠 사람이 없어 결국 사람 검토로 넘어갔다(사업/기획 2차 실측).
+
+    2026-12-25 — 재작성 퇴행을 막는 체크리스트는 `no_shortening_checklist()` 참고."""
     last_own = conn.execute(
         "SELECT MAX(id) FROM pipeline_run_stages WHERE pipeline_run_id = ? AND stage_id = ?",
         (run_id, stage["id"]),
@@ -1081,10 +1098,17 @@ def rework_feedback(conn: sqlite3.Connection, run_id: int, stage) -> str:
     summary = _gate_failure_summary(scores)
     to_fix = review_findings.to_fix((scores.get("review_findings") or {}).get("items") or [])
     review = (row["output"] or "")[:_REWORK_REVIEW_CHARS]
+    draft_row = conn.execute(
+        "SELECT output FROM pipeline_run_stages WHERE pipeline_run_id = ? AND stage_id = ? "
+        "AND status IN ('passed', 'approved') ORDER BY id DESC LIMIT 1",
+        (run_id, stage["id"]),
+    ).fetchone()
+    checklist = no_shortening_checklist(draft_row["output"] if draft_row else None)
     return (
         f"\n\n[되돌아온 검토 결과 — '{row['name']}' 단계, 미통과: {summary}]\n{review}\n\n"
-        "위 검토 의견을 반영해 직전 초안을 고친 완성본 전체를 다시 작성하세요. 지적되지 않은 "
-        "부분은 유지하고, 사실·수치는 근거 없이 바꾸지 마세요." + to_fix
+        "위 검토 의견을 반영해 직전 초안을 고친 완성본 전체를 다시 작성하세요. 지적된 곳만 고치고, "
+        "그 외 문장·섹션은 한 글자도 지우거나 줄이지 마세요 — 분량을 줄이거나 섹션을 통째로 빼는 것은 "
+        "고치는 게 아니라 새로 쓰는 것입니다. 사실·수치는 근거 없이 바꾸지 마세요." + checklist + to_fix
     )
 
 
@@ -1520,6 +1544,35 @@ def plain_document_note(conn: sqlite3.Connection, stage, task_id: int) -> str:
     if not stage["is_primary_deliverable"] or stage["output_content_type"] not in ("text", "markdown") or _wants_deck(conn, task_id):
         return ""
     return "[결과물 형식] 문서(마크다운)로 쓰세요. 발표자료(HTML 슬라이드)는 만들지 마세요.\n\n"
+
+
+# 2026-12-25 파이프라인 8개 전수 품질 테스트 실측 — 8개 중 4개(제안서 작성·영업 제안 메일·채용
+# 공고·소프트웨어 개발)에서 같은 두 가지가 반복됐다: (1) 요청·자료에 없는 구체적 수치·이름(담당자명·
+# "연간 인력 절감" 등)을 사실처럼 단정, (2) "실행/확인/수정했다"고 썼지만 실제로는 하지 않음(오타
+# "수정했다"면서 그대로 남김, 버튼만 눌러보고 "기능 확인"이라 서술 등). 두 결함 모두 "검토" 단계가
+# 매번 정확히 잡아내 반려했지만, 사전에 막지 않고 매번 사후 검증에만 맡기고 있었다 — 1단계(요구분석)의
+# "[NEEDS CLARIFICATION]" 자가점검과 같은 원리를 전 단계로 확장한다.
+#
+# 2026-12-25 재검증(이 지시문 적용 후 제안서 작성 파이프라인 재실행) — "요청·자료에 없는" 기준만으로는
+# 안 걸리는 경계 사례가 나왔다: "비교 사례 4,375만 원(개발비 86.8%) — 바로양식 [2]"처럼 출처 번호를
+# 붙였지만, 그 출처([2])가 실제 조회 결과인지 추정인지 본인도 확신하지 못하는 채로 확정 수치처럼 썼다.
+# 출처 표시 유무가 아니라 "그 출처를 스스로 확신하는가"가 기준이어야 해서 문장을 보강한다.
+GROUNDING_NOTE = (
+    "[사실·수치 확인] 요청·자료에 없는 구체적인 수치·이름·날짜를 쓸 때는 사실처럼 단정하지 말고 "
+    "반드시 '(제안)'이나 '(가정)'을 붙이세요. 출처를 인용했더라도 그 출처가 실제로 확인한 조회 결과인지 "
+    "스스로 확신할 수 없다면(추정·짐작이라면) 마찬가지로 '(추정)'을 붙이세요 — 출처 표시 자체가 "
+    "확실성을 보장하지 않습니다. '실행했다'·'확인했다'·'고쳤다'처럼 직접 했다고 쓰는 모든 문장은 "
+    "실제로 그렇게 했을 때만 쓰세요 — 하지 않은 일을 했다고 쓰면 안 됩니다. 제출하기 전에 스스로 다음을 "
+    "확인하세요 — 1) 이 글의 구체적 수치·이름 중 요청·자료에 없는데 '(제안)'·'(가정)' 표시 없이 단정한 "
+    "것이 있는가, 2) 출처를 인용한 수치 중 그 출처가 확실한 조회 결과인지 스스로 확신할 수 없는데 "
+    "'(추정)' 표시가 없는 것이 있는가, 3) '실행/확인/수정했다'고 쓴 문장 중 실제로 하지 않은 것이 "
+    "있는가.\n\n"
+)
+
+
+def grounding_note() -> str:
+    """사실 근거·과장 자가점검 공통 지시(위 `GROUNDING_NOTE` 참고) — 모든 단계에 똑같이 적용한다."""
+    return GROUNDING_NOTE
 
 
 def document_body(conn: sqlite3.Connection, stage, task_id: int, output: str) -> str:

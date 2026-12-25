@@ -1019,6 +1019,7 @@ from hair_platform.db_migrations import (  # noqa: E402, F401
     _review_pipeline_quality_settings,
     _require_traceability_to_pass,
     _single_author_runnable_implementation,
+    _implementation_common_pitfalls_checklist,
     _review_returns_to_primary_stage,
     _upgrade_chart_generator_tool,
     _add_tool_input_formats,
@@ -1094,6 +1095,7 @@ def init_schema(conn: sqlite3.Connection, load_settings: bool = True) -> None:
     _run_once(conn, "2026-11-21-pipeline-quality-settings", _review_pipeline_quality_settings)
     _run_once(conn, "2026-11-21-traceability-must-pass", _require_traceability_to_pass)
     _run_once(conn, "2026-11-22-runnable-implementation", _single_author_runnable_implementation)
+    _run_once(conn, "2026-12-25-implementation-pitfalls-checklist", _implementation_common_pitfalls_checklist)
     _run_once(conn, "2026-11-22-review-returns-to-writing", _review_returns_to_primary_stage)
     _run_once(conn, "2026-11-23-coverage-check-sw-dev", _reclassify_coverage_check_sw_dev)
     _run_once(conn, "2026-11-22-tool-input-formats", _add_tool_input_formats)

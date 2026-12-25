@@ -1964,6 +1964,25 @@ def _single_author_runnable_implementation(conn: sqlite3.Connection) -> None:
         )
 
 
+def _implementation_common_pitfalls_checklist(conn: sqlite3.Connection) -> None:
+    """2026-12-24 파이프라인 전수 테스트 실측 — "소프트웨어 개발 파이프라인" "구현" 단계 지시문에
+    `reference_pipeline_seeds.IMPLEMENTATION_INSTRUCTION_V1`(흔한 실수 안내 없음)이 그대로 들어있을
+    때만, 자주 나는 실수 두 가지(XSS 속성 주입·브라우저 API 가용성 미확인)를 덧붙인 새 지시문으로
+    바꾼다(admin이 이미 직접 고친 지시문은 건드리지 않는다)."""
+    seeds = reference_pipeline_seeds
+    stage = conn.execute(
+        "SELECT ps.id FROM pipeline_stages ps JOIN pipeline_templates pt ON pt.id = ps.pipeline_template_id "
+        "WHERE pt.name = ? AND ps.name = '구현'",
+        (seeds.DEV_PIPELINE_NAME,),
+    ).fetchone()
+    if stage is None:
+        return
+    conn.execute(
+        "UPDATE pipeline_stages SET instructions = ? WHERE id = ? AND instructions = ?",
+        (seeds.IMPLEMENTATION_INSTRUCTION, stage["id"], seeds.IMPLEMENTATION_INSTRUCTION_V1),
+    )
+
+
 def _review_returns_to_primary_stage(conn: sqlite3.Connection) -> None:
     """2026-11-22 하드코딩·스텁 점검 4순위 — 요구사항 추적성을 재는 검증 단계가 기준 미달이면 그
     템플릿의 '최종 결과물 단계'(작성·구현)로 돌아가 검토 의견을 반영해 다시 쓰게 한다(한 번만,
