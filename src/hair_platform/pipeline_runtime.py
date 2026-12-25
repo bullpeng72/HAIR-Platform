@@ -1575,6 +1575,51 @@ def grounding_note() -> str:
     return GROUNDING_NOTE
 
 
+_AUTO_CALL_TOOL_MAX_CHARS = 20_000  # 자동 호출에 넘기는 본문 길이 상한(도구 실행 시간 보호)
+
+
+def auto_call_single_text_tools(conn: sqlite3.Connection, run_id: int, stage, attempt: int, text: str) -> str:
+    """필수 도구 중 입력이 "본문 텍스트 하나"뿐인 도구는 모델이 부르길 기다리지 않고 하니스가 먼저
+    실행해 결과를 프롬프트에 끼워 넣는다(2026-12-25, 파이프라인 품질 테스트 실측 — "계약 조항
+    점검기"·"채용 공고 점검기"를 지시문에서 "반드시 호출하라"고 재시도 피드백까지 넣어도, 로컬
+    모델이 끝내 호출하지 않는 일이 반복됐다 — 계약서 1차 검토는 2회 재시도 모두). 입력 스키마가
+    정확히 'text' 한 필드뿐인 도구에만 적용한다 — 모델이 방금 쓴 글 자체를 검사해야 하는 도구(입력이
+    생성 전엔 존재하지 않음)는 범위 밖이다."""
+    required = _required_tools(stage)
+    if not required or not (text or "").strip():
+        return ""
+    from hair_platform import pool_registry, run_context, tool_audit
+
+    notes = []
+    for name in required:
+        row = conn.execute(
+            "SELECT id, config FROM tool_pool WHERE name = ? AND is_active = 1 AND kind = 'custom_python'",
+            (name,),
+        ).fetchone()
+        if row is None:
+            continue
+        config = json.loads(row["config"] or "{}")
+        schema = config.get("input_schema") or {}
+        if set((schema.get("properties") or {}).keys()) != {"text"} or schema.get("required") != ["text"]:
+            continue  # 입력이 여러 필드거나 'text' 하나가 아니면 범위 밖
+        source = config.get("function_source", "")
+        timeout = int(config.get("timeout_seconds") or 10)
+        result = pool_registry._run_custom_python_tool(source, text[:_AUTO_CALL_TOOL_MAX_CHARS], timeout)
+        tool_audit.ensure_schema(conn)
+        with run_context.LOCK:
+            conn.execute(
+                "INSERT INTO tool_calls (tool_name, tool_label, ok, duration_ms, args_preview, result_preview, "
+                "pipeline_run_id, stage_id, stage_attempt, external, blocked) VALUES (?, ?, 1, NULL, ?, ?, ?, ?, ?, 0, 0)",
+                (f"custom_tool_{row['id']}", name, text[:600], str(result)[:600], run_id, stage["id"], attempt),
+            )
+            conn.commit()
+        notes.append(
+            f"[시스템이 자동으로 이미 실행한 필수 도구 '{name}' 결과 — 다시 부를 필요 없이 이 결과를 "
+            f"그대로 근거로 쓰세요]\n{result}"
+        )
+    return ("\n\n".join(notes) + "\n\n") if notes else ""
+
+
 def document_body(conn: sqlite3.Connection, stage, task_id: int, output: str) -> str:
     """저장할 결과물 — 발표자료를 요청하지 않은 글에 덱(HTML)이 섞였으면 덱을 걷어 낸 글. 글이 얼마 없으면 그대로."""
     from hair_platform import presentation_deck

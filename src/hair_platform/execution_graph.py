@@ -228,8 +228,12 @@ def _node_run_stage(state: PipelineGraphState, config) -> dict:
 
         verdict_note += stage_checks.requirements_note(stage)
     relay = stage["mode"] == "sequential_relay"
+    # 필수 도구 자동 선호출(2026-12-25, 파이프라인 품질 테스트 실측 — 계약서 1차 검토·채용 공고 파이프라인
+    # 둘 다 "반드시 호출하라"는 지시에도 로컬 모델이 끝내 호출하지 않아 반려됐다) — 입력이 텍스트 한
+    # 필드뿐인 필수 도구는 모델이 부르길 기다리지 않고 미리 실행해 결과를 그대로 끼워 넣는다.
+    auto_tool_note = pr.auto_call_single_text_tools(conn, state["run_id"], stage, state["attempt"], state["base_input"])
     stage_instructions = (
-        pr.plain_document_note(conn, stage, state["task_id"]) + pr.grounding_note()
+        pr.plain_document_note(conn, stage, state["task_id"]) + pr.grounding_note() + auto_tool_note
         + (check_input + "\n\n" if check_input else "") + stage["instructions"] + ("" if relay else verdict_note)
         + process_learning.lessons_prompt(conn, stage["id"]) + state["retry_feedback"]
     )
