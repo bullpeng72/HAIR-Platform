@@ -2571,7 +2571,7 @@ function pickReturnStageModal(opts) {
         } catch (e) { editSlot.innerHTML = '<p class="msg error">' + esc(e.message || "") + "</p>"; return; }
         editSlot.innerHTML =
           '<p class="muted">이 단계의 지금 결과물을 직접 고쳐 쓰세요 — 저장하면 AI를 다시 부르지 않고 이 글 그대로 다음 단계로 넘어갑니다.</p>' +
-          '<textarea class="u-full" data-rs-content rows="12" style="width:100%;font-family:var(--font-mono,monospace)" aria-label="고칠 내용">' +
+          '<textarea class="u-full u-mono" data-rs-content rows="12" aria-label="고칠 내용">' +
           esc(content) + "</textarea>" +
           '<button type="button" class="small" data-rs-edit-cancel>직접 고쳐 쓰지 않기</button>';
         editSlot.querySelector("[data-rs-edit-cancel]").onclick = () => { editSlot.innerHTML = ""; editOpenBtn.hidden = false; };

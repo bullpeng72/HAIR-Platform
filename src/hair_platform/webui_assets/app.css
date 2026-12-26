@@ -1186,6 +1186,7 @@ li > a:only-child, a.small { display: inline-flex; align-items: center; min-heig
 .u-wrap { flex-wrap: wrap !important; }
 .u-grow { flex: 1 !important; }
 .u-full { width: 100% !important; box-sizing: border-box !important; }
+.u-mono { font-family: var(--font-mono, monospace) !important; }
 .u-maxw-full { max-width: 100% !important; }
 .u-maxw-16rem { max-width: 16rem !important; }
 .u-resize-v { resize: vertical !important; }
