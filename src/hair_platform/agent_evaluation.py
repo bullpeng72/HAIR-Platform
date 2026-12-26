@@ -917,6 +917,9 @@ def compute_id_reuse_check(content: str) -> dict:
         "passed": not issues,
         "checked_blocks": checked,
         "issues": issues,
+        # 2026-12-26 — "issues"는 결재 도우미(`approval_assist._note_of`)가, "reasons"는 품질 배지 팝오버
+        # (Agent-Evaluator `findings._examples`)가 각자 다르게 읽는다 — 둘 다 보이게 같은 목록을 두 키로 둔다.
+        "reasons": issues,
     }
 
 

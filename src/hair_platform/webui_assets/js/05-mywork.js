@@ -545,7 +545,13 @@ function _workNowHtml(c) {
   } else {
     g = "wait"; text = "대기 — 아래 '이 업무 처리하기'에서 방법을 골라 시작하세요";
   }
-  return '<p class="work-now state-' + g + '" role="status"><b>' + STATUS_GROUPS[g].icon + " 지금</b> " + esc(text + late) + (act ? ' <span class="work-now-act">' + act + "</span>" : "") + "</p>";
+  // 미해결 조건부 승인 체크리스트(2026-12-26, D2) — 확인할 차례에 검토자가 조건부로 승인하며 짚은 점을 놓치지 않게.
+  const openConditions = g === "review" && t.brief_progress === "confirm" ? (t.open_conditions || []) : [];
+  const conditionsHtml = openConditions.length
+    ? '<ul class="muted help-list open-conditions">' + openConditions.map(c =>
+      "<li>⚠ <b>" + esc(c.stage_name || "") + "</b> 단계 — 검토가 조건부로 승인하며 짚은 점: " + esc(c.note || "") + "</li>").join("") + "</ul>"
+    : "";
+  return '<p class="work-now state-' + g + '" role="status"><b>' + STATUS_GROUPS[g].icon + " 지금</b> " + esc(text + late) + (act ? ' <span class="work-now-act">' + act + "</span>" : "") + "</p>" + conditionsHtml;
 }
 
 // 실행 전체 품질 판정 한 줄(2026-12-09) — 서버 `pipeline_runtime.run_quality`(평가 도구 `evaluate_run`). 다시 한 단계가 있거나

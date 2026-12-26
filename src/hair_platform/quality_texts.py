@@ -16,6 +16,7 @@ HOST_TITLES = {
     "lexicon_check": "사전에 없는 낱말(지어낸 낱말일 수 있음)", "review_verdict": "검토자가 짚은 고칠 곳",
     "plan_coverage": "일을 받지 못한 팀원", "tool_requests": "사람 확인을 기다리는 도구 실행",
     "delegation_check": "위임 확인", "external_data": "외부 데이터 확인",
+    "id_reuse": "ID·딕셔너리 키 재사용",  # 2026-12-26, E4 — 정적 분석(코드 실행 없음)
 }
 # 화면 배지의 짧은 이름(Gate 이름은 `GATE_SHORT_NAMES`)
 BADGE_LABELS = {
@@ -26,6 +27,7 @@ BADGE_LABELS = {
     "required_tools": "필수도구", "external_data": "외부데이터", "tool_requests": "실행대기",
     "sensitive_data": "민감정보",
     "acceptance_criteria": "조건충족",  # 평가 도구 1.5 — 받아들일 조건(요구사항)을 다뤘는지(참고)  # 평가 도구 1.4.0 — 결과물 속 비밀값·주민번호·카드 번호(Gate E)
+    "id_reuse": "ID재사용",  # 2026-12-26, E4
 }
 
 
