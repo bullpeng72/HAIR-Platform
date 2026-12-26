@@ -846,8 +846,14 @@ def _duplicate_dict_keys(tree: ast.AST) -> list[str]:
 
 def _reused_id_literals(tree: ast.AST) -> list[str]:
     """ID/key로 보이는 서로 다른 변수(또는 키워드 인자)에 같은 리터럴 값이 쓰였다 — 복사해 바꾸는 걸
-    잊은 전형적인 실수(예: `user1_id = 1`, `user2_id = 1`)."""
+    잊은 전형적인 실수(예: `user1_id = 1`, `user2_id = 1`).
+
+    실측(2026-12-26, 실제 Ollama 코딩 에이전트 출력) — 같은 실수가 변수명이 아니라 **딕셔너리 키**로도
+    흔히 나온다(`user1 = {'user_id': 1001}` / `user2 = {'user_id': 1001}`). 이 경우 키 이름("user_id")
+    자체는 두 딕셔너리에서 같아서 변수/키워드 인자 방식의 "서로 다른 이름에 같은 값" 판정으로는 못 잡는다
+    — 대신 **서로 다른 딕셔너리 리터럴**에 같은 ID류 키·값 쌍이 나오는지를 별도로 센다."""
     by_value: dict[object, set[str]] = {}
+    dict_id_pairs: dict[tuple[str, object], int] = {}
 
     def note(name: str, value_node: ast.expr) -> None:
         if not isinstance(value_node, ast.Constant) or not isinstance(value_node.value, (str, int)):
@@ -865,8 +871,22 @@ def _reused_id_literals(tree: ast.AST) -> list[str]:
             for kw in node.keywords:
                 if kw.arg:
                     note(kw.arg, kw.value)
-    return [f"'{', '.join(sorted(names))}'에 같은 값 {value!r}이 쓰임"
-            for value, names in by_value.items() if len(names) > 1]
+        elif isinstance(node, ast.Dict):
+            for key, value in zip(node.keys, node.values):
+                if not isinstance(key, ast.Constant) or not isinstance(key.value, str):
+                    continue
+                if not _ID_LIKE_NAME_RE.search(key.value):
+                    continue
+                if not isinstance(value, ast.Constant) or not isinstance(value.value, (str, int)) or isinstance(value.value, bool):
+                    continue
+                pair = (key.value, value.value)
+                dict_id_pairs[pair] = dict_id_pairs.get(pair, 0) + 1
+
+    issues = [f"'{', '.join(sorted(names))}'에 같은 값 {value!r}이 쓰임"
+              for value, names in by_value.items() if len(names) > 1]
+    issues += [f"딕셔너리 키 '{k}' 값 {v!r}이 서로 다른 객체에서 재사용됨"
+               for (k, v), count in dict_id_pairs.items() if count > 1]
+    return issues
 
 
 def compute_id_reuse_check(content: str) -> dict:

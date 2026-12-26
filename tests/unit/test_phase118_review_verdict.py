@@ -132,6 +132,8 @@ def test_conditional_approval_is_detected_but_already_fixed_notes_are_not():
     assert pr.review_verdict("## 판정\n승인 — 수정할 곳이 없습니다.\n")["verdict"] == "승인"
     assert pr.review_verdict("## 판정\n승인. 다만 표 3에 오타가 2곳 남아 있습니다.\n")["verdict"] == "조건부 승인"
     assert pr.review_verdict("## 판정\n승인. 수치 표기는 통일해야 합니다.\n")["verdict"] == "조건부 승인"
+    # 실측(2026-12-26, 실제 Ollama 리뷰어 출력) — "승인 (수정 권고)"처럼 조사 없이 붙는 "권고"를 놓쳤었다.
+    assert pr.review_verdict("## 판정\n**승인** (수정 권고)\n\n배송비 조항에 수정 권고가 있습니다.\n")["verdict"] == "조건부 승인"
 
 
 def _run_with_reviewer_outputs(strict: bool, reviewer_outputs: list[str]):

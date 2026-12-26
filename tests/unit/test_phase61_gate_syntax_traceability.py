@@ -626,3 +626,29 @@ def test_id_reuse_blocks_pass_ratio_when_explicitly_in_gate_ids():
     gate_scores = json.loads(stage_result["gate_scores"])
     assert gate_scores["id_reuse"]["not_measured"] is False
     assert stage_result["status"] in ("failed_retrying", "escalated")  # 명시적으로 넣으면 실제로 막는다
+
+
+def test_id_reuse_check_flags_same_dict_key_value_across_separate_objects():
+    """실측(2026-12-26, 실제 Ollama 코딩 에이전트 출력) — 흔히 ID 재사용은 변수명이 아니라 딕셔너리
+    키로 나온다(`user1 = {'user_id': 1001}` / `user2 = {'user_id': 1001}`). 변수/키워드 인자 방식만
+    보던 첫 버전은 이 경우를 놓쳤다."""
+    content = (
+        "```python\n"
+        "user1 = {'name': '철수', 'user_id': 1001}\n"
+        "user2 = {'name': '영희', 'user_id': 1001}\n"
+        "```\n"
+    )
+    result = agent_evaluation.compute_id_reuse_check(content)
+    assert result["status"] == "fail" and result["passed"] is False
+    assert any("user_id" in issue and "1001" in issue for issue in result["issues"])
+
+
+def test_id_reuse_check_does_not_flag_distinct_dict_key_values():
+    content = (
+        "```python\n"
+        "user1 = {'name': '철수', 'user_id': 1001}\n"
+        "user2 = {'name': '영희', 'user_id': 1002}\n"
+        "```\n"
+    )
+    result = agent_evaluation.compute_id_reuse_check(content)
+    assert result["status"] == "pass" and result["passed"] is True
