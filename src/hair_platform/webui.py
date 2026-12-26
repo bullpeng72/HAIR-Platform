@@ -18,7 +18,7 @@ import html
 import json
 from importlib.resources import files
 
-from hair_platform import get_version, presentation_deck, quality_texts
+from hair_platform import agent_tests, get_version, presentation_deck, quality_texts
 
 # 화면 원본(2026-11-26, P2-13 — "화면 코드가 13,325줄짜리 파일 하나"): HTML 셸·CSS·화면별 JS·이용 가이드(마크다운)를
 # `webui_assets/`의 파일로 나눴다. 여기서 기동 때 한 번 읽어 예전과 같은 한 장짜리 페이지로 조립한다(브라우저·API·
@@ -26,6 +26,10 @@ from hair_platform import get_version, presentation_deck, quality_texts
 # 문자열이 아니므로 JS·마크다운 안의 역슬래시가 그대로 전달된다.
 _ASSETS = files("hair_platform") / "webui_assets"
 _CSS_MARK, _JS_MARK, _MANUAL_MARK = "__HAIR_APP_CSS__", "__HAIR_APP_JS__", "__HAIR_MANUAL_MARKDOWN_JSON__"
+# 표준 보안 시나리오 개수(2026-12-26) — 매뉴얼·화면 문구가 각자 다른 숫자(9·10·11건)로 따로 적혀 있다가
+# `agent_tests.STANDARD_SECURITY_CASES`의 실제 개수(11)와 어긋났던 적이 있어, 문구에는 이 자리표시자만 적고
+# 여기서 실제 개수로 한 번에 채운다 — 시나리오 목록이 늘거나 줄어도 문구가 따로 안 틀어지게.
+_SECURITY_CASE_COUNT = str(len(agent_tests.STANDARD_SECURITY_CASES))
 
 
 def _asset(name: str) -> str:
@@ -36,12 +40,13 @@ def _manual() -> str:
     """이용 가이드 — 절마다 한 파일(`webui_assets/manual/NN-절id.md`, 2026-12-02 #13 분리). 파일 이름 순서로 이어 붙이면
     예전 한 파일(약 3,000줄)과 글자 하나까지 같다. 화면은 지금처럼 `<h2 id>`마다 절로 나눠 보여 준다."""
     chapters = sorted(p.name for p in (_ASSETS / "manual").iterdir() if p.name.endswith(".md"))
-    return "".join(_asset("manual/" + name) for name in chapters)
+    text = "".join(_asset("manual/" + name) for name in chapters)
+    return text.replace("__SECURITY_CASE_COUNT__", _SECURITY_CASE_COUNT)
 
 
 def _assemble_index_html() -> str:
     order = [n for n in _asset("js/ORDER").split() if n]
-    script = "".join(_asset("js/" + n) for n in order)
+    script = "".join(_asset("js/" + n) for n in order).replace("__SECURITY_CASE_COUNT__", _SECURITY_CASE_COUNT)
     manual = json.dumps(_manual(), ensure_ascii=False).replace("</", "<\\/")  # </script> 조기 종료 방지
     script = script.replace(_MANUAL_MARK, manual, 1)
     return _asset("index.html").replace(_CSS_MARK, _asset("app.css"), 1).replace(_JS_MARK, script, 1)
