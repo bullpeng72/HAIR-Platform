@@ -872,7 +872,7 @@ def _reused_id_literals(tree: ast.AST) -> list[str]:
                 if kw.arg:
                     note(kw.arg, kw.value)
         elif isinstance(node, ast.Dict):
-            for key, value in zip(node.keys, node.values):
+            for key, value in zip(node.keys, node.values, strict=True):
                 if not isinstance(key, ast.Constant) or not isinstance(key.value, str):
                     continue
                 if not _ID_LIKE_NAME_RE.search(key.value):
