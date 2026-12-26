@@ -877,6 +877,9 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
     # 결재 도우미·위험 기반 결재(2026-11-27, 3단계 — `approval_assist`).
     from hair_platform import approval_assist
     approval_assist.ensure_schema(conn)
+    # 조건부 승인 추적(2026-12-26, D2 — `stage_conditions`).
+    from hair_platform import stage_conditions
+    stage_conditions.ensure_schema(conn)
     # 외부 입력 트리거·결재 후 실행 동작(2026-11-27, 4단계 — `inbound`·`stage_actions`).
     from hair_platform import inbound, process_metrics, stage_actions
     process_metrics.ensure_schema(conn)  # 사람 1시간 비용(2026-11-27, 5단계)

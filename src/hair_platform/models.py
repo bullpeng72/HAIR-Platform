@@ -239,6 +239,9 @@ class ApprovalDecision(BaseModel):
     run_action: bool = False
     # 앞 단계로 되돌리기(2026-12-06) — 파이프라인 단계를 반려할 때만. 그 단계(지금 단계나 앞 단계)부터 고쳐 다시 진행한다.
     return_to_stage_id: int | None = None
+    # 되돌아간 단계를 사람이 직접 고쳐 쓰기(2026-12-26, 사용자 요청 "진행 중인 실행에서도 앞 단계를 당장 직접 수정") —
+    # 주면 그 단계를 AI가 다시 쓰지 않고 이 글 그대로 확정한 뒤 그 다음 단계로 넘어간다. `return_to_stage_id`와 함께만 쓴다.
+    return_to_stage_content: str | None = None
 
 
 class TaskItem(BaseModel):

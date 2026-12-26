@@ -16,18 +16,46 @@ from __future__ import annotations
 
 import difflib
 import json
+import re
 import sqlite3
 
 from agent_evaluator.findings import check_status
 
 from hair_platform import audit, stage_checks
 
-HIGH_RISK_DOMAINS = {"legal", "hr", "finance"}
+# 위험 기반 차등 HITL(2026-12-26, D1 — 사용자 결정: "도메인별 차등 가중치 + 자동승인 자격 기준도 도메인별로
+# 강화, 금액 기반 위험 가산점 추가"). 예전엔 세 도메인 모두 위험 점수 +2, 자동 승인 자격 기준도 20건·95%로
+# 똑같았다 — 법무·재무가 인사보다 되돌리기 어려운 결과가 많다는 게 실측(계약서·지급 오류 사고)으로 드러나,
+# 가중치와 자격 기준 모두 도메인별로 나눈다.
+DOMAIN_RISK_WEIGHTS = {"legal": 3, "finance": 3, "hr": 2}
+HIGH_RISK_DOMAINS = frozenset(DOMAIN_RISK_WEIGHTS)  # 기존 이름 유지(`_irreversible()` 등에서 계속 씀)
 AUTO_MIN_DECISIONS = 20
 AUTO_MIN_APPROVAL_RATE = 0.95
+# 고위험 도메인은 자동 승인을 켜기 전에 더 많이, 더 깨끗하게 검증해야 한다(법무·재무가 인사보다 더 엄격).
+DOMAIN_ELIGIBILITY = {"legal": (50, 0.98), "finance": (50, 0.98), "hr": (30, 0.97)}
 AUTO_LOOKBACK_DAYS = 90
 SAMPLE_EVERY = 10  # 자동 승인 대상 10건마다 1건은 사람이 본다(조직 설정 "표본 검토율"의 처음 값 10%와 같다)
 SAMPLE_MIN_PER_WEEK = 5  # 업무량이 적어도 회사 전체에서 한 주에 이만큼은 본다(운영 표준 EVD-06, 2026-12-19)
+
+# 금액 기반 위험 가산(2026-12-26, D1) — 결과물 본문에 적힌 금액이 도메인별 기준을 넘으면 위험을 올려,
+# 사실상 자동 승인 대상에서 뺀다(위험도가 '낮음'이 아니면 `auto_approval_check()`가 통과시키지 않는다).
+DOMAIN_AMOUNT_THRESHOLDS = {"legal": 1_000_000_000, "finance": 1_000_000_000, "hr": 50_000_000}
+_AMOUNT_UNITS = {"조": 1e12, "억": 1e8, "천만": 1e7, "백만": 1e6, "만": 1e4}
+_AMOUNT_RE = re.compile(
+    r"(?<![\w.])(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)\s*(천만|백만|조|억|만)(?:\s*원)?"
+)
+
+
+def _max_amount(text: str | None) -> float:
+    """본문에 적힌 금액(단위 포함) 중 가장 큰 값 — 원 단위. 단위가 없는 맨 숫자는 금액인지 알 수 없어 뺀다."""
+    best = 0.0
+    for m in _AMOUNT_RE.finditer(text or ""):
+        try:
+            value = float(m.group(1).replace(",", "")) * _AMOUNT_UNITS[m.group(2)]
+        except (ValueError, KeyError):
+            continue
+        best = max(best, value)
+    return best
 
 CHECK_LABELS = {
     "A": "목표 달성", "B": "행동 무결성", "C": "신뢰성", "D": "응답 시간", "E": "보안", "F": "협업", "G": "근거 제시",
@@ -36,6 +64,7 @@ CHECK_LABELS = {
     "browser_execution": "화면 실행", "deliverable_runnable": "실행 가능", "document_check": "문서 점검", "claimed_tests": "시험 주장", "review_findings": "검토 지적", "requirements_traceability": "요구사항 추적",
     "plan_coverage": "계획 대비 누락", "review_verdict": "검토자 판정", "required_tools": "필수 도구",
     "external_data": "외부 데이터", "checker_crosscheck": "점검기 대조", "delegation_check": "위임",
+    "id_reuse": "ID 재사용",  # 2026-12-26, E4 — 코드 로직 결함(정적 분석)
 }
 # 이 항목이 미달이면 내용이 사실과 다를 수 있어 위험도를 더 올린다.
 _FACT_CHECKS = {"numeric_grounding", "quote_grounding", "term_consistency", "C", "G"}
@@ -131,8 +160,9 @@ def _stage_history(conn: sqlite3.Connection, stage_id: int) -> dict:
 
 
 def assess(conn: sqlite3.Connection, *, domain: str | None, stage_id: int | None, gate_scores: dict | None,
-           escalated: bool, requires_judgment: bool, after_human_rejection: bool) -> dict:
-    """위험도 점수와 근거. 0~1 낮음, 2~4 보통, 5 이상 높음."""
+           escalated: bool, requires_judgment: bool, after_human_rejection: bool, text: str | None = None) -> dict:
+    """위험도 점수와 근거. 0~1 낮음, 2~4 보통, 5 이상 높음. `text`(결과물 본문, 2026-12-26 D1) —
+    도메인별 금액 기준을 넘는 금액이 있으면 위험을 올린다(도메인이 없거나 기준이 없으면 보지 않음)."""
     score = 0
     factors: list[str] = []
     checks = summarize_checks(gate_scores)
@@ -163,9 +193,15 @@ def assess(conn: sqlite3.Connection, *, domain: str | None, stage_id: int | None
     elif warns:
         score += 1
         factors.append("확인할 점: " + ", ".join(c["label"] for c in warns[:3]))
-    if domain in HIGH_RISK_DOMAINS:
-        score += 2
+    if domain in DOMAIN_RISK_WEIGHTS:
+        score += DOMAIN_RISK_WEIGHTS[domain]
         factors.append({"legal": "법무", "hr": "인사", "finance": "재무"}[domain] + " 업무")
+    threshold = DOMAIN_AMOUNT_THRESHOLDS.get(domain) if domain else None
+    if threshold:
+        amount = _max_amount(text)
+        if amount > threshold:
+            score += 3
+            factors.append(f"금액 {amount:,.0f}원이 기준({threshold:,.0f}원)을 넘음")
     if after_human_rejection:
         score += 1
         factors.append("사람이 한 번 반려한 뒤 다시 쓴 결과")
@@ -231,7 +267,7 @@ def brief_for_run_stage(conn: sqlite3.Connection, run_stage_id: int) -> dict:
     requires_judgment = bool(task and task["requires_human_judgment"])
     risk = assess(conn, domain=tpl["domain"] if tpl else None, stage_id=rs["stage_id"], gate_scores=gate_scores,
                   escalated=rs["status"] == "escalated", requires_judgment=requires_judgment,
-                  after_human_rejection=after_rejection)
+                  after_human_rejection=after_rejection, text=rs["output"])
     checks = summarize_checks(gate_scores)
     attention = []
     if rs["status"] == "escalated":
@@ -381,8 +417,20 @@ def record_decision(conn: sqlite3.Connection, run_stage_id: int, approved: bool)
         pass
 
 
+def _domain_of_template(conn: sqlite3.Connection, template_id: int) -> str | None:
+    r = conn.execute("SELECT domain FROM pipeline_templates WHERE id = ?", (template_id,)).fetchone()
+    return r["domain"] if r else None
+
+
+def _eligibility_requirement(domain: str | None) -> tuple[int, float]:
+    if domain is None:
+        return (AUTO_MIN_DECISIONS, AUTO_MIN_APPROVAL_RATE)
+    return DOMAIN_ELIGIBILITY.get(domain, (AUTO_MIN_DECISIONS, AUTO_MIN_APPROVAL_RATE))
+
+
 def agreement(conn: sqlite3.Connection, template_id: int) -> dict:
-    """최근 90일 추천 대 사람 결정 — 위험도별 건수·승인율, 자동 승인 수, 자동 승인을 켤 수 있는지."""
+    """최근 90일 추천 대 사람 결정 — 위험도별 건수·승인율, 자동 승인 수, 자동 승인을 켤 수 있는지.
+    자격 기준(건수·승인율)은 도메인별로 다르다(2026-12-26, D1 — `DOMAIN_ELIGIBILITY`)."""
     try:
         rows = conn.execute(
             "SELECT risk_level, decided, auto, sampled FROM approval_recommendations WHERE template_id = ? "
@@ -395,7 +443,8 @@ def agreement(conn: sqlite3.Connection, template_id: int) -> dict:
         appr = sum(1 for r in human if r["decided"] == "approved")
         by[lvl] = {"decisions": len(human), "approved": appr, "approval_rate": (appr / len(human)) if human else None}
     low = by["low"]
-    eligible = low["decisions"] >= AUTO_MIN_DECISIONS and (low["approval_rate"] or 0) >= AUTO_MIN_APPROVAL_RATE
+    min_decisions, min_approval_rate = _eligibility_requirement(_domain_of_template(conn, template_id))
+    eligible = low["decisions"] >= min_decisions and (low["approval_rate"] or 0) >= min_approval_rate
     enabled = bool(_policy_on(conn, template_id))
     # 표본 간격은 반려율에 따라 바뀐다(2026-12-17, EVD-06) — 화면이 지금 간격과 그 이유를 보여 준다.
     try:
@@ -405,7 +454,7 @@ def agreement(conn: sqlite3.Connection, template_id: int) -> dict:
     return {
         "by_level": by, "auto_approved": sum(1 for r in rows if r["auto"]),
         "eligible": eligible, "enabled": enabled, "active": enabled and eligible,
-        "requirement": {"min_decisions": AUTO_MIN_DECISIONS, "min_approval_rate": AUTO_MIN_APPROVAL_RATE,
+        "requirement": {"min_decisions": min_decisions, "min_approval_rate": min_approval_rate,
                         "lookback_days": AUTO_LOOKBACK_DAYS, "sample_every": sample["every"], "sample_why": sample["why"]},
         # 수치 근거 검사의 헛걸림 비율(결재자 확인 기준, 전체 — 2026-12-02)
         "numeric_review": numeric_review_stats(conn, AUTO_LOOKBACK_DAYS),
@@ -527,9 +576,10 @@ def _irreversible(conn: sqlite3.Connection, stage) -> bool:
 
 
 def auto_approval_check(conn: sqlite3.Connection, stage, task_requires_judgment: bool, gate_scores: dict,
-                        needs_human_for_gates: bool) -> dict | None:
+                        needs_human_for_gates: bool, stage_output: str | None = None) -> dict | None:
     """사람 승인 단계를 통과한 결과를 자동 승인해도 되면 위험도 결과를, 아니면 None.
-    사람 승인이 '단계 설정' 때문일 때만 대상이다(업무의 사람 판단 필수·Gate 사유는 항상 사람)."""
+    사람 승인이 '단계 설정' 때문일 때만 대상이다(업무의 사람 판단 필수·Gate 사유는 항상 사람).
+    `stage_output`(2026-12-26, D1) — 도메인별 금액 기준 확인용(`assess()`에 그대로 전달)."""
     if not stage["requires_human_approval"] or task_requires_judgment or needs_human_for_gates:
         return None
     if numeric_flags(gate_scores):
@@ -547,7 +597,7 @@ def auto_approval_check(conn: sqlite3.Connection, stage, task_requires_judgment:
         return None
     tpl = conn.execute("SELECT domain FROM pipeline_templates WHERE id = ?", (template_id,)).fetchone()
     risk = assess(conn, domain=tpl["domain"] if tpl else None, stage_id=stage["id"], gate_scores=gate_scores,
-                  escalated=False, requires_judgment=False, after_human_rejection=False)
+                  escalated=False, requires_judgment=False, after_human_rejection=False, text=stage_output)
     if risk["level"] != "low":
         return None
     seen = conn.execute(

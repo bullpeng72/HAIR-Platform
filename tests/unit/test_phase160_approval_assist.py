@@ -231,8 +231,10 @@ def test_irreversible_results_are_never_auto_approved(tpl):
     assert approval_assist.auto_approval_check(conn, _stage(conn, sid), False, clean, False) is None
     conn.execute("UPDATE agent_pool SET risk_tier = 'low' WHERE role_name = '검토자'")
     conn.commit()
-    # 3) 재무 업무 — 이 단계가 최근 모두 승인이라 위험 점수가 '낮음'(1점)으로 깎여도 자동 승인하지 않는다
-    assert approval_assist.assess(conn, domain="finance", stage_id=sid, gate_scores=clean, escalated=False, requires_judgment=False,
+    # 3) 되돌리기 어려운 도메인 — 이 단계가 최근 모두 승인이라 위험 점수가 '낮음'(1점, 인사 가중치 2 - 1)으로
+    # 깎여도 자동 승인하지 않는다(인사로 확인 — 재무·법무는 2026-12-26부터 가중치가 3이라 이 할인으로도 낮음까지
+    # 안 내려가 이 지점에서는 증명력이 없다. 아래 실제 배제 확인은 그대로 재무로 한다).
+    assert approval_assist.assess(conn, domain="hr", stage_id=sid, gate_scores=clean, escalated=False, requires_judgment=False,
                                   after_human_rejection=False)["level"] == "low"
     conn.execute("UPDATE pipeline_templates SET domain = 'finance' WHERE id = ?", (tid,))
     conn.commit()
@@ -240,3 +242,53 @@ def test_irreversible_results_are_never_auto_approved(tpl):
     conn.execute("UPDATE pipeline_templates SET domain = 'general' WHERE id = ?", (tid,))
     conn.commit()
     assert approval_assist.auto_approval_check(conn, _stage(conn, sid), False, clean, False) is not None
+
+
+# ---------------------------------------------------------------- D1: 위험 기반 차등 HITL(2026-12-26)
+
+def test_domain_risk_weights_differ_by_domain(tpl):
+    """법무·재무(+3)가 인사(+2)보다 위험 가중치가 높다 — 똑같이 +2였던 예전과 달리."""
+    _client, conn, _admin, _tid, _sid = tpl
+    clean = {"A": {"score": 0.95, "passed": True}}
+    legal = approval_assist.assess(conn, domain="legal", stage_id=None, gate_scores=clean, escalated=False,
+                                   requires_judgment=False, after_human_rejection=False)
+    finance = approval_assist.assess(conn, domain="finance", stage_id=None, gate_scores=clean, escalated=False,
+                                     requires_judgment=False, after_human_rejection=False)
+    hr = approval_assist.assess(conn, domain="hr", stage_id=None, gate_scores=clean, escalated=False,
+                                requires_judgment=False, after_human_rejection=False)
+    general = approval_assist.assess(conn, domain="general", stage_id=None, gate_scores=clean, escalated=False,
+                                     requires_judgment=False, after_human_rejection=False)
+    assert legal["score"] == finance["score"] == 3
+    assert hr["score"] == 2
+    assert general["score"] == 0
+
+
+def test_amount_over_threshold_raises_risk_level(tpl):
+    """계약서에 적힌 금액이 도메인 기준(법무 10억)을 넘으면 '보통'이던 위험이 '높음'으로 올라간다
+    (법무·재무·인사는 `_irreversible()`로 이미 늘 건별 승인이라 자동 승인 여부 자체는 이 금액과
+    무관하게 항상 None이지만, 결재 도우미 화면의 위험도·조언 문구는 이 금액 가산으로 달라진다)."""
+    _client, conn, _admin, _tid, sid = tpl
+    clean = {"A": {"score": 0.95, "passed": True}}
+    small = approval_assist.assess(conn, domain="legal", stage_id=sid, gate_scores=clean, escalated=False,
+                                   requires_judgment=False, after_human_rejection=False, text="계약금은 1천만원이다")
+    big = approval_assist.assess(conn, domain="legal", stage_id=sid, gate_scores=clean, escalated=False,
+                                 requires_judgment=False, after_human_rejection=False, text="계약금은 15억원이다")
+    assert small["level"] == "medium" and big["level"] == "high"
+    assert any("금액" in f for f in big["factors"])
+
+
+def test_eligibility_requirement_is_stricter_for_high_risk_domains(tpl):
+    """법무·재무는 50건·98%, 인사는 30건·97%, 그 외는 기존 20건·95%."""
+    _client, conn, admin, tid, sid = tpl
+    assert approval_assist._eligibility_requirement(None) == (20, 0.95)
+    assert approval_assist._eligibility_requirement("general") == (20, 0.95)
+    assert approval_assist._eligibility_requirement("hr") == (30, 0.97)
+    assert approval_assist._eligibility_requirement("legal") == (50, 0.98)
+    assert approval_assist._eligibility_requirement("finance") == (50, 0.98)
+    # 통합 확인 — 인사 도메인은 20건만으로는(기존 기준) 아직 자격이 안 된다
+    conn.execute("UPDATE pipeline_templates SET domain = 'hr' WHERE id = ?", (tid,))
+    conn.commit()
+    _make_eligible(conn, tid, sid)  # AUTO_MIN_DECISIONS(20)건, 전부 승인
+    ag = approval_assist.agreement(conn, tid)
+    assert ag["requirement"]["min_decisions"] == 30
+    assert ag["eligible"] is False

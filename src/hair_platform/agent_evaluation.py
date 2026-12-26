@@ -40,6 +40,7 @@ Agent 실행은 도구 호출이 없는 단발 LLM 호출이라 Gate B(행동 �
 from __future__ import annotations
 
 from typing import Any
+import ast
 import json
 import re
 import shutil
@@ -818,6 +819,84 @@ def compute_code_syntax_check(content: str) -> dict:
         "passed": not errors,
         "checked_blocks": checked,
         "errors": errors,
+    }
+
+
+# 코드 로직 결함 탐지 — ID 재사용(2026-12-26, E4 — 사용자 결정: "정적 분석 수준, 코드 실행 없이").
+# `compute_code_syntax_check()`가 보는 건 "구문이 유효한가"뿐이라, 문법은 멀쩡한데 뜻이 틀린 흔한 실수
+# (딕셔너리 리터럴의 키 중복, 서로 달라야 할 ID/키 변수에 같은 값을 박아 넣는 것)는 아무도 잡지 않았다.
+# 둘 다 AST만 보고 판단할 수 있어 코드를 실행하지 않고도 결정론적으로 확인된다(추가 LLM 호출 없음, 비용 0).
+_ID_LIKE_NAME_RE = re.compile(r"(^id$|_id$|^key$|_key$)", re.IGNORECASE)
+
+
+def _duplicate_dict_keys(tree: ast.AST) -> list[str]:
+    """딕셔너리 리터럴에서 같은 리터럴 키가 두 번 이상 — 뒤엣것이 앞 값을 조용히 덮어쓴다."""
+    problems = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Dict):
+            continue
+        seen: dict[object, int] = {}
+        for key in node.keys:
+            if not isinstance(key, ast.Constant) or not isinstance(key.value, (str, int)):
+                continue
+            seen[key.value] = seen.get(key.value, 0) + 1
+        problems.extend(f"딕셔너리 키 '{k}' 중복" for k, n in seen.items() if n > 1)
+    return problems
+
+
+def _reused_id_literals(tree: ast.AST) -> list[str]:
+    """ID/key로 보이는 서로 다른 변수(또는 키워드 인자)에 같은 리터럴 값이 쓰였다 — 복사해 바꾸는 걸
+    잊은 전형적인 실수(예: `user1_id = 1`, `user2_id = 1`)."""
+    by_value: dict[object, set[str]] = {}
+
+    def note(name: str, value_node: ast.expr) -> None:
+        if not isinstance(value_node, ast.Constant) or not isinstance(value_node.value, (str, int)):
+            return
+        if isinstance(value_node.value, bool) or not _ID_LIKE_NAME_RE.search(name):
+            return
+        by_value.setdefault(value_node.value, set()).add(name)
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name):
+                    note(target.id, node.value)
+        elif isinstance(node, ast.Call):
+            for kw in node.keywords:
+                if kw.arg:
+                    note(kw.arg, kw.value)
+    return [f"'{', '.join(sorted(names))}'에 같은 값 {value!r}이 쓰임"
+            for value, names in by_value.items() if len(names) > 1]
+
+
+def compute_id_reuse_check(content: str) -> dict:
+    """ID 재사용 등 코드 로직 결함(정적 분석, v1 — 정보 제공 전용) — `compute_code_syntax_check()`와
+    같은 펜스 Python 블록을 본다. 아직 검증 데이터가 없는 새 휴리스틱이라(오탐 가능), 호출부
+    (`pipeline_runtime.score_stage_output()`)가 단계 `gate_ids`에 명시적으로 넣기 전까지는
+    `not_measured`로 강제해 통과 판정을 조용히 바꾸지 않는다(`requirements_traceability_score()`와
+    같은 선례)."""
+    blocks = _FENCED_CODE_BLOCK_RE.findall(content or "")
+    checked = 0
+    issues: list[str] = []
+    for lang, code in blocks:
+        if lang.lower().strip() not in _PYTHON_TAGS:
+            continue
+        try:
+            tree = ast.parse(code)
+        except SyntaxError:
+            continue  # 구문 오류는 `compute_code_syntax_check()`가 이미 보고한다
+        checked += 1
+        issues.extend(_duplicate_dict_keys(tree))
+        issues.extend(_reused_id_literals(tree))
+    if checked == 0:
+        return {"score": None, "status": "not_measured", "not_measured": True, "passed": False, "checked_blocks": 0}
+    return {
+        "score": 1.0 if not issues else 0.0,
+        "status": "pass" if not issues else "fail",
+        "not_measured": False,
+        "passed": not issues,
+        "checked_blocks": checked,
+        "issues": issues,
     }
 
 

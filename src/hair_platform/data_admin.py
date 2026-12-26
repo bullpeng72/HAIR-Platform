@@ -617,6 +617,7 @@ _FACTORY_RESET_WIPE_TABLES: tuple[str, ...] = (
     "stage_lessons",        # 배운 점
     "process_changes",      # 변경 기록
     "approval_recommendations",  # 위험도 추천 대 사람 결정
+    "stage_conditions",      # 조건부 승인 추적(2026-12-26, D2)
     "action_executions",    # 결재 후 실행 동작 실행 기록
     "stage_actions",        # 실행 동작 설정(코드 저장소·사내 DB 연결처럼 운영 연결 설정)
     "inbound_events",       # 외부 입력(고객 메일·웹훅 본문)

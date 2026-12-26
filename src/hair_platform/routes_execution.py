@@ -706,20 +706,33 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         user: sqlite3.Row = Depends(get_current_user),
     ):
         """고른 단계부터 다시 진행(2026-12-06, 사용자 보고 "반려 후 이전 특정 단계로 가 수정 후 다시 진행하는 기능 부재") —
-        실패(반려 한도 소진 등)·중단·완료된 실행. 고른 단계는 사유와 직전 결과를 받아 고쳐 쓰고, 그 뒤 단계는 다시 돈다."""
+        실패(반려 한도 소진 등)·중단·완료된 실행. 고른 단계는 사유와 직전 결과를 받아 고쳐 쓰고, 그 뒤 단계는 다시 돈다.
+        `content`를 함께 주면(2026-12-26, 사용자 요청 "몇 단계 전으로 가서 직접 수정하는 기능도 추가") AI가 다시 쓰지
+        않고, 고른 단계의 결과물을 그 글로 바로 바꾼 뒤 그 다음 단계부터 잇는다."""
         _run_for_restart(run_id, user)
         try:
             stage_id = int(payload.get("stage_id") or "")
         except (TypeError, ValueError):
             raise HTTPException(status_code=400, detail="다시 시작할 단계를 고르세요") from None
         reason = str(payload.get("reason") or "")[:2000]
+        content = payload.get("content")
+        if content is not None and not str(content).strip():
+            raise HTTPException(status_code=400, detail="빈 내용으로 바꿀 수 없습니다")
         try:
-            result = pipeline_runtime.restart_from_stage(conn, user["id"], run_id, stage_id, reason)
+            if content is not None:
+                result = pipeline_runtime.restart_from_stage_with_edit(
+                    conn, user["id"], run_id, stage_id, str(content), reason
+                )
+            else:
+                result = pipeline_runtime.restart_from_stage(conn, user["id"], run_id, stage_id, reason)
         except LookupError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except ValueError as exc:
-            raise HTTPException(status_code=409, detail=str(exc)) from exc
-        job_queue.enqueue(conn, "pipeline.stage", run_id, user["id"], background_tasks=background_tasks)
+            detail = {"empty": "빈 내용으로 바꿀 수 없습니다", "too_long": "내용이 너무 깁니다"}.get(str(exc), str(exc))
+            status = 400 if str(exc) in ("empty", "too_long") else 409
+            raise HTTPException(status_code=status, detail=detail) from exc
+        if result.get("status") != "completed":
+            job_queue.enqueue(conn, "pipeline.stage", run_id, user["id"], background_tasks=background_tasks)
         return result
 
     @app.post("/api/pipeline-runs/{run_id}/cancel")

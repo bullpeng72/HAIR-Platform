@@ -308,6 +308,16 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                 pipeline_runtime.return_target(conn, run_for_return, payload.return_to_stage_id)
             except ValueError as exc:
                 raise HTTPException(status_code=400, detail=str(exc)) from exc
+        if payload.return_to_stage_content is not None:
+            # 되돌아간 단계를 직접 고쳐 쓰기(2026-12-26) — `return_to_stage_id`와 함께만 뜻이 있다.
+            if payload.return_to_stage_id is None:
+                raise HTTPException(status_code=400, detail="직접 고쳐 쓰려면 되돌아갈 단계를 함께 골라야 합니다")
+            from hair_platform import stage_edits
+
+            if not payload.return_to_stage_content.strip():
+                raise HTTPException(status_code=400, detail="빈 내용으로 바꿀 수 없습니다")
+            if len(payload.return_to_stage_content) > stage_edits.MAX_CONTENT_CHARS:
+                raise HTTPException(status_code=400, detail="내용이 너무 깁니다")
 
         from hair_platform import approval_assist  # 수치 근거 확인(2026-12-02) — 함수 전체가 같은 이름을 쓴다
 
@@ -553,6 +563,8 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                     "reason": payload.reason,
                     **({"return_to_stage_id": payload.return_to_stage_id}
                        if payload.return_to_stage_id is not None and not payload.approve else {}),
+                    **({"content": payload.return_to_stage_content}
+                       if payload.return_to_stage_content is not None and not payload.approve else {}),
                 },
                 background_tasks=background_tasks,
             )

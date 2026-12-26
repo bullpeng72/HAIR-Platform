@@ -239,6 +239,10 @@ def test_known_fixes_cover_words_seen_in_proposal_runs():
         "경竞争사": "경쟁사",
         "흑자回수": "흑자회수",
         "매핑表": "매핑표",
+        # 2026-12-25·26 — 제안서 파이프라인 품질 테스트 실측, "요구사항 ... 모두 __한다"의 __
+        # 자리가 재실행마다 다른 모양(베트남어+한자 혼합)으로 깨졌다.
+        "요구사항 8전항을 모두 답áp답한다": "요구사항 8전항을 모두 충족한다",
+        "요구사항 8전항을 모두 đáp应한다": "요구사항 8전항을 모두 충족한다",
     }
     for src, expected in cases.items():
         assert language_qa._apply_known_fixes(src) == expected

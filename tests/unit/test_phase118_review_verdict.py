@@ -194,3 +194,55 @@ def test_strict_review_sends_conditional_approval_back_with_the_note():
     assert template is not None
     stage = [s for s in template["stages"] if s["name"] == "검토"][0]
     assert stage["strict_review"] is True
+
+
+# ---------- 조건부 승인 추적(2026-12-26, D2 — `stage_conditions`) ----------
+
+
+def test_conditional_approval_is_recorded_for_the_task_checklist():
+    """기본(엄격 검토 끔)으로 조건부 승인이 통과하면, 업무 체크리스트에 그 조건이 구조화돼 남는다."""
+    from hair_platform import stage_conditions
+
+    conn, run_id, _calls = _run_with_reviewer_outputs(False, [_CONTRACT_VERDICT])
+    task_id = conn.execute("SELECT task_id FROM pipeline_runs WHERE id = ?", (run_id,)).fetchone()[0]
+    open_conditions = stage_conditions.for_task(conn, task_id)
+    assert len(open_conditions) == 1
+    assert open_conditions[0]["stage_name"] == "검토"
+    assert "면약" in open_conditions[0]["note"]
+
+
+def test_conditional_approval_note_is_forwarded_to_the_next_stage_input():
+    """조건부 승인된 단계가 마지막이 아니면, 다음 단계 AI 입력에 그 조건이 그대로 덧붙는다."""
+    from unittest.mock import patch
+
+    from hair_platform.auth import Role, create_user
+
+    conn = db.get_connection(":memory:")
+    db.init_schema(conn)
+    admin = create_user(conn, "admin_fwd", "adminpass", Role.ADMIN)
+    tid = pr.create_pipeline_template(conn, admin, "fwd", "", "general")
+    write = pr.add_stage(conn, admin, tid, "작성", "single", [("기획서 작성자", "")], is_primary_deliverable=True)
+    pr.add_stage(conn, admin, tid, "검토", "single", [("문서 검토자", "")],
+                gate_ids=["A"], min_gate_pass_ratio=1.0, max_retry=2, on_fail_return_stage_id=write)
+    pr.add_stage(conn, admin, tid, "최종", "single", [("기획서 작성자", "")])
+    brief = conn.execute("INSERT INTO briefs (submitted_by, raw_text, stub_roles) VALUES (?, '기획서', '[]')", (admin,)).lastrowid
+    task = conn.execute("INSERT INTO tasks (brief_id, role_name, required_skills) VALUES (?, 'x', '[]')", (brief,)).lastrowid
+    conn.commit()
+    roles = {r[0]: r[1] for r in conn.execute("SELECT id, role_name FROM agent_pool")}
+    calls = []
+
+    def fake_run_crew(conn_, agent_ids, task_descriptions, actor_id, **kwargs):
+        role = roles[agent_ids[0]]
+        calls.append((role, task_descriptions[0]))
+        output = _CONTRACT_VERDICT if role == "문서 검토자" else f"초안 {len(calls)}"
+        return {"final_output": output,
+                "agents": [{"agent_id": agent_ids[0], "role_name": role, "name": None, "output": output}],
+                "gate_scores": {"A": {"score": 0.9, "passed": True}}, "tcr": 90.0, "delegations": []}
+
+    assert task is not None
+    with patch("hair_platform.team_runtime.run", side_effect=fake_run_crew):
+        run_id = pr.start_pipeline_run(conn, admin, tid, task)
+        execution_graph.continue_pipeline_graph_job(conn, run_id, admin)
+    assert [r for r, _ in calls] == ["기획서 작성자", "문서 검토자", "기획서 작성자"]
+    final_input = calls[2][1]
+    assert "조건부로 승인됐습니다" in final_input and "면약" in final_input

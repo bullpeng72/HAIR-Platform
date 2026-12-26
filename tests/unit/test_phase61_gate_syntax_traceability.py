@@ -561,3 +561,68 @@ def test_traceability_judge_caps_output_tokens(monkeypatch):
     from hair_platform import llm
     llm.call_llm("ollama", "m-test", "s", "p", max_output_tokens=4096)
     assert sent["options"]["num_predict"] == 4096
+
+
+# ---------- agent_evaluation.compute_id_reuse_check() (2026-12-26, E4 — 정적 분석, 코드 실행 없음) ----------
+
+
+def test_id_reuse_check_flags_duplicate_dict_keys():
+    content = "```python\nd = {'a': 1, 'a': 2}\n```\n"
+    result = agent_evaluation.compute_id_reuse_check(content)
+    assert result["status"] == "fail" and result["passed"] is False
+    assert any("중복" in issue for issue in result["issues"])
+
+
+def test_id_reuse_check_flags_same_literal_on_different_id_variables():
+    content = "```python\nuser1_id = 1\nuser2_id = 1\n```\n"
+    result = agent_evaluation.compute_id_reuse_check(content)
+    assert result["status"] == "fail"
+    assert any("1" in issue for issue in result["issues"])
+
+
+def test_id_reuse_check_passes_when_ids_are_distinct():
+    content = "```python\nuser1_id = 1\nuser2_id = 2\nd = {'a': 1, 'b': 2}\n```\n"
+    result = agent_evaluation.compute_id_reuse_check(content)
+    assert result["status"] == "pass" and result["passed"] is True
+
+
+def test_id_reuse_check_ignores_broken_syntax_and_non_python():
+    assert agent_evaluation.compute_id_reuse_check("```python\ndef f(:\n```\n")["not_measured"] is True
+    assert agent_evaluation.compute_id_reuse_check("아무 코드도 없음")["not_measured"] is True
+
+
+# ---------- pipeline_runtime 통합: id_reuse도 code_syntax와 같은 선례(2026-12-26, E4) ----------
+
+
+def test_id_reuse_added_as_not_measured_by_default_even_with_issues():
+    conn = _conn()
+    admin_id = create_user(conn, "admin1", "adminpass", Role.ADMIN)
+    task_id = _make_task(conn)
+    tid = pr.create_pipeline_template(conn, admin_id, "p", "", "x")
+    pr.add_stage(conn, admin_id, tid, "구현", "single", [("백엔드 개발자", "")], is_primary_deliverable=True)
+    dup_id_code = "설명\n```python\nuser1_id = 1\nuser2_id = 1\n```\n"
+    with patch("hair_platform.team_runtime.run", side_effect=_run_crew_with_output(dup_id_code)):
+        run_id = pr.start_pipeline_run(conn, admin_id, tid, task_id)
+        execution_graph.continue_pipeline_graph_job(conn, run_id, admin_id)
+    stage_result = conn.execute("SELECT * FROM pipeline_run_stages WHERE pipeline_run_id=?", (run_id,)).fetchone()
+    assert stage_result["status"] == "passed"  # not_measured라 차단 안 함(검증 데이터 없는 새 휴리스틱)
+    gate_scores = json.loads(stage_result["gate_scores"])
+    assert gate_scores["id_reuse"]["not_measured"] is True
+    assert any("1" in issue for issue in gate_scores["id_reuse"]["issues"])  # 실제로는 찾아냄, 그저 차단만 안 함
+
+
+def test_id_reuse_blocks_pass_ratio_when_explicitly_in_gate_ids():
+    conn = _conn()
+    admin_id = create_user(conn, "admin1", "adminpass", Role.ADMIN)
+    task_id = _make_task(conn)
+    tid = pr.create_pipeline_template(conn, admin_id, "p", "", "x")
+    pr.add_stage(conn, admin_id, tid, "구현", "single", [("백엔드 개발자", "")], is_primary_deliverable=True,
+                gate_ids=["id_reuse"], min_gate_pass_ratio=1.0, max_retry=1)
+    dup_id_code = "설명\n```python\nuser1_id = 1\nuser2_id = 1\n```\n"
+    with patch("hair_platform.team_runtime.run", side_effect=_run_crew_with_output(dup_id_code)):
+        run_id = pr.start_pipeline_run(conn, admin_id, tid, task_id)
+        execution_graph.continue_pipeline_graph_job(conn, run_id, admin_id)
+    stage_result = conn.execute("SELECT * FROM pipeline_run_stages WHERE pipeline_run_id=?", (run_id,)).fetchone()
+    gate_scores = json.loads(stage_result["gate_scores"])
+    assert gate_scores["id_reuse"]["not_measured"] is False
+    assert stage_result["status"] in ("failed_retrying", "escalated")  # 명시적으로 넣으면 실제로 막는다

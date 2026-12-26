@@ -377,9 +377,13 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
 
         owner = conn.execute("SELECT submitted_by FROM briefs WHERE id = ?", (detail.get("brief_id"),)).fetchone()
         held = conn.execute("SELECT 1 FROM assignments WHERE task_id = ? AND status = 'confirmed' AND start_on_confirm = 1", (task_id,)).fetchone()
+        from hair_platform import stage_conditions
+
         return {**detail, "waiting_for": brief_flow.unfinished_predecessors(conn, task_id) if held else [],
                 "brief_progress": brief_flow.progress(conn, detail["brief_id"]), "result_ready": brief_flow.finished(conn, task_id),
                 "change_request": brief_flow.open_change_request(conn, task_id),
+                # 미해결 조건부 승인 체크리스트(2026-12-26, D2)
+                "open_conditions": stage_conditions.for_task(conn, task_id),
                 "can_confirm": owner is not None and (owner[0] == user["id"] or user["role"] in ("admin", "manager")),
                 "is_requester": owner is not None and owner[0] == user["id"],
                 # 이 할 일을 내가 직접 하는가(2026-12-18, UX 개선 P0-3) — 요청만 한 사람은 "맡긴 일"에서 연다

@@ -741,6 +741,85 @@ def restart_from_stage(conn: sqlite3.Connection, actor_id: int, run_id: int, sta
             "stage_seq": target["seq_order"]}
 
 
+def _edit_and_advance_note(stage_name: str, reason: str | None) -> str:
+    """직접 수정 뒤 다음 단계에 줄 안내 — `return_note()`와 달리 이 단계를 다시 쓰라는 게 아니라, 사람이 이미 고친
+    결과를 받아 그대로 이어가라는 뜻이다."""
+    note = f"\n\n[사람이 '{stage_name}' 단계 결과물을 직접 고쳐 썼습니다 — 그 내용을 이어받아 이 단계를 진행하세요]"
+    if reason and reason.strip():
+        note += f" 고친 이유: {reason.strip()}"
+    return note
+
+
+def restart_from_stage_with_edit(
+    conn: sqlite3.Connection, actor_id: int, run_id: int, stage_id: int, content: str, reason: str | None
+) -> dict:
+    """실패·중단·완료된 실행에서, 고른 단계의 결과물을 사람이 직접 고쳐 쓰고 그 다음 단계부터 잇는다(2026-12-26, 사용자
+    요청 "몇 단계 전으로 가서 직접 수정하는 기능도 추가"). `restart_from_stage()`와 달리 고른 단계 자체는 AI가 다시 쓰지
+    않는다 — 깨끗이 자동 통과한 단계는 결재 대기 자체가 생기지 않아(`execution_graph.py`의 `needs_human_on_pass`) 기존
+    `stage_edits.edit_stage_output()`(결재 대기 중인 지금 단계만)으로는 손이 닿지 않았다. 고른 단계가 마지막 단계면 더
+    이을 단계가 없어 실행이 그대로 끝난다."""
+    run = conn.execute("SELECT * FROM pipeline_runs WHERE id = ?", (run_id,)).fetchone()
+    if run is None:
+        raise LookupError("실행을 찾을 수 없습니다")
+    if run["status"] not in RESTARTABLE_STATUSES:
+        raise ValueError("실패·중단·완료된 실행만 단계를 골라 고칠 수 있습니다 — 결재를 기다리는 단계는 결재 화면에서 "
+                         "바로 고치세요")
+    other = conn.execute("SELECT id FROM pipeline_runs WHERE task_id = ? AND id != ? AND status IN ('running', 'paused_for_approval')",
+                         (run["task_id"], run_id)).fetchone()
+    if other is not None:
+        raise ValueError(f"이 할 일에 진행 중인 다른 파이프라인 실행(#{other['id']})이 있습니다")
+    target = return_target(conn, run, stage_id)
+    run_stage = conn.execute(
+        "SELECT * FROM pipeline_run_stages WHERE pipeline_run_id = ? AND stage_id = ? ORDER BY id DESC LIMIT 1",
+        (run_id, stage_id),
+    ).fetchone()
+    if run_stage is None:
+        raise ValueError("이 단계는 아직 실행된 적이 없어 고칠 결과물이 없습니다")
+    from hair_platform import stage_edits
+
+    text = (content or "").strip()
+    if not text:
+        raise ValueError("empty")
+    if len(content) > stage_edits.MAX_CONTENT_CHARS:
+        raise ValueError("too_long")
+
+    before = run_stage["output"] or ""
+    changed = content != before
+    if changed and run_stage["deliverable_id"] is not None:
+        d = conn.execute("SELECT content FROM deliverables WHERE id = ?", (run_stage["deliverable_id"],)).fetchone()
+        if d is not None:
+            conn.execute("INSERT INTO deliverable_revisions (deliverable_id, content, edited_by) VALUES (?, ?, ?)",
+                         (run_stage["deliverable_id"], d["content"], actor_id))
+            conn.execute("UPDATE deliverables SET content = ?, status = 'approved' WHERE id = ?",
+                         (content, run_stage["deliverable_id"]))
+    conn.execute("UPDATE pipeline_run_stages SET output = ?, status = 'approved' WHERE id = ?",
+                 (content, run_stage["id"]))
+
+    next_seq = target["seq_order"] + 1
+    has_next = conn.execute(
+        "SELECT 1 FROM pipeline_stages WHERE pipeline_template_id = ? AND seq_order = ?",
+        (run["pipeline_template_id"], next_seq),
+    ).fetchone()
+    result_status = "completed" if has_next is None else "running"
+    if has_next is None:
+        conn.execute(
+            "UPDATE pipeline_runs SET status = 'completed', finished_at = datetime('now'), return_note = NULL "
+            "WHERE id = ?", (run_id,))
+    else:
+        note = _edit_and_advance_note(target["name"], reason)
+        conn.execute(
+            "UPDATE pipeline_runs SET status = 'running', current_stage_seq = ?, finished_at = NULL, cancel_requested = 0, "
+            "interrupted_at = NULL, return_note = ? WHERE id = ?", (next_seq, note, run_id))
+    n = stage_edits.changed_lines(before, content)
+    audit.record(conn, actor_id, "pipeline_run_stage_edited_and_restarted", "pipeline_run_stages", run_stage["id"],
+                 before={"content_length": len(before), "run_status": run["status"]},
+                 after={"content_length": len(content), "changed_lines": n, "stage": target["name"],
+                        "reason": (reason or "")[:500], "run_status": result_status})
+    conn.commit()
+    return {"run_id": run_id, "status": result_status, "stage_id": target["id"], "stage": target["name"],
+            "stage_seq": target["seq_order"], "changed_lines": n}
+
+
 def resume_interrupted_run(conn: sqlite3.Connection, actor_id: int, run_id: int) -> str:
     """재시작·멈춤 감지로 중단된 실행을 다시 `running`으로 돌린다(2026-11-25, P1-6). 호출자가 `pipeline.stage` 작업
     (`run_pipeline_stage_job` → 그래프 엔진 `continue_pipeline_graph`)을 건다 — 끝난 단계는 다시 하지 않고 진행 중이던
@@ -1727,6 +1806,13 @@ def score_stage_output(
         gate_scores["code_syntax"] = agent_evaluation.compute_code_syntax_check(
             stage_output
         )
+        # ID 재사용 등 코드 로직 결함(2026-12-26, E4) — 아직 검증 데이터가 없는 새 휴리스틱이라, 단계
+        # `gate_ids`에 명시적으로 넣기 전까지는 정보 제공 전용(`requirements_traceability_score()`와
+        # 같은 선례 — 위 docstring 참고).
+        id_reuse = agent_evaluation.compute_id_reuse_check(stage_output)
+        if "id_reuse" not in json.loads(stage["gate_ids"] or "[]"):
+            id_reuse = {**id_reuse, "not_measured": True}
+        gate_scores["id_reuse"] = id_reuse
     # 수치 근거·테스트 실제 실행(2026-11-23, P0-1·P0-3 — `agent_evaluation.attach_quality_checks`).
     # 근거는 이 단계 입력(앞 단계 산출물 + 원 업무 요청). 단계 gate_ids에 넣지 않으면
     # `_gate_pass_ratio()`가 세지 않으므로 통과 판정은 바꾸지 않는다(정보 제공·배지 표시).

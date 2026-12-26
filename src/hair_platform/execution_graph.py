@@ -348,6 +348,7 @@ def _node_run_stage(state: PipelineGraphState, config) -> dict:
         auto_risk = approval_assist.auto_approval_check(
             conn, stage, always_human, gate_scores,
             pr.needs_human_for_gates(gate_scores),
+            stage_output=stage_output,
         )
         if auto_risk is not None and not auto_risk.get("sample"):
             needs_human_on_pass = False
@@ -382,6 +383,16 @@ def _node_run_stage(state: PipelineGraphState, config) -> dict:
     stage_row_id = cur.lastrowid
     pr.record_stage_started_at(conn, run_id, stage_row_id)
     assert stage_row_id is not None
+    # 조건부 승인 구조화 저장(2026-12-26, D2) — 검토자가 조건부로 승인한 사항을 노란 배지(결재 화면)
+    # 말고도 추적할 수 있게 남긴다. `verdict["passed"]`가 참일 때만(엄격 검토로 되돌려졌으면 조건이
+    # 아니라 반려라 여기 넣지 않는다 — `_stage_flag(stage, "strict_review")` 분기 참고).
+    review_verdict = gate_scores.get("review_verdict")
+    if isinstance(review_verdict, dict) and review_verdict.get("conditional") and review_verdict.get("passed") \
+            and review_verdict.get("note"):
+        from hair_platform import stage_conditions
+
+        stage_conditions.record(conn, pipeline_run_id=run_id, run_stage_id=stage_row_id,
+                                task_id=state["task_id"], stage_name=stage["name"], note=review_verdict["note"])
     if auto_risk is not None:
         if auto_risk.get("sample"):
             approval_assist.mark_sampled(conn, stage, stage_row_id, auto_risk)
@@ -651,6 +662,41 @@ def _node_human_approval(state: PipelineGraphState, config) -> dict:
         return {"passed": True, "retry_feedback": "", "rejected_final": False}
     if rejected_final:
         return {"passed": False, "rejected_final": True}
+    if target is not None and decision.get("content"):
+        # 되돌아간 단계를 사람이 직접 고쳐 썼다(2026-12-26, 사용자 요청 "진행 중인 실행에서도 앞 단계를 당장 직접
+        # 수정") — AI가 다시 쓰지 않고, 고친 글을 그대로 그 단계의 결과로 확정한 뒤 그 다음 단계로 넘어간다
+        # (`pr.restart_from_stage_with_edit()`와 같은 동작을, 실행이 멈추지 않은 채로 한다).
+        content = decision["content"]
+        target_row = conn.execute(
+            "SELECT * FROM pipeline_run_stages WHERE pipeline_run_id = ? AND stage_id = ? ORDER BY id DESC LIMIT 1",
+            (state["run_id"], target["id"]),
+        ).fetchone()
+        before = target_row["output"] or ""
+        if content != before and target_row["deliverable_id"] is not None:
+            d = conn.execute("SELECT content FROM deliverables WHERE id = ?", (target_row["deliverable_id"],)).fetchone()
+            if d is not None:
+                conn.execute(
+                    "INSERT INTO deliverable_revisions (deliverable_id, content, edited_by) VALUES (?, ?, ?)",
+                    (target_row["deliverable_id"], d["content"], state["actor_id"]))
+                conn.execute("UPDATE deliverables SET content = ?, status = 'approved' WHERE id = ?",
+                             (content, target_row["deliverable_id"]))
+        conn.execute("UPDATE pipeline_run_stages SET output = ?, status = 'approved' WHERE id = ?",
+                     (content, target_row["id"]))
+        from hair_platform import stage_edits
+
+        audit.record(conn, state["actor_id"], "pipeline_run_stage_edited_and_restarted", "pipeline_run_stage",
+                     target_row["id"],
+                     before={"content_length": len(before)},
+                     after={"content_length": len(content), "changed_lines": stage_edits.changed_lines(before, content),
+                            "stage": target["name"], "via": "approval_reject"})
+        conn.commit()
+        return {
+            "passed": True,
+            "rejected_final": False,
+            "seq_index": state["seq_orders"].index(target["seq_order"]),
+            "retry_feedback": "",
+            "stage_output": content,
+        }
     if target is not None:
         from_stage = conn.execute("SELECT * FROM pipeline_stages WHERE id = ?", (run_stage_row["stage_id"],)).fetchone()
         conn.execute("UPDATE pipeline_runs SET current_stage_seq = ? WHERE id = ?", (target["seq_order"], state["run_id"]))
@@ -713,10 +759,15 @@ def _node_advance(state: PipelineGraphState, config) -> dict:
         "SELECT id FROM pipeline_stages WHERE pipeline_template_id = ? AND seq_order = ?",
         (state["pipeline_template_id"], state["seq_orders"][next_index]),
     ).fetchone()
+    from hair_platform import stage_conditions
+
+    base_input = pr.with_brief_reference(conn, state["task_id"], state["stage_output"] or "")
+    # 조건부 승인 전달(2026-12-26, D2) — 앞 단계가 조건부로 승인됐으면, 다음 단계를 쓰는 AI가 그 조건을
+    # 모른 채 이어 쓰지 않게 입력에 덧붙인다.
+    base_input = stage_conditions.forward_note(state.get("gate_scores"), base_input)
     return {
         "seq_index": next_index,
-        # 원 요청(Brief)을 모든 단계에 함께(2026-11-21, `pipeline_runtime.with_brief_reference`).
-        "base_input": pr.with_brief_reference(conn, state["task_id"], state["stage_output"] or ""),
+        "base_input": base_input,
         # DB 기준 시도 번호(처음 오는 단계는 1) — 검토 실패로 돌아갔다 다시 와도 이어서 센다.
         "attempt": _next_attempt(conn, state["run_id"], next_stage["id"]) if next_stage else 1,
         "retry_feedback": "",
