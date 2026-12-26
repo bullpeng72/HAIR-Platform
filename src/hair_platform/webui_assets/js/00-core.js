@@ -2541,18 +2541,58 @@ function pickReturnStageModal(opts) {
         ? '<label>무엇을 고칠지(사유 — 되돌아간 단계의 AI에게 그대로 전달)<textarea class="u-full" data-rs-reason rows="3">' +
           esc(opts.reason || "") + "</textarea></label>"
         : "") +
+      // 단계 직접 수정(2026-12-26, 사용자 요청 "그 모달에 content 입력 추가") — AI에게 다시 시키는 대신,
+      // 고른 단계의 결과물 자체를 사람이 고쳐 써서 그대로 다음 단계로 넘긴다(`restart-from-stage`의 `content`).
+      (opts.withContent
+        ? '<div class="actions u-mt-05"><button type="button" class="small" data-rs-edit-open>✏️ AI에게 다시 시키지 않고 제가 직접 고쳐 쓰겠습니다</button></div>' +
+          '<div data-rs-edit-slot></div>'
+        : "") +
       '<p class="muted">고른 단계는 사유와 직전 결과(예: 코드 리뷰 지적)·자기 직전 결과물을 받아 고쳐 쓰고, 그 뒤 단계는 순서대로 다시 진행됩니다. ' +
       "끝난 단계 기록은 지우지 않습니다.</p>" +
       '<div class="confirm-modal-actions"><button type="button" class="small" data-rs-cancel>취소</button>' +
       '<button type="button" class="small primary" data-rs-ok>' + esc(opts.okLabel || "확인") + "</button></div></div>";
     document.body.appendChild(overlay);
     const settle = (v) => { overlay.remove(); resolve(v); };
+    const editSlot = overlay.querySelector("[data-rs-edit-slot]");
+    const editOpenBtn = overlay.querySelector("[data-rs-edit-open]");
+    const pickedStageId = () => {
+      const picked = overlay.querySelector('input[name="rs-stage"]:checked');
+      return picked ? Number(picked.value) : null;
+    };
+    if (editOpenBtn && editSlot) {
+      const loadEditor = async () => {
+        const stageId = pickedStageId();
+        if (!stageId) return;
+        editSlot.innerHTML = '<p class="muted">불러오는 중…</p>';
+        let content = "";
+        try {
+          const r = await api("GET", qs("/api/pipeline-runs/" + opts.runId + "/stage-output", { stage_id: stageId }));
+          content = r.content || "";
+        } catch (e) { editSlot.innerHTML = '<p class="msg error">' + esc(e.message || "") + "</p>"; return; }
+        editSlot.innerHTML =
+          '<p class="muted">이 단계의 지금 결과물을 직접 고쳐 쓰세요 — 저장하면 AI를 다시 부르지 않고 이 글 그대로 다음 단계로 넘어갑니다.</p>' +
+          '<textarea class="u-full" data-rs-content rows="12" style="width:100%;font-family:var(--font-mono,monospace)" aria-label="고칠 내용">' +
+          esc(content) + "</textarea>" +
+          '<button type="button" class="small" data-rs-edit-cancel>직접 고쳐 쓰지 않기</button>';
+        editSlot.querySelector("[data-rs-edit-cancel]").onclick = () => { editSlot.innerHTML = ""; editOpenBtn.hidden = false; };
+      };
+      editOpenBtn.onclick = () => { editOpenBtn.hidden = true; loadEditor(); };
+      overlay.querySelectorAll('input[name="rs-stage"]').forEach(r => r.addEventListener("change", () => {
+        if (editSlot.querySelector("[data-rs-content]")) loadEditor();
+      }));
+    }
     overlay.querySelector("[data-rs-cancel]").onclick = () => settle(null);
     overlay.querySelector("[data-rs-ok]").onclick = () => {
       const picked = overlay.querySelector('input[name="rs-stage"]:checked');
       if (!picked) return;
       const reasonEl = overlay.querySelector("[data-rs-reason]");
-      settle({ stageId: Number(picked.value), reason: reasonEl ? reasonEl.value.trim() : null });
+      const contentEl = overlay.querySelector("[data-rs-content]");
+      if (contentEl && !contentEl.value.trim()) { showMsg("global-msg", "빈 내용으로 바꿀 수 없습니다", "error"); return; }
+      settle({
+        stageId: Number(picked.value),
+        reason: reasonEl ? reasonEl.value.trim() : null,
+        content: contentEl ? contentEl.value : null,
+      });
     };
   });
 }

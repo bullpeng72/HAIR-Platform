@@ -698,6 +698,17 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         return {"allowed": allowed, "status": run["status"], "current_stage_seq": run["current_stage_seq"],
                 "stages": pipeline_runtime.returnable_stages(conn, run) if allowed else []}
 
+    @app.get("/api/pipeline-runs/{run_id}/stage-output")
+    def pipeline_run_stage_output(run_id: int, stage_id: int, user: sqlite3.Row = Depends(get_current_user)):
+        """단계 골라 다시 진행 — 고른 단계의 지금 결과물(2026-12-26, "직접 고쳐 쓰기"가 미리 채워 보여줄 글)."""
+        run = _run_for_restart(run_id, user)
+        try:
+            target = pipeline_runtime.return_target(conn, run, stage_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        content = pipeline_runtime.stage_output_for_return(conn, run_id, stage_id)
+        return {"stage_id": target["id"], "stage": target["name"], "content": content or ""}
+
     @app.post("/api/pipeline-runs/{run_id}/restart-from-stage", status_code=202)
     def restart_pipeline_run_from_stage(
         run_id: int,

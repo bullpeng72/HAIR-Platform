@@ -1578,12 +1578,15 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
         const pick = await pickReturnStageModal({
           title: "어느 단계부터 다시 진행할까요?",
           intro: "고른 단계부터 고쳐 쓰고 이어서 진행합니다 — 앞 단계 결과는 그대로 씁니다.",
-          stages: opts.stages, defaultStageId: last.id, withReason: true, okLabel: "이 단계부터 다시 진행",
+          stages: opts.stages, defaultStageId: last.id, withReason: true, withContent: true, runId,
+          okLabel: "이 단계부터 다시 진행",
           reason: taskDetail.change_request || "",  // 요청한 사람이 고쳐 달라고 한 점
         });
         if (!pick) return;
         restartPipelineRunBtn.disabled = true;
-        const r = await api("POST", "/api/pipeline-runs/" + runId + "/restart-from-stage", { stage_id: pick.stageId, reason: pick.reason });
+        const body = { stage_id: pick.stageId, reason: pick.reason };
+        if (pick.content) body.content = pick.content;  // 직접 고쳐 쓰기(2026-12-26) — AI를 다시 부르지 않고 이 글 그대로 다음 단계로
+        const r = await api("POST", "/api/pipeline-runs/" + runId + "/restart-from-stage", body);
         showMsg("global-msg", "'" + r.stage + "' 단계부터 다시 진행합니다.", "ok");
         renderCollabWorkspace(taskId, containerId);
       } catch (e) { restartPipelineRunBtn.disabled = false; showMsg("global-msg", e.message, "error"); }

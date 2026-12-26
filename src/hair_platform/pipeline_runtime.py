@@ -681,6 +681,11 @@ def _latest_output(conn: sqlite3.Connection, run_id: int, stage_id: int) -> str 
     return row["output"] if row else None
 
 
+def stage_output_for_return(conn: sqlite3.Connection, run_id: int, stage_id: int) -> str | None:
+    """단계 골라 다시 진행 모달의 "직접 고쳐 쓰기"가 미리 채워 보여줄 지금 결과물(2026-12-26)."""
+    return _latest_output(conn, run_id, stage_id)
+
+
 def return_note(conn: sqlite3.Connection, run_id: int, from_stage, target, reason: str | None) -> str:
     """되돌아간 단계가 받을 지시 — 사람의 사유, 되돌리기 직전 단계의 결과(검토 지적 등), 이 단계의 직전 결과물."""
     parts = []
