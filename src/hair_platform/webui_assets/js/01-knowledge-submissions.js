@@ -3,13 +3,13 @@
 /* global flushPendingDeletes, openMyAccount, openTaskWorkspace, qs, rememberRecentTab, renderAdmin */
 /* global renderAgentApprovals, renderAgentOptimization, renderAgentOwners, renderAgentPool, renderAiAdoption */
 /* global renderApprovals, renderAssignmentMap, renderAudit, renderBoard, renderBriefs, renderContent */
-/* global renderConversations, renderCost, renderCrewBuilder, renderDashboard, renderEmbeddingConfig */
-/* global renderEvaluationConfig, renderFairness, renderGallery, renderGoals, renderHome, renderHumanPool */
-/* global renderInbox, renderIntegrations, renderJobLevels, renderJobs, renderKnowledgeBase, renderManual */
-/* global renderMatch, renderModelRegistry, renderMyWork, renderOpsReview, renderOrgChart, renderOrgUnits */
-/* global renderPerformance, renderPersonnelOrders, renderPipelines, renderPoolRegistry, renderProcessMetrics */
-/* global renderResourceInsights, renderResourcePlanning, renderSearch, renderSystemStatus, renderTaskList */
-/* global renderTeams, scrollMotion, showMsg, startMentionNotificationPolling, startWorkIndicator */
+/* global renderControlTower, renderConversations, renderCost, renderCrewBuilder, renderDashboard */
+/* global renderEmbeddingConfig, renderEvaluationConfig, renderFairness, renderGallery, renderGoals, renderHome */
+/* global renderHumanPool, renderInbox, renderIntegrations, renderJobLevels, renderJobs, renderKnowledgeBase */
+/* global renderManual, renderMatch, renderModelRegistry, renderMyWork, renderOpsReview, renderOrgChart */
+/* global renderOrgUnits, renderPerformance, renderPersonnelOrders, renderPipelines, renderPoolRegistry */
+/* global renderProcessMetrics, renderResourceInsights, renderResourcePlanning, renderSearch, renderSystemStatus */
+/* global renderTaskList, renderTeams, scrollMotion, showMsg, startMentionNotificationPolling, startWorkIndicator */
 /* global stopMentionNotificationPolling, withBusy */
 /* exported LABELS, ME, ORG_POLICY, STATUS_GROUPS, TABS, _focusScreenTitle, _queueKnowledgeButtons */
 /* exported _sortTableByColumn, boot, contentTypeSelectHtml, currentTab, empIdHint, empIdInputAttrs */
@@ -732,6 +732,9 @@ const TABS = [
   { id: "goals", label: "목표별 성과", group: "admin", roles: ["admin", "manager"], render: renderGoals },  // 2026-12-01, AI Native Phase N
   // 운영 리뷰(2026-12-18, UX 개선 — 화면 중복 점검) — 경영 화면·분기 운영 리뷰가 계정 관리 화면(사용자 관리) 안에 있었다
   { id: "opsreview", label: "운영 리뷰", group: "admin", roles: ["admin", "manager"], render: renderOpsReview },
+  // 통합 관제(2026-12-27, 사용자 요청 "현황 메뉴에 관제 항목 추가") — 지금 동작 중인 작업·토큰 소모량·부서별
+  // AI 활용·운영 품질·드리프트·보안 신호를 한 화면에 요약(각 화면의 상세·조작은 그대로 거기 둔다).
+  { id: "controltower", label: "관제", group: "admin", roles: ["admin", "manager"], render: renderControlTower },
   // 자원 운용(2026-11-27, Resource Management Phase B) — 사람별 4주 활용도·기한·인원 부족·역할별 수요.
   { id: "resourceplanning", label: "자원 운용", group: "admin", roles: ["admin", "manager"], render: renderResourcePlanning },
   // 자원 분석(2026-11-27, Resource Management Phase D) — 역할별 사람 vs AI·채워지지 않은 수요·스킬 갭·팀·업무 분배.
@@ -922,12 +925,15 @@ const NAV_HINTS = {
   gallery: "AI·사람이 만든 결과물(보고서·문서) 모아 보기",
 };
 const NAV_WORK = ["home", "conversations", "mywork", "gallery"];  // 나머지 일하는 화면은 그 화면 위 탭(SUB_TABS)
-const NAV_STATUS = ["dashboard", "processmetrics", "aiadoption", "goals", "opsreview", "resourceplanning", "resourceinsights", "performance", "cost", "fairness", "audit", "orgchart", "search"];
-// 현황 메뉴 — 질문 셋 + 찾기·기록(2026-12-07, UX 개선 P1-5). 묶음의 나머지 화면은 그 화면 위 탭(SUB_TABS).
+const NAV_STATUS = ["dashboard", "processmetrics", "aiadoption", "goals", "opsreview", "controltower", "resourceplanning", "resourceinsights", "performance", "cost", "fairness", "audit", "orgchart", "search"];
+// 현황 메뉴 — 질문 넷 + 찾기·기록(2026-12-07, UX 개선 P1-5 — 2026-12-27, "관제" 추가). 묶음의 나머지 화면은 그 화면 위 탭(SUB_TABS).
 const NAV_STATUS_GROUPS = [
   { label: "일 흐름", hint: "일이 잘 흐르나 — 대시보드·프로세스 성과·목표별 성과·운영 리뷰", tabs: ["dashboard", "processmetrics", "goals", "opsreview"] },
   { label: "AI 가치", hint: "AI가 값을 하나 — AI 활용 현황·비용", tabs: ["aiadoption", "cost"] },
   { label: "사람·자원", hint: "사람과 자원은 괜찮나 — 자원 운용·자원 분석·성과 리뷰·공정성 지표", tabs: ["resourceplanning", "resourceinsights", "performance", "fairness"] },
+  // 관제(2026-12-27) — 위 셋과 다른 질문("지금 당장 문제가 있나")이라 따로 둔다. 묶음이 화면 하나뿐이라 그 화면
+  // 위 탭(SUB_TABS)은 안 생긴다(_subTabsHtml이 항목 2개부터 그린다) — 메뉴에 "관제" 하나만 바로 보인다.
+  { label: "관제", hint: "지금 뭐가 돌고 있고 어디에 문제가 있나 — 통합 관제", tabs: ["controltower"] },
 ];
 const NAV_STATUS_FIND = ["orgchart", "search", "audit"];
 

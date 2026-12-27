@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import contextlib
 import contextvars
+import datetime as _dt
 import functools
 import inspect
 import sqlite3
@@ -323,6 +324,83 @@ def report(conn: sqlite3.Connection, days: int | None = 30) -> dict:
         )
     _attach_cost_per_task(conn, models, days)
     return {"days": days, "models": models, "total_cost": total_cost, "unpriced_models": unpriced}
+
+
+_ANOMALY_LOOKBACK_DAYS = 7  # "평소"의 기준 — 그 전 이 일수만큼의 평균
+_ANOMALY_RATIO = 1.5  # 그 평균의 이 배를 넘으면 이상 표시(2026-12-27, 관제 개선 — 임의 기준, 근거 수치 아님)
+
+
+def daily_report(conn: sqlite3.Connection, days: int | None = 30) -> dict:
+    """하루 단위 토큰·금액 추이(2026-12-27, 통합 관제 화면 — `report()`는 `days` 전체를 한 번에 합쳐
+    "최근 N일 얼마나 썼나"는 보여줘도 "어느 날 늘었나"는 못 보여줬다). 날짜는 SQLite `date(created_at)`
+    — 이 저장소의 다른 시계열(`process_metrics` 등)과 같이 UTC 그대로 비교하고 타임존 변환은 하지 않는다.
+    하루에 단가 있는 모델과 없는 모델 호출이 섞이면 `report()`와 같은 원칙으로 단가 있는 것만 금액에
+    더하고 `cost_partial`로 표시한다(지어내지 않는다). 호출이 없는 날은 행 자체가 없다 — 그래프 쪽에서
+    빈 날을 0으로 채운다.
+
+    지연시간(2026-12-27, 관제 개선 — `duration_ms`는 `record()`가 이미 남기고 있었는데 어느 리포트도
+    안 썼다)은 `duration_ms`가 있는 호출만 평균 내고(옛 스키마 행은 NULL — `AVG`가 알아서 무시), 표본이
+    하나도 없는 날은 `avg_latency_ms`를 `None`으로 둔다(0으로 지어내지 않는다).
+
+    이상 탐지(2026-12-27, 관제 개선 — 토큰 추이 그래프가 막대만 보여주고 "어제보다 비정상적으로 늘었다"는
+    사람이 눈으로 봐야 알았다)는 그 날 토큰 합계가 "그 전 `_ANOMALY_LOOKBACK_DAYS`일(오늘 제외) 평균"의
+    `_ANOMALY_RATIO`배를 넘으면 `anomaly: True`. 평균은 호출이 없던 날도 0으로 셈에 넣는다(조용한 날을
+    빼면 평균이 실제보다 높아져 진짜 급증을 놓친다). 그 7일 전체가 실제 데이터 범위보다 앞서면(= 그만큼
+    과거 기록이 없으면) 기준 자체가 없는 것이므로 `anomaly: False`로 두고 지어내지 않는다."""
+    lookback = (int(days) + _ANOMALY_LOOKBACK_DAYS) if days else None
+    where = "WHERE u.created_at >= datetime('now', ?)" if lookback else ""
+    params: tuple = (f"-{lookback} days",) if lookback else ()
+    rows = conn.execute(
+        "SELECT date(u.created_at) AS day, SUM(u.prompt_tokens) AS prompt_tokens, "
+        "SUM(u.completion_tokens) AS completion_tokens, "
+        "SUM(CASE WHEN m.price_input_per_1m IS NOT NULL AND m.price_output_per_1m IS NOT NULL THEN "
+        "u.prompt_tokens / 1000000.0 * m.price_input_per_1m + u.completion_tokens / 1000000.0 * m.price_output_per_1m "
+        "ELSE 0 END) AS cost, "
+        "SUM(CASE WHEN m.price_input_per_1m IS NULL OR m.price_output_per_1m IS NULL THEN 1 ELSE 0 END) AS unpriced_calls, "
+        "AVG(u.duration_ms) AS avg_latency_ms "
+        "FROM llm_usage u LEFT JOIN model_registry m ON m.provider = u.provider AND m.name = u.model "
+        f"{where} GROUP BY day ORDER BY day",
+        params,
+    ).fetchall()
+    all_daily = [
+        {
+            "day": r["day"],
+            "prompt_tokens": r["prompt_tokens"] or 0,
+            "completion_tokens": r["completion_tokens"] or 0,
+            "cost": round(r["cost"], 4),
+            "cost_partial": bool(r["unpriced_calls"]),
+            "avg_latency_ms": round(r["avg_latency_ms"]) if r["avg_latency_ms"] is not None else None,
+        }
+        for r in rows
+    ]
+    totals_by_day = {d["day"]: d["prompt_tokens"] + d["completion_tokens"] for d in all_daily}
+    # 기준선 바닥 — 실제로 조회한 범위(`lookback`)와 실제 기록이 시작된 날 중 더 늦은 쪽(둘 다 "데이터가 없던" 기간이라
+    # 0으로 지어낼 수 없다). 전체 기간(`days=None`)이면 기록이 시작된 날이 곧 조회 범위의 시작이다.
+    data_floor = (conn.execute("SELECT MIN(date(created_at)) FROM llm_usage").fetchone()[0]
+                  if any(t for t in totals_by_day.values()) or totals_by_day else None)
+    fetch_floor = conn.execute("SELECT date(datetime('now', ?))", (f"-{lookback} days",)).fetchone()[0] if lookback else None
+    floor = max(fetch_floor, data_floor) if fetch_floor and data_floor else (fetch_floor or data_floor)
+    cutoff = conn.execute("SELECT date(datetime('now', ?))", (f"-{int(days)} days",)).fetchone()[0] if days else None
+
+    def _moving_avg(day: str) -> float | None:
+        d = _dt.date.fromisoformat(day)
+        baseline_start = (d - _dt.timedelta(days=_ANOMALY_LOOKBACK_DAYS)).isoformat()
+        if floor is None or baseline_start < floor:
+            return None
+        window = [totals_by_day.get((d - _dt.timedelta(days=k)).isoformat(), 0) for k in range(1, _ANOMALY_LOOKBACK_DAYS + 1)]
+        return sum(window) / _ANOMALY_LOOKBACK_DAYS
+
+    daily = [d for d in all_daily if cutoff is None or d["day"] >= cutoff]
+    for d in daily:
+        avg = _moving_avg(d["day"])
+        total = d["prompt_tokens"] + d["completion_tokens"]
+        d["anomaly"] = bool(avg and total > avg * _ANOMALY_RATIO)
+    # 지연시간 평균은 요청한 기간(`days`)만 — 위 `where`/`params`는 이상 탐지 기준선 때문에 넓힌 범위(`lookback`)라 그대로 쓰면 안 된다.
+    overall_where = "WHERE created_at >= datetime('now', ?)" if days else ""
+    overall_params: tuple = (f"-{int(days)} days",) if days else ()
+    overall = conn.execute(f"SELECT AVG(duration_ms) AS avg_latency_ms FROM llm_usage {overall_where}", overall_params).fetchone()
+    return {"days": days, "daily": daily,
+            "avg_latency_ms": round(overall["avg_latency_ms"]) if overall["avg_latency_ms"] is not None else None}
 
 
 def _attach_cost_per_task(conn: sqlite3.Connection, models: list[dict], days: int | None) -> None:

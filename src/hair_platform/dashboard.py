@@ -27,7 +27,11 @@ from hair_platform import agent_evaluation, approvals, cost
 def team_average_gate_scores(conn: sqlite3.Connection) -> dict:
     """모든 Agent 산출물 평가를 통틀어 Gate별 평균 점수(측정된 것만)와 평균 TCR — `agent_evaluation.aggregate_agent_score()`의
     "Agent 하나" 범위를 "팀 전체"로 넓힌 버전. 계산은 평가 도구 1.3.2 `scorecard`(2026-12-08 — 예전엔 채점 규칙이 다른
-    평가(예: "1.2"와 "1.2+output_checks")를 섞어 평균냈다. 이제 최신 규칙으로 채점한 것만)."""
+    평가(예: "1.2"와 "1.2+output_checks")를 섞어 평균냈다. 이제 최신 규칙으로 채점한 것만).
+
+    추세(2026-12-27, 관제 개선 — `scorecard()`가 이미 "판정된 실행을 시간순 앞·뒤 절반으로 나눈 통과율 변화"를
+    `trend`로 계산해 돌려주는데, 지금까지 이 함수가 그 필드를 받아서 버렸다. 판정된 실행이 6건 미만이면(평가 도구
+    `MIN_FOR_TREND`) `None` — 추세를 지어내지 않는다."""
     from agent_evaluator.scorecard import EvalRecord, scorecard
 
     rows = conn.execute("SELECT id, gate_scores, tcr, scoring_version, evaluated_at FROM agent_evaluations").fetchall()
@@ -45,6 +49,9 @@ def team_average_gate_scores(conn: sqlite3.Connection) -> dict:
         "gate_averages": {gid: card["gate_averages"].get(gid) for gid in agent_evaluation.GATE_IDS},
         "avg_tcr": card["avg_tcr"],
         "scoring_version": card["scoring_version"],
+        "pass_rate": card["pass_rate"],
+        "judged_runs": card["judged_runs"],
+        "trend": card["trend"],
     }
 
 

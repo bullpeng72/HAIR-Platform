@@ -806,7 +806,7 @@ async function renderOperatingReviewSection() {
       agentOverviewLink(a.agent_id, a.name) + '<div class="muted">' + esc(a.autonomy) + " · " + esc(a.status) + "</div>", esc(a.owner || "—"),
       a.value_cards.length ? a.value_cards.map(c => esc(c.metric || "(지표 없음)") + " → " + esc(c.target || "?") + _scaleHtml(c.scale)).join("<br>") : '<span class="muted">없음</span>',
       a.cost === null ? "—" : "$" + a.cost + (a.cost_partial ? "+" : ""), a.decided ? a.rejected + "/" + a.decided + " 반려" : "—",
-      a.risks.length ? a.risks.map(x => '<span class="gate-badge gate-warn">' + esc(x) + "</span>").join(" ") : '<span class="muted">-</span>',
+      a.risks.length ? a.risks.map(x => '<span class="gate-badge gate-warn">' + esc(x.text) + "</span>").join(" ") : '<span class="muted">-</span>',
       [a.requalification_due ? "재인증 기한" : "", a.retirement_candidate ? "퇴역 심사" : ""].filter(Boolean).join(" · ") || '<span class="muted">-</span>',
       (a.decision ? esc(a.decision.decision) + '<div class="muted">' + esc(a.decision.decided_by_name || "") + "</div>" : "") +
         ' <button class="small" data-portfolio-decision="' + a.agent_id + '">' + (a.decision ? "고치기" : "적기") + "</button>",

@@ -163,30 +163,34 @@ def portfolio(conn: sqlite3.Connection, days: int = 30, agent_id: int | None = N
             "SELECT status FROM deliverables WHERE author_type = 'agent' AND author_id = ? AND status IN ('approved', 'rejected') "
             "AND created_at >= datetime('now', ?)", (a["id"], f"-{int(days)} days")).fetchall()
         rejected = sum(1 for d in decided if d[0] == "rejected")
+        # 각 리스크는 {"kind", "text"}(2026-12-27, 관제 개선 — 예전엔 문장만 있어서 화면이 문구로 종류를
+        # 추정했다/`_ctRiskKind`). kind는 "drift"(동작·권한이 바뀐 뒤 재점검 필요)·"security"(민감 자료·반복
+        # 테스트 공백)·"quality"(결재 반려)·"other"(정지·책임자·수습·범위 확대 등 운영/거버넌스) 네 가지뿐 —
+        # 화면의 필터 버튼과 그대로 맞춘 것이지 완전한 분류 체계가 아니다.
         risks = []
         if a["status"] == "halted":
-            risks.append("정지됨")
+            risks.append({"kind": "other", "text": "정지됨"})
         if not agent_ownership.can_own(conn, a["owner_user_id"]):
-            risks.append("책임자 없음")
+            risks.append({"kind": "other", "text": "책임자 없음"})
         prob = agent_ownership.probation(conn, a["id"])
         if prob["active"]:
-            risks.append("수습 중")
+            risks.append({"kind": "other", "text": "수습 중"})
         if prob["rethink"]:
-            risks.append(f"수습을 {prob['resets']}번 다시 셈 — 업무 범위·방식 재검토")
+            risks.append({"kind": "other", "text": f"수습을 {prob['resets']}번 다시 셈 — 업무 범위·방식 재검토"})
         if agent_ownership.widened_both(conn, a["id"]):  # 막지 않고 알린다(LCY-02, 2026-12-19)
-            risks.append("등급과 범위를 함께 넓힘")
+            risks.append({"kind": "other", "text": "등급과 범위를 함께 넓힘"})
         if any(not value_hypothesis.get(conn, t)["complete"] for t in tpls if t in with_goal):
-            risks.append("목표에 이었는데 가치 카드가 빔")
+            risks.append({"kind": "other", "text": "목표에 이었는데 가치 카드가 빔"})
         if agent_ownership.drift(conn, a["id"])["needed"]:
-            risks.append("바뀐 뒤 재점검 필요")
+            risks.append({"kind": "drift", "text": "바뀐 뒤 재점검 필요"})
         if decided and rejected / len(decided) >= 0.3:
-            risks.append(f"반려 {rejected}/{len(decided)}")
+            risks.append({"kind": "quality", "text": f"반려 {rejected}/{len(decided)}"})
         # 실제로 쓰이거나 수습 중인 것만 — 기본으로 깔린 채 쓰지 않는 에이전트까지 표시하면 신호가 묻힌다.
         if (decided or prob["active"]) and agent_ownership.missing_benchmark(conn, a["id"]):
-            risks.append("위험한 업무인데 반복 테스트 없음")
+            risks.append({"kind": "security", "text": "위험한 업무인데 반복 테스트 없음"})
         rights = agent_rights.warning(conn, a["id"]) if decided or agent_id is not None else None
         if rights:  # SEC-02(2026-12-19) — 막지 않고 알린다
-            risks.append(rights)
+            risks.append({"kind": "security", "text": rights})
         c = costs.get(a["id"]) or {}
         rows.append({"agent_id": a["id"], "name": a["name"], "owner": a["owner"], "autonomy": a["autonomy"], "status": a["status"],
                      "value_cards": cards, "cost": round(c["cost"], 4) if c.get("cost") is not None else None,

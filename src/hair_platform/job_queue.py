@@ -427,6 +427,37 @@ def warnings(conn: sqlite3.Connection) -> list[str]:
     return out
 
 
+def failure_report(conn: sqlite3.Connection, hours: int = 24) -> dict:
+    """최근 N시간 작업 실패율(2026-12-27, 관제 개선 — `/api/work`는 `queued`·`running`만 보여줘서
+    실패·중단된 작업은 어디에도 집계되지 않았다). `cancelled`(사람이 작업 목록에서 직접 중단)는
+    실패가 아니라 정상적인 사람 조작이므로 분모·분자 모두에서 뺀다 — `failed`(예외로 죽음)와
+    `interrupted`(서버 재시작으로 끊김)만 실패로 센다."""
+    rows = conn.execute(
+        "SELECT status, COUNT(*) AS n FROM background_jobs "
+        "WHERE created_at >= datetime('now', ?) AND status IN ('done', 'failed', 'interrupted', 'cancelled') "
+        "GROUP BY status",
+        (f"-{int(hours)} hours",),
+    ).fetchall()
+    counts = {r["status"]: r["n"] for r in rows}
+    failed = counts.get("failed", 0) + counts.get("interrupted", 0)
+    outcomes = counts.get("done", 0) + failed  # cancelled는 분모에서 뺀다(성공도 실패도 아님)
+    recent = conn.execute(
+        "SELECT id, kind, status, error, finished_at FROM background_jobs "
+        "WHERE created_at >= datetime('now', ?) AND status IN ('failed', 'interrupted') "
+        "ORDER BY id DESC LIMIT 5",
+        (f"-{int(hours)} hours",),
+    ).fetchall()
+    return {
+        "hours": hours,
+        "done": counts.get("done", 0),
+        "failed": failed,
+        "cancelled": counts.get("cancelled", 0),
+        "failure_rate": round(failed / outcomes, 4) if outcomes else None,
+        "recent": [{"id": r["id"], "kind": job_label(r["kind"]), "status": r["status"],
+                    "error": (r["error"] or "")[:200], "finished_at": r["finished_at"]} for r in recent],
+    }
+
+
 def resume_queued(conn: sqlite3.Connection) -> int:
     """embedded 기동 때 — 이전 서버가 기록만 하고 시작하지 못한 대기 작업을 이어서 실행한다."""
     ids = [r[0] for r in conn.execute("SELECT id FROM background_jobs WHERE status = 'queued' ORDER BY id")]

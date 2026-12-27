@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import datetime as _dt
+
 import pytest
 
 from hair_platform import agent_runtime, db, llm_usage
@@ -100,3 +102,90 @@ def test_endpoint_permission(client_and_conn):
     client.post("/login", json={"username": "manager1", "password": "managerpass"})
     body = client.get("/api/llm-usage/work").json()
     assert set(body) == {"days", "tasks", "agents", "unattributed"}
+
+
+def test_daily_report_buckets_by_day_and_flags_partial_cost(conn):
+    conn.execute("INSERT INTO model_registry (provider, name, is_active, price_input_per_1m, price_output_per_1m) "
+                 "VALUES ('openai', 'priced', 1, 1.0, 2.0)")
+    conn.commit()
+    llm_usage.record("openai", "priced", 1_000_000, 500_000)  # 그 날 비용 1.0 + 1.0 = 2.0
+    llm_usage.record("ollama", "unpriced", 10, 10)  # 같은 날, 단가 없음 — cost_partial
+    conn.execute("UPDATE llm_usage SET created_at = datetime('now', '-1 day') WHERE id = (SELECT MIN(id) FROM llm_usage)")
+    conn.execute("UPDATE llm_usage SET created_at = datetime('now', '-1 day') WHERE id = (SELECT MAX(id) FROM llm_usage)")
+    conn.commit()
+    llm_usage.record("openai", "priced", 200_000, 100_000)  # 오늘, 비용만(단가 있는 모델뿐)
+    report = llm_usage.daily_report(conn, None)
+    assert len(report["daily"]) == 2
+    yesterday, today = report["daily"]
+    assert yesterday["prompt_tokens"] == 1_000_010 and yesterday["completion_tokens"] == 500_010
+    assert yesterday["cost"] == pytest.approx(2.0) and yesterday["cost_partial"] is True
+    assert today["cost"] == pytest.approx(0.4) and today["cost_partial"] is False
+
+
+def test_daily_report_days_filter_excludes_old_rows(conn):
+    llm_usage.record("ollama", "m", 10, 5)
+    conn.execute("UPDATE llm_usage SET created_at = datetime('now', '-40 days')")
+    conn.commit()
+    assert llm_usage.daily_report(conn, 30)["daily"] == []
+    assert len(llm_usage.daily_report(conn, None)["daily"]) == 1
+
+
+def test_daily_report_averages_latency_and_ignores_missing(conn):
+    """2026-12-27, 관제 개선 — `duration_ms`는 `record()`가 이미 남기고 있었는데 어느 리포트도 안 썼다."""
+    llm_usage.record("ollama", "m", 10, 5, duration_ms=1000)
+    llm_usage.record("ollama", "m", 10, 5, duration_ms=3000)
+    llm_usage.record("ollama", "m", 10, 5)  # duration_ms 없음 — 평균에서 빠진다(0으로 지어내지 않음)
+    report = llm_usage.daily_report(conn, None)
+    assert report["avg_latency_ms"] == 2000
+    assert report["daily"][0]["avg_latency_ms"] == 2000
+
+
+def test_daily_report_latency_is_none_without_any_sample(conn):
+    llm_usage.record("ollama", "m", 10, 5)
+    report = llm_usage.daily_report(conn, None)
+    assert report["avg_latency_ms"] is None
+    assert report["daily"][0]["avg_latency_ms"] is None
+
+
+def _record_on(conn, days_ago: int, prompt: int, completion: int) -> None:
+    """지정한 날짜에 기록된 것처럼(2026-12-27, 관제 개선 — 이동평균 기준 이상 탐지 테스트용)."""
+    llm_usage.record("ollama", "m", prompt, completion)
+    conn.execute("UPDATE llm_usage SET created_at = datetime('now', ?) WHERE id = (SELECT MAX(id) FROM llm_usage)",
+                 (f"-{days_ago} days",))
+    conn.commit()
+
+
+def test_daily_report_anomaly_flags_spike_above_seven_day_average(conn):
+    """2026-12-27, 관제 개선 — 그 전 7일 평균의 1.5배를 넘으면 `anomaly: True`."""
+    for days_ago in range(7, 0, -1):
+        _record_on(conn, days_ago, 50, 50)  # 평소 하루 100토큰
+    _record_on(conn, 0, 500, 500)  # 오늘 1000토큰 — 평소의 10배
+    report = llm_usage.daily_report(conn, 30)
+    assert report["daily"][-1]["day"] == str(_dt.date.today())
+    assert report["daily"][-1]["anomaly"] is True
+    assert all(not d["anomaly"] for d in report["daily"][:-1])
+
+
+def test_daily_report_anomaly_false_without_seven_days_of_history(conn):
+    """과거 기록이 7일치가 안 되면 기준 자체가 없다 — 지어내지 않고 항상 `anomaly: False`."""
+    for days_ago in range(2, -1, -1):
+        _record_on(conn, days_ago, 5000, 5000)
+    report = llm_usage.daily_report(conn, None)
+    assert len(report["daily"]) == 3
+    assert all(d["anomaly"] is False for d in report["daily"])
+
+
+def test_daily_report_anomaly_false_when_baseline_is_zero(conn):
+    """과거에 호출이 전혀 없다가 오늘 처음 쓴 것은 "폭증"이 아니라 "새 활동" — anomaly로 켜지 않는다."""
+    _record_on(conn, 0, 100, 100)
+    report = llm_usage.daily_report(conn, 30)
+    assert report["daily"][0]["anomaly"] is False
+
+
+def test_daily_report_endpoint_permission(client_and_conn):
+    client, _c = client_and_conn
+    client.post("/login", json={"username": "member1", "password": "memberpass"})
+    assert client.get("/api/llm-usage/daily").status_code == 403
+    client.post("/login", json={"username": "manager1", "password": "managerpass"})
+    body = client.get("/api/llm-usage/daily").json()
+    assert set(body) == {"days", "daily", "avg_latency_ms"}

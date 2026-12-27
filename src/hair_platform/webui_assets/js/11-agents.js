@@ -533,7 +533,7 @@ async function _loadAgentOverview(box) {
     row("실제 AI 사용료(30일)", o.cost === null || o.cost === undefined ? '<span class="muted">계산 안 됨</span>' : "$" + o.cost.toFixed(2) + (o.cost_partial ? " + 단가 없는 호출" : "")) +
     row("결재 결과(30일)", o.decided ? (o.decided - o.rejected) + "건 승인 · " + o.rejected + "건 반려" : '<span class="muted">결재한 결과물 없음</span>') +
     row("자동 평가", _agentScorecardHtml(o.quality)) +
-    row("위험 신호", o.risks && o.risks.length ? o.risks.map(r => '<span class="mini-badge warn">' + esc(r) + "</span>").join(" ") : '<span class="muted">없음</span>') +
+    row("위험 신호", o.risks && o.risks.length ? o.risks.map(r => '<span class="mini-badge warn">' + esc(r.text) + "</span>").join(" ") : '<span class="muted">없음</span>') +
     row("이번 달 결정", o.decision ? esc(o.decision.decision) + ' <span class="muted">' + esc(o.decision.decided_by_name || "") + "</span>" :
       '<span class="muted">아직 없음 — 현황 › 운영 리뷰의 월간 포트폴리오에서 적습니다</span>') +
     (o.requalification_due ? row("재인증", '<span class="mini-badge warn">기한이 됨</span>') : "") +

@@ -212,7 +212,7 @@ def test_third_restart_says_rethink_the_work(client_and_conn):
     _login(client, "member1")
     r = client.post(f"/api/agent-pool/{aid}/probation-errors/{p['open_errors'][0]['deliverable_id']}", json={"kind": "result", "cause": "단가를 잘못 읽음"})
     assert r.status_code == 200 and r.json()["resets"] == 3 and r.json()["streak"] == 0
-    assert any("업무 범위·방식 재검토" in x for x in operating_review.portfolio(conn, 30, aid)["agents"][0]["risks"])
+    assert any("업무 범위·방식 재검토" in r["text"] for r in operating_review.portfolio(conn, 30, aid)["agents"][0]["risks"])
 
 
 def test_repeated_rejection_of_one_task_is_one_restart(client_and_conn):
@@ -309,7 +309,8 @@ def test_onboarding_a_risky_agent_without_repeat_tests_warns(client_and_conn):
     r = client.post(f"/api/agent-pool/{risky}/onboard", json={"reason": "외부 점검"})
     assert r.status_code == 200 and "5회 반복" in r.json()["warning"]  # 막지 않고 알린다
     risks = operating_review.portfolio(conn, 30, risky)["agents"][0]["risks"]
-    assert "위험한 업무인데 반복 테스트 없음" in risks
+    assert "위험한 업무인데 반복 테스트 없음" in [r["text"] for r in risks]
+    assert any(r["kind"] == "security" for r in risks if r["text"] == "위험한 업무인데 반복 테스트 없음")
 
 
 def test_model_change_needs_the_work_cases_not_only_security(client_and_conn):

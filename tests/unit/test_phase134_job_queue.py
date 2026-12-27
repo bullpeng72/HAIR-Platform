@@ -219,3 +219,37 @@ def test_worker_status_api_is_admin_only_and_warns(client_and_conn, monkeypatch)
     monkeypatch.setenv("HAIR_WORKER_MODE", "external")
     body = client.get("/api/admin/worker-status").json()
     assert body["mode"] == "external" and "hair worker" in body["warnings"][0]
+
+
+def test_failure_report_counts_failed_and_interrupted_but_not_cancelled(file_db):
+    """2026-12-27, 관제 개선 — `cancelled`(사람이 직접 중단)는 실패가 아니므로 분모·분자 모두 제외."""
+    _path, conn = file_db
+    conn.execute("INSERT INTO background_jobs (kind, status) VALUES ('t.ok', 'done')")
+    conn.execute("INSERT INTO background_jobs (kind, status, error) VALUES ('t.boom', 'failed', '터짐')")
+    conn.execute("INSERT INTO background_jobs (kind, status) VALUES ('t.ok', 'interrupted')")
+    conn.execute("INSERT INTO background_jobs (kind, status) VALUES ('t.ok', 'cancelled')")
+    conn.execute("INSERT INTO background_jobs (kind, status) VALUES ('t.ok', 'queued')")  # 아직 안 끝남 — 집계 안 됨
+    conn.commit()
+    report = job_queue.failure_report(conn, hours=24)
+    assert report["done"] == 1 and report["failed"] == 2 and report["cancelled"] == 1
+    assert report["failure_rate"] == pytest.approx(2 / 3, abs=1e-4)
+    assert len(report["recent"]) == 2
+    assert any(r["error"] == "터짐" for r in report["recent"])
+
+
+def test_failure_report_outside_window_excluded_and_no_outcomes_is_none(file_db):
+    _path, conn = file_db
+    conn.execute("INSERT INTO background_jobs (kind, status) VALUES ('t.boom', 'failed')")
+    conn.execute("UPDATE background_jobs SET created_at = datetime('now', '-2 days')")
+    conn.commit()
+    report = job_queue.failure_report(conn, hours=24)
+    assert report["failed"] == 0 and report["failure_rate"] is None and report["recent"] == []
+
+
+def test_failures_endpoint_is_manager_or_admin_only(client_and_conn):
+    client, _conn = client_and_conn
+    client.post("/login", json={"username": "member1", "password": "memberpass"})
+    assert client.get("/api/work/failures").status_code == 403
+    client.post("/login", json={"username": "manager1", "password": "managerpass"})
+    body = client.get("/api/work/failures").json()
+    assert set(body) == {"hours", "done", "failed", "cancelled", "failure_rate", "recent"}

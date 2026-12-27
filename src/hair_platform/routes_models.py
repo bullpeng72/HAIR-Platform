@@ -325,6 +325,14 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         """업무(할 일)별·Agent별 실제 사용량과 효율 지표(2026-11-23, P2-11 — `llm_usage.work_report`)."""
         return llm_usage.work_report(conn, days if days > 0 else None)
 
+    @app.get("/api/llm-usage/daily")
+    def get_llm_usage_daily(
+        days: int = 30,
+        user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER)),
+    ):
+        """하루 단위 토큰·금액 추이(2026-12-27, 통합 관제 화면 — `llm_usage.daily_report`)."""
+        return llm_usage.daily_report(conn, days if days > 0 else None)
+
     @app.post("/api/model-registry/{model_id}/benchmark", status_code=201)
     def run_model_registry_benchmark(
         model_id: int,

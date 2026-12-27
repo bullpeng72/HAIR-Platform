@@ -882,6 +882,15 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                 "summary": {"jobs": len(jobs), "running_calls": sum(1 for c in calls if c["state"] == "running"),
                             "waiting_calls": sum(1 for c in calls if c["state"] == "waiting")}}
 
+    @app.get("/api/work/failures")
+    def get_work_failures(
+        hours: int = 24,
+        user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER)),
+    ):
+        """최근 N시간 작업 실패율(2026-12-27, 관제 개선 — `job_queue.failure_report`). 다른 구성원의
+        작업·오류 메시지가 섞여 나오므로 admin·manager만(위 `/api/work`의 본인 작업 필터와 다르다)."""
+        return job_queue.failure_report(conn, hours)
+
     @app.post("/api/work/jobs/{job_id}/cancel")
     def cancel_work_job(job_id: int, user: sqlite3.Row = Depends(get_current_user)):
         r = conn.execute("SELECT * FROM background_jobs WHERE id = ?", (job_id,)).fetchone()

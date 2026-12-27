@@ -214,10 +214,10 @@ def test_new_tool_after_a_raise_warns_but_is_not_blocked(client_and_conn):
     assert client.post(f"/api/agent-pool/{aid}/tools/{old}").json()["warning"] is None  # 이미 붙은 도구는 넓히는 게 아니다
     r = client.post(f"/api/agent-pool/{aid}/tools/{_tool(conn)}")  # 막지 않고 알린다(2026-12-19)
     assert r.status_code == 201 and "14일 안에" in r.json()["warning"]
-    risks = lambda: client.get(f"/api/agent-pool/{aid}/overview").json()["risks"]  # noqa: E731
-    assert "등급과 범위를 함께 넓힘" in risks()
+    risk_texts = lambda: [r["text"] for r in client.get(f"/api/agent-pool/{aid}/overview").json()["risks"]]  # noqa: E731
+    assert "등급과 범위를 함께 넓힘" in risk_texts()
     assert client.put(f"/api/agent-pool/{aid}/autonomy", json={"level": "draft"}).status_code == 200
-    assert "등급과 범위를 함께 넓힘" not in risks()
+    assert "등급과 범위를 함께 넓힘" not in risk_texts()
 
 
 # ---------------------------------------------------------------- LCY-06 드리프트 재점검

@@ -77,10 +77,23 @@ def test_goal_with_empty_card_shows_in_portfolio(client_and_conn):
     role = conn.execute("SELECT sa.role_name, s.pipeline_template_id FROM pipeline_stage_agents sa JOIN pipeline_stages s ON s.id = sa.stage_id "
                         "JOIN agent_pool a ON a.role_name = sa.role_name WHERE a.status = 'active' LIMIT 1").fetchone()
     aid = conn.execute("SELECT id FROM agent_pool WHERE role_name = ? AND status = 'active'", (role[0],)).fetchone()[0]
-    risks = lambda: operating_review.portfolio(conn, 30, aid)["agents"][0]["risks"]  # noqa: E731
-    assert "목표에 이었는데 가치 카드가 빔" not in risks()
+    risk_texts = lambda: [r["text"] for r in operating_review.portfolio(conn, 30, aid)["agents"][0]["risks"]]  # noqa: E731
+    assert "목표에 이었는데 가치 카드가 빔" not in risk_texts()
     assert "손절 기준" in goals.set_template_goal(conn, admin, role[1], goals.create_goal(conn, admin, "시간 단축")["id"])
-    assert "목표에 이었는데 가치 카드가 빔" in risks()
+    assert "목표에 이었는데 가치 카드가 빔" in risk_texts()
+
+
+def test_portfolio_risks_carry_a_kind_for_screen_filtering(client_and_conn):
+    """2026-12-27, 관제 개선 — 예전엔 화면이 리스크 문구를 보고 드리프트·보안·품질을 추정했다(휴리스틱). 지금은
+    `operating_review.portfolio()`가 직접 분류해 준다 — 정지됨·책임자 없음 같은 운영/거버넌스 신호는 "other"."""
+    _client, conn = client_and_conn
+    aid = conn.execute("SELECT id FROM agent_pool WHERE status = 'active' LIMIT 1").fetchone()[0]
+    conn.execute("UPDATE agent_pool SET status = 'halted', owner_user_id = NULL WHERE id = ?", (aid,))
+    conn.commit()
+    risks = operating_review.portfolio(conn, 30, aid)["agents"][0]["risks"]
+    by_text = {r["text"]: r["kind"] for r in risks}
+    assert by_text["정지됨"] == "other"
+    assert by_text["책임자 없음"] == "other"
 
 
 def test_every_agent_card_belongs_to_one_group(client_and_conn):

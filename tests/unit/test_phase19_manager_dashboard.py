@@ -11,6 +11,8 @@ UI/UX)에 포함할 항목을 고르세요" → "매니저 대시보드" 선택)
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from unittest.mock import patch
@@ -49,6 +51,41 @@ def test_gc161_team_gate_scores_aggregate_across_agents(client_and_conn):
         "F",
         "G",
     }
+
+
+def _eval_row(conn, score_a: float, passed: bool, at: str) -> None:
+    """판정된 평가 한 건(2026-12-27, 관제 개선 — Gate 통과율 추세 테스트용 최소 설정)."""
+    member = conn.execute("SELECT id FROM users WHERE username = 'member1'").fetchone()[0]
+    bid = conn.execute("INSERT INTO briefs (submitted_by, raw_text) VALUES (?, '평가')", (member,)).lastrowid
+    tid = conn.execute("INSERT INTO tasks (brief_id, role_name) VALUES (?, '분석')", (bid,)).lastrowid
+    did = conn.execute("INSERT INTO deliverables (task_id, author_type, author_id, content) VALUES (?, 'agent', 1, 'x')",
+                        (tid,)).lastrowid
+    conn.execute("INSERT INTO agent_evaluations (deliverable_id, gate_scores, tcr, scoring_version, evaluated_at) "
+                 "VALUES (?, ?, 100, '1.2', ?)", (did, json.dumps({"A": {"score": score_a, "passed": passed}}), at))
+    conn.commit()
+
+
+def test_gc165_team_gate_scores_trend_is_none_below_six_judged_runs(client_and_conn):
+    """2026-12-27, 관제 개선 — `scorecard()`가 이미 계산하던 통과율 추세를 `/api/dashboard`가 처음 돌려준다.
+    판정된 실행이 6건(평가 도구 `MIN_FOR_TREND`) 미만이면 추세를 지어내지 않고 `None`."""
+    client, conn = client_and_conn
+    for i in range(5):
+        _eval_row(conn, 0.9, True, f"2026-01-0{i + 1}")
+    _login(client, "admin1", "adminpass")
+    tgs = client.get("/api/dashboard").json()["team_gate_scores"]
+    assert tgs["judged_runs"] == 5 and tgs["trend"] is None
+
+
+def test_gc166_team_gate_scores_trend_reflects_declining_pass_rate(client_and_conn):
+    client, conn = client_and_conn
+    for i in range(3):  # 앞 3건 통과
+        _eval_row(conn, 0.9, True, f"2026-01-0{i + 1}")
+    for i in range(3):  # 뒤 3건 실패 — 통과율이 100% → 0%로 내려간다
+        _eval_row(conn, 0.2, False, f"2026-01-1{i + 1}")
+    _login(client, "admin1", "adminpass")
+    tgs = client.get("/api/dashboard").json()["team_gate_scores"]
+    assert tgs["judged_runs"] == 6 and tgs["pass_rate"] == pytest.approx(0.5)
+    assert tgs["trend"] == {"earlier": 1.0, "recent": 0.0, "change": -1.0}
 
 
 def test_gc162_pending_approval_count_matches_inbox(client_and_conn):
