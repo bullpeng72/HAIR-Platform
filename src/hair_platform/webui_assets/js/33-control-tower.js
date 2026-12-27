@@ -1,5 +1,5 @@
-/* global _initGateRadarChart, _pmCost, _pmTile, api, esc, helpBox, openWorkPanel, refresh, renderGateRadarChart */
-/* global selectTab, table */
+/* global _initGateRadarChart, _pmCost, _pmTile, api, esc, escAttr, helpBox, openWorkPanel, refresh */
+/* global renderGateRadarChart, selectTab, table */
 /* exported renderControlTower */
 /* ---------- 통합 관제(2026-12-27, 사용자 요청 "현황 메뉴에 관제 항목 추가") ----------
    지금까지 "동작 중인 에이전트·토큰 소모량·부서별 활용·드리프트·보안 이슈"는 작업 목록 팝업(`openWorkPanel`)·
@@ -82,27 +82,32 @@ function _ctInitDailyChart(daily) {
   });
 }
 
-// 업무별 토큰 Top 10 — `llm_usage.work_report()`의 tasks를 그대로(이미 토큰 많은 순으로 정렬돼 온다). 막대는
-// 매니저 대시보드의 "팀 부하"와 같은 방식(div width% — 차트 라이브러리 없이 충분).
+// 퍼센트 막대 한 칸(2026-12-27) — 폭(width)만 값마다 다르니 그 한 줄만 inline style, 나머지는 app.css의
+// .ct-bar-track/.ct-bar-fill(색은 수정자 클래스) — 인라인 style을 늘리지 않는다(CI 상한, `test_phase259_ux_p2`).
+// 색만으로 값을 전달하지 않도록(WCAG 1.4.1) role="img"+aria-label에 값을 그대로 적는다(`pm-bar`와 같은 방식).
+function _ctBarHtml(pct, colorClass, label) {
+  return '<span class="ct-bar-track" role="img" aria-label="' + escAttr(label) + '">' +
+    '<span class="ct-bar-fill ' + colorClass + '" style="width:' + Math.round(pct * 100) + '%"></span></span>';
+}
+
+// 업무별 토큰 Top 10 — `llm_usage.work_report()`의 tasks를 그대로(이미 토큰 많은 순으로 정렬돼 온다).
 function _ctTopTasksHtml(tasks) {
   const top = tasks.slice(0, 10);
   if (!top.length) return '<p class="muted">이 기간에 업무 맥락이 있는 호출이 없습니다.</p>';
   const max = Math.max(1, ...top.map(t => t.tokens));
   return top.map(t =>
     '<div class="stat-row"><span>#' + t.task_id + " " + esc(t.role_name || "") + (t.brief ? '<span class="muted"> · ' + esc(t.brief) + "</span>" : "") + '</span>' +
-    '<span style="flex:1;margin:0 0.5rem;background:#eee;border-radius:3px">' +
-    '<span style="display:block;height:0.8em;background:#4a90d9;border-radius:3px;width:' + Math.round((t.tokens / max) * 100) + '%"></span></span>' +
+    _ctBarHtml(t.tokens / max, "ct-bar-blue", t.tokens.toLocaleString() + " 토큰") +
     '<span>' + t.tokens.toLocaleString() + (t.cost_partial ? "+" : "") + '</span></div>'
   ).join("");
 }
 
-// 부서별 AI 비중 — `ai_adoption.report()`. 막대는 위와 같은 방식, 길이는 AI 비중(파이프라인+Agent 직접 / 전체).
+// 부서별 AI 비중 — `ai_adoption.report()`. 길이는 AI 비중(파이프라인+Agent 직접 / 전체).
 function _ctDeptRowsHtml(departments) {
   if (!departments.length) return '<p class="muted">부서가 지정된 사람이 없습니다.</p>';
   return departments.map(d =>
     '<div class="stat-row"><span>' + esc(d.department) + (d.not_started ? ' <span class="gate-badge gate-warn">시작 안 함</span>' : "") + '</span>' +
-    '<span style="flex:1;margin:0 0.5rem;background:#eee;border-radius:3px">' +
-    '<span style="display:block;height:0.8em;background:#3fa34d;border-radius:3px;width:' + Math.round((d.ai_share || 0) * 100) + '%"></span></span>' +
+    _ctBarHtml(d.ai_share || 0, "ct-bar-green", "AI 비중 " + (d.ai_share === null ? "없음" : Math.round(d.ai_share * 100) + "%")) +
     '<span>' + (d.ai_share === null ? "—" : Math.round(d.ai_share * 100) + "%") + '</span></div>'
   ).join("");
 }
@@ -208,7 +213,7 @@ async function renderControlTower(content) {
     (adoption.total.not_started.length ? " · 아직 시작 안 한 부서 " + adoption.total.not_started.length + "개" : "") +
     ' · <button class="small" data-go="aiadoption">AI 활용 현황에서 자세히</button></p>' +
     '<div class="dashboard-grid"><div class="card"><h3>조직 전체 평균 Gate 점수(표본 ' + dash.team_gate_scores.sample_count + "건)</h3>" +
-    '<div style="text-align:center">' + renderGateRadarChart() + "</div>" +
+    '<div class="u-text-center">' + renderGateRadarChart() + "</div>" +
     _ctGateTrendHtml(dash.team_gate_scores) + "</div></div>" +
     "<h3>드리프트·보안·품질 리스크(" + portfolio.agents.filter(a => a.risks.length).length + "/" + portfolio.agents.length + "개 에이전트)</h3>" +
     _ctRiskFilterButtons() +

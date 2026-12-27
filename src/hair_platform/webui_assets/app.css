@@ -730,6 +730,11 @@
   .pm-wait { background-image: radial-gradient(rgba(255,255,255,0.7) 1px, transparent 1.3px); background-size: 4px 4px; }
   .ad-agent { background-image: repeating-linear-gradient(90deg, rgba(255,255,255,0.55) 0 2px, transparent 2px 5px); }
   .pm-other { background-image: repeating-linear-gradient(-45deg, rgba(0,0,0,0.18) 0 1px, transparent 1px 4px); }
+  /* 단일 값 퍼센트 막대(2026-12-27, 통합 관제) — 값마다 다른 width만 inline style로, 나머지는 여기서. */
+  .ct-bar-track { flex: 1; margin: 0 0.5rem; background: #eee; border-radius: 3px; }
+  .ct-bar-fill { display: block; height: 0.8em; border-radius: 3px; }
+  .ct-bar-fill.ct-bar-blue { background: #4a90d9; }
+  .ct-bar-fill.ct-bar-green { background: #3fa34d; }
   /* 비교 실행(2026-11-29) */
   .pm-exp-box { border: 1px solid var(--color-border); border-radius: 8px; padding: 0.6rem 0.8rem; margin: 0.4rem 0 0.8rem; }
   .pm-exp-text { white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -1191,6 +1196,7 @@ li > a:only-child, a.small { display: inline-flex; align-items: center; min-heig
 .u-maxw-16rem { max-width: 16rem !important; }
 .u-resize-v { resize: vertical !important; }
 .u-prewrap { white-space: pre-wrap !important; }
+.u-text-center { text-align: center !important; }
 .u-scroll-x { overflow-x: auto !important; }
 .u-fs-sm { font-size: var(--font-sm) !important; }
 .u-mt-0 { margin-top: 0 !important; }

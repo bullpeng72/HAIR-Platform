@@ -173,7 +173,7 @@ async function renderDashboard(content) {
     ) +
     '<div class="dashboard-grid">' +
     '<div class="card"><h3>팀 에이전트 평균 Gate 점수(표본 ' + gs.sample_count + '건)</h3>' +
-    '<div style="text-align:center">' + renderGateRadarChart() + '</div>' +
+    '<div class="u-text-center">' + renderGateRadarChart() + '</div>' +
     '<details class="muted"><summary>숫자로 보기</summary>' + gateRow + '</details>' +
     '<div class="stat-row"><span>평균 과업 완료율</span><span>' + (gs.avg_tcr === null ? "-" : gs.avg_tcr.toFixed(1) + "%") + '</span></div></div>' +
     '<div class="card"><h3>내가 결정할 결재</h3><p class="u-big-num">' + d.pending_approval_count + '</p><p class="muted">결재 › 내 결재 대기함과 같은 수</p></div>' +
