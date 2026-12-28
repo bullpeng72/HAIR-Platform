@@ -5,23 +5,33 @@
 에이전트가 순차/병행 처리하며 개발 진행... 다른 업무(시장조사-분석-전략/
 기획 수립 등)에도 적용될 수 있도록 일반화").
 
-**현재(2026-12-02, 실행 엔진 단일화 #14)**: 단계 실행은 `stage_runner.run_stage_agents()` → `team_runtime.run`(순차 릴레이)·`plan_merge`(계획 분담)이고, 흐름은 LangGraph(`execution_graph`)다 — 아래 `crew_runtime.run_crew()`·`parallel_delegated` 서술은 CrewAI 시절 기록이다.
+**현재(2026-12-02, 실행 엔진 단일화 #14)** — 단계 실행은 `stage_runner.
+run_stage_agents()` → `team_runtime.run()`(순차 릴레이)·`plan_merge`
+(계획 분담)이고, 흐름 제어는 LangGraph(`execution_graph`) 하나다. 지원
+모드는 `VALID_MODES`(아래) 넷뿐: `single`/`sequential_relay`/
+`plan_merge`/`human`. **CrewAI 기반 `crew_runtime.run_crew()`와
+`parallel_delegated`(hierarchical 위임) 모드는 2026-11-26 제거됐다**
+(실측에서 리드가 실제로 위임하지 않고 혼자 처리하거나 계획만 요약하는
+문제가 반복됐다 — 자세한 내용은 `VALID_MODES` 옆 주석). 아래 "배경"·
+"설계 원칙" 문단은 이 모듈이 처음 만들어진 2026-10-18 시점의 동기를
+설명하는 역사적 기록이고, 거기 나오는 구체적 구현 설명(`crew_runtime.
+run_crew()` 재사용 등)은 지금 코드와 다르다.
 
-**배경(직전 분석에서 확인한 두 문제)**:
+**배경(이 모듈을 처음 만들게 된, 2026-10-18 당시의 두 문제)**:
 1. `agent_pool`에는 PM/AA/DA/요구분석/스펙작성/코드검증/QA/테스트계획/
    품질관리 등 22개 SW개발 역할이 명확히 구분돼 있는데, 실제 자동 협업
    ("자율 개발 크루")에는 12명만 들어가 있고 나머지 10개 역할은 개별
    `@멘션`으로만 호출 가능할 뿐 자동 파이프라인에 전혀 안 들어간다.
-2. Gate A-G 측정은 `crew_runtime.run_crew()` 안에서 항상 계산되지만,
-   대화창 `@멘션` 경로는 그 결과를 저장/활용하지 않고 버린다. 결재함
-   (HITL)·품질 기준 연동은 "할 일(Task) 협업 워크스페이스" 경로
+2. Gate A-G 측정은 (당시) `crew_runtime.run_crew()` 안에서 항상 계산
+   되지만, 대화창 `@멘션` 경로는 그 결과를 저장/활용하지 않고 버린다.
+   결재함(HITL)·품질 기준 연동은 "할 일(Task) 협업 워크스페이스" 경로
    (`deliverables.py`)에만 있다.
 
-**이 모듈의 설계 원칙(BMAD-METHOD 대응)** — BMAD는 Analyst/PM/Architect가
-만든 계획(PRD+Architecture)을 사람이 **한 번** 승인하면, 그 뒤 Scrum
-Master가 컨텍스트를 전부 담은 story로 쪼개 Dev→QA Gate(YAML 기준)
-반복으로 진행하고, 반복해도 기준을 못 넘기는 경우에만 다시 사람에게
-올라간다. 이 모듈은 그 패턴을 그대로 구현한다:
+**이 모듈의 설계 원칙(BMAD-METHOD 대응, 지금도 유효)** — BMAD는
+Analyst/PM/Architect가 만든 계획(PRD+Architecture)을 사람이 **한 번**
+승인하면, 그 뒤 Scrum Master가 컨텍스트를 전부 담은 story로 쪼개
+Dev→QA Gate(YAML 기준) 반복으로 진행하고, 반복해도 기준을 못 넘기는
+경우에만 다시 사람에게 올라간다. 이 모듈은 그 패턴을 그대로 구현한다:
 - `pipeline_stages.requires_human_approval`로 "계획 확정" 같은 핵심
   변곡점에만 사람 승인을 두고(기본 시드는 1단계뿐), 나머지는 Gate A-G
   (`min_gate_pass_ratio`) 통과 여부로 자동 진행한다 — 이게 "최소 HITL"의
@@ -33,21 +43,21 @@ Master가 컨텍스트를 전부 담은 story로 쪼개 Dev→QA Gate(YAML 기�
   "최소지만 0은 아닌" HOTL.
 
 **범용성** — 이 엔진은 "단계(stage) + 역할(role_name)"만 알고 그 역할이
-개발자인지 시장조사가인지 전혀 모른다. `pipeline_stages.mode`는 사용자가
-요청한 "단독 또는 복수의 에이전트가 순차/병행 처리"를 그대로 반영한다:
-`single`(역할 1명) / `sequential_relay`(역할 N명, 앞사람 결과를 이어받아
-순서대로) / `parallel_delegated`(리드 1명이 코워커 N명에게 실제로 역할별
-하위 과업을 쪼개 위임 — `crew_runtime.run_crew()`의 hierarchical_with_
-manager 경로, 2026-10-18에 이 세션에서 고치고 실측 확인한 그 경로를
-그대로 재사용한다).
+개발자인지 시장조사가인지 전혀 모른다. `pipeline_stages.mode`는
+`VALID_MODES`(아래) 중 하나다: `single`(역할 1명) / `sequential_relay`
+(역할 N명, 앞사람 결과를 이어받아 순서대로) / `plan_merge`(리드 1명이
+세운 계획을 플랫폼이 팀원에게 역할별로 직접 분담·실행시키고 리드가
+병합 — 모델의 즉흥 위임에 맡기지 않는다, 2026-11-23 `plan_merge.py`) /
+`human`(사람 작업 단계).
 
 **기존 코드와의 관계** — 새 LLM 호출/평가 로직을 만들지 않는다.
-`crew_runtime.run_crew()`가 이미 반환하는 `gate_scores`/`tcr`/`agents`를
-그대로 쓰고, `approvals.create_approval_chain()`/`agent_evaluation.
-record_evaluation()`을 그대로 재사용한다. 이 모듈 자체(단계 실행/Gate
-재시도/에스컬레이션 로직)는 호출자가 누구든 전혀 모른다 — "자율 개발
-크루" 팀(`teams`/`team_members`)이 Task 협업 워크스페이스에서 직접
-호출하든, 대화 `@팀이름` 멘션이 호출하든 똑같이 동작한다.
+`stage_runner.run_stage_agents()`가 반환하는 `gate_scores`/`tcr`/
+`agents`를 그대로 쓰고, `approvals.create_approval_chain()`/
+`agent_evaluation.record_evaluation()`을 그대로 재사용한다. 이 모듈
+자체(단계 실행/Gate 재시도/에스컬레이션 로직)는 호출자가 누구든 전혀
+모른다 — "자율 개발 크루" 팀(`teams`/`team_members`)이 Task 협업
+워크스페이스에서 직접 호출하든, 대화 `@팀이름` 멘션이 호출하든 똑같이
+동작한다.
 
 (2026-10-28 갱신 — 처음 추가됐을 땐 "자율 개발 크루" 팀은 건드리지
 않고 하위 호환용 수동 Crew 실행으로만 남겨뒀었다. 사용자 요청
