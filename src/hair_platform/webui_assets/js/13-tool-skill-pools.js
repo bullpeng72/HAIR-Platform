@@ -50,6 +50,12 @@ async function renderPoolRegistry(content) {
   // 목록(allTools) 기준이어야 한다 — 필터는 "목록에 보일 행"만 좁히는
   // 용도이고, 다른 분류의 도구를 스킬에 연결하는 것 자체는 막지 않는다.
   allTools.forEach(t => { toolCodeById[t.id] = t.code || ("#" + t.id); });
+  // 사용자 보고(2026-12-28, "도구 코드로만 리스트업되어 어떤 도구인지 알 수 없다") — 위 코드 전용 표시(2026-10-27
+  // 결정)는 "숫자 ID 노출 안 함"엔 성공했지만, TUL-NATIVE-001 같은 코드만으로는 사람이 어떤 도구인지 알 길이
+  // 없었다. 이름을 앞에 내고 코드는 뒤에 괄호로 같이 보여준다 — 코드로 선택하는 동작 자체는 그대로 유지.
+  const toolNameById = {};
+  allTools.forEach(t => { toolNameById[t.id] = t.name || t.code || ("#" + t.id); });
+  const toolCheckboxLabel = (t) => esc(t.name || t.code || ("#" + t.id)) + ' <span class="muted">(' + esc(t.code || ("#" + t.id)) + ")</span>";
   // 사용자 요청(2026-10-27, "신규 도구, 스킬 생성의 경우 AI 에이전트
   // 생성 화면처럼 박스를 분리해줘") — 지금까지는 목록 카드 맨 아래에
   // 생성 폼을 그대로 이어붙였다. "AI 에이전트 만들기" 화면(renderJobs)이
@@ -154,7 +160,7 @@ async function renderPoolRegistry(content) {
     ) +
     table(["코드", "이름", "설명", "기본 도구", "모드", "분류", "대화창 표시", "동작"], skills.map(s => [
       esc(s.code || "-"), esc(s.name), '<div class="clamp-2" title="' + escAttr(s.description || "") + '">' + esc(s.description) + "</div>",
-      esc(s.default_tool_pool_ids.map(id => toolCodeById[id] || ("#" + id)).join(", ") || "-"),
+      esc(s.default_tool_pool_ids.map(id => toolNameById[id] || toolCodeById[id] || ("#" + id)).join(", ") || "-"),
       _poolLabel(SKILL_MODE_LABEL, s.augmentation_mode),
       esc(POOL_CATEGORY_LABEL[s.category] || s.category),
       // 사용자 보고(2026-11-11, 스크린샷 — "대화창 표시"가 "표시"인데도
@@ -193,9 +199,9 @@ async function renderPoolRegistry(content) {
     '<select class="u-mt-02" id="sp-category"><option value="general">일반업무(대화창에 기본 표시)</option><option value="sw_dev">개발업무(대화창에 기본 숨김)</option></select>' +
     '</label>' +
     '<div class="u-mt-05" id="sp-tool-picker">' +
-    '<div class="muted" style="margin-bottom:0.2rem">기본 도구(코드로 선택, 복수 가능 — 모드가 tool/always일 때만)</div>' +
+    '<div class="muted" style="margin-bottom:0.2rem">기본 도구(이름으로 선택, 복수 가능 — 모드가 tool/always일 때만)</div>' +
     allTools.map(t =>
-      '<label class="u-mr-08 u-iblock"><input type="checkbox" class="sp-tool-chk" value="' + t.id + '"> ' + esc(t.code || ("#" + t.id)) + '</label>'
+      '<label class="u-mr-08 u-iblock"><input type="checkbox" class="sp-tool-chk" value="' + t.id + '"> ' + toolCheckboxLabel(t) + '</label>'
     ).join("") +
     '</div>' +
     '<label class="u-block u-mt-05"><input type="checkbox" id="sp-show-in-conv" checked> 대화창에 표시</label>' +
@@ -436,10 +442,10 @@ async function renderPoolRegistry(content) {
         '<option value="general"' + (s.category === "general" ? " selected" : "") + '>일반업무(대화창에 기본 표시)</option>' +
         '<option value="sw_dev"' + (s.category === "sw_dev" ? " selected" : "") + '>개발업무(대화창에 기본 숨김)</option>' +
         '</select></label>' +
-        '<div style="margin-top:0.6rem' + (modeAllowsTools ? "" : ";opacity:0.45") + '">기본 도구(코드로 선택, 복수 가능' + (modeAllowsTools ? "" : " — 이 스킬은 모드가 none이라 비활성") + ')<br>' +
+        '<div style="margin-top:0.6rem' + (modeAllowsTools ? "" : ";opacity:0.45") + '">기본 도구(이름으로 선택, 복수 가능' + (modeAllowsTools ? "" : " — 이 스킬은 모드가 none이라 비활성") + ')<br>' +
         allTools.map(t =>
           '<label class="u-mr-08 u-iblock"><input type="checkbox" class="spe-tool-chk" value="' + t.id + '"' +
-          (checkedToolIds.has(t.id) ? " checked" : "") + (modeAllowsTools ? "" : " disabled") + '> ' + esc(t.code || ("#" + t.id)) + '</label>'
+          (checkedToolIds.has(t.id) ? " checked" : "") + (modeAllowsTools ? "" : " disabled") + '> ' + toolCheckboxLabel(t) + '</label>'
         ).join("") +
         '</div>' +
         '<label class="u-block u-mt-06"><input type="checkbox" id="spe-show-in-conv"' + (s.show_in_conversation ? " checked" : "") + '> 대화창에 표시</label>' +
