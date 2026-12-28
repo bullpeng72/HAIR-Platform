@@ -153,8 +153,11 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             raise HTTPException(status_code=400, detail=str(exc)) from None
 
     @app.post("/api/documents/{document_id}/promote-tier")
-    def promote_document_tier_endpoint(document_id: int, user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
-        """지식 3단 티어 승급(1.3, 2026-12-16) — 단기→중기는 바로, 중기→장기는 두 번째(다른 사람) 확인이 와야 승급된다."""
+    def promote_document_tier_endpoint(
+        document_id: int, payload: dict | None = Body(None), user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))
+    ):
+        """지식 3단 티어 승급(1.3, 2026-12-16) — 단기→중기는 바로, 중기→장기는 두 번째(다른 사람) 확인이 와야 승급된다.
+        확인할 admin·manager가 본인뿐이면 `payload.reason`을 받아 1인·2인 조직 재확인 예외로 대신한다(2026-12-28)."""
         from hair_platform import knowledge_freshness
 
         row = conn.execute("SELECT tier FROM documents WHERE id = ?", (document_id,)).fetchone()
@@ -163,7 +166,8 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         try:
             if row["tier"] == "short":
                 return knowledge_freshness.promote_to_medium(conn, user["id"], document_id)
-            return knowledge_freshness.confirm_long_tier(conn, user["id"], document_id)
+            reason = str((payload or {}).get("reason") or "")
+            return knowledge_freshness.confirm_long_tier(conn, user["id"], document_id, reason)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from None
 

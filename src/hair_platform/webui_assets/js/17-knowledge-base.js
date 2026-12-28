@@ -545,17 +545,45 @@ const _KB_NEXT_TIER_LABEL = { medium: "중기", long: "장기" };
 function _kbTierCellHtml(d) {
   const t = d.tier || {};
   const due = t.promotion_due ? ' <span class="gate-badge gate-warn">승급 검토(' + esc(t.due_on || "") + ")</span>" : "";
-  const pending = t.pending_confirm_by ? ' <span class="muted">확인 1/2</span>' : "";
-  const btn = t.next_tier ? ' <button class="small" data-kb-promote-tier="' + d.id + '">' +
-    (t.pending_confirm_by ? "2번째 확인" : _KB_NEXT_TIER_LABEL[t.next_tier] + "로 승급") + "</button>" : "";
+  // 1인·2인 조직 재확인 예외(2026-12-28) — 확인할 다른 admin·manager가 없어 본인이 시간을 두고 다시 확인하는 중.
+  const sr = t.self_recheck;
+  const pending = !t.pending_confirm_by ? "" :
+    (sr && sr.ready_at ? ' <span class="muted">' + (sr.ready ? "본인 재확인 가능" : "본인 재확인 " + esc(sr.ready_at) + "(UTC) 이후") + "</span>"
+      : ' <span class="muted">확인 1/2</span>');
+  const btnLabel = !t.pending_confirm_by ? _KB_NEXT_TIER_LABEL[t.next_tier] + "로 승급"
+    : (sr && sr.ready_at && sr.ready ? "재확인하고 승급" : "2번째 확인");
+  const btn = t.next_tier ? ' <button class="small" data-kb-promote-tier="' + d.id + '">' + btnLabel + "</button>" : "";
   return '<div class="kb-tier">' + esc(t.tier_label || "단기") + due + pending + btn + "</div>";
 }
 document.addEventListener("click", async ev => {
   const b = ev.target.closest && ev.target.closest("[data-kb-promote-tier]");
   if (!b) return;
+  const docId = b.dataset.kbPromoteTier;
   try {
-    const r = await api("POST", "/api/documents/" + b.dataset.kbPromoteTier + "/promote-tier");
+    const r = await api("POST", "/api/documents/" + docId + "/promote-tier");
     showMsg("global-msg", r.confirmed ? "확인했습니다 — 다른 사람이 한 번 더 확인해야 장기로 올라갑니다." : "티어를 승급했습니다.", "ok");
     refresh();
-  } catch (e) { showMsg("global-msg", e.message, "error"); }
+  } catch (e) {
+    const msg = String(e.message || "");
+    if (msg.startsWith("self_recheck_reason_required")) {
+      const hours = msg.split(":")[1] || "24";
+      const reason = await textInputModal({
+        title: "확인할 다른 담당자가 없습니다",
+        label: "혼자 승급을 진행하는 이유 (" + hours + "시간 뒤 본인이 근거를 다시 읽고 확인해야 승급됩니다)",
+        okText: "재확인 요청", rows: 3,
+      });
+      if (reason == null) return;
+      try {
+        const r2 = await api("POST", "/api/documents/" + docId + "/promote-tier", { reason });
+        showMsg("global-msg", r2.needs === "self_recheck" ? hours + "시간 뒤 본인이 다시 확인하면 승급됩니다." : "티어를 승급했습니다.", "ok");
+        refresh();
+      } catch (e2) { showMsg("global-msg", e2.message, "error"); }
+      return;
+    }
+    if (msg.startsWith("self_recheck_not_ready")) {
+      showMsg("global-msg", "아직 재확인할 수 없습니다 — " + msg.split(":").slice(1).join(":") + "(UTC) 이후 다시 시도하세요.", "error");
+      return;
+    }
+    showMsg("global-msg", msg, "error");
+  }
 });

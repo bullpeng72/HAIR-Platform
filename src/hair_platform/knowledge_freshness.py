@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from datetime import datetime, timedelta, timezone
 
@@ -329,24 +330,69 @@ def metrics(conn: sqlite3.Connection, days: int = METRIC_DAYS) -> dict:
 # 후보, 결정되면 버려짐)를 지목했지만, 수명이 긴 건 `documents`라 그 테이블에 얹는다(schema_versions.py v24 참고).
 # 단기→중기는 저위험이라 한 사람 확인으로 충분하지만, 장기 승급은 거짓 조직기억을 막기 위해(Ch08) 지식관리책임자 +
 # 현업 전문가, 독립된 두 사람의 확인이 필요하다 — "자기요청승인금지"와 같은 자기 확인 금지도 그대로 적용한다.
+#
+# 1인·2인 조직 예외(2026-12-28, `agent_ownership.py`의 ACC-07과 같은 원칙) — 확인할 수 있는 admin·manager가
+# 본인뿐이면 영구히 승급을 못 하게 막지 않는다. 이유를 적고 `SELF_RECHECK_HOURS`시간 뒤 본인이 근거를 다시 읽고
+# 확인하면 승급된다(그사이 다른 admin·manager가 생기면 그 사람이 바로 두 번째 확인을 할 수 있다). 거짓 조직기억
+# 방지가 목적이라 "두 사람이 봤다"는 보장은 약해지지만, "아무도 다시 안 본 채 그대로 굳는다"보다는 낫다 — 그리고
+# `tier_self_recheck_exceptions()`로 사후에 다시 볼 수 있게 남긴다(ACC-07의 "분기 리뷰"와 같은 원칙).
 TIER_LABELS = {"short": "단기", "medium": "중기", "long": "장기"}
 TIER_MEDIUM_DAYS = 14
 TIER_LONG_DAYS = 90
+SELF_RECHECK_HOURS = 24
+TIER_SELF_RECHECK = "document_tier_self_recheck_requested"
 
 
-def tier_status(row) -> dict:
+def _other_tier_confirmers(conn: sqlite3.Connection, *exclude: int | None) -> list[int]:
+    """장기 승급 두 번째 확인을 할 수 있는, 제외 대상이 아닌 활성 admin·manager."""
+    skip = {e for e in exclude if e is not None}
+    return [r[0] for r in conn.execute(
+        "SELECT id FROM users WHERE is_active = 1 AND role IN ('admin', 'manager') ORDER BY id"
+    ) if r[0] not in skip]
+
+
+def tier_self_recheck_state(conn: sqlite3.Connection, document_id: int) -> dict:
+    """혼자 확인해 둔 장기 승급 요청의 재확인 상태 — {'ready', 'ready_at', 'reason'}(ACC-07의 `self_recheck_state`와 같은 방식)."""
+    row = conn.execute(
+        "SELECT after_value, datetime(created_at, ?) AS ready_at, datetime(created_at, ?) <= datetime('now') AS ready FROM audit_log "
+        "WHERE subject_type = 'documents' AND subject_id = ? AND action = ? ORDER BY id DESC LIMIT 1",
+        (f"+{SELF_RECHECK_HOURS} hours", f"+{SELF_RECHECK_HOURS} hours", document_id, TIER_SELF_RECHECK)).fetchone()
+    if row is None:
+        return {"ready": False, "ready_at": None, "reason": ""}
+    v = json.loads(row["after_value"] or "{}")
+    return {"ready": bool(row["ready"]), "ready_at": row["ready_at"], "reason": v.get("reason") or ""}
+
+
+def tier_self_recheck_exceptions(conn: sqlite3.Connection, days: int = 90) -> list[dict]:
+    """혼자 결정으로 끝난 장기 승급(2026-12-28) — 최근 N일, 분기 리뷰에서 다시 볼 목록(`agent_ownership.self_signed_exceptions`와 같은 자리)."""
+    out = []
+    for r in conn.execute(
+        "SELECT l.created_at AS at, l.subject_id AS document_id, l.after_value, u.username AS confirmed_by, d.filename "
+        "FROM audit_log l JOIN documents d ON d.id = l.subject_id LEFT JOIN users u ON u.id = l.actor_id "
+        "WHERE l.subject_type = 'documents' AND l.action = 'document_tier_promoted' "
+        "AND l.created_at >= datetime('now', ?)", (f"-{int(days)} days",)):
+        after = json.loads(r["after_value"] or "{}")
+        if after.get("self_recheck"):
+            out.append({"document_id": r["document_id"], "filename": r["filename"], "at": r["at"],
+                       "confirmed_by": r["confirmed_by"], "reason": after.get("reason") or ""})
+    return out
+
+
+def tier_status(row, conn: sqlite3.Connection | None = None) -> dict:
     keys = row.keys()
     tier = row["tier"] if "tier" in keys and row["tier"] else "short"
     at = (_parse(row["tier_promoted_at"]) if "tier_promoted_at" in keys else None) or _parse(row["created_at"])
     due_days = {"short": TIER_MEDIUM_DAYS, "medium": TIER_LONG_DAYS}.get(tier)
     due = at + timedelta(days=due_days) if at and due_days else None
+    pending_confirm_by = row["tier_pending_confirm_by"] if "tier_pending_confirm_by" in keys else None
     return {
         "tier": tier, "tier_label": TIER_LABELS.get(tier, tier),
         "promoted_at": at.strftime("%Y-%m-%d") if at else None,
         "next_tier": {"short": "medium", "medium": "long"}.get(tier),
         "due_on": due.strftime("%Y-%m-%d") if due else None,
         "promotion_due": bool(due and datetime.now(timezone.utc) >= due),
-        "pending_confirm_by": row["tier_pending_confirm_by"] if "tier_pending_confirm_by" in keys else None,
+        "pending_confirm_by": pending_confirm_by,
+        "self_recheck": tier_self_recheck_state(conn, row["id"]) if conn is not None and pending_confirm_by else None,
     }
 
 
@@ -376,9 +422,11 @@ def promote_to_medium(conn: sqlite3.Connection, actor_id: int, document_id: int)
     return tier_status(_doc(conn, document_id))
 
 
-def confirm_long_tier(conn: sqlite3.Connection, actor_id: int, document_id: int) -> dict:
+def confirm_long_tier(conn: sqlite3.Connection, actor_id: int, document_id: int, reason: str = "") -> dict:
     """중기 → 장기(1.3) — 지식관리책임자 + 현업 전문가, 독립된 두 사람의 확인(3.3). 첫 확인은 대기만, 다른 사람이
-    두 번째로 확인해야 승급된다. 같은 사람이 두 번 확인할 수 없다(자기요청승인금지와 같은 원칙).
+    두 번째로 확인해야 승급된다. 같은 사람이 두 번 확인할 수 없다(자기요청승인금지와 같은 원칙) — 단, 확인할 수
+    있는 admin·manager가 본인뿐인 1인·2인 조직이면 `reason`을 받아 `SELF_RECHECK_HOURS`시간 뒤 본인 재확인으로
+    대신한다(ACC-07과 같은 원칙, 2026-12-28 — 위 상수 블록 주석 참고).
 
     거짓 조직기억 방지(section 6, 2026-12-16) — 이 문서가 파이프라인 후보에서 왔다면(사람이 직접 쓴 문서는
     해당 없음), 서로 다른 프로젝트에서 같은 패턴이 최소 `knowledge_candidates.MIN_INDEPENDENT_PROJECTS`건
@@ -401,7 +449,27 @@ def confirm_long_tier(conn: sqlite3.Connection, actor_id: int, document_id: int)
         conn.commit()
         return {"document_id": document_id, "tier": "medium", "confirmed": 1, "need": 2}
     if pending == actor_id:
-        raise ValueError("same_person_cannot_confirm_twice")
+        others = _other_tier_confirmers(conn, actor_id)
+        st = tier_self_recheck_state(conn, document_id)
+        if st["ready_at"] is not None:  # 이미 재확인을 요청해 둔 상태
+            if others:  # 그사이 다른 admin·manager가 생겼으면 그 사람이 확인해야 한다
+                raise ValueError("same_person_cannot_confirm_twice")
+            if not st["ready"]:
+                raise ValueError(f"self_recheck_not_ready:{st['ready_at']}")
+            conn.execute("UPDATE documents SET tier = 'long', tier_promoted_at = datetime('now'), tier_pending_confirm_by = NULL WHERE id = ?",
+                         (document_id,))
+            audit.record(conn, actor_id, "document_tier_promoted", "documents", document_id,
+                         before={"tier": "medium"}, after={"tier": "long", "confirmed_by": [actor_id], "self_recheck": True, "reason": st["reason"]})
+            conn.commit()
+            return tier_status(_doc(conn, document_id))
+        if others:
+            raise ValueError("same_person_cannot_confirm_twice")
+        if not reason.strip():
+            raise ValueError(f"self_recheck_reason_required:{SELF_RECHECK_HOURS}")
+        audit.record(conn, actor_id, TIER_SELF_RECHECK, "documents", document_id, after={"reason": reason.strip()[:300]})
+        conn.commit()
+        return {"document_id": document_id, "tier": "medium", "confirmed": 1, "need": 2,
+                "needs": "self_recheck", **tier_self_recheck_state(conn, document_id)}
     conn.execute("UPDATE documents SET tier = 'long', tier_promoted_at = datetime('now'), tier_pending_confirm_by = NULL WHERE id = ?",
                  (document_id,))
     audit.record(conn, actor_id, "document_tier_promoted", "documents", document_id,

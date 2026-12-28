@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 
 from hair_platform import inbox, knowledge_freshness, process_learning, vectorstore
@@ -17,6 +18,16 @@ def _doc(conn, uploader, days_old):
                        "VALUES ('출장 규정.md', 'text/markdown', ?, 10, 1, datetime('now', ?))", (uploader, f"-{days_old} days")).lastrowid
     conn.commit()
     return did
+
+
+def _age_tier_recheck_request(conn, document_id, hours):
+    """요청 시각을 앞당긴다 — 활동 기록은 append-only라 고칠 수 없어 같은 내용의 기록을 과거 시각으로 다시 넣는다."""
+    r = conn.execute("SELECT * FROM audit_log WHERE action = ? AND subject_id = ? ORDER BY id DESC LIMIT 1",
+                     (knowledge_freshness.TIER_SELF_RECHECK, document_id)).fetchone()
+    conn.execute("INSERT INTO audit_log (actor_id, action, subject_type, subject_id, after_value, created_at) "
+                "VALUES (?, ?, 'documents', ?, ?, datetime('now', ?))",
+                (r["actor_id"], r["action"], document_id, r["after_value"], f"-{hours} hours"))
+    conn.commit()
 
 
 # ---------- 1. 지식 검토 주기 ----------
@@ -86,6 +97,58 @@ def test_medium_to_long_needs_two_different_people(client_and_conn):
     assert second.status_code == 200 and second.json()["tier"] == "long"
     confirms = [r for r in conn.execute("SELECT action FROM audit_log WHERE subject_id = ? AND subject_type = 'documents'", (did,))]
     assert [r[0] for r in confirms] == ["document_tier_confirmed", "document_tier_promoted"]
+
+
+def test_medium_to_long_self_recheck_when_alone(client_and_conn):
+    """확인할 다른 admin·manager가 없는 1인 조직(ACC-07과 같은 원칙, 2026-12-28) — 영구히 막지 않고,
+    이유를 받아 `SELF_RECHECK_HOURS`시간 뒤 본인 재확인으로 승급한다."""
+    client, conn = client_and_conn
+    admin = _uid(conn, "admin1")
+    conn.execute("UPDATE users SET is_active = 0 WHERE username = 'manager1'")
+    did = _doc(conn, admin, 100)
+    conn.execute("UPDATE documents SET tier = 'medium', tier_promoted_at = datetime('now', '-100 days') WHERE id = ?", (did,))
+    conn.commit()
+    client.post("/login", json={"username": "admin1", "password": "adminpass"})
+    first = client.post(f"/api/documents/{did}/promote-tier")
+    assert first.status_code == 200 and first.json()["confirmed"] == 1
+    r = client.post(f"/api/documents/{did}/promote-tier")  # 이유 없이 혼자 두 번째 확인 — 이유를 요구한다
+    assert r.status_code == 400 and r.json()["detail"].startswith("self_recheck_reason_required")
+    r2 = client.post(f"/api/documents/{did}/promote-tier", json={"reason": "관리자가 나뿐이라 혼자 확인합니다"})
+    assert r2.status_code == 200 and r2.json()["needs"] == "self_recheck" and r2.json()["tier"] == "medium"
+    assert conn.execute("SELECT tier FROM documents WHERE id = ?", (did,)).fetchone()[0] == "medium"  # 아직 안 올라감
+    r3 = client.post(f"/api/documents/{did}/promote-tier")  # 아직 24시간이 안 지났다
+    assert r3.status_code == 400 and r3.json()["detail"].startswith("self_recheck_not_ready")
+    _age_tier_recheck_request(conn, did, 25)
+    r4 = client.post(f"/api/documents/{did}/promote-tier")  # 24시간이 지난 뒤에는 본인 재확인으로 승급된다
+    assert r4.status_code == 200 and r4.json()["tier"] == "long"
+    promoted = conn.execute("SELECT after_value FROM audit_log WHERE action = 'document_tier_promoted' AND subject_id = ? "
+                           "ORDER BY id DESC LIMIT 1", (did,)).fetchone()[0]
+    after = json.loads(promoted)
+    assert after["self_recheck"] is True and after["confirmed_by"] == [admin]
+    exceptions = knowledge_freshness.tier_self_recheck_exceptions(conn)
+    assert [e["document_id"] for e in exceptions] == [did]  # 분기 리뷰에서 다시 볼 목록에 남는다
+
+
+def test_medium_to_long_self_recheck_yields_to_new_admin(client_and_conn):
+    """재확인을 기다리는 사이 다른 admin·manager가 생기면, 혼자 확인은 막히고 그 사람이 바로 확인한다."""
+    client, conn = client_and_conn
+    admin = _uid(conn, "admin1")
+    conn.execute("UPDATE users SET is_active = 0 WHERE username = 'manager1'")
+    did = _doc(conn, admin, 100)
+    conn.execute("UPDATE documents SET tier = 'medium', tier_promoted_at = datetime('now', '-100 days') WHERE id = ?", (did,))
+    conn.commit()
+    client.post("/login", json={"username": "admin1", "password": "adminpass"})
+    client.post(f"/api/documents/{did}/promote-tier")
+    client.post(f"/api/documents/{did}/promote-tier", json={"reason": "혼자라 확인"})
+    conn.execute("UPDATE users SET is_active = 1 WHERE username = 'manager1'")  # 다른 관리자가 다시 생겼다
+    conn.commit()
+    _age_tier_recheck_request(conn, did, 25)
+    r = client.post(f"/api/documents/{did}/promote-tier")
+    assert r.status_code == 400 and r.json()["detail"] == "same_person_cannot_confirm_twice"
+    client.post("/logout")
+    client.post("/login", json={"username": "manager1", "password": "managerpass"})
+    r2 = client.post(f"/api/documents/{did}/promote-tier")
+    assert r2.status_code == 200 and r2.json()["tier"] == "long"
 
 
 def test_tier_promotion_due_reaches_owner_inbox(client_and_conn):
