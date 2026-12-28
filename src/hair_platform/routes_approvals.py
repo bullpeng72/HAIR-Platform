@@ -42,6 +42,121 @@ from hair_platform.models import (
 )
 
 
+def _run_of_stage_approval(conn: sqlite3.Connection, approval: sqlite3.Row):
+    row = conn.execute(
+        "SELECT r.* FROM pipeline_run_stages s JOIN pipeline_runs r ON r.id = s.pipeline_run_id WHERE s.id = ?",
+        (approval["subject_id"],),
+    ).fetchone()
+    return row
+
+
+# decide_approval()의 입력 검증(2026-12-28, 기술 부채 정리 — 가드절만 분리, 트랜잭션 본문·결재 후 실행 동작은 손대지
+# 않는다) — 각자 approval·user·payload만 보고 그 자리에서 막거나(HTTPException), 트랜잭션에서 쓸 값 하나만 돌려준다.
+# 순서를 바꾸면 안 된다(예: 자기 승인 검사가 위임 검사보다 먼저 와야 한다) — decide_approval() 안의 호출 순서 그대로.
+def _check_approval_pending(approval: sqlite3.Row | None) -> None:
+    """결재 대상이 지금 결정할 수 있는 상태인지 — 없거나, 이전 단계가 안 끝났거나, 이미 처리됐으면 막는다."""
+    if approval is None:
+        raise HTTPException(status_code=404, detail="승인 요청을 찾을 수 없습니다")
+    if approval["status"] == "waiting":
+        # 다단계 결재라인: 이전 단계가 아직 안 끝났다.
+        raise HTTPException(status_code=409, detail="이전 단계 승인이 필요합니다")
+    if approval["status"] != "pending":
+        # 이미 처리된 승인을 재처리해 결재라인을 우회하지 못하게 막는다.
+        raise HTTPException(status_code=409, detail="이미 처리된 승인입니다")
+
+
+def _check_self_approval(conn: sqlite3.Connection, approval: sqlite3.Row, user: sqlite3.Row) -> bool:
+    """self-approval 방지 — 단, 결정할 수 있는 다른 사람이 아무도 없으면 본인이 결정한다(2026-12-03, `sole_approver`).
+    본인이 요청한 건인지(self_decided)를 돌려준다 — 트랜잭션 뒤 감사 기록에도 쓰인다."""
+    self_decided = approval["requested_by"] == user["id"]
+    if self_decided and not approvals_mod.sole_approver(conn, approval):
+        raise HTTPException(status_code=403, detail="본인이 요청한 건은 승인할 수 없습니다")
+    return self_decided
+
+
+def _check_delegated_approver(conn: sqlite3.Connection, approval: sqlite3.Row, user: sqlite3.Row) -> int | None:
+    """결재 위임(2026-11-27, Resource Management Phase C) — 지정 승인자가 오늘 나에게 맡겼으면 대신 결정한다.
+    대신 결정하는 것이면 원래 승인자 id를, 아니면 None을 돌려준다."""
+    from hair_platform import resource_lifecycle
+
+    decided_on_behalf_of = (
+        approval["approver_id"]
+        if approval["approver_id"] is not None and approval["approver_id"] != user["id"]
+        and approval["approver_id"] in resource_lifecycle.delegators_for(conn, user["id"])
+        else None
+    )
+    if (
+        approval["approver_id"] is not None
+        and approval["approver_id"] != user["id"]
+        and user["role"] != Role.ADMIN.value
+        and decided_on_behalf_of is None
+    ):
+        raise HTTPException(
+            status_code=403, detail="지정된 승인자만 이 단계를 승인할 수 있습니다"
+        )
+    return decided_on_behalf_of
+
+
+def _check_decision_input(approval: sqlite3.Row, user: sqlite3.Row, payload: ApprovalDecision) -> None:
+    """반려 사유·지식 등록 결재 전용 규칙 — 결정을 쓰기 전에 입력이 맞는지 본다."""
+    if approval["subject_type"] == knowledge_submissions.SUBJECT_TYPE:
+        # 지식베이스 등록 결재(2026-11-20)는 admin 전용이다 — 매니저
+        # 결재 체인이 아니라 approver_id가 비어 있으므로 위 "지정된
+        # 승인자" 검사만으로는 매니저가 통과해 버린다.
+        if user["role"] != Role.ADMIN.value:
+            raise HTTPException(
+                status_code=403, detail="지식 등록 결재는 Admin만 처리할 수 있습니다"
+            )
+        if not payload.approve and not (payload.reason or "").strip():
+            raise HTTPException(
+                status_code=400, detail="지식 등록을 반려할 때는 사유를 입력하세요"
+            )
+    if not payload.approve and not (payload.reason or "").strip():  # 2026-12-10 — 왜 반려됐는지 모르면 고칠 수 없다
+        raise HTTPException(status_code=400, detail="반려할 때는 사유를 적어 주세요 — 요청한 사람에게 전달됩니다")
+
+
+def _check_return_to_stage(conn: sqlite3.Connection, approval: sqlite3.Row, payload: ApprovalDecision) -> None:
+    """앞 단계로 되돌리기(2026-12-06)·되돌아간 단계를 직접 고쳐 쓰기(2026-12-26) — 결정을 쓰기 전에 고른 단계가 맞는지 본다."""
+    if payload.return_to_stage_id is not None:
+        # 앞 단계로 되돌리기(2026-12-06) — 결정을 쓰기 전에 고른 단계가 맞는지 본다.
+        if payload.approve or approval["subject_type"] != "pipeline_run_stage":
+            raise HTTPException(status_code=400, detail="되돌아갈 단계는 파이프라인 단계를 반려할 때만 고를 수 있습니다")
+        run_for_return = _run_of_stage_approval(conn, approval)
+        if run_for_return is None or run_for_return["engine"] != "graph":
+            raise HTTPException(status_code=409, detail="이 실행은 앞 단계로 되돌릴 수 없습니다(예전 엔진으로 시작한 실행)")
+        try:
+            pipeline_runtime.return_target(conn, run_for_return, payload.return_to_stage_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if payload.return_to_stage_content is not None:
+        # 되돌아간 단계를 직접 고쳐 쓰기(2026-12-26) — `return_to_stage_id`와 함께만 뜻이 있다.
+        if payload.return_to_stage_id is None:
+            raise HTTPException(status_code=400, detail="직접 고쳐 쓰려면 되돌아갈 단계를 함께 골라야 합니다")
+        from hair_platform import stage_edits
+
+        if not payload.return_to_stage_content.strip():
+            raise HTTPException(status_code=400, detail="빈 내용으로 바꿀 수 없습니다")
+        if len(payload.return_to_stage_content) > stage_edits.MAX_CONTENT_CHARS:
+            raise HTTPException(status_code=400, detail="내용이 너무 깁니다")
+
+
+def _check_numeric_confirmations(conn: sqlite3.Connection, approval: sqlite3.Row, payload: ApprovalDecision) -> list[str]:
+    """수치 근거 확인(2026-12-02) — 승인할 때만. 근거 자료로 재현되지 않는 숫자는 하나씩 확인해야 승인할 수 있다."""
+    if not payload.approve:
+        return []
+    flags = approval_assist.numeric_flags(approval_assist.gate_scores_for_approval(conn, approval))
+    try:
+        approval_assist.check_numeric_confirmations(flags, payload.numeric_confirmations)
+    except ValueError:
+        raise HTTPException(
+            status_code=400,
+            detail={"code": "numeric_review_required",
+                    "message": f"근거 자료로 재현되지 않는 숫자 {len(flags)}개를 하나씩 확인(맞음/고침)해야 승인할 수 있습니다",
+                    "claims": flags},
+        ) from None
+    return list(payload.numeric_confirmations or []) if flags else []
+
+
 def register(app: FastAPI, conn: sqlite3.Connection) -> None:
     """결재 API 라우트를 `app`에 등록한다(`create_app()`이 부른다)."""
     @app.get("/api/approvals")
@@ -215,13 +330,6 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         except LookupError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
 
-    def _run_of_stage_approval(approval):
-        row = conn.execute(
-            "SELECT r.* FROM pipeline_run_stages s JOIN pipeline_runs r ON r.id = s.pipeline_run_id WHERE s.id = ?",
-            (approval["subject_id"],),
-        ).fetchone()
-        return row
-
     @app.get("/api/approvals/{approval_id}/return-options")
     def approval_return_options(
         approval_id: int, user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER)),
@@ -232,7 +340,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             raise HTTPException(status_code=404, detail="승인 요청을 찾을 수 없습니다")
         if approval["subject_type"] != "pipeline_run_stage":
             return {"stages": [], "current_stage_id": None}
-        run = _run_of_stage_approval(approval)
+        run = _run_of_stage_approval(conn, approval)
         if run is None or run["engine"] != "graph":
             return {"stages": [], "current_stage_id": None}
         current = conn.execute("SELECT stage_id FROM pipeline_run_stages WHERE id = ?", (approval["subject_id"],)).fetchone()
@@ -249,91 +357,12 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         approval = conn.execute(
             "SELECT * FROM approvals WHERE id = ?", (approval_id,)
         ).fetchone()
-        if approval is None:
-            raise HTTPException(status_code=404, detail="승인 요청을 찾을 수 없습니다")
-        if approval["status"] == "waiting":
-            # 다단계 결재라인: 이전 단계가 아직 안 끝났다.
-            raise HTTPException(status_code=409, detail="이전 단계 승인이 필요합니다")
-        if approval["status"] != "pending":
-            # 이미 처리된 승인을 재처리해 결재라인을 우회하지 못하게 막는다.
-            raise HTTPException(status_code=409, detail="이미 처리된 승인입니다")
-        # self-approval 방지 — 단, 결정할 수 있는 다른 사람이 아무도 없으면 본인이 결정한다(2026-12-03, `sole_approver`).
-        self_decided = approval["requested_by"] == user["id"]
-        if self_decided and not approvals_mod.sole_approver(conn, approval):
-            raise HTTPException(
-                status_code=403,
-                detail="본인이 요청한 건은 승인할 수 없습니다",
-            )
-        # 결재 위임(2026-11-27, Resource Management Phase C) — 지정 승인자가 오늘 나에게 맡겼으면 대신 결정한다.
-        from hair_platform import resource_lifecycle
-
-        decided_on_behalf_of = (
-            approval["approver_id"]
-            if approval["approver_id"] is not None and approval["approver_id"] != user["id"]
-            and approval["approver_id"] in resource_lifecycle.delegators_for(conn, user["id"])
-            else None
-        )
-        if (
-            approval["approver_id"] is not None
-            and approval["approver_id"] != user["id"]
-            and user["role"] != Role.ADMIN.value
-            and decided_on_behalf_of is None
-        ):
-            raise HTTPException(
-                status_code=403, detail="지정된 승인자만 이 단계를 승인할 수 있습니다"
-            )
-        if approval["subject_type"] == knowledge_submissions.SUBJECT_TYPE:
-            # 지식베이스 등록 결재(2026-11-20)는 admin 전용이다 — 매니저
-            # 결재 체인이 아니라 approver_id가 비어 있으므로 위 "지정된
-            # 승인자" 검사만으로는 매니저가 통과해 버린다.
-            if user["role"] != Role.ADMIN.value:
-                raise HTTPException(
-                    status_code=403, detail="지식 등록 결재는 Admin만 처리할 수 있습니다"
-                )
-            if not payload.approve and not (payload.reason or "").strip():
-                raise HTTPException(
-                    status_code=400, detail="지식 등록을 반려할 때는 사유를 입력하세요"
-                )
-
-        if not payload.approve and not (payload.reason or "").strip():  # 2026-12-10 — 왜 반려됐는지 모르면 고칠 수 없다
-            raise HTTPException(status_code=400, detail="반려할 때는 사유를 적어 주세요 — 요청한 사람에게 전달됩니다")
-        if payload.return_to_stage_id is not None:
-            # 앞 단계로 되돌리기(2026-12-06) — 결정을 쓰기 전에 고른 단계가 맞는지 본다.
-            if payload.approve or approval["subject_type"] != "pipeline_run_stage":
-                raise HTTPException(status_code=400, detail="되돌아갈 단계는 파이프라인 단계를 반려할 때만 고를 수 있습니다")
-            run_for_return = _run_of_stage_approval(approval)
-            if run_for_return is None or run_for_return["engine"] != "graph":
-                raise HTTPException(status_code=409, detail="이 실행은 앞 단계로 되돌릴 수 없습니다(예전 엔진으로 시작한 실행)")
-            try:
-                pipeline_runtime.return_target(conn, run_for_return, payload.return_to_stage_id)
-            except ValueError as exc:
-                raise HTTPException(status_code=400, detail=str(exc)) from exc
-        if payload.return_to_stage_content is not None:
-            # 되돌아간 단계를 직접 고쳐 쓰기(2026-12-26) — `return_to_stage_id`와 함께만 뜻이 있다.
-            if payload.return_to_stage_id is None:
-                raise HTTPException(status_code=400, detail="직접 고쳐 쓰려면 되돌아갈 단계를 함께 골라야 합니다")
-            from hair_platform import stage_edits
-
-            if not payload.return_to_stage_content.strip():
-                raise HTTPException(status_code=400, detail="빈 내용으로 바꿀 수 없습니다")
-            if len(payload.return_to_stage_content) > stage_edits.MAX_CONTENT_CHARS:
-                raise HTTPException(status_code=400, detail="내용이 너무 깁니다")
-
-        from hair_platform import approval_assist  # 수치 근거 확인(2026-12-02) — 함수 전체가 같은 이름을 쓴다
-
-        numeric_verdicts: list[str] = []
-        if payload.approve:
-            flags = approval_assist.numeric_flags(approval_assist.gate_scores_for_approval(conn, approval))
-            try:
-                approval_assist.check_numeric_confirmations(flags, payload.numeric_confirmations)
-            except ValueError:
-                raise HTTPException(
-                    status_code=400,
-                    detail={"code": "numeric_review_required",
-                            "message": f"근거 자료로 재현되지 않는 숫자 {len(flags)}개를 하나씩 확인(맞음/고침)해야 승인할 수 있습니다",
-                            "claims": flags},
-                ) from None
-            numeric_verdicts = list(payload.numeric_confirmations or []) if flags else []
+        _check_approval_pending(approval)
+        self_decided = _check_self_approval(conn, approval, user)
+        decided_on_behalf_of = _check_delegated_approver(conn, approval, user)
+        _check_decision_input(approval, user, payload)
+        _check_return_to_stage(conn, approval, payload)
+        numeric_verdicts = _check_numeric_confirmations(conn, approval, payload)
         new_status = "approved" if payload.approve else "rejected"
         subject_type = approval["subject_type"]
         subject_id = approval["subject_id"]
