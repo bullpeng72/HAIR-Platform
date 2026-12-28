@@ -99,8 +99,8 @@ async function renderPoolRegistry(content) {
     '</ul>'
     ) +
     table(["코드", "이름", "종류", "분류", "설명", "활성", "동작"], tools.map(t => [
-      esc(t.code || "-"), esc(t.name) + (t.side_effects ? ' <span class="gate-badge gate-warn" title="외부로 쓰거나 실행하는 도구 — 외부 데이터를 읽은 실행에서는 막고 사람 승인(2026-11-26)">쓰기</span>' : "") +
-        (t.approval === "ask" ? ' <span class="gate-badge gate-warn" title="에이전트가 불러도 바로 실행하지 않고 실행 요청으로 보관 — 사람이 실행(2026-11-29)">사람 확인</span>' : ""), _poolLabel(TOOL_KIND_LABEL, t.kind), esc(POOL_CATEGORY_LABEL[t.category] || t.category), '<div class="clamp-2" title="' + escAttr(t.description || "") + '">' + esc(t.description) + "</div>", t.is_active ? "활성" : "비활성",
+      esc(t.code || "-"), esc(t.name) + (t.side_effects ? ' <span class="gate-badge gate-warn" title="외부로 쓰거나 실행하는 도구 — 외부 데이터를 읽은 실행에서는 막고 사람 승인">쓰기</span>' : "") +
+        (t.approval === "ask" ? ' <span class="gate-badge gate-warn" title="에이전트가 불러도 바로 실행하지 않고 실행 요청으로 보관 — 사람이 실행">사람 확인</span>' : ""), _poolLabel(TOOL_KIND_LABEL, t.kind), esc(POOL_CATEGORY_LABEL[t.category] || t.category), '<div class="clamp-2" title="' + escAttr(t.description || "") + '">' + esc(t.description) + "</div>", t.is_active ? "활성" : "비활성",
       (isAdmin || !["mcp_stdio", "mcp_remote", "custom_python"].includes(t.kind))
         ? '<div class="actions"><button class="small" data-edit-tool="' + t.id + '">수정</button>' +
           (isAdmin ? '<details class="row-more"><summary title="더 보기">⋯</summary><button class="small danger" data-delete-tool="' + t.id + '">삭제</button></details>' : "") +
