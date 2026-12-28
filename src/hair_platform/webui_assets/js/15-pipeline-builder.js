@@ -371,7 +371,7 @@ async function renderPipelines(content) {
     '<label>업무 영역 <select id="pipeline-template-domain">' + _plDomainOptions("general") + "</select></label>" +
     '<button class="primary" type="submit">파이프라인 만들기</button>' +
     // 가져오기(2026-12-01, AI Native Phase M) — 다른 팀·설치에서 내보낸 파일로 새 파이프라인(덮어쓰지 않음). 같은 줄에 둔다.
-    '<label class="pl-import">또는 내보낸 파일에서 가져오기 <input type="file" id="pl-import-file" accept=".json,application/json"></label>' +
+    '<label class="file-pick pl-import">또는 내보낸 파일에서 가져오기 <input type="file" id="pl-import-file" accept=".json,application/json"></label>' +
     ' <span class="muted" id="pl-import-msg" role="status"></span></form>' +
     "</section>" +
     _plDraftCardHtml() +

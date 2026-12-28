@@ -625,7 +625,7 @@ function _hsFilesHtml(id, files) {
   return (files.length ? '<ul class="hs-file-list">' + files.map(f => '<li><a href="/api/human-step-files/' + f.id + '">📎 ' + esc(f.filename) + "</a> " +
       '<span class="muted">' + kb(f.size) + (f.has_text ? " · 글을 다음 단계에 넘김" : " · 이름만 넘김") + "</span> " +
       '<button type="button" class="small" data-hs-file-del="' + f.id + '" aria-label="' + escAttr(f.filename) + ' 지우기">지우기</button></li>').join("") + "</ul>" : "") +
-    (files.length < 5 ? '<label class="small hs-file-pick">파일 올리기 <input type="file" data-hs-file-input="' + id + '" accept="' + _HS_ACCEPT + '"></label>' +
+    (files.length < 5 ? '<label class="file-pick small hs-file-pick">파일 올리기 <input type="file" data-hs-file-input="' + id + '" accept="' + _HS_ACCEPT + '"></label>' +
       ' <span class="muted">문서·사진, 5개·각 10MB까지</span>' : '<span class="muted">파일은 5개까지입니다.</span>');
 }
 function _hsBindFiles(box, id) {
