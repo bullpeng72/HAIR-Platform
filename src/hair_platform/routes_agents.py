@@ -35,6 +35,7 @@ from hair_platform.auth import (
     require_role,
 )
 from hair_platform.models import (
+    AgentBudgetRequest,
     AgentContextPolicyUpdate,
     AgentCreateDirect,
     AgentExecuteRequest,
@@ -177,6 +178,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                 "name": row["name"],
                 "skill_tags": json.loads(row["skill_tags"]),
                 "cost_estimate": row["cost_estimate"],
+                "monthly_budget_usd": row["monthly_budget_usd"],  # 세분화된 한도(2026-12-29) — null이면 한도 없음
                 "performance_score": row["performance_score"],
                 "auto_evaluation": agent_evaluation.aggregate_agent_score(
                     conn, row["id"]
@@ -1032,6 +1034,23 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         )
         conn.commit()
         return {"id": agent_id, "cost_estimate": payload.cost_estimate}
+
+    @app.put("/api/agent-pool/{agent_id}/budget")
+    def set_agent_budget(
+        agent_id: int,
+        payload: AgentBudgetRequest,
+        user: sqlite3.Row = Depends(require_role(Role.ADMIN)),
+    ):
+        """에이전트별 한 달 AI 비용 한도(2026-12-29, 세분화된 한도 — `ai_budget.py`). `monthly_budget_usd: null`이면
+        한도를 지운다. 넘으면 그 에이전트의 다음 AI 호출부터 막힌다(`ai_budget.check`)."""
+        from hair_platform import ai_budget
+
+        try:
+            return ai_budget.set_agent_budget(conn, user["id"], agent_id, payload.monthly_budget_usd)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.patch("/api/agent-pool/{agent_id}/name")
     def set_agent_name(

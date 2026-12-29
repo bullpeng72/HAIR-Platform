@@ -184,6 +184,14 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         return {"subject_types": sorted(subjects, key=lambda x: x["label"]),
                 "actions": sorted(actions, key=lambda x: x["label"])}
 
+    @app.get("/api/audit-log/verify")
+    def verify_audit_log_chain(user: sqlite3.Row = Depends(require_role(Role.ADMIN))):
+        """감사 로그 해시체인 검증(2026-12-29, 스키마 버전 41). 체인 대상 행(버전 41 이후)을 처음부터 다시
+        계산해 저장된 해시와 맞는지 본다 — 하나라도 안 맞으면 그 행부터 조작(또는 DB 손상) 의심."""
+        from hair_platform import audit
+
+        return audit.verify_chain(conn)
+
     @app.get("/api/performance-review")
     def get_performance_review(
         user: sqlite3.Row = Depends(
@@ -488,6 +496,24 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             raise HTTPException(status_code=400, detail="baseline_minutes_must_be_integer")
         try:
             return process_metrics.set_baseline(conn, user["id"], template_id, minutes)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.put("/api/process-metrics/templates/{template_id}/budget")
+    def put_pipeline_run_budget(
+        template_id: int,
+        payload: dict = Body(...),
+        user: sqlite3.Row = Depends(require_role(Role.ADMIN)),
+    ):
+        """이 템플릿의 실행 1건 전체 AI 비용 한도(USD, 2026-12-29, 세분화된 한도) — `{"run_budget_usd": 5.0}`,
+        지우려면 `{"run_budget_usd": null}`. 다음 실행부터 적용되고, 재시도를 거듭해도 실행 하나의 누적 비용이
+        이 값을 넘으면 그다음 호출부터 막힌다(`ai_budget.check`)."""
+        from hair_platform import ai_budget
+
+        try:
+            return ai_budget.set_run_budget(conn, user["id"], template_id, payload.get("run_budget_usd"))
         except LookupError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except ValueError as exc:

@@ -516,6 +516,34 @@ def _v40_conversation_job_trigger_message(conn: sqlite3.Connection) -> None:
         )
 
 
+def _v41_audit_log_hash_chain(conn: sqlite3.Connection) -> None:
+    """버전 41 — 감사 로그 해시체인(2026-12-29, 경쟁 제품 벤치마크 — OCE "tamper-evident audit logs"·ServiceNow
+    "AI Passport" 대응). `audit_log`는 트리거로 UPDATE/DELETE를 막아 "고칠 수 없는 기록"이라 주장해 왔지만, DB 파일을
+    통째로 바꿔치기하면 과거 행 자체를 조작해도 트리거가 못 막는다 — append-only 보장이 "그 연결 세션 안에서"로
+    한정돼 있었다. 각 행에 이전 행 해시를 넣어 체인으로 엮으면, 한 행이라도 값이 바뀌면 그 뒤 모든 체인이 깨져
+    `audit.verify_chain()`으로 발견된다. 이 버전부터 쌓이는 행만 체인 대상이고(과거 행은 `record_hash`가 NULL로
+    남아 "체인 밖"), 기존 trigger는 그대로 둔다(UPDATE로 과거 행에 체인을 소급 적용하면 트리거를 건드려야 해서
+    무결성 보장 코드 자체에 예외를 만들게 된다)."""
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(audit_log)")}
+    if cols and "record_hash" not in cols:
+        conn.execute("ALTER TABLE audit_log ADD COLUMN prev_hash TEXT")
+        conn.execute("ALTER TABLE audit_log ADD COLUMN record_hash TEXT")
+
+
+def _v42_granular_budgets(conn: sqlite3.Connection) -> None:
+    """버전 42 — 에이전트별·파이프라인 실행별 AI 비용 한도(2026-12-29, 경쟁 제품 벤치마크 — Paperclip의
+    company/agent/project 단위 예산+강제 중단 대응). `ai_budget_config`는 지금까지 조직 전체·사용자별 한 달 한도뿐이라,
+    에이전트 하나가 폭주(무한 재시도 등)해도 조직 한도에 걸릴 때까지 막을 수 없었다. `agent_pool.monthly_budget_usd`(그
+    에이전트의 이번 달 누적 비용 상한)와 `pipeline_templates.run_budget_usd`(그 템플릿의 실행 1건 전체 비용 상한)를
+    추가한다 — 둘 다 비어 있으면(기본값) 지금과 동일하게 동작(`ai_budget.check()`)."""
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(agent_pool)")}
+    if cols and "monthly_budget_usd" not in cols:
+        conn.execute("ALTER TABLE agent_pool ADD COLUMN monthly_budget_usd REAL")
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(pipeline_templates)")}
+    if cols and "run_budget_usd" not in cols:
+        conn.execute("ALTER TABLE pipeline_templates ADD COLUMN run_budget_usd REAL")
+
+
 # (버전, 이름, 적용 함수). 번호는 1부터 빠짐없이 늘어난다 — 지운 단계의 번호를 다시 쓰지 않는다.
 MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (BASELINE_VERSION, "baseline-2026-12-02", _baseline),
@@ -558,6 +586,8 @@ MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (38, "benchmark-version-id-2026-12-23", _v38_benchmark_version_id),
     (39, "test-result-tool-called-2026-12-23", _v39_test_result_tool_called),
     (40, "conversation-job-trigger-message-2026-12-24", _v40_conversation_job_trigger_message),
+    (41, "audit-log-hash-chain-2026-12-29", _v41_audit_log_hash_chain),
+    (42, "granular-budgets-2026-12-29", _v42_granular_budgets),
 ]
 
 

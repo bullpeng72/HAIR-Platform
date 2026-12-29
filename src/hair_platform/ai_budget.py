@@ -10,6 +10,17 @@
   않고 `BudgetExceeded`(사람이 읽을 사유)를 올린다 — 실행 실패로 인박스에 남는다.
 - 누구의 사용인지: 작업 입구에서 정한 요청자(`knowledge_access.current_viewer()`, P1-5와 같은 문맥)를 사용 기록
   (`llm_usage.user_id`)에 남긴다. admin은 사용자별 한도에서 빠지고 조직 전체 한도만 적용된다(갑작스러운 청구 방지).
+
+**세분화된 한도**(2026-12-29, 경쟁 제품 벤치마크 — Paperclip의 company/agent/project 예산+강제 중단 대응, 스키마
+버전 42): 조직·사용자 한 달 한도만으로는 에이전트 하나가 폭주(무한 재시도 등)해도 조직 한도에 걸릴 때까지 못
+막았다. 추가로 두 축을 더 본다 — 둘 다 선택 항목이고 비어 있으면 지금까지와 동일하게 동작한다.
+- **에이전트별 한 달 한도**(`agent_pool.monthly_budget_usd`) — 그 에이전트가 이번 달 쓴 비용 누적(`llm_usage.agent_id`
+  기준, 실행 맥락 `llm_usage.scope(agent_id=...)`가 이미 남기던 값을 그대로 쓴다).
+- **파이프라인 실행 1건 전체 한도**(`pipeline_templates.run_budget_usd`) — 월별이 아니라 그 실행(run) 하나가 시작부터
+  지금까지 쓴 누적(`llm_usage.pipeline_run_id` 기준). 재시도를 거듭해도 실행 하나의 총비용은 이 한도를 못 넘는다.
+
+둘 다 "부르기 직전 확인"이라 Paperclip 설명처럼 **이미 시작된 호출 하나**는 넘어도 끝까지 간다(한도는 다음 호출부터
+막는다) — 토큰 생성 중간에 끊으면 결과물이 반쪽이 되는 것을 피하기 위한 의도된 동작이다.
 """
 
 from __future__ import annotations
@@ -146,6 +157,71 @@ def month_cost(conn: sqlite3.Connection, user_id: int | None = None) -> float:
         return 0.0
 
 
+def agent_month_cost(conn: sqlite3.Connection, agent_id: int) -> float:
+    """에이전트 하나가 이번 달 쓴 비용(USD, `llm_usage.agent_id` 기준). 단가 없는 모델은 0."""
+    try:
+        return float(conn.execute(
+            "SELECT COALESCE(SUM(u.prompt_tokens / 1000000.0 * COALESCE(m.price_input_per_1m, 0) "
+            " + u.completion_tokens / 1000000.0 * COALESCE(m.price_output_per_1m, 0)), 0) "
+            "FROM llm_usage u LEFT JOIN model_registry m ON m.provider = u.provider AND m.name = u.model "
+            "WHERE u.created_at >= ? AND u.agent_id = ?",
+            (_month_start(), agent_id),
+        ).fetchone()[0] or 0.0)
+    except sqlite3.Error:
+        return 0.0
+
+
+def run_cost(conn: sqlite3.Connection, pipeline_run_id: int) -> float:
+    """파이프라인 실행 1건이 시작부터 지금까지 쓴 비용(USD, `llm_usage.pipeline_run_id` 기준) — 월 구분 없이 그
+    실행 전체 누적. 단가 없는 모델은 0."""
+    try:
+        return float(conn.execute(
+            "SELECT COALESCE(SUM(u.prompt_tokens / 1000000.0 * COALESCE(m.price_input_per_1m, 0) "
+            " + u.completion_tokens / 1000000.0 * COALESCE(m.price_output_per_1m, 0)), 0) "
+            "FROM llm_usage u LEFT JOIN model_registry m ON m.provider = u.provider AND m.name = u.model "
+            "WHERE u.pipeline_run_id = ?",
+            (pipeline_run_id,),
+        ).fetchone()[0] or 0.0)
+    except sqlite3.Error:
+        return 0.0
+
+
+def set_agent_budget(conn: sqlite3.Connection, actor_id: int, agent_id: int, monthly_budget_usd: float | None) -> dict:
+    """에이전트별 한 달 비용 한도. `None`이면 한도 없음(지운다)."""
+    if monthly_budget_usd is not None:
+        monthly_budget_usd = round(float(monthly_budget_usd), 2)
+        if not 0 <= monthly_budget_usd <= _MAX_USD:
+            raise ValueError(f"한도는 0~{int(_MAX_USD):,} USD 사이여야 합니다")
+    row = conn.execute("SELECT monthly_budget_usd FROM agent_pool WHERE id = ?", (agent_id,)).fetchone()
+    if row is None:
+        raise LookupError("agent_not_found")
+    conn.execute("UPDATE agent_pool SET monthly_budget_usd = ? WHERE id = ?", (monthly_budget_usd, agent_id))
+    from hair_platform import audit
+
+    audit.record(conn, actor_id, "agent_budget_set", "agent_pool", agent_id,
+                 before={"monthly_budget_usd": row[0]}, after={"monthly_budget_usd": monthly_budget_usd})
+    conn.commit()
+    return {"agent_id": agent_id, "monthly_budget_usd": monthly_budget_usd}
+
+
+def set_run_budget(conn: sqlite3.Connection, actor_id: int, template_id: int, run_budget_usd: float | None) -> dict:
+    """파이프라인 템플릿의 실행 1건 전체 비용 한도. `None`이면 한도 없음(지운다) — 그 템플릿의 다음 실행부터 적용."""
+    if run_budget_usd is not None:
+        run_budget_usd = round(float(run_budget_usd), 2)
+        if not 0 <= run_budget_usd <= _MAX_USD:
+            raise ValueError(f"한도는 0~{int(_MAX_USD):,} USD 사이여야 합니다")
+    row = conn.execute("SELECT run_budget_usd FROM pipeline_templates WHERE id = ?", (template_id,)).fetchone()
+    if row is None:
+        raise LookupError("pipeline_template_not_found")
+    conn.execute("UPDATE pipeline_templates SET run_budget_usd = ? WHERE id = ?", (run_budget_usd, template_id))
+    from hair_platform import audit
+
+    audit.record(conn, actor_id, "pipeline_run_budget_set", "pipeline_template", template_id,
+                 before={"run_budget_usd": row[0]}, after={"run_budget_usd": run_budget_usd})
+    conn.commit()
+    return {"template_id": template_id, "run_budget_usd": run_budget_usd}
+
+
 def is_unpriced(conn: sqlite3.Connection, provider: str | None, model: str | None) -> bool:
     """단가를 등록하지 않은 모델(로컬 Ollama 등 — 금액이 들지 않음)인지. 모르면 False(한도 적용 쪽)."""
     if not provider or not model:
@@ -162,15 +238,25 @@ def is_unpriced(conn: sqlite3.Connection, provider: str | None, model: str | Non
     return row is None or (row[0] is None and row[1] is None)
 
 
-def check(user_id: int | None = None, provider: str | None = None, model: str | None = None) -> None:
+def check(user_id: int | None = None, provider: str | None = None, model: str | None = None,
+          agent_id: int | None = None, pipeline_run_id: int | None = None) -> None:
     """AI를 부르기 직전 — 한도를 넘었거나 viewer 호출이 막혀 있으면 `BudgetExceeded`. 설정이 없으면 아무것도 안 한다.
     부를 모델(`provider`·`model`)이 단가 없는 모델(로컬 Ollama 등)이면 금액이 들지 않으므로 한도로 막지 않는다
-    (viewer 호출 허용 여부는 그대로 본다)."""
+    (viewer 호출 허용 여부는 그대로 본다). `agent_id`·`pipeline_run_id`를 안 주면 지금 실행 맥락(`run_context.SCOPE`,
+    `llm_usage.scope()`가 세운 값 — 2026-12-29)에서 가져온다."""
     conn = _CONN
     if conn is None:
         return
+    from hair_platform import run_context
+
+    scope = run_context.SCOPE.get()
+    if agent_id is None:
+        agent_id = scope.get("agent_id")
+    if pipeline_run_id is None:
+        pipeline_run_id = scope.get("pipeline_run_id")
     cfg = get()
-    if cfg["user_monthly_usd"] is None and cfg["org_monthly_usd"] is None and cfg["viewer_ai_allowed"]:
+    if (cfg["user_monthly_usd"] is None and cfg["org_monthly_usd"] is None and cfg["viewer_ai_allowed"]
+            and agent_id is None and pipeline_run_id is None):
         return
     if user_id is None:
         from hair_platform import knowledge_access
@@ -187,6 +273,36 @@ def check(user_id: int | None = None, provider: str | None = None, model: str | 
         raise BudgetExceeded("열람자(viewer) 계정은 AI를 부를 수 없도록 설정돼 있습니다 — admin에게 문의하세요")
     if is_unpriced(conn, provider, model):
         return
+    # 에이전트·실행 단위 한도부터(더 좁은 범위) — 조회가 하나씩 더 들지만(agent_id·pipeline_run_id가 있을 때만),
+    # 한 에이전트·한 실행의 폭주를 조직 한도보다 먼저 잡아야 한다(2026-12-29).
+    if agent_id is not None:
+        try:
+            row = conn.execute("SELECT monthly_budget_usd FROM agent_pool WHERE id = ?", (agent_id,)).fetchone()
+        except sqlite3.Error:
+            row = None
+        if row is not None and row[0] is not None:
+            spent = agent_month_cost(conn, agent_id)
+            if spent >= row[0]:
+                raise BudgetExceeded(
+                    f"이 에이전트의 이번 달 AI 비용 한도(${row[0]:,.2f})에 도달해 AI를 부르지 않았습니다 "
+                    f"(사용 ${spent:,.2f}) — admin이 에이전트 상세에서 한도를 바꿀 수 있습니다"
+                )
+    if pipeline_run_id is not None:
+        try:
+            row = conn.execute(
+                "SELECT pt.run_budget_usd FROM pipeline_runs pr "
+                "JOIN pipeline_templates pt ON pt.id = pr.pipeline_template_id WHERE pr.id = ?",
+                (pipeline_run_id,),
+            ).fetchone()
+        except sqlite3.Error:
+            row = None
+        if row is not None and row[0] is not None:
+            spent = run_cost(conn, pipeline_run_id)
+            if spent >= row[0]:
+                raise BudgetExceeded(
+                    f"이 파이프라인 실행의 전체 비용 한도(${row[0]:,.2f})에 도달해 AI를 부르지 않았습니다 "
+                    f"(사용 ${spent:,.2f}) — admin이 파이프라인 설정에서 한도를 바꿀 수 있습니다"
+                )
     if cfg["org_monthly_usd"] is not None:
         spent = month_cost(conn)
         if spent >= cfg["org_monthly_usd"]:

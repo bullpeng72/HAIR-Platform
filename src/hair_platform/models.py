@@ -904,6 +904,12 @@ class CostUpdateRequest(BaseModel):
     cost_estimate: float
 
 
+class AgentBudgetRequest(BaseModel):
+    """에이전트별 한 달 AI 비용 한도(2026-12-29, 세분화된 한도) — `null`이면 한도 없음."""
+
+    monthly_budget_usd: float | None = None
+
+
 class AgentNameUpdate(BaseModel):
     """사용자 요청(2026-10-13, "AI Agent에도 이름을 지정하고...
     호출시(채팅 포함)에도 활용될 수 있도록 개선") — `role_name`(생성

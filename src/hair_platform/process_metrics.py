@@ -480,8 +480,10 @@ def set_hourly_cost(conn: sqlite3.Connection, actor_id: int, value: float | None
 
 def _templates(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     baseline = "baseline_minutes" if _has_column(conn, "pipeline_templates", "baseline_minutes") else "NULL"
+    run_budget = "run_budget_usd" if _has_column(conn, "pipeline_templates", "run_budget_usd") else "NULL"
     return conn.execute(
-        f"SELECT id, name, domain, is_active, {baseline} AS baseline_minutes FROM pipeline_templates ORDER BY id"
+        f"SELECT id, name, domain, is_active, {baseline} AS baseline_minutes, "
+        f"{run_budget} AS run_budget_usd FROM pipeline_templates ORDER BY id"
     ).fetchall()
 
 
@@ -553,6 +555,7 @@ def template_detail(conn: sqlite3.Connection, template_id: int, days: int | None
         "period_days": days,
         "generated_at": now.strftime("%Y-%m-%d %H:%M:%S"),
         "template_id": t["id"], "name": t["name"], "domain": t["domain"], "is_active": bool(t["is_active"]),
+        "run_budget_usd": t["run_budget_usd"],  # 세분화된 한도(2026-12-29) — null이면 한도 없음
         "summary": _summarize(in_period, t["baseline_minutes"], hourly_cost(conn)),
         "stages": _stage_flow(conn, template_id, in_period),
         "trend": _weekly_trend(runs, now),
