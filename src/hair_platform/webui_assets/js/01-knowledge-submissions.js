@@ -792,6 +792,11 @@ async function boot() {
     stopMentionNotificationPolling();
     document.getElementById("app-view").style.display = "none";
     document.getElementById("login-view").style.display = "flex";
+    // SSO 로그인 버튼(2026-12-29) — 설정돼 있을 때만 보여준다(비밀 없는 공개 정보, 로그인 없이 조회 가능).
+    try {
+      const sso = await api("GET", "/api/sso/status");
+      document.getElementById("sso-login-row").hidden = !sso.enabled;
+    } catch (e) { /* SSO 상태 조회 실패는 무시 — 비밀번호 로그인은 그대로 쓸 수 있다 */ }
   }
 }
 

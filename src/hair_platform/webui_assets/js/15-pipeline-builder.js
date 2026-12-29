@@ -20,7 +20,7 @@ let _plUserNames = null;  // 사람 작업 단계의 맡을 사람 고르기(한
 
 function pipelineStageAgentRowHtml(activeAgents) {
   return '<div class="u-mb-03 inline pipeline-agent-row">' +
-    '<select class="pipeline-agent-role" style="min-width:200px"><option value="">— 역할 선택 —</option>' +
+    '<select class="pipeline-agent-role u-minw-200"><option value="">— 역할 선택 —</option>' +
     activeAgents.map(a => '<option value="' + esc(a.role_name) + '">' + agentDisplayLabel(a) + '</option>').join("") +
     '</select>' +
     '<input class="u-grow u-minw-200 pipeline-agent-instructions" placeholder="이 역할만의 구체 지시(선택)">' +

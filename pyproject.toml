@@ -7,7 +7,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hair-platform"
-version = "0.6.8"
+version = "0.6.9"
 description = "HAIR(Human-AI Resource Management) 협업 플랫폼 — 사람과 AI Agent를 하나의 조직도에서 배치·배분·승인·성과리뷰하는 도구."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -83,6 +83,10 @@ dependencies = [
     # "Form data requires python-multipart"로 시작조차 못 했다). 개발 환경에는 mcp·arize-phoenix의 전이 의존성으로 깔려
     # 있어 테스트가 이 누락을 잡지 못했다.
     "python-multipart>=0.0.9",
+    # SSO/OIDC 로그인(2026-12-29, `oidc.py`)이 id_token(JWT) 서명을 JWKS로 검증한다 — 지금까지 mcp·anthropic의
+    # 전이 의존성으로만 깔려 있던 PyJWT(RS256 등 비대칭키 검증에 쓰는 `[crypto]`=cryptography 포함)를 명시한다
+    # (위 python-multipart와 같은 이유 — 코드가 직접 import하는데 전이 의존성에만 기대면 깨끗한 설치에서 깨질 수 있다).
+    "PyJWT[crypto]>=2.8.0",
     # 필수 기능은 기본 설치에(2026-12-02, 의존성 설치 옵션 분석 — 예전 `llm`·`mcp`·`documents` extra를 합침):
     # - 클라우드 모델 호출(Anthropic·OpenAI) — 평가 SDK가 이미 함께 설치해 추가 패키지 0개였다. 직접 import하는 만큼 명시한다.
     "anthropic>=0.34.0",

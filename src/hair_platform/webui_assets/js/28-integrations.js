@@ -88,7 +88,7 @@ async function renderIntegrations(content) {
     '<button class="small danger" data-delete-schedule="' + s.id + '">삭제</button></td></tr>'
   ).join("");
   const eventBoxes = notify ? Object.entries(notify.available_events).map(([key, label]) =>
-    '<label class="muted" style="margin-right:0.8rem"><input type="checkbox" class="notify-event" value="' + key + '"' +
+    '<label class="muted u-mr-08"><input type="checkbox" class="notify-event" value="' + key + '"' +
     (notify.events.includes(key) ? " checked" : "") + "> " + esc(label) + "</label>"
   ).join("") : "";
 

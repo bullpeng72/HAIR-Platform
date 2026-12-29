@@ -544,6 +544,21 @@ def _v42_granular_budgets(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE pipeline_templates ADD COLUMN run_budget_usd REAL")
 
 
+def _v43_sso_columns(conn: sqlite3.Connection) -> None:
+    """버전 43 — SSO/OIDC 로그인 연동(2026-12-29, 경쟁 제품 벤치마크 — "SSO/OIDC 연동은 아직 없음" 한계 해소).
+    `users.auth_provider`(기본 'local')로 비밀번호 로그인 계정과 SSO로 들어온 계정을 구분하고, `users.sso_subject`에
+    IdP의 `sub` 클레임(변하지 않는 신원 — 이메일보다 안전: 이메일은 IdP에서 바뀌거나 재사용될 수 있다)을 저장해 다음
+    로그인에 같은 사람으로 다시 연결한다. 한 IdP의 같은 `sub`가 두 계정에 걸리지 않도록 부분 유니크 인덱스를 건다."""
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(users)")}
+    if cols and "sso_subject" not in cols:
+        conn.execute("ALTER TABLE users ADD COLUMN sso_subject TEXT")
+        conn.execute("ALTER TABLE users ADD COLUMN auth_provider TEXT NOT NULL DEFAULT 'local'")
+        conn.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_users_sso_subject ON users(sso_subject) "
+            "WHERE sso_subject IS NOT NULL"
+        )
+
+
 # (버전, 이름, 적용 함수). 번호는 1부터 빠짐없이 늘어난다 — 지운 단계의 번호를 다시 쓰지 않는다.
 MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (BASELINE_VERSION, "baseline-2026-12-02", _baseline),
@@ -588,6 +603,7 @@ MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (40, "conversation-job-trigger-message-2026-12-24", _v40_conversation_job_trigger_message),
     (41, "audit-log-hash-chain-2026-12-29", _v41_audit_log_hash_chain),
     (42, "granular-budgets-2026-12-29", _v42_granular_budgets),
+    (43, "sso-columns-2026-12-29", _v43_sso_columns),
 ]
 
 

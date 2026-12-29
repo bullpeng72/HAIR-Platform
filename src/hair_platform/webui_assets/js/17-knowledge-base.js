@@ -120,7 +120,7 @@ function _ontologyEgoSvg(center, centerType, centerSnippet, related) {
 }
 function _ontologySearchRowsHtml(results) {
   return table(["개념", "타입", "나온 문서", "관련 개념(1단계)"], results.map(r => [
-    esc(r.name) + (r.snippet ? '<br><span class="muted" style="font-size:.85em">"' + esc(r.snippet) + '"</span>' : ""),
+    esc(r.name) + (r.snippet ? '<br><span class="muted u-fs-085">"' + esc(r.snippet) + '"</span>' : ""),
     esc(r.type),
     r.documents.length ? r.documents.map(esc).join(", ") : '<span class="muted">-</span>',
     r.related.length
@@ -436,7 +436,7 @@ async function renderKnowledgeBase(content) {
         _ontologyPredicateDistSection(ontologyDist.predicates) +
         '<h3>이름으로 찾기</h3>' +
         '<form class="inline" id="ontology-search-form">' +
-        '<input id="ontology-search-q" placeholder="개념 이름으로 찾기(예: 2026 휴가 정책)" aria-label="개념 이름으로 찾기" style="flex:1;min-width:220px">' +
+        '<input id="ontology-search-q" placeholder="개념 이름으로 찾기(예: 2026 휴가 정책)" aria-label="개념 이름으로 찾기" class="u-grow u-minw-220">' +
         '<button type="submit" class="small primary">찾기</button>' +
         '</form>' +
         '<div id="ontology-search-results"></div>'

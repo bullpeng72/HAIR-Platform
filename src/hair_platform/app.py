@@ -52,9 +52,8 @@ from hair_platform import (
 )
 from hair_platform.auth import (
     authenticate,
-    create_session_token,
+    establish_session,
     get_current_user,
-    password_version,
 )
 from hair_platform.models import (
     LoginRequest,
@@ -191,10 +190,12 @@ def create_app(db_path: str | None = None) -> FastAPI:
         routes_models,
         routes_reports,
         routes_resources,
+        routes_sso,
         routes_users,
         routes_work,
     )
 
+    routes_sso.register(app, conn)
     routes_users.register(app, conn)
     routes_work.register(app, conn)
     routes_approvals.register(app, conn)
@@ -232,20 +233,9 @@ def create_app(db_path: str | None = None) -> FastAPI:
                 status_code=401, detail="아이디 또는 비밀번호가 올바르지 않습니다"
             )
         login_guard.record_success(payload.username)
-        pv = password_version(user["password_hash"])  # 비밀번호가 바뀌면 이 로그인은 끊긴다(2026-11-27)
-        from hair_platform import user_sessions  # 서버 쪽 세션(2026-12-02, #11) — 로그아웃·쉬는 시간 만료로 끊는다
-
-        sid = user_sessions.start(conn, user["id"], ip, request.headers.get("user-agent"))
-        request.session["user"] = {
-            "id": user["id"],
-            "username": user["username"],
-            "role": user["role"],
-            "pv": pv,
-            "sid": sid,
-        }
         # 탭별 다계정 로그인(auth.py 주석 참고) — Web UI는 이 토큰을
         # sessionStorage(탭마다 독립)에 저장해 쿠키 세션과 별도로 쓴다.
-        token = create_session_token(secret_key, user["id"], pv, sid)
+        token = establish_session(conn, request, secret_key, user)
         return {
             "id": user["id"],
             "username": user["username"],

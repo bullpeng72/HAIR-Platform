@@ -340,7 +340,7 @@ async function _renderCrewPromotionPanel(container, { agentIds, taskDescriptions
   container.innerHTML =
     '<section class="u-mt-05 card"><h4>이 조합을 저장해 다음에 재사용</h4>' +
     '<form class="inline" id="crewbuilder-save-team-form">' +
-    '<input id="crewbuilder-save-team-name" placeholder="팀 이름" required style="min-width:160px">' +
+    '<input id="crewbuilder-save-team-name" placeholder="팀 이름" required class="u-minw-160">' +
     '<button class="small" type="submit">이 조합을 팀으로 저장</button>' +
     '</form>' +
     '<form class="inline" id="crewbuilder-save-pipeline-form" style="margin-top:0.4rem;flex-wrap:wrap">' +

@@ -130,7 +130,7 @@ function _briefFunnelHtml(counts, total) {
   const bars = _BRIEF_FUNNEL_ORDER.map(([k, lbl]) => {
     const n = counts[k] || 0;
     return '<div class="stat-row"><span>' + lbl + '</span>' +
-      '<span style="flex:1;margin:0 0.5rem;background:#eee;border-radius:3px">' +
+      '<span class="u-bar-track">' +
       '<span style="display:block;height:0.8em;background:#4a90d9;border-radius:3px;width:' +
       Math.round((n / max) * 100) + '%"></span></span><span>' + n + '</span></div>';
   }).join("");
@@ -158,7 +158,7 @@ async function renderDashboard(content) {
   const maxWorkload = Math.max(1, ...d.workload.map(w => w.in_progress_count));
   const workloadRows = d.workload.map(w =>
     '<div class="stat-row"><span>' + esc(label(w.resource_type)) + " " + esc(w.name || "#" + w.resource_id) + '</span>' +
-    '<span style="flex:1;margin:0 0.5rem;background:#eee;border-radius:3px">' +
+    '<span class="u-bar-track">' +
     '<span style="display:block;height:0.8em;background:#4a90d9;border-radius:3px;width:' +
     Math.round((w.in_progress_count / maxWorkload) * 100) + '%"></span></span>' +
     '<span>' + w.in_progress_count + '</span></div>'

@@ -177,6 +177,7 @@ def test_init_interactive_fills_values_and_preserves_unknown_keys(tmp_path):
         "y",            # 세션 서명 키 자동 생성?
         "",             # HAIR_GITHUB_TOKEN(2026-11-25, P1-8)
         "n",            # 메일 알림 설정하시겠습니까?
+        "n",            # SSO/OIDC 로그인 설정하시겠습니까?(2026-12-29)
         "external",     # HAIR_WORKER_MODE(2026-11-26, P1-6 2단계)
         "",             # HAIR_TLS_CA_FILE(2026-11-26 — 메일 서버 인증서 검증)
         "",             # HAIR_PUBLIC_URL(2026-12-01 — 알림의 바로 열기 링크)
@@ -285,7 +286,7 @@ def test_init_second_run_skips_admin_when_one_already_exists(tmp_path, capsys):
 
 def test_init_interactive_creates_admin_with_matching_password_confirmation(tmp_path):
     env_path, db_path = tmp_path / ".env", tmp_path / "hair.db"
-    env_answers = iter(["", "", "", "", "n", "y", "", "n", "", "", "", "", "n"])  # 위 interactive 테스트와 같은 순서
+    env_answers = iter(["", "", "", "", "n", "y", "", "n", "n", "", "", "", "", "n"])  # 위 interactive 테스트와 같은 순서
     admin_name_answers = iter(["Y", "myadmin"])  # 만들까요?/계정 이름(비밀번호는 getpass로 별도)
     passwords = iter(["pw-abcdef", "pw-abcdef"])  # 비밀번호/비밀번호 확인(일치)
 
@@ -300,7 +301,7 @@ def test_init_interactive_creates_admin_with_matching_password_confirmation(tmp_
 
 def test_init_interactive_reprompts_on_mismatched_password_confirmation(tmp_path):
     env_path, db_path = tmp_path / ".env", tmp_path / "hair.db"
-    env_answers = iter(["", "", "", "", "n", "y", "", "n", "", "", "", "", "n"])
+    env_answers = iter(["", "", "", "", "n", "y", "", "n", "n", "", "", "", "", "n"])
     admin_name_answers = iter(["Y", "myadmin"])
     passwords = iter(["first-try", "typo", "second-try", "second-try"])  # 첫 확인 불일치 → 다시 물어 일치
 

@@ -159,6 +159,24 @@ def get_current_user(request: Request) -> sqlite3.Row:
     return row
 
 
+def establish_session(conn: sqlite3.Connection, request: Request, secret_key: str, user: sqlite3.Row) -> str:
+    """로그인 성공 뒤 공통 처리 — 비밀번호 로그인(`app.py` `/login`)과 SSO 로그인(`routes_sso.py`)이 함께 쓴다
+    (2026-12-29, 중복 제거). 쿠키 세션을 세우고, 탭별 다계정 로그인용 Bearer 토큰을 돌려준다."""
+    from hair_platform import user_sessions
+
+    pv = password_version(user["password_hash"])
+    ip = request.client.host if request.client else None
+    sid = user_sessions.start(conn, user["id"], ip, request.headers.get("user-agent"))
+    request.session["user"] = {
+        "id": user["id"],
+        "username": user["username"],
+        "role": user["role"],
+        "pv": pv,
+        "sid": sid,
+    }
+    return create_session_token(secret_key, user["id"], pv, sid)
+
+
 def is_hr_manager(user: sqlite3.Row) -> bool:
     """인사 관리자(2026-12-11) — 계정 유형에 더하는 권한. 조직·직급·배치를 다룬다. 관리자는 늘 할 수 있다."""
     return user["role"] == Role.ADMIN.value or (bool(user["is_hr"]) and user["role"] != Role.VIEWER.value)

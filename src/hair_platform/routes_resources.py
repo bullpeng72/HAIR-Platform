@@ -16,6 +16,7 @@ from hair_platform import (
     routes_org,
     routes_people,
     routes_agents,
+    routes_agent_governance,
     routes_tools_skills,
     routes_teams_pipelines,
 )
@@ -26,5 +27,6 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
     routes_people.register(app, conn)
     routes_org.register(app, conn)
     routes_agents.register(app, conn)
+    routes_agent_governance.register(app, conn)  # 책임자·사고 대응·긴급정지 등(2026-12-29, routes_agents에서 분리)
     routes_tools_skills.register(app, conn)
     routes_teams_pipelines.register(app, conn)

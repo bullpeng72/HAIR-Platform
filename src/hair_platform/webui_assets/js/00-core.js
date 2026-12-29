@@ -1705,6 +1705,9 @@ const ERROR_TEXT = {
   same_person_cannot_confirm_twice: "같은 사람이 두 번 확인할 수 없습니다 — 독립된 다른 사람이 한 번 더 확인해야 합니다",
   // 거짓 조직기억 방지(section 6, 2026-12-16)
   needs_independent_project_confirmation: "서로 다른 프로젝트에서 같은 패턴이 더 확인돼야 장기 티어로 올릴 수 있습니다",
+  // 지식 장기 승급 본인 재확인(1인·2인 조직 예외, 2026-12-28)
+  self_recheck_not_ready: "본인 재확인은 요청한 지 하루가 지나야 할 수 있습니다 — 아직 그 전입니다",
+  self_recheck_reason_required: "본인 재확인을 요청하려면 사유를 적어야 합니다",
   // 이중 확인 체계(3.2, 2026-12-16)
   cross_check_action_unknown: "재확인할 수 없는 조치 종류입니다",
   cross_check_nothing_to_confirm: "재확인할 킬스위치·재인증 강등 기록이 없습니다",

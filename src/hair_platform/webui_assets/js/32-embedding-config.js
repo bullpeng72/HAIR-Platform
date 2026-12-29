@@ -34,7 +34,7 @@ async function renderEmbeddingConfig(content) {
     '<option value="ollama"' + (embeddingConfig.provider === "ollama" ? " selected" : "") + '>Ollama(로컬)</option>' +
     '</select>' +
     '<select id="ec-model-pick" class="u-minw-220"><option value="">모델 목록 불러오는 중…</option></select>' +
-    '<input id="ec-model" placeholder="모델명(예: bge-m3:latest)" value="' + escAttr(embeddingConfig.model) + '" style="flex:1;min-width:220px" required>' +
+    '<input id="ec-model" placeholder="모델명(예: bge-m3:latest)" value="' + escAttr(embeddingConfig.model) + '" class="u-grow u-minw-220" required>' +
     '<button type="submit" class="small primary">저장</button>' +
     '<span id="ec-fetch-status" class="muted"></span>' +
     '</form>' +

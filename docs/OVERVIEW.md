@@ -301,7 +301,7 @@ HAIR는 **파이썬 프로그램 하나**입니다. `hair serve` 명령 하나�
 
 | 층 | 무엇으로 | 설명 |
 |---|---|---|
-| 웹 서버 | FastAPI(Python 3.11 이상) | `app.py`의 `create_app()`이 앱을 만들고, `routes_*.py` 18개 모듈이 API 541개를 등록합니다(그 외 3개는 라우트 없는 묶음·헬퍼 모듈). |
+| 웹 서버 | FastAPI(Python 3.11 이상) | `app.py`의 `create_app()`이 앱을 만들고, `routes_*.py` 19개 모듈이 API 543개를 등록합니다(그 외 라우트 없는 묶음·헬퍼 모듈 3개도 `routes_*.py`에 있음, 4.3절 "API(라우트)"). |
 | 화면 | 빌드 없는 바닐라 JavaScript 단일 페이지(화면 45개) | `webui_assets/`의 HTML·CSS·JS 34개·이용 가이드 15개를 서버가 기동할 때 이어 붙여 `GET /` 한 장으로 내려보냅니다(4.11절). |
 | 데이터 | SQLite 한 파일(WAL 모드) + 지식 벡터 폴더(ChromaDB, 선택) + 온톨로지 폴더(pyoxigraph, 선택) | 업로드 문서·평가 리포트도 DB 안에 압축해 둡니다(4.10절). |
 | 실행 | 백그라운드 작업 큐 + 선택적 작업 프로세스(`hair worker`) | AI가 하는 일은 모두 작업 큐를 거칩니다(4.6절). |
@@ -315,7 +315,7 @@ flowchart LR
     UI["화면(단일 페이지, 바닐라 JS)<br/>이용 가이드·확인할 점 문구 주입"]
   end
   subgraph Server["hair serve(FastAPI)"]
-    RT["routes_*.py 18개<br/>권한 검사(admin·manager·member·viewer)"]
+    RT["routes_*.py 19개(+묶음·헬퍼 3개)<br/>권한 검사(admin·manager·member·viewer)"]
     DOM["업무 모듈<br/>업무 요청·담당 정하기·할 일·배정·결재선<br/>결과물·확인·대화·지식·조직"]
     AUTO["자동화 루프(30초)<br/>정기 실행·트리거·외부 입력·알림·백업<br/>인사 발령·앞선 할 일이 끝난 일 시작"]
   end
@@ -348,7 +348,7 @@ flowchart LR
 - 모델 호출은 `llm.py` 한 곳을 지납니다. 대화·스킬·팀·파이프라인·평가 채점이 같은 대기 차례·사용 한도·개인정보 규칙을 받습니다.
 - **기본 설치**만으로 모든 기능이 동작합니다. 선택 설치(extras)는 무겁거나 일부 환경에서만 필요한 것뿐입니다: `korean`(낱말 분석기)·
   `vectordb`(ChromaDB)·`ontology`(pyoxigraph, 개념·관계 자동 추출)·`dbconnect`(PostgreSQL·MySQL 연결)·`e2e`(Playwright).
-- **API 문서** — FastAPI가 기동할 때 자동으로 만드는 `GET /docs`(Swagger UI)·`GET /openapi.json`이 그대로 열립니다. API 541개의
+- **API 문서** — FastAPI가 기동할 때 자동으로 만드는 `GET /docs`(Swagger UI)·`GET /openapi.json`이 그대로 열립니다. API 543개의
   요청·응답 스키마를 코드를 뒤지지 않고 바로 찾아보고 "Try it out"으로 호출해 볼 수 있습니다(로그인 세션 쿠키가 있으면 그대로 인증됨).
 
 ### 4.2 요청 하나가 처리되는 길
@@ -378,8 +378,8 @@ flowchart LR
 | 찾는 것 | 파일 |
 |---|---|
 | 앱 조립·서버 기동 | `app.py`(`create_app`), `cli.py`(`hair` 명령), `webui.py`(화면 한 장 만들기) |
-| API(라우트) | `routes_planning.py`(업무 요청·담당 목록), `routes_tasks.py`(할 일·배정), `routes_execution.py`(실행·사람 작업), `routes_approvals.py`(결재), `routes_deliverables.py`(결과물), `routes_conversations.py`(대화·지식), `routes_knowledge_ops.py`(지식 운영 표준 — `routes_conversations`에서 분리), `routes_knowledge_documents.py`(문서·지식 조각·지식 등록 결재·조직 관계 그래프·온톨로지 — `routes_conversations`에서 분리), `routes_agents.py`·`routes_people.py`·`routes_org.py`·`routes_teams_pipelines.py`·`routes_tools_skills.py`·`routes_models.py`·`routes_users.py`·`routes_reports.py`·`routes_integrations.py`·`routes_governance.py`(경영 화면·거버넌스). `routes_work.py`·`routes_resources.py`는 여러 모듈을 묶어 등록만 하고, `routes_common.py`는 라우트 없이 다른 `routes_*` 모듈이 함께 쓰는 헬퍼만 둡니다. |
-| 로그인·권한 | `auth.py`(`get_current_user`·`require_role`), `user_sessions.py`, `csrf.py`, `login_guard.py` |
+| API(라우트) | `routes_planning.py`(업무 요청·담당 목록), `routes_tasks.py`(할 일·배정), `routes_execution.py`(실행·사람 작업), `routes_approvals.py`(결재), `routes_deliverables.py`(결과물), `routes_conversations.py`(대화·지식), `routes_knowledge_ops.py`(지식 운영 표준 — `routes_conversations`에서 분리), `routes_knowledge_documents.py`(문서·지식 조각·지식 등록 결재·조직 관계 그래프·온톨로지 — `routes_conversations`에서 분리), `routes_agents.py`·`routes_people.py`·`routes_org.py`·`routes_teams_pipelines.py`·`routes_tools_skills.py`·`routes_models.py`·`routes_users.py`·`routes_reports.py`·`routes_integrations.py`·`routes_governance.py`(경영 화면·거버넌스)·`routes_sso.py`(SSO/OIDC 로그인). `routes_work.py`·`routes_resources.py`는 여러 모듈을 묶어 등록만 하고, `routes_common.py`는 라우트 없이 다른 `routes_*` 모듈이 함께 쓰는 헬퍼만 둡니다. |
+| 로그인·권한 | `auth.py`(`get_current_user`·`require_role`), `user_sessions.py`, `csrf.py`, `login_guard.py`, `oidc.py`(SSO/OIDC) |
 | 업무 요청의 진행·확인 | `brief_flow.py` |
 | 담당 정하기·추천 | `assign_options.py`(한 목록), `assignment.py`(점수 계산), `agent_start.py`(바로 시작·앞선 할 일 기다리기) |
 | 배정·결재 | `assignments.py`, `approvals.py`(결재선), `approval_assist.py`(결재 도우미·자동 승인) |
@@ -570,7 +570,7 @@ erDiagram
 
 ### 4.11 화면은 어떻게 만들어지나
 
-- 화면은 빌드 도구 없이 바닐라 JavaScript로 씁니다. `webui_assets/js/`에 화면 묶음별 파일 33개(`00-core.js` ~ `32-embedding-config.js`)가 있습니다.
+- 화면은 빌드 도구 없이 바닐라 JavaScript로 씁니다. `webui_assets/js/`에 화면 묶음별 파일 34개(`00-core.js` ~ `33-control-tower.js`)가 있습니다.
 - 서버가 기동할 때 `webui.py`가 `js/ORDER`에 적힌 순서대로 JS 파일을 **이어 붙여** `index.html` 안에 넣고, `app.css`와 이용 가이드
   (`manual/*.md`를 JSON으로)도 함께 넣습니다. 버전(`__APP_VERSION__`) 같은 값도 이때 바꿔 넣습니다. 결과는 `GET /`가 돌려주는 HTML 한 장입니다.
 - 이어 붙이므로 파일들은 **전역 이름을 함께 씁니다.** 파일 맨 위 `/* global … */`(다른 파일에서 가져다 쓰는 이름)·`/* exported … */`(이 파일이
@@ -621,7 +621,7 @@ erDiagram
   로그에 경고와 전체 내용을, 이후는 횟수만 남기고, 시스템 상태에 많은 순으로 보여 줍니다. 아무 흔적 없이 오류를 삼키는 코드는 테스트가 막습니다.
 - **환경 설정** — `.env`를 `hair init`(대화형 설정)·`hair check`(빠진 값·잘못된 값, 연동 비밀값·작업 프로세스까지 점검)으로 관리합니다. 버전은
   `pyproject.toml` 하나가 기준이고, `hair --version`·화면 상단·API 문서가 설치 정보에서 같은 값을 읽습니다.
-- **테스트** — 단위 테스트 3,178건은 외부 네트워크와 로컬 Ollama 접속을 막고 가짜 응답으로 돕니다(어느 PC·CI에서나 같은 결과).
+- **테스트** — 단위 테스트 3,216건은 외부 네트워크와 로컬 Ollama 접속을 막고 가짜 응답으로 돕니다(어느 PC·CI에서나 같은 결과).
   실제 서버와 Chromium으로 모든 화면을 여는 화면 테스트(폰 폭 넘침·JS 오류 0건·접근성), 실제 PostgreSQL·MySQL·메일 서버를 Docker로 띄우는 통합
   테스트가 있습니다. CI는 Python 3.11(8묶음)·3.12·3.13(4묶음씩)을 병렬로 돌리고(설치는 uv), 의존성은 `constraints.txt`로 고정합니다.
 
@@ -661,7 +661,7 @@ erDiagram
 
 ## 5. 지금 쓸 수 있는 기능
 
-아래는 전부 실제로 동작하는 코드입니다(스텁이나 겉보기 목업이 아님). 지금 기준 실측값: 테스트 3,349건 이상 통과(단위 3,178·화면 164·통합 5·기본 설치 2), API 541개,
+아래는 전부 실제로 동작하는 코드입니다(스텁이나 겉보기 목업이 아님). 지금 기준 실측값: 테스트 3,387건 이상 통과(단위 3,216·화면 164·통합 5·기본 설치 2), API 543개,
 화면 45개, 기본 에이전트 39개, 스킬 85개, 도구 24개, 파이프라인 템플릿 8개.
 
 ### 5.1 일 맡기기 — 홈과 대화
@@ -874,9 +874,11 @@ MCP 표준으로 외부 도구를 더 붙이거나(도구 Pool에 한 번 등록
   안 되거나 평소 평균이 0이면 지어내지 않고 표시하지 않음), Gate 평균 점수와 판정된 실행 앞/뒤 절반 통과율 추세(6건 미만이면 "없음"),
   부서별 AI 비중, 드리프트·보안·품질로 나눈 리스크 표(필터 버튼 — 분류는 화면이 문구로 추정하지 않고 백엔드가 직접 매김). admin·
   manager만 보고, 세부 조작(작업 중단·결재·리스크 상세)은 각 원래 화면으로 안내합니다.
-- **운영**: 시스템 상태·`/health`, 로그인 세션 관리(쉬는 시간 만료·**내 로그인 기기**), 자동 백업·복원, AI 사용 한도(사용자별·조직 월 한도, viewer 허용 여부), 활동 기록(고칠 수 없음,
-  CSV 내보내기), 기본 구성 점검(업그레이드 후 빠진 기본 구성 반영), 조직 정책(사번 형식·결과물 언어 — 한국어·영어·일본어·중국어·
-  베트남어), 실제 토큰 사용량과 모델별 단가 금액(단가가 없으면 금액을 지어내지 않음).
+- **운영**: 시스템 상태·`/health`, 로그인 세션 관리(쉬는 시간 만료·**내 로그인 기기**), SSO/OIDC 로그인(`oidc.py` —
+  `HAIR_OIDC_*` 환경변수 설정 시 회사 IdP로 로그인. IdP의 `sub` 클레임으로 계정 자동 연결·신규 생성), 자동 백업·복원, AI 사용
+  한도(조직·사용자 월 한도 + 에이전트별 월 한도·파이프라인 실행 1건 한도, viewer 허용 여부), 활동 기록(고칠 수 없음, 해시체인으로
+  DB 파일 바꿔치기까지 탐지 — `audit.verify_chain()`, CSV 내보내기), 기본 구성 점검(업그레이드 후 빠진 기본 구성 반영), 조직 정책
+  (사번 형식·결과물 언어 — 한국어·영어·일본어·중국어·베트남어), 실제 토큰 사용량과 모델별 단가 금액(단가가 없으면 금액을 지어내지 않음).
 - **사용성·접근성**: 저장하지 않은 입력 지키기, 되돌릴 수 없는 일은 확인 창, 메시지 삭제 되돌리기, 키보드만으로 사용(본문으로
   건너뛰기·창 닫으면 초점 복귀·저장 뒤 초점 유지), 화면 읽기 프로그램 지원, 색만으로 알리지 않기, WCAG AA 대비.
 

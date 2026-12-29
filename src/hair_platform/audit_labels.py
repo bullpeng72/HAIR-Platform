@@ -56,6 +56,7 @@ WORDS: dict[str, str] = {
 }
 
 ACTION_OVERRIDES: dict[str, str] = {
+    "user_provisioned_via_sso": "SSO로 계정 자동 생성",  # 2026-12-29
     "human_capacity_set": "사람 업무 한도 설정",
     "local_only_updated": "로컬 모델 전용 설정 수정",
     "tool_approval_updated": "도구 실행 방식(사람 확인) 수정",

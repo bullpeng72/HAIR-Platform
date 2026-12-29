@@ -61,6 +61,7 @@ def generate_secret_key() -> str:
 GROUP_OPERATION = "서버 운영(작업 프로세스·시간대)"
 GROUP_ADVANCED = "고급 옵션(기본값 권장)"
 GROUP_SMTP = "메일(SMTP) 알림"
+GROUP_SSO = "SSO/OIDC 로그인"
 GROUP_PLATFORM_LLM = "플랫폼 공통 기본 LLM(선택적 폴백)"
 # 원할 때만 묻는 그룹(`hair init`) — 값이 하나라도 있으면 기본 답이 "예".
 # 사용자 요청(2026-12-24, "init 로 설정하는 값을 필수 중심으로 최소화 — 순서상 admin login 후 웹 UI로
@@ -69,6 +70,7 @@ GROUP_PLATFORM_LLM = "플랫폼 공통 기본 LLM(선택적 폴백)"
 # 정하면 되는 값을 설치 시점에 또 물을 필요가 없다 — 값이 전혀 없으면 기본 답을 "아니오"로 건너뛴다.
 OPTIONAL_GROUPS = {
     GROUP_SMTP: "결재·완료 등 알림을 메일로도 받으려면 설정하세요.",
+    GROUP_SSO: "회사 IdP(Okta·Azure AD·Google Workspace 등)로 로그인하려면 설정하세요(2026-12-29) — 비우면 지금처럼 아이디·비밀번호 로그인만 씁니다.",
     GROUP_ADVANCED: "보통은 기본값 그대로 둡니다(실행 방식·검색 엔진·자동 검사 끄기 등).",
     GROUP_PLATFORM_LLM: "관리자 로그인 뒤 웹 화면(설정 → 모델 관리 → 모델 배정)에서 정하는 것을 권합니다 — "
                         "여기서는 그보다 먼저 .env로 미리 고정해 둘 때만 설정하세요.",
@@ -130,6 +132,13 @@ ENV_VARS: tuple[EnvVar, ...] = (
     EnvVar("HAIR_SMTP_PASSWORD", GROUP_SMTP, "SMTP 로그인 비밀번호", secret=True),
     EnvVar("HAIR_SMTP_FROM", GROUP_SMTP, "발신자 표시 주소(기본: HAIR_SMTP_USER)"),
     EnvVar("HAIR_SMTP_SSL", GROUP_SMTP, '1이면 SMTPS(465), 그 외엔 STARTTLS'),
+    # SSO/OIDC 로그인(2026-12-29, 경쟁 제품 벤치마크 — `oidc.py`) — 셋 다 있어야 켜짐.
+    EnvVar("HAIR_OIDC_ISSUER", GROUP_SSO, "IdP의 issuer URL(예: https://your-org.okta.com)"),
+    EnvVar("HAIR_OIDC_CLIENT_ID", GROUP_SSO, "IdP에 등록한 클라이언트 ID"),
+    EnvVar("HAIR_OIDC_CLIENT_SECRET", GROUP_SSO, "IdP에 등록한 클라이언트 비밀값", secret=True),
+    EnvVar("HAIR_OIDC_REDIRECT_URI", GROUP_SSO, "콜백 주소(비우면 요청 주소로 자동 구성 — 운영은 IdP에 등록한 값과 맞춰 명시 권장)"),
+    EnvVar("HAIR_OIDC_SCOPE", GROUP_SSO, "요청할 scope(기본 'openid email profile')", default="openid email profile"),
+    EnvVar("HAIR_OIDC_DEFAULT_ROLE", GROUP_SSO, "처음 로그인하는 SSO 사용자에게 줄 역할(기본 viewer)", default="viewer"),
     # 서버 운영(2026-11-26, P1-6 2단계·P1-9 3단계)
     EnvVar(
         "HAIR_WORKER_MODE", GROUP_OPERATION,
@@ -343,6 +352,19 @@ def cross_check(values: dict[str, str]) -> list[tuple[str, str]]:
             issues.append(("warn", f"HAIR_SMTP_SSL={ssl!r}는 \"1\"이 아니면 무시되고 STARTTLS로 동작합니다"))
     elif any((values.get(k) or "").strip() for k in other_smtp):
         issues.append(("warn", "HAIR_SMTP_HOST 없이 다른 SMTP 값만 있습니다 — 메일 알림이 비활성 상태입니다"))
+
+    oidc_keys = ("HAIR_OIDC_ISSUER", "HAIR_OIDC_CLIENT_ID", "HAIR_OIDC_CLIENT_SECRET")
+    oidc_present = [k for k in oidc_keys if (values.get(k) or "").strip()]
+    if oidc_present and len(oidc_present) < len(oidc_keys):
+        missing = [k for k in oidc_keys if k not in oidc_present]
+        issues.append(("warn", f"SSO 설정이 일부만 있습니다({'·'.join(missing)} 없음) — "
+                               "셋 다 있어야 SSO 로그인이 켜집니다. 지금은 꺼진 채로 동작합니다"))
+    issuer = (values.get("HAIR_OIDC_ISSUER") or "").strip()
+    if issuer and not re.match(r"^https://", issuer):
+        issues.append(("warn", f"HAIR_OIDC_ISSUER={issuer!r}는 https://로 시작해야 합니다(IdP 메타데이터 조회가 실패합니다)"))
+    redirect_uri = (values.get("HAIR_OIDC_REDIRECT_URI") or "").strip()
+    if redirect_uri and not re.match(r"^https?://[^\s/]+", redirect_uri):
+        issues.append(("warn", f"HAIR_OIDC_REDIRECT_URI={redirect_uri!r}는 http:// 또는 https://로 시작해야 합니다"))
 
     # 서버 운영·고급 옵션(2026-11-26) — 정해진 값 밖이면 코드가 조용히 기본값으로 동작하므로 알려 준다.
     def _v(key: str) -> str:

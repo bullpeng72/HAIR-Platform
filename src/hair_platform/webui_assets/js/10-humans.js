@@ -500,7 +500,7 @@ function _riDistributionBars(members) {
   const max = Math.max(1, ...members.map(m => m.active));
   return members.map(m =>
     '<div class="stat-row"><span>' + esc(m.name) + '</span>' +
-    '<span style="flex:1;margin:0 0.5rem;background:#eee;border-radius:3px" title="진행 ' + m.active + " · 긴급 " + m.urgent + " · 지연 " + m.overdue + '">' +
+    '<span class="u-bar-track" title="진행 ' + m.active + " · 긴급 " + m.urgent + " · 지연 " + m.overdue + '">' +
     '<span style="display:block;height:0.8em;border-radius:3px;background:' + (m.overdue ? "#d94a4a" : m.urgent ? "#d69120" : "#4a90d9") +
     ';width:' + Math.round((m.active / max) * 100) + '%"></span></span><span>' + m.active + "·" + m.urgent + "·" + m.overdue + "</span></div>"
   ).join("");
