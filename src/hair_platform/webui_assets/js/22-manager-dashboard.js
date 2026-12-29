@@ -120,8 +120,26 @@ function _initCostTrendChart(trend) {
   });
 }
 
+// 업무 요청 전체 흐름(2026-12-29, 개선 우선순위 제안 5번) — 건 하나의 진행은 업무 요청 화면의 스테퍼로 보이지만,
+// 조직 전체로 "지금 몇 건이 어디서 막혀 있나"를 보는 화면이 없었다. 접수 대기·진행 중·결재 대기·확인 필요·완료
+// 순서(`brief_flow.FUNNEL_PHASES`와 같은 분류)로 막대를 그린다 — 돌려받음·거둠은 흐름 밖이라 따로 적는다.
+const _BRIEF_FUNNEL_ORDER = [["waiting", "접수 대기"], ["in_progress", "진행 중"], ["approval", "결재 대기"],
+  ["confirm", "확인 필요"], ["done", "완료"]];
+function _briefFunnelHtml(counts, total) {
+  const max = Math.max(1, ...(_BRIEF_FUNNEL_ORDER.map(([k]) => counts[k] || 0)));
+  const bars = _BRIEF_FUNNEL_ORDER.map(([k, lbl]) => {
+    const n = counts[k] || 0;
+    return '<div class="stat-row"><span>' + lbl + '</span>' +
+      '<span style="flex:1;margin:0 0.5rem;background:#eee;border-radius:3px">' +
+      '<span style="display:block;height:0.8em;background:#4a90d9;border-radius:3px;width:' +
+      Math.round((n / max) * 100) + '%"></span></span><span>' + n + '</span></div>';
+  }).join("");
+  const off = (counts.declined || 0) + (counts.withdrawn || 0);
+  return bars + '<p class="muted">전체 ' + total + '건' + (off ? " · 돌려받음·거둠 " + off + "건(흐름 밖, 위 막대에 없음)" : "") + '</p>';
+}
+
 async function renderDashboard(content) {
-  const d = await api("GET", "/api/dashboard");
+  const [d, funnel] = await Promise.all([api("GET", "/api/dashboard"), api("GET", "/api/briefs/funnel")]);
   const gs = d.team_gate_scores;
   const gateRow = ["A", "B", "C", "D", "E", "F", "G"].map(g => {
     const v = gs.gate_averages[g];
@@ -165,6 +183,7 @@ async function renderDashboard(content) {
     helpBox(
       '<ul class="muted help-list">' +
       '<li>팀 전체 에이전트 Gate 점수 평균·대기 승인 건수·비용 변경 이력·팀 부하·주의 필요 업무를 한 화면에 모았습니다.</li>' +
+      '<li>"업무 요청 흐름"은 조직 전체 업무 요청이 지금 어느 단계에 몇 건 있는지입니다 — 특정 단계에 쌓이면 그 단계(배정·결재 등)가 병목입니다.</li>' +
       '<li>Gate 점수는 실제로 측정된 산출물이 있을 때만 값이 나옵니다(재지 않은 항목은 평균에서 뺌).</li>' +
       '<li>비용 추이는 "AI 에이전트 관리"·"사람 인력 관리"에서 단가를 바꿀 때마다 남는 활동 기록입니다. 아무도 단가를 바꾼 적이 없으면 비어 있습니다.</li>' +
       '<li>"주의 필요"는 기한이 지난 할 일, 선행 작업이 끝나지 않아 막힌 할 일, 결과물이 2번 넘게 반려된 할 일입니다.</li>' +
@@ -179,6 +198,7 @@ async function renderDashboard(content) {
     '<div class="card"><h3>내가 결정할 결재</h3><p class="u-big-num">' + d.pending_approval_count + '</p><p class="muted">결재 › 내 결재 대기함과 같은 수</p></div>' +
     '<div class="card"><h3>예정 비용(단가 × 배정)</h3><p class="u-big-num">' + d.cost_snapshot.total_cost + '</p></div>' +
     '</div>' +
+    '<h3>업무 요청 흐름(전체 ' + funnel.total + '건)</h3>' + _briefFunnelHtml(funnel.counts, funnel.total) +
     '<h3>팀 부하(진행 중인 할 일 건수)</h3>' + workloadRows +
     '<p class="muted">건수 기준입니다. 시간으로 본 활용도(앞으로 4주)는 <button class="small" data-go="resourceplanning">자원 운용</button>에 있습니다.</p>' +
     '<h3>주의 필요(' + d.bottlenecks.length + '건)</h3><ul>' + bottleneckRows + '</ul>' +

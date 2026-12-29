@@ -7,7 +7,7 @@
 async function renderHome(content) {
   const role = ME.role;
   const canManage = ["admin", "manager"].includes(role);
-  const [inbox, cfg, notify, usage, worker, health, codeRun, myWork, briefs, started, aiValue] = await Promise.all([
+  const [inbox, cfg, notify, usage, worker, health, codeRun, myWork, briefs, started, aiValue, ctDaily] = await Promise.all([
     api("GET", "/api/inbox").catch(() => []),
     role === "admin" ? api("GET", "/api/admin/config-check").catch(() => null) : Promise.resolve(null),
     role === "admin" ? api("GET", "/api/integrations/notify").catch(() => null) : Promise.resolve(null),
@@ -19,6 +19,10 @@ async function renderHome(content) {
     api("GET", "/api/briefs?mine=true&limit=4").catch(() => []),  // 내가 낸 요청 네 건만(2026-11-28 — 예전엔 전체 목록)
     role !== "viewer" ? api("GET", "/api/me/getting-started").catch(() => null) : Promise.resolve(null),  // 첫날 점검표(역할별 — 2026-12-07)
     role !== "viewer" ? api("GET", "/api/me/ai-value?days=30").catch(() => null) : Promise.resolve(null),  // 내가 AI로 얻은 것(2026-12-01)
+    // 관제 요약(2026-12-29, 개선 우선순위 제안 4번) — "지금 당장 문제 있나"는 관제 화면에만 있어 admin·manager가
+    // 일부러 그 탭을 열어야만 알았다. 평소엔 아무것도 안 보여 "AI 처리 현황"처럼 늘 뜨는 배지로 무뎌지지 않게
+    // 하고(2026-12-11 제거 사례), 최근 7일에 이상 징후가 있을 때만 한 줄 안내한다 — 짧은 기간만 보므로 가볍다.
+    canManage ? api("GET", "/api/llm-usage/daily?days=7").catch(() => null) : Promise.resolve(null),
   ]);
   const count = type => inbox.filter(i => i.type === type).length;
   // 지금 내가 할 일(2026-12-07, UX P0-1) — 결재·사람 작업·실패·기한 같은 "내 차례"를 인박스와 같은 순서로 맨 위에.
@@ -44,6 +48,11 @@ async function renderHome(content) {
   if (codeRun && !codeRun.mode) checks.push("개발 결과물의 테스트를 실행하지 않습니다 — 격리 실행 환경(Docker)이 없어 테스트 결과가 늘 \"미평가\"입니다. 서버에 Docker를 설치하세요(위험을 알고 로컬 실행을 허용하려면 HAIR_ALLOW_LOCAL_CODE_RUN=1).");
     if (usage && usage.unpriced_models) checks.push("단가가 없는 모델 " + usage.unpriced_models + '개 — 실제 비용을 보려면 <button class="small" data-go="modelregistry">모델 등록</button>에서 단가 입력');
   const firstDay = _homeFirstDayBlock(started);
+  const ctAnomalyDays = (ctDaily && ctDaily.daily || []).filter(d => d.anomaly);
+  const ctNudge = canManage && ctAnomalyDays.length
+    ? '<section class="card"><p><span class="gate-badge gate-warn">⚠ 최근 7일 중 ' + ctAnomalyDays.length + '일 비용·사용량 이상 징후(' +
+      ctAnomalyDays.map(d => d.day.slice(5)).join(", ") + ')</span> <button class="small" data-go="controltower">관제에서 확인</button></p></section>'
+    : "";
   content.innerHTML =
     // 맡은 일이 있으면 "오늘 내 일"이 먼저, 첫날 점검표는 그 다음(2026-11-28)
     // 제목도 다른 화면처럼 흰 상자 안에(2026-11-30, 사용자 보고 — "홈" 글자만 상자 밖에 나와 있었다)
@@ -64,7 +73,7 @@ async function renderHome(content) {
         '<div class="wizard-actions"><span class="muted">Ctrl(⌘)+Enter로도 추천받을 수 있습니다</span><button class="primary" id="wizard-go">추천 받기</button></div></div>' +
         '<div id="wizard-result"></div><p id="wizard-live" class="sr-only" aria-live="polite"></p></section>'
       : "") +
-    today + firstDay +
+    ctNudge + today + firstDay +
     // "AI 처리 현황"(결재 대기·실패·미달 건수)은 없앴다(2026-12-11) — 위 "지금 내가 할 일"과 같은 것을 숫자로 한 번 더 보였다.
     _homeAiValueBlock(aiValue) +
     // 방법 설명은 접어 둔다(2026-12-18, UX 개선 P1-7 — 같은 설명이 첫날 점검표·입력 칸·이 카드에 세 번 나왔다)

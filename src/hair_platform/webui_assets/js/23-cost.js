@@ -44,6 +44,64 @@ function _costByDepartmentHtml(resources) {
   return "<h3>부서별</h3>" + table(["부서", "사람", "AI 에이전트", "합계"], [...sums].map(([k, v]) => [esc(k), v.human, v.agent, v.human + v.agent]));
 }
 
+// 일별 비용 추이(2026-12-29, 개선 우선순위 제안 2번 — `llm_usage.daily_report()`는 이미 있어 관제 화면이
+// 토큰 막대로 쓰고 있었는데, 정작 비용 화면엔 "최근 30일 합계" 한 숫자만 있고 날짜별로 늘고 있는지
+// 줄고 있는지 볼 길이 없었다. 같은 API를 금액 축으로 다시 그린다. 막대 색으로 단가 미입력 날
+// (cost_partial — 금액이 실제보다 적게 잡힘)과 이상 급증일(그 전 7일 평균의 1.5배, `llm_usage._ANOMALY_RATIO`)을
+// 구분한다(관제 화면의 같은 판정을 재사용 — API가 이미 계산해 보내 준다).
+function _costAnomalyBadge(daily) {
+  const flagged = daily.filter(d => d.anomaly);
+  if (!flagged.length) return "";
+  return ' <span class="gate-badge gate-warn">⚠ 이상 급증 ' + flagged.length + "일(" +
+    flagged.map(d => d.day.slice(5)).join(", ") + ")</span>";
+}
+
+function _costRenderDailyChart(daily) {
+  if (!daily.length) return '<p class="muted">이 기간에 사용량이 없습니다.</p>';
+  return '<div class="pm-chart"><canvas id="cost-daily-canvas"></canvas></div>';
+}
+
+let _costDailyChart = null;
+function _costInitDailyChart(daily) {
+  const canvas = document.getElementById("cost-daily-canvas");
+  if (!canvas || !daily.length) return;
+  if (typeof Chart === "undefined") {
+    canvas.insertAdjacentHTML("afterend", '<p class="muted">차트 라이브러리를 불러오지 못했습니다.</p>');
+    return;
+  }
+  if (_costDailyChart) { try { _costDailyChart.destroy(); } catch (_) { /* 이미 사라진 canvas */ } }
+  _costDailyChart = new Chart(canvas, {
+    type: "bar",
+    data: {
+      labels: daily.map(d => d.day.slice(5)),
+      datasets: [{
+        label: "일별 비용($)",
+        data: daily.map(d => d.cost),
+        backgroundColor: daily.map(d => d.anomaly ? "rgba(217,74,74,0.85)" : d.cost_partial ? "rgba(214,145,32,0.75)" : "rgba(63,163,77,0.75)"),
+      }],
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      scales: { y: { beginAtZero: true, title: { display: true, text: "$" } } },
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          callbacks: {
+            label: (ctx) => "$" + ctx.parsed.y.toFixed(4),
+            footer: (items) => {
+              const d = daily[items[0].dataIndex];
+              const notes = [];
+              if (d.cost_partial) notes.push("단가 없는 모델이 섞여 실제보다 적게 잡힘");
+              if (d.anomaly) notes.push("⚠ 평소(그 전 7일 평균)의 1.5배 넘게 썼습니다");
+              return notes.join(" · ");
+            },
+          },
+        },
+      },
+    },
+  });
+}
+
 async function renderCost(content) {
   const [report, aiBudget] = await Promise.all([
     api("GET", "/api/cost-report"),
@@ -66,6 +124,7 @@ async function renderCost(content) {
       r.total_cost === null ? "-" : r.total_cost,
     ])) + _costByDepartmentHtml(report.resources) + "</section>" +
     '<section class="card" id="cost-categories-section"><h2>비용 7범주</h2><p class="muted">불러오는 중…</p></section>' +
+    '<section class="card" id="cost-daily-section"><h2>일별 비용 추이(최근 30일)</h2><p class="muted">불러오는 중…</p></section>' +
     '<section class="card" id="work-usage-section"><h2>실제 AI 사용료 — 업무별·에이전트별(최근 30일)</h2><p class="muted">불러오는 중…</p></section>';
   // 업무별 효율·비용(2026-11-23, P2-11 — `llm_usage.work_report`). 위 표(수동 단가 추정)와 달리
   // 실제 AI 모델 호출 기록을 업무·Agent에 붙여 센다.
@@ -76,8 +135,20 @@ async function renderCost(content) {
       _costCategoriesHtml(cats).replace("<h4>비용 7범주</h4>", "");
   }).catch(e => { const sec = document.getElementById("cost-categories-section"); if (sec) sec.innerHTML = '<h2>비용 7범주</h2><p class="muted">' + esc(e.message) + "</p>"; });
   const box = document.getElementById("work-usage-section");
+  const dailyBox = document.getElementById("cost-daily-section");
   try {
-    const w = await api("GET", "/api/llm-usage/work?days=30");
+    const [w, daily] = await Promise.all([
+      api("GET", "/api/llm-usage/work?days=30"),
+      api("GET", "/api/llm-usage/daily?days=30"),
+    ]);
+    if (dailyBox) {
+      dailyBox.innerHTML = "<h2>일별 비용 추이(최근 30일)" + _costAnomalyBadge(daily.daily) + "</h2>" +
+        helpBox('<ul class="muted help-list"><li>그날 실제로 쓴 AI 모델 호출 금액의 합계입니다(아래 "업무별·에이전트별"과 같은 실제 사용료 — 위 표의 수동 단가 추정이 아닙니다).</li>' +
+          '<li><span class="gate-badge gate-warn" style="background:rgba(214,145,32,0.75)">■</span> 단가를 등록하지 않은 모델이 섞인 날 — 그만큼 금액이 실제보다 적게 잡힙니다.</li>' +
+          '<li><span class="gate-badge gate-warn" style="background:rgba(217,74,74,0.85)">■</span> 그 전 7일 평균의 1.5배를 넘게 쓴 날(관제 화면과 같은 기준).</li></ul>') +
+        _costRenderDailyChart(daily.daily);
+      _costInitDailyChart(daily.daily);
+    }
     const money = r => r.cost_partial ? (r.cost > 0 ? r.cost.toFixed(2) + " + 단가 미입력분" : "단가 미입력") : r.cost.toFixed(2);
     const fmtTok = n => n.toLocaleString();
     box.innerHTML = "<h2>실제 AI 사용료 — 업무별·에이전트별(최근 30일)</h2>" +
@@ -101,6 +172,7 @@ async function renderCost(content) {
         : '<p class="muted">에이전트에 연결된 사용량이 아직 없습니다.</p>') +
       '<p class="muted">업무에 연결되지 않은 사용량: 호출 ' + w.unattributed.calls + "건 · 토큰 " + fmtTok(w.unattributed.tokens) + "</p>";
   } catch (e) {
+    if (dailyBox) dailyBox.innerHTML = '<h2>일별 비용 추이</h2><p class="muted">' + esc(e.message) + "</p>";
     box.innerHTML = '<h2>실제 AI 사용료</h2><p class="muted">' + esc(e.message) + "</p>";
   }
   const aibForm = document.getElementById("aib-form");

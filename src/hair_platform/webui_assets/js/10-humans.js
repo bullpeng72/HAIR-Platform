@@ -493,6 +493,19 @@ async function _renderHandover(box, humanId) {
 }
 
 /* ---------- 자원 분석(2026-11-27, Resource Management Phase D — 6·8·9·10번) ---------- */
+// 업무 분배 사람별 몰림 막대(2026-12-29, 개선 우선순위 제안 — 시각화 표의 "자원 분석" 빈칸) — 지니 계수는 숫자라
+// "얼마나 몰렸나"가 바로 안 들어왔다. 사람별 진행 건수를 그 역할 안에서 가장 많은 사람 기준으로 막대 길이로
+// 보이고, 지연 있는 사람만 빨강으로 — 숫자 그대로(진행·긴급·지연)는 title 툴팁에 남긴다.
+function _riDistributionBars(members) {
+  const max = Math.max(1, ...members.map(m => m.active));
+  return members.map(m =>
+    '<div class="stat-row"><span>' + esc(m.name) + '</span>' +
+    '<span style="flex:1;margin:0 0.5rem;background:#eee;border-radius:3px" title="진행 ' + m.active + " · 긴급 " + m.urgent + " · 지연 " + m.overdue + '">' +
+    '<span style="display:block;height:0.8em;border-radius:3px;background:' + (m.overdue ? "#d94a4a" : m.urgent ? "#d69120" : "#4a90d9") +
+    ';width:' + Math.round((m.active / max) * 100) + '%"></span></span><span>' + m.active + "·" + m.urgent + "·" + m.overdue + "</span></div>"
+  ).join("");
+}
+
 async function renderResourceInsights(content) {
   const d = await api("GET", "/api/resource-insights");
   const pct = v => v === null || v === undefined ? "—" : Math.round(v * 100) + "%";
@@ -509,7 +522,7 @@ async function renderResourceInsights(content) {
       "<li><b>채워지지 않은 수요</b>: 최근 30일 매칭이 맞는 후보를 하나도 못 찾은 역할(같은 할 일은 하루 한 번만 셈).</li>" +
       "<li><b>스킬 수요·공급</b>: 끝나지 않은 할 일의 필요 스킬 ↔ 가용 사람·활성 에이전트가 가진 스킬. 공급 없음·얇음(1곳뿐인데 할 일 3건 이상)을 먼저.</li>" +
       "<li><b>팀</b>: 사람 구성원의 부하 합(끝나지 않은 할 일/업무 한도), 다른 팀과 겹치는 사람(3팀 이상이면 경고), 팀에 배정된 열린 할 일, 팀 실행 결과.</li>" +
-      "<li><b>업무 분배</b>: 같은 역할의 사람 2명 이상일 때, 끝나지 않은 할 일이 고르게 나뉘는지(지니 계수 0 = 고름, 1에 가까울수록 한쪽에 몰림)와 긴급·높음 일의 집중. 성과 점수는 쓰지 않습니다.</li>" +
+      "<li><b>업무 분배</b>: 같은 역할의 사람 2명 이상일 때, 끝나지 않은 할 일이 고르게 나뉘는지(지니 계수 0 = 고름, 1에 가까울수록 한쪽에 몰림)와 긴급·높음 일의 집중. 막대 길이는 그 역할 안에서 가장 진행이 많은 사람 기준이고, 지연 있으면 빨강·긴급만 있으면 주황입니다. 성과 점수는 쓰지 않습니다.</li>" +
       "<li><b>사기·역량유지</b>: 분기마다 한 번, 번아웃 징후 유무와 무작위 점검 통과 여부를 적습니다(HR·매니저가 관찰해 기록 — 본인 응답이 아닙니다). 분기(90일)가 지나도록 체크가 없으면 연체로 표시합니다.</li>" +
       "</ul>") +
     "<h3>역할별 사람 vs AI</h3>" + '<div class="pm-wide">' + table(["역할", "사람", "에이전트", "추천"], hv.roles.map(r => [
@@ -532,7 +545,7 @@ async function renderResourceInsights(content) {
       { empty: "활성 팀이 없습니다." }) + "</div>" +
     "<h3>업무 분배(같은 역할의 사람들)</h3>" + '<div class="pm-wide">' + table(["역할", "사람", "끝나지 않은 할 일", "지니", "최다 몫", "사람별(진행·긴급·지연)", "주의"], d.distribution.map(g => [
       esc(g.role), String(g.people), String(g.active_total), g.gini === null ? "—" : g.gini.toFixed(2), pct(g.top_share),
-      esc(g.members.map(m => m.name + " " + m.active + "·" + m.urgent + "·" + m.overdue).join(", ")),
+      _riDistributionBars(g.members),
       g.flags.length ? g.flags.map(f => '<div class="gate-badge gate-warn pm-signal">' + esc(f) + "</div>").join("") : '<span class="muted">-</span>']),
       { empty: "같은 역할의 사람이 2명 이상인 역할이 없습니다." }) + "</div>" +
     "<h3>사기·역량유지(분기 점검)</h3>" +

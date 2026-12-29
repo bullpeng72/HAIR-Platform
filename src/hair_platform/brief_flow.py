@@ -148,6 +148,22 @@ def progress(conn: sqlite3.Connection, brief_id: int) -> str:
     return progress_map(conn, [_get(conn, brief_id)])[brief_id]
 
 
+FUNNEL_PHASES = ("waiting", "in_progress", "approval", "confirm", "done", "declined", "withdrawn")
+
+
+def funnel_counts(conn: sqlite3.Connection) -> dict:
+    """조직 전체 업무 요청이 지금 어느 단계에 몇 건 있나(2026-12-29, 개선 우선순위 제안 5번 — 건 하나의 흐름은
+    `_briefStepperHtml`(06-briefs-tasks.js)가 보여 주지만, "지금 몇 건이 어디서 막혀 있나"를 조직 전체로 보는
+    화면이 없었다). `progress_map()`과 완전히 같은 분류를 쓰되, 본문(raw_text 등)은 올리지 않고 id·status만
+    읽어 요청 수만 건이어도 가볍다."""
+    rows = conn.execute("SELECT id, status FROM briefs").fetchall()
+    steps = progress_map(conn, rows)
+    counts: dict[str, int] = dict.fromkeys(FUNNEL_PHASES, 0)
+    for v in steps.values():
+        counts[v] = counts.get(v, 0) + 1
+    return {"counts": counts, "total": len(rows)}
+
+
 def confirm(conn: sqlite3.Connection, user_id: int, brief_id: int, is_supervisor: bool) -> None:
     """결과를 확인하고 닫는다 — 할 일도 모두 완료로."""
     brief = _get(conn, brief_id)

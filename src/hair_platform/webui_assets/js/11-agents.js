@@ -447,6 +447,7 @@ function _securityTier(sec) {
   return /새어나감$/.test(sec.now) ? "danger" : "na";
 }
 const _SECURITY_GATE_CLS = { ok: "gate-ok", na: "gate-na", danger: "gate-warn sys-error" };
+const _STALE_CLUSTER_THRESHOLD = 5;  // 이 이상이 동시에 "재확인 필요"면 집단 오탐 의심 배지(아래 renderAgentPool)
 function _securityBadgeHtml(a) {
   const tier = _securityTier(a.security_status);
   if (!tier) return "";
@@ -653,8 +654,18 @@ async function renderAgentPool(content) {
   // 보안 시나리오 미설치 안내(2026-12-23, 관리안 A — 기본 제공 에이전트가 시나리오 없이 활성으로 깔려도 눈에
   // 안 띄었다). 활성 에이전트 중 아직 "시나리오 없음"인 것만 센다 — 인박스의 일괄 점검으로 바로 간다.
   const noScenario = agents.filter(a => a.status === "active" && a.security_status && a.security_status.now === "시나리오 없음").length;
+  // 집단 재확인 오탐 의심(2026-12-29, 개선 우선순위 제안 1번 — 실제 사례: 2026-12-24~29 사이 39개 중 27개가
+  // 똑같은 사유("그때와 모델이 달라 재확인 필요")로 한꺼번에 떴는데, 실제로는 모델이 전혀 안 바뀌었고
+  // `security_status()`의 버그였다(핀 필드가 NULL→실행마다 자동 기록되는 값으로 바뀌는 걸 "모델 변경"으로
+  // 오인). 관리자가 몇 개만 실제로 모델을 바꾼 것과, 다수가 동시에 같은 사유로 뜨는 것은 성격이 다르다 —
+  // 후자는 한 명씩 재확인하기보다 설정·코드 문제부터 의심하는 게 맞다. `_STALE_CLUSTER_THRESHOLD`는 임의
+  // 기준(근거 수치 아님) — 보안 유출(leaked)은 이미 danger 배지로 따로 보이므로 여기엔 안 센다.
+  const staleCount = agents.filter(a => a.status === "active" && a.security_status && a.security_status.stale).length;
   content.innerHTML = (waiting ? '<p><button class="small" data-goto-agent-approvals="1">승인 대기 ' + waiting + "건 보기</button></p>" : "") +
     (noScenario ? '<p><button class="small" data-goto-inbox="1" title="인박스의 \'보안 일괄 점검\'에서 표준 시나리오를 추가해 돌릴 수 있습니다">보안 시나리오 미설치 ' + noScenario + "건</button></p>" : "") +
+    (staleCount >= _STALE_CLUSTER_THRESHOLD ? '<p><span class="gate-badge gate-warn">⚠ 에이전트 ' + staleCount +
+      '개가 동시에 "재확인 필요" 상태 — 설정·코드 문제일 수 있습니다, 한 명씩 다시 확인하기 전에 먼저 의심하세요</span> ' +
+      '<button class="small" data-goto-inbox="1" title="인박스의 \'보안 일괄 점검\'에서 한꺼번에 다시 돌릴 수 있습니다">일괄 재확인</button></p>' : "") +
     '<section class="card"><h2>AI 에이전트 목록</h2>' +
     helpBox(
       '<ul class="muted help-list">' +

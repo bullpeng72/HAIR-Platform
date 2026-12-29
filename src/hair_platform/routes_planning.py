@@ -369,6 +369,13 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             for i, row in enumerate(rows)
         ]
 
+    @app.get("/api/briefs/funnel")
+    def get_briefs_funnel(user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
+        """조직 전체 업무 요청 단계별 건수(2026-12-29, 개선 우선순위 제안 5번) — `/api/briefs`는 admin·manager라도
+        본문 전체(실측 2만 건 → 2.7MB)를 내려 집계용으로 쓰기엔 무겁다. 건수만 센다."""
+        del user
+        return brief_flow.funnel_counts(conn)
+
     def _blocked(reason: str, task_ids: list[int]) -> JSONResponse:
         """삭제를 막는 409 — `detail`(문구, 예전과 같음)에 `blockers`(정리할 목록)를 더한다(2026-12-09)."""
         return JSONResponse(status_code=409, content={"detail": reason,
