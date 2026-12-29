@@ -58,6 +58,7 @@ import json
 import os
 import re
 import sqlite3
+import threading
 from typing import Any
 from urllib.parse import quote, unquote
 
@@ -84,10 +85,17 @@ _MAX_INPUT_CHARS = 6000
 _MAX_CONCEPTS = 30
 _MAX_RELATIONS = 30
 _MAX_SEARCH_RESULTS = 20  # "온톨로지 확인" 검색창(2026-12-21, 사용자 요청) — 한 화면에 다 보일 만큼만
+_MAX_GRAPH_NODES = 80  # 전체 그래프 화면(2026-12-29) — 이 이상은 원형 배치가 뭉개진다, 연결 많은 순으로 자름
 
 _NS = "urn:hair:"
 
 _STORES: dict[str, Any] = {}  # 경로(또는 메모리 DB면 `memory:<id(conn)>`) → 열어 둔 Store, 재사용한다.
+_STORES_LOCK = threading.Lock()  # `vector_backends._LOCK`과 같은 관례(2026-12-29) — 동시 요청 경쟁 방지.
+# `/api/ontology/graph`를 추가(2026-12-29)하면서 같은 화면이 `/api/ontology/status`와 함께 병렬로 부르게
+# 됐는데, FastAPI sync 라우트는 스레드풀에서 동시에 돈다 — 잠금 없이 "없으면 연다"만 하면 두 스레드가
+# 동시에 `pyoxigraph.Store(path)`를 호출해 같은 파일을 두 번 열다가 "lock hold by current process"로
+# 실패한다(실측). 저장소가 비어 보이는 게 아니라 그 요청만 조용히 빈 결과로 넘어가(diagnostics.swallowed)
+# 눈치채기 어렵다.
 
 
 def _flat(x: str) -> str:
@@ -132,12 +140,13 @@ def _open(conn: sqlite3.Connection):
     (같은 `:memory:` 연결 안에서는 같은 저장소를 쓰고, 다른 테스트·다른 연결끼리는 섞이지 않는다)."""
     path = ontology_dir(conn)
     key = path or f"memory:{id(conn)}"
-    store = _STORES.get(key)
-    if store is None:
-        import pyoxigraph
+    with _STORES_LOCK:
+        store = _STORES.get(key)
+        if store is None:
+            import pyoxigraph
 
-        store = _STORES[key] = pyoxigraph.Store(path)
-    return store
+            store = _STORES[key] = pyoxigraph.Store(path)
+        return store
 
 
 def _node(name: str, kind: str = "concept") -> object:
@@ -346,6 +355,31 @@ def stats(conn: sqlite3.Connection) -> dict:
         return {"available": True, "concept_count": 0, "relation_count": 0, "document_count": 0}
 
 
+def distribution(conn: sqlite3.Connection) -> dict:
+    """타입별 개념 수·predicate별 관계 수(2026-12-29, "찾기 방법 이외의 시각화" 제안 2번) — `full_graph()`는
+    화면이 뭉개지지 않게 연결 많은 상위 `_MAX_GRAPH_NODES`개만 그리지만, "어떤 종류가 많은가"는 잘라낸
+    나머지까지 다 세어야 맞다. SPARQL GROUP BY로 서버에서 세고, 행 하나하나는 Python으로 안 가져온다.
+    [{"label","count"}] 두 벌 — 많은 순."""
+    if not _available():
+        return {"types": [], "predicates": []}
+    try:
+        store = _open(conn)
+        types = [{"label": row["type"].value, "count": int(row["n"].value)} for row in store.query(
+            f"SELECT ?type (COUNT(DISTINCT ?c) AS ?n) WHERE {{ ?c <{_NS}label> ?l . ?c <{_NS}type> ?type }} GROUP BY ?type"
+        )]
+        predicates = []
+        for row in store.query(
+            f'SELECT ?p (COUNT(*) AS ?n) WHERE {{ ?s ?p ?o . FILTER(STRSTARTS(STR(?p), "{_NS}relation/")) }} GROUP BY ?p'
+        ):
+            predicates.append({"label": unquote(str(row["p"].value).rsplit("/", 1)[-1]), "count": int(row["n"].value)})
+        types.sort(key=lambda r: r["count"], reverse=True)
+        predicates.sort(key=lambda r: r["count"], reverse=True)
+        return {"types": types, "predicates": predicates}
+    except Exception as exc:  # noqa: BLE001
+        diagnostics.swallowed("ontology.distribution", exc)
+        return {"types": [], "predicates": []}
+
+
 def search_concepts(conn: sqlite3.Connection, query: str) -> list[dict]:
     """개념 **이름**에 이 글자가 든 것들을 찾는다 — 확인 화면 검색창용("이 글자가 든 개념이 있나"). 질의
     확장용 `concepts_matching_text()`(반대 방향 — "이 텍스트 안에 어떤 개념이 있나")와 헷갈리지 말 것.
@@ -369,6 +403,42 @@ def search_concepts(conn: sqlite3.Connection, query: str) -> list[dict]:
     except Exception as exc:  # noqa: BLE001
         diagnostics.swallowed("ontology.search_concepts", exc)
         return []
+
+
+def full_graph(conn: sqlite3.Connection) -> dict:
+    """전체 개념·관계를 한 번에 — "찾기"(이름을 알아야 함) 대신 그래프 전체를 그리는 화면용(2026-12-29,
+    "찾기 방법 이외의 시각화" 제안 1번). [{"nodes": [{"name","type","degree"}], "edges": [{"source","target","predicate"}]}].
+    연결이 가장 많은 `_MAX_GRAPH_NODES`개로 자른다 — 문서가 쌓일수록 개념이 수백 건으로 늘 수 있는데, 다
+    그리면 화면이 뭉개지고 뭘 봐야 할지도 안 보인다. 잘려 나간 개념은 그대로 "이름으로 찾기"로 찾는다."""
+    if not _available():
+        return {"nodes": [], "edges": [], "truncated": False}
+    try:
+        store = _open(conn)
+        types = {row["name"].value: row["type"].value for row in
+                 store.query(f"SELECT ?name ?type WHERE {{ ?c <{_NS}label> ?name . ?c <{_NS}type> ?type . }}")}
+        edges = []
+        for row in store.query(
+            f'SELECT ?s ?p ?o WHERE {{ ?s ?p ?o . FILTER(STRSTARTS(STR(?p), "{_NS}relation/")) }}'
+        ):
+            s_label, o_label = _label_of(store, row["s"]), _label_of(store, row["o"])
+            if s_label and o_label:
+                predicate = unquote(str(row["p"].value).rsplit("/", 1)[-1])
+                edges.append({"source": s_label, "target": o_label, "predicate": predicate})
+        degree: dict[str, int] = dict.fromkeys(types, 0)
+        for e in edges:
+            degree[e["source"]] = degree.get(e["source"], 0) + 1
+            degree[e["target"]] = degree.get(e["target"], 0) + 1
+        names = list(types)
+        truncated = len(names) > _MAX_GRAPH_NODES
+        if truncated:
+            names = sorted(names, key=lambda n: degree.get(n, 0), reverse=True)[:_MAX_GRAPH_NODES]
+        kept = set(names)
+        nodes = [{"name": n, "type": types[n], "degree": degree.get(n, 0)} for n in names]
+        edges = [e for e in edges if e["source"] in kept and e["target"] in kept]
+        return {"nodes": nodes, "edges": edges, "truncated": truncated}
+    except Exception as exc:  # noqa: BLE001
+        diagnostics.swallowed("ontology.full_graph", exc)
+        return {"nodes": [], "edges": [], "truncated": False}
 
 
 # ---------------------------------------------------------------- 지식 라이프사이클 연동(2026-12-20) — 문서가

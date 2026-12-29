@@ -86,13 +86,121 @@ function _ontologyStatusLine(s) {
   if (!s.concept_count) return "아직 추출된 개념이 없습니다 — 새 문서를 올리면 자동으로 뽑힙니다.";
   return "개념 <b>" + s.concept_count + "</b>개 · 관계 <b>" + s.relation_count + "</b>개(문서 <b>" + s.document_count + "</b>건에서 추출)";
 }
+// 찾은 개념 하나의 지역 그래프(2026-12-29, "찾기 방법 이외의 시각화" 제안 3번) — "관련 개념(1단계)"이 텍스트
+// 나열("A(포함한다) · B(적용받는다)")이라 많으면 한눈에 안 들어왔다. 찾은 개념을 가운데 두고 관련 개념을
+// 둘레에 배치하는 작은 그래프로 바꾼다. 전체 그래프(`_ontologyGraphSvg`)와 같은 색·레이아웃 감각을 쓰되,
+// 중심이 하나뿐이라 훨씬 단순하다(원형 배치 중심에 노드 하나만 고정).
+function _ontologyEgoSvg(center, centerType, related) {
+  if (!related.length) return '<span class="muted">-</span>';
+  const n = related.length, R = Math.max(54, n * 16), pad = 50;
+  const cx = R + pad, cy = R + pad, size = (R + pad) * 2;
+  const centerColor = _ONTOLOGY_TYPE_COLOR[centerType] || _ONTOLOGY_TYPE_COLOR["기타"];
+  const sats = related.map((r, i) => {
+    const angle = (2 * Math.PI * i) / n - Math.PI / 2;
+    return { x: Math.round(cx + R * Math.cos(angle)), y: Math.round(cy + R * Math.sin(angle)) };
+  });
+  const edgesSvg = sats.map((p, i) =>
+    '<line x1="' + cx + '" y1="' + cy + '" x2="' + p.x + '" y2="' + p.y + '" stroke="#ccc" stroke-width="1.5">' +
+    "<title>" + esc(center) + " — " + esc(related[i].predicate) + " → " + esc(related[i].name) + "</title></line>"
+  ).join("");
+  const nodesSvg = sats.map((p, i) => {
+    const shortName = related[i].name.length > 9 ? related[i].name.slice(0, 8) + "…" : related[i].name;
+    return '<g><circle cx="' + p.x + '" cy="' + p.y + '" r="7" fill="#999" stroke="#fff" stroke-width="1.5">' +
+      "<title>" + esc(related[i].name) + "(" + esc(related[i].predicate) + ")</title></circle>" +
+      '<text x="' + p.x + '" y="' + (p.y + 18) + '" text-anchor="middle" font-size="10">' + esc(shortName) + "</text></g>";
+  }).join("");
+  return '<svg width="' + size + '" height="' + size + '">' + edgesSvg +
+    '<circle cx="' + cx + '" cy="' + cy + '" r="10" fill="' + centerColor + '" stroke="#fff" stroke-width="2"><title>' + esc(center) + "</title></circle>" +
+    '<text x="' + cx + '" y="' + (cy - 16) + '" text-anchor="middle" font-size="11" font-weight="bold">' + esc(center) + "</text>" +
+    nodesSvg + "</svg>";
+}
 function _ontologySearchRowsHtml(results) {
   return table(["개념", "타입", "나온 문서", "관련 개념(1단계)"], results.map(r => [
     esc(r.name),
     esc(r.type),
     r.documents.length ? r.documents.map(esc).join(", ") : '<span class="muted">-</span>',
-    r.related.length ? r.related.map(x => esc(x.name) + "(" + esc(x.predicate) + ")").join(" · ") : '<span class="muted">-</span>',
+    r.related.length
+      ? _ontologyEgoSvg(r.name, r.type, r.related) +
+        '<details class="muted"><summary>글로 보기</summary>' + r.related.map(x => esc(x.name) + "(" + esc(x.predicate) + ")").join(" · ") + "</details>"
+      : '<span class="muted">-</span>',
   ]), { empty: "일치하는 개념이 없습니다 — 띄어쓰기·철자를 확인해 보세요." });
+}
+
+// 전체 그래프(2026-12-29, "찾기 방법 이외의 시각화" 제안 1번) — 이름을 몰라도 전체 구조를 한 번에 본다.
+// §20 renderOrgChartTreeSvg와 같이 외부 그래프 라이브러리 없이 SVG로 직접 그린다. 조직도는 깊이 2인 트리라
+// 좌표를 바로 계산했지만, 이건 트리가 아니라 그래프(순환 가능)라 원 둘레에 고르게 배치하는 원형 배치를
+// 쓴다 — 물리 시뮬레이션 없이도 지금 규모(수십 개)에서 겹침 없이 안정적으로 그려진다.
+const _ONTOLOGY_TYPE_COLOR = {
+  "조직": "#3b7fc4", "사람": "#2f8a3e", "제품": "#8e5fd9", "프로세스": "#b8652f",
+  "정책": "#c2538f", "시스템": "#2aa8a8", "기타": "#888",
+};
+function _ontologyGraphSvg(graph) {
+  const nodes = graph.nodes;
+  if (!nodes.length) return "";
+  const n = nodes.length;
+  const R = Math.max(110, Math.round(n * 9));  // 개념이 많을수록 원을 키워 이름표가 덜 겹치게
+  const pad = 64;
+  const cx = R + pad, cy = R + pad, size = (R + pad) * 2;
+  const pos = nodes.map((node, i) => {
+    const angle = (2 * Math.PI * i) / n - Math.PI / 2;
+    return { x: Math.round(cx + R * Math.cos(angle)), y: Math.round(cy + R * Math.sin(angle)) };
+  });
+  const idx = {};
+  nodes.forEach((node, i) => { idx[node.name] = i; });
+  const maxDeg = Math.max(1, ...nodes.map(nd => nd.degree));
+  const edgesSvg = graph.edges.map(e => {
+    const a = pos[idx[e.source]], b = pos[idx[e.target]];
+    if (!a || !b) return "";
+    return '<line x1="' + a.x + '" y1="' + a.y + '" x2="' + b.x + '" y2="' + b.y + '" stroke="#ccc" stroke-width="1.5" ' +
+      'data-source="' + escAttr(e.source) + '" data-target="' + escAttr(e.target) + '"><title>' +
+      esc(e.source) + " — " + esc(e.predicate) + " → " + esc(e.target) + "</title></line>";
+  }).join("");
+  const nodesSvg = nodes.map((node, i) => {
+    const p = pos[i], r = 5 + Math.round((node.degree / maxDeg) * 9);
+    const color = _ONTOLOGY_TYPE_COLOR[node.type] || _ONTOLOGY_TYPE_COLOR["기타"];
+    const shortName = node.name.length > 10 ? node.name.slice(0, 9) + "…" : node.name;
+    return '<g class="ontology-node" data-node="' + escAttr(node.name) + '" tabindex="0">' +
+      '<circle cx="' + p.x + '" cy="' + p.y + '" r="' + r + '" fill="' + color + '" stroke="#fff" stroke-width="1.5">' +
+      "<title>" + esc(node.name) + "(" + esc(node.type) + ") — 연결 " + node.degree + "개</title></circle>" +
+      '<text x="' + p.x + '" y="' + (p.y + r + 12) + '" text-anchor="middle" font-size="10">' + esc(shortName) + "</text></g>";
+  }).join("");
+  const legend = Object.keys(_ONTOLOGY_TYPE_COLOR).filter(t => nodes.some(nd => nd.type === t)).map(t =>
+    '<span class="u-mr-05"><span style="display:inline-block;width:0.8em;height:0.8em;border-radius:50%;' +
+    "background:" + _ONTOLOGY_TYPE_COLOR[t] + ';vertical-align:middle;margin-right:0.25em"></span>' + esc(t) + "</span>"
+  ).join(" ");
+  return '<div class="muted u-mb-03">' + legend + "</div>" +
+    '<svg class="u-maxw-full" width="' + size + '" height="' + size + '" id="ontology-graph-svg">' + edgesSvg + nodesSvg + "</svg>" +
+    '<p class="muted">마우스를 올리면 그 개념과 바로 이어진 관계만 도드라집니다.' +
+    (graph.truncated ? " 연결이 가장 많은 " + nodes.length + "개만 그렸습니다 — 나머지는 위 \"찾기\"로 확인하세요." : "") + "</p>";
+}
+// 노드에 마우스를 올리면 그 1단계 이웃만 진하게, 나머지는 흐리게 — 동적 opacity 조작이라 분리.
+function _ontologyGraphBind(content, graph) {
+  const svg = content.querySelector("#ontology-graph-svg");
+  if (!svg) return;
+  const adj = {};
+  graph.nodes.forEach(nd => { adj[nd.name] = new Set(); });
+  graph.edges.forEach(e => { adj[e.source]?.add(e.target); adj[e.target]?.add(e.source); });
+  const nodeEls = [...svg.querySelectorAll(".ontology-node")];
+  const lineEls = [...svg.querySelectorAll("line")];
+  const focus = name => {
+    const keep = adj[name] || new Set();
+    nodeEls.forEach(g => { g.style.opacity = (g.dataset.node === name || keep.has(g.dataset.node)) ? "1" : "0.2"; });
+    lineEls.forEach(l => {
+      const on = l.dataset.source === name || l.dataset.target === name;
+      l.style.opacity = on ? "1" : "0.08";
+      l.setAttribute("stroke-width", on ? "2.5" : "1.5");
+    });
+  };
+  const clear = () => {
+    nodeEls.forEach(g => { g.style.opacity = "1"; });
+    lineEls.forEach(l => { l.style.opacity = "1"; l.setAttribute("stroke-width", "1.5"); });
+  };
+  nodeEls.forEach(g => {
+    g.addEventListener("mouseenter", () => focus(g.dataset.node));
+    g.addEventListener("focus", () => focus(g.dataset.node));  // 키보드 접근(tabindex)
+    g.addEventListener("mouseleave", clear);
+    g.addEventListener("blur", clear);
+  });
 }
 
 // 분포 막대(2026-12-21, 사용성 개선 "시각화를 적용시킬 방안") — §24 renderFairnessBarSvg와 같은 패턴을
@@ -129,7 +237,7 @@ function _kbDistSection(title, rows) {
 }
 
 async function renderKnowledgeBase(content) {
-  const [embeddingConfig, knowledgeDocs, chunkStats, chunkPage, graphStats, relationships, knowledgeSubmissions, kbTeams, ontologyStatus] = await Promise.all([
+  const [embeddingConfig, knowledgeDocs, chunkStats, chunkPage, graphStats, relationships, knowledgeSubmissions, kbTeams, ontologyStatus, ontologyGraph, ontologyDist] = await Promise.all([
     api("GET", "/api/embedding-config"),
     api("GET", "/api/documents"),
     api("GET", "/api/knowledge-chunks/stats"),
@@ -139,6 +247,8 @@ async function renderKnowledgeBase(content) {
     api("GET", "/api/knowledge-submissions"),
     api("GET", "/api/teams").catch(() => []),  // 공개 범위 "팀" 선택지(2026-11-25, P1-5)
     api("GET", "/api/ontology/status"),  // 온톨로지 확인(2026-12-21, 사용자 요청) — SPARQL COUNT만, LLM 호출 없음
+    api("GET", "/api/ontology/graph").catch(() => ({ nodes: [], edges: [], truncated: false })),  // 전체 그래프(2026-12-29, "찾기 이외의 시각화" 제안 1번)
+    api("GET", "/api/ontology/distribution").catch(() => ({ types: [], predicates: [] })),  // 분포 막대(2026-12-29, 제안 2번)
   ]);
 
   const modelBreakdown = chunkStats.by_model.length
@@ -292,7 +402,11 @@ async function renderKnowledgeBase(content) {
     ) +
     '<p class="muted">' + _ontologyStatusLine(ontologyStatus) + '</p>' +
     (ontologyStatus.available
-      ? '<form class="inline" id="ontology-search-form">' +
+      ? (ontologyGraph.nodes.length ? "<h3>전체 그래프</h3>" + _ontologyGraphSvg(ontologyGraph) : "") +
+        _kbDistSection("개념 — 타입별", ontologyDist.types) +
+        _kbDistSection("관계 — 종류별", ontologyDist.predicates) +
+        '<h3>이름으로 찾기</h3>' +
+        '<form class="inline" id="ontology-search-form">' +
         '<input id="ontology-search-q" placeholder="개념 이름으로 찾기(예: 2026 휴가 정책)" aria-label="개념 이름으로 찾기" style="flex:1;min-width:220px">' +
         '<button type="submit" class="small primary">찾기</button>' +
         '</form>' +
@@ -309,6 +423,7 @@ async function renderKnowledgeBase(content) {
   ]);
 
   content.querySelectorAll("[data-go]").forEach(btn => { btn.onclick = () => selectTab(btn.dataset.go); });
+  _ontologyGraphBind(content, ontologyGraph);
 
   document.getElementById("ontology-search-form")?.addEventListener("submit", async (ev) => {
     ev.preventDefault();

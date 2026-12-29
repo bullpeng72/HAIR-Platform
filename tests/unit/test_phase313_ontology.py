@@ -17,6 +17,7 @@
 
 from __future__ import annotations
 
+import json
 from unittest.mock import patch
 
 from hair_platform import data_admin, documents, knowledge_freshness, ontology, vectorstore
@@ -300,6 +301,41 @@ def test_search_concepts_matches_substring_ignoring_case_and_spaces(client_and_c
     assert ontology.search_concepts(conn, "") == []
 
 
+def test_full_graph_returns_all_nodes_and_edges_with_degree(client_and_conn):
+    """"찾기 방법 이외의 시각화" 제안 1번(2026-12-29) — 전체 그래프 API."""
+    _, conn = client_and_conn
+    admin_id = _admin_id(conn)
+    _ingest(conn, admin_id, "j.md", "HAIR-Platform은 에이전트 거버넌스 기능을 제공한다.", llm_return=_GROUNDED_JSON)
+
+    graph = ontology.full_graph(conn)
+    assert graph["truncated"] is False
+    names = {n["name"]: n for n in graph["nodes"]}
+    assert set(names) == {"HAIR-Platform", "에이전트 거버넌스"}
+    assert names["HAIR-Platform"]["type"] == "시스템"
+    assert names["HAIR-Platform"]["degree"] == 1
+    assert names["에이전트 거버넌스"]["degree"] == 1
+    assert graph["edges"] == [{"source": "HAIR-Platform", "target": "에이전트 거버넌스", "predicate": "포함한다"}]
+
+
+def test_full_graph_truncates_to_highest_degree_nodes(client_and_conn):
+    _, conn = client_and_conn
+    admin_id = _admin_id(conn)
+    _ingest(conn, admin_id, "k.md", "허브는 가지1과 가지2와 가지3에 이어진다.", llm_return=json.dumps({
+        "concepts": [{"name": "허브", "type": "기타"}, {"name": "가지1", "type": "기타"},
+                     {"name": "가지2", "type": "기타"}, {"name": "가지3", "type": "기타"}],
+        "relations": [{"subject": "허브", "predicate": "이어진다", "object": "가지1"},
+                      {"subject": "허브", "predicate": "이어진다", "object": "가지2"},
+                      {"subject": "허브", "predicate": "이어진다", "object": "가지3"}],
+    }))
+
+    with patch("hair_platform.ontology._MAX_GRAPH_NODES", 2):
+        graph = ontology.full_graph(conn)
+    assert graph["truncated"] is True
+    names = {n["name"] for n in graph["nodes"]}
+    assert names == {"허브", "가지1"}  # 가장 연결 많은 허브(3) + 그다음(동률 중 먼저 만난 가지1)
+    assert len(graph["edges"]) == 1  # 양끝이 다 남은 간선만
+
+
 def test_ontology_endpoints_require_admin_or_manager_and_search_enriches_results(client_and_conn):
     client, conn = client_and_conn
     admin_id = _admin_id(conn)
@@ -325,3 +361,56 @@ def test_ontology_endpoints_require_admin_or_manager_and_search_enriches_results
 
     _login(client, "manager1", "managerpass")
     assert client.get("/api/ontology/status").status_code == 200
+
+
+def test_ontology_graph_endpoint_requires_admin_or_manager(client_and_conn):
+    client, conn = client_and_conn
+    admin_id = _admin_id(conn)
+    _ingest(conn, admin_id, "l.md", "HAIR-Platform은 에이전트 거버넌스 기능을 제공한다.", llm_return=_GROUNDED_JSON)
+
+    _login(client, "member1", "memberpass")
+    assert client.get("/api/ontology/graph").status_code == 403
+
+    _login(client, "admin1", "adminpass")
+    resp = client.get("/api/ontology/graph")
+    assert resp.status_code == 200, resp.text
+    graph = resp.json()
+    assert {n["name"] for n in graph["nodes"]} == {"HAIR-Platform", "에이전트 거버넌스"}
+    assert graph["edges"] == [{"source": "HAIR-Platform", "target": "에이전트 거버넌스", "predicate": "포함한다"}]
+
+
+def test_distribution_groups_by_type_and_predicate_not_truncated_by_max_graph_nodes(client_and_conn):
+    """"찾기 방법 이외의 시각화" 제안 2번(2026-12-29) — full_graph()가 상위 N개만 그려도 분포는 안 잘린다."""
+    _, conn = client_and_conn
+    admin_id = _admin_id(conn)
+    _ingest(conn, admin_id, "m.md", "HAIR-Platform은 에이전트 거버넌스 기능을 제공한다.", llm_return=_GROUNDED_JSON)
+    _ingest(conn, admin_id, "n.md", "별도 정책 문서.", llm_return=json.dumps({
+        "concepts": [{"name": "별도 정책", "type": "정책"}], "relations": [],
+    }))
+
+    with patch("hair_platform.ontology._MAX_GRAPH_NODES", 1):
+        graph = ontology.full_graph(conn)
+    assert graph["truncated"] is True
+    assert len(graph["nodes"]) == 1  # 그래프는 잘렸지만
+
+    dist = ontology.distribution(conn)
+    types = {t["label"]: t["count"] for t in dist["types"]}
+    assert types == {"시스템": 1, "프로세스": 1, "정책": 1}  # 분포는 안 잘린다
+    predicates = {p["label"]: p["count"] for p in dist["predicates"]}
+    assert predicates == {"포함한다": 1}
+
+
+def test_ontology_distribution_endpoint_requires_admin_or_manager(client_and_conn):
+    client, conn = client_and_conn
+    admin_id = _admin_id(conn)
+    _ingest(conn, admin_id, "o.md", "HAIR-Platform은 에이전트 거버넌스 기능을 제공한다.", llm_return=_GROUNDED_JSON)
+
+    _login(client, "member1", "memberpass")
+    assert client.get("/api/ontology/distribution").status_code == 403
+
+    _login(client, "admin1", "adminpass")
+    resp = client.get("/api/ontology/distribution")
+    assert resp.status_code == 200, resp.text
+    data = resp.json()
+    assert {t["label"] for t in data["types"]} == {"시스템", "프로세스"}
+    assert data["predicates"] == [{"label": "포함한다", "count": 1}]

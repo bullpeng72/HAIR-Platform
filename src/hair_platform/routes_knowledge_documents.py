@@ -417,3 +417,18 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             }
             for r in results
         ]
+
+    @app.get("/api/ontology/graph")
+    def get_ontology_graph(
+        user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER)),
+    ):
+        """전체 개념·관계 그래프(2026-12-29, "찾기 방법 이외의 시각화" 제안 1번) — 이름을 몰라도 전체 구조를
+        한 번에 본다. LLM 호출 없음(SPARQL만)."""
+        return ontology.full_graph(conn)
+
+    @app.get("/api/ontology/distribution")
+    def get_ontology_distribution(
+        user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER)),
+    ):
+        """타입별 개념 수·predicate별 관계 수(2026-12-29, "찾기 방법 이외의 시각화" 제안 2번). LLM 호출 없음."""
+        return ontology.distribution(conn)
