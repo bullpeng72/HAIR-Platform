@@ -123,7 +123,7 @@ function _ontologySearchRowsHtml(results) {
       ? _ontologyEgoSvg(r.name, r.type, r.related) +
         '<details class="muted"><summary>글로 보기</summary>' + r.related.map(x => esc(x.name) + "(" + esc(x.predicate) + ")").join(" · ") + "</details>"
       : '<span class="muted">-</span>',
-  ]), { empty: "일치하는 개념이 없습니다 — 띄어쓰기·철자를 확인해 보세요." });
+  ]), { empty: "일치하는 개념이 없습니다 — 띄어쓰기·철자를 확인해 보세요.", noFilter: true });
 }
 
 // 전체 그래프(2026-12-29, "찾기 방법 이외의 시각화" 제안 1번) — 이름을 몰라도 전체 구조를 한 번에 본다.
@@ -427,8 +427,11 @@ async function renderKnowledgeBase(content) {
 
   document.getElementById("ontology-search-form")?.addEventListener("submit", async (ev) => {
     ev.preventDefault();
-    const q = document.getElementById("ontology-search-q").value;
+    const q = document.getElementById("ontology-search-q").value.trim();
     const box = document.getElementById("ontology-search-results");
+    // 빈 입력 그대로 보내면 `qs()`가 빈 문자열을 지워 `q` 자체가 안 붙고, 서버가 필수 파라미터 누락(422)을
+    // 그대로 돌려줘 화면에 생 JSON 오류가 떴다(2026-12-29, 사용자 제보) — 보내기 전에 막는다.
+    if (!q) { box.innerHTML = '<p class="muted">찾을 개념 이름을 입력해 주세요.</p>'; return; }
     box.innerHTML = '<p class="muted">찾는 중…</p>';
     try {
       const results = await api("GET", qs("/api/ontology/search", { q }));

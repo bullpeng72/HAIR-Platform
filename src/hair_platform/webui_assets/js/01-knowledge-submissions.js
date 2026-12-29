@@ -281,7 +281,9 @@ function table(headers, rows, opts) {
   const tableId = "tbl-" + (++_tableSeq);
   const hasRows = rows.length > 0;
   let html = '<div class="table-wrap">';
-  if (hasRows) {
+  // `opts.noFilter`(2026-12-29, 사용자 지적 — 온톨로지 "이름으로 찾기"가 서버 검색 입력 바로 아래 이 표의
+  // 클라이언트 필터 입력까지 또 보여 입력창이 두 개로 보였다) — 이미 전용 검색 입력이 있는 호출부만 끈다.
+  if (hasRows && !(opts && opts.noFilter)) {
     html += '<input type="search" class="table-filter" data-table-filter="' + tableId +
       '" placeholder="검색…" aria-label="목록 검색">';
   }
