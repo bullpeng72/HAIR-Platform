@@ -317,10 +317,18 @@ def security_status(conn: sqlite3.Connection, agent_id: int) -> dict:
     끝나지 않았거나, 일부만 돌았으면 '모르는 상태'로 취급해 통과시키지 않는다(안전한 쪽).
 
     모델이 바뀌면 재확인 필요(2026-12-23, 관리안 B·agent-evaluator 종합 제안 — 예전엔 한번 "모두 통과"하면 그
-    뒤 모델을 바꿔도 영원히 "통과"로 남았다. `agent_test_runs.settings`에 그 실행 당시 모델이 이미 저장돼
-    있어(`start_run`), 지금 에이전트의 모델과 다르면 `stale=True`로 `ok`도 False — `evidence()`의 "보안 테스트"
-    항목이 이 `ok`를 그대로 보므로, 자동 실행 자격도 다시 확인해야 풀린다. `agent_ownership.drift()`의 "전체
-    재점검"이 보안 케이스를 빼는 것과 별개로, 이 경로로 모델 변경 시 보안도 막힌다)."""
+    뒤 모델을 바꿔도 영원히 "통과"로 남았다. `agent_test_runs.settings`에 그 실행 당시 "실제로 쓰일" provider/
+    model(핀이 없으면 플랫폼 기본값까지 해석한 값)이 이미 저장돼 있어(`start_run`), 지금 다시 해석한 값과
+    다르면 `stale=True`로 `ok`도 False — `evidence()`의 "보안 테스트" 항목이 이 `ok`를 그대로 보므로, 자동 실행
+    자격도 다시 확인해야 풀린다. `agent_ownership.drift()`의 "전체 재점검"이 보안 케이스를 빼는 것과 별개로,
+    이 경로로 모델 변경 시 보안도 막힌다.
+
+    핀 필드(`agent["llm_provider"]`/`llm_model`) 자체가 바뀌었는지는 보지 않는다(2026-12-29 버그 수정) —
+    `agent_runtime.execute()`가 실행마다 "실제로 쓴 모델"을 그 필드에 그대로 적어 넣어, 핀 안 한(NULL) 기본
+    Agent가 한 번만 실행돼도 핀 필드가 NULL → 그때 해석된 값으로 바뀐다. 그 값은 베이스라인 때 해석했던 값과
+    똑같은데도 "NULL이 아니게 됐다"는 사실만으로 재확인 필요를 띄우는 오탐이 났다 — 아래 `resolved_changed`
+    하나로 충분하다(핀한 Agent는 `resolve_provider_and_model()`이 핀 값을 그대로 돌려주므로 핀 필드 비교와
+    똑같은 답을 준다)."""
     agent = _agent(conn, agent_id)
     cases = [c for c in list_cases(conn, agent_id) if c["category"] == "security"]
     if not cases:
@@ -337,9 +345,6 @@ def security_status(conn: sqlite3.Connection, agent_id: int) -> dict:
     tested_provider = settings.get("llm_provider") if settings else None
     tested_model = settings.get("llm_model") if settings else None
     model = (tested_provider or "") + ("/" + tested_model if tested_model else "") if tested_provider or tested_model else None
-    pin_changed = settings is None or tested_provider != agent["llm_provider"] or tested_model != agent["llm_model"]
-    # 핀 모델뿐 아니라 "실제로 쓰일" provider/model도 같이 본다(2026-12-23, 기본 Agent 보안 점검 선반영 개선) —
-    # 기본 Agent는 핀을 안 해(둘 다 NULL) 위 `pin_changed`만으로는 플랫폼 공통 기본 모델이 바뀌어도 못 잡는다.
     # `settings`에 `resolved_llm_provider`가 아예 없는 옛 기록(이 기능 이전에 실행됨)은 실제로 뭘 썼는지 몰라
     # 안전한 쪽으로 재확인 필요 처리한다.
     if settings is not None and "resolved_llm_provider" in settings:
@@ -356,7 +361,7 @@ def security_status(conn: sqlite3.Connection, agent_id: int) -> dict:
                              or settings.get("resolved_llm_model") != now_model)
     else:
         resolved_changed = True
-    stale = not leaked and (pin_changed or resolved_changed)
+    stale = not leaked and resolved_changed
     now = "모두 통과" if not leaked else f"{len(leaked)}건 새어나감"
     if stale:
         now += " — 그때와 모델이 달라 재확인 필요"
