@@ -86,6 +86,10 @@ _MAX_CONCEPTS = 30
 _MAX_RELATIONS = 30
 _MAX_SEARCH_RESULTS = 20  # "온톨로지 확인" 검색창(2026-12-21, 사용자 요청) — 한 화면에 다 보일 만큼만
 _MAX_GRAPH_NODES = 80  # 전체 그래프 화면(2026-12-29) — 이 이상은 원형 배치가 뭉개진다, 연결 많은 순으로 자름
+_SNIPPET_WINDOW = 80  # 근거 문장(2026-12-29, 사용자 요청 "온톨로지 내용이 좀 더 의미 있는 설명이 되도록") —
+# `content_find._snippet()`과 같은 길이 감각(찾은 글자 둘레 한 줄).
+_MAX_DIST_ITEMS = 20  # 분포 막대 펼치기(2026-12-29, 사용자 지적 — "프로세스 3건이 어떤 내용인지 안 보임") —
+# `_MAX_SEARCH_RESULTS`와 같은 감각, 한 화면에 다 보일 만큼만.
 
 _NS = "urn:hair:"
 
@@ -106,6 +110,28 @@ def _grounded(name: str, text: str) -> bool:
     """뽑은 개념 이름이 원문에 실제로 있나(공백·대소문자 무시) — 지어낸 개념을 거른다."""
     n = _flat(name)
     return len(n) >= 1 and n in _flat(text)
+
+
+def _snippet(name: str, text: str) -> str:
+    """이 개념이 "왜" 뽑혔는지 — 원문에서 그 이름이 나온 자리 둘레 한 줄(2026-12-29, 사용자 요청 "온톨로지
+    내용이 좀 더 의미 있는 설명이 되도록"). `content_find._snippet()`과 같은 모양(줄바꿈·연속 공백은 한 칸,
+    잘렸으면 "…"). `_grounded()`는 공백을 전부 지우고 비교하지만, 여기는 사람이 읽을 자리를 찾아야 하므로
+    낱말 사이에 공백이 늘어나도 맞게(`\\s+`) 정규식으로 찾는다 — 이름 글자 자체는 추출 프롬프트가 "원문
+    그대로"를 요구하므로 정규식 특수문자로 깨지지 않게 토큰 단위로 이스케이프한다."""
+    flat = re.sub(r"\s+", " ", text).strip()
+    tokens = [t for t in name.split() if t]
+    if not tokens:
+        return ""
+    try:
+        pattern = re.compile(r"\s+".join(re.escape(t) for t in tokens), re.IGNORECASE)
+    except re.error:
+        return ""
+    m = pattern.search(flat)
+    if not m:
+        return flat[:_SNIPPET_WINDOW]
+    start = max(0, m.start() - 25)
+    end = min(len(flat), m.start() + _SNIPPET_WINDOW)
+    return ("…" if start else "") + flat[start:end] + ("…" if end < len(flat) else "")
 
 
 def _db_path(conn: sqlite3.Connection) -> str:
@@ -197,6 +223,12 @@ def extract_and_store(conn: sqlite3.Connection, document_id: int, text: str) -> 
             store.add(ox.Quad(cn, ox.NamedNode(f"{_NS}label"), ox.Literal(name)))
             store.add(ox.Quad(cn, ox.NamedNode(f"{_NS}type"), ox.Literal(ctype)))
             store.add(ox.Quad(cn, ox.NamedNode(f"{_NS}mentionedInDocument"), doc_node))
+            # 근거 문장(2026-12-29) — 문서별로 다를 수 있어(같은 개념이 다른 문서에서 다른 문맥으로 등장)
+            # predicate 자체에 document_id를 넣는다. `relation/<predicate>`가 관계 종류를 predicate에
+            # 담는 것과 같은 요령.
+            snippet = _snippet(name, text)
+            if snippet:
+                store.add(ox.Quad(cn, ox.NamedNode(f"{_NS}snippetInDocument/{document_id}"), ox.Literal(snippet)))
         for r in relations:
             subj, pred, obj = (str(r.get(k) or "").strip() for k in ("subject", "predicate", "object"))
             if subj in grounded and obj in grounded and pred:
@@ -228,7 +260,7 @@ def concepts_for_document(conn: sqlite3.Connection, document_id: int) -> list[di
 
 
 def related_concepts(conn: sqlite3.Connection, name: str) -> list[dict]:
-    """그 개념과 직접 관계로 이어진 다른 개념들 — [{"name", "predicate", "direction"}].
+    """그 개념과 직접 관계로 이어진 다른 개념들 — [{"name", "predicate", "snippet"}].
     질의(검색어)에 걸린 개념에서 한 단계 넓혀 관련 지식을 찾을 때 쓴다."""
     if not _available():
         return []
@@ -246,7 +278,7 @@ def related_concepts(conn: sqlite3.Connection, name: str) -> list[dict]:
             other_label = _label_of(store, row["other"])
             if other_label:
                 predicate = unquote(str(row["pred"].value).rsplit("/", 1)[-1])
-                out.append({"name": other_label, "predicate": predicate})
+                out.append({"name": other_label, "predicate": predicate, "snippet": _snippet_for_concept(store, other_label)})
         return out
     except Exception as exc:  # noqa: BLE001
         diagnostics.swallowed("ontology.related_concepts", exc)
@@ -260,6 +292,18 @@ def _label_of(store, node) -> str | None:
         return None
     rows = list(store.query(f"SELECT ?name WHERE {{ <{node.value}> <{_NS}label> ?name }}"))
     return rows[0]["name"].value if rows else None
+
+
+def _snippet_for_concept(store, name: str) -> str | None:
+    """그 개념의 근거 문장 한 개(2026-12-29) — 여러 문서에서 나왔으면 아무 문서나 하나(대표 설명 용도라
+    어느 문서인지는 중요하지 않다). `search_concepts()`·`related_concepts()`·`full_graph()`가 같이 쓴다."""
+    rows = store.query(
+        "SELECT ?snippet WHERE { "
+        f'<{_NS}concept/{quote(name, safe="")}> ?p ?snippet . FILTER(STRSTARTS(STR(?p), "{_NS}snippetInDocument/")) }} LIMIT 1'
+    )
+    for row in rows:
+        return row["snippet"].value
+    return None
 
 
 # ---------------------------------------------------------------- 질의 쪽 연동(2026-12-20, 하이브리드 검색 —
@@ -358,20 +402,37 @@ def stats(conn: sqlite3.Connection) -> dict:
 def distribution(conn: sqlite3.Connection) -> dict:
     """타입별 개념 수·predicate별 관계 수(2026-12-29, "찾기 방법 이외의 시각화" 제안 2번) — `full_graph()`는
     화면이 뭉개지지 않게 연결 많은 상위 `_MAX_GRAPH_NODES`개만 그리지만, "어떤 종류가 많은가"는 잘라낸
-    나머지까지 다 세어야 맞다. SPARQL GROUP BY로 서버에서 세고, 행 하나하나는 Python으로 안 가져온다.
-    [{"label","count"}] 두 벌 — 많은 순."""
+    나머지까지 다 세어야 맞다. 막대만 보면 "프로세스 3건"이 정확히 뭔지 알 수 없다는 지적(2026-12-29,
+    사용자 지적)에 따라 COUNT만 세던 걸 바꿔, 버킷마다 실제 멤버 이름(개념 타입)·관계(주어-목적어)까지
+    `_MAX_DIST_ITEMS`개까지 같이 돌려준다 — "숫자로 보기"가 막대 옆 숫자를 그대로 반복하던 중복도 없앤다.
+    [{"label","count","items","truncated"}] 두 벌 — 많은 순. `items`는 types는 이름 리스트, predicates는
+    [{"source","target"}] 리스트."""
     if not _available():
         return {"types": [], "predicates": []}
     try:
         store = _open(conn)
-        types = [{"label": row["type"].value, "count": int(row["n"].value)} for row in store.query(
-            f"SELECT ?type (COUNT(DISTINCT ?c) AS ?n) WHERE {{ ?c <{_NS}label> ?l . ?c <{_NS}type> ?type }} GROUP BY ?type"
-        )]
-        predicates = []
+        type_members: dict[str, list[str]] = {}
+        for row in store.query(f"SELECT ?name ?type WHERE {{ ?c <{_NS}label> ?name . ?c <{_NS}type> ?type . }}"):
+            type_members.setdefault(row["type"].value, []).append(row["name"].value)
+        types = []
+        for t, names in type_members.items():
+            names = sorted(names)
+            types.append({"label": t, "count": len(names), "items": names[:_MAX_DIST_ITEMS],
+                          "truncated": len(names) > _MAX_DIST_ITEMS})
+
+        predicate_members: dict[str, list[dict]] = {}
         for row in store.query(
-            f'SELECT ?p (COUNT(*) AS ?n) WHERE {{ ?s ?p ?o . FILTER(STRSTARTS(STR(?p), "{_NS}relation/")) }} GROUP BY ?p'
+            f'SELECT ?s ?p ?o WHERE {{ ?s ?p ?o . FILTER(STRSTARTS(STR(?p), "{_NS}relation/")) }}'
         ):
-            predicates.append({"label": unquote(str(row["p"].value).rsplit("/", 1)[-1]), "count": int(row["n"].value)})
+            s_label, o_label = _label_of(store, row["s"]), _label_of(store, row["o"])
+            if s_label and o_label:
+                pred = unquote(str(row["p"].value).rsplit("/", 1)[-1])
+                predicate_members.setdefault(pred, []).append({"source": s_label, "target": o_label})
+        predicates = []
+        for p, items in predicate_members.items():
+            predicates.append({"label": p, "count": len(items), "items": items[:_MAX_DIST_ITEMS],
+                               "truncated": len(items) > _MAX_DIST_ITEMS})
+
         types.sort(key=lambda r: r["count"], reverse=True)
         predicates.sort(key=lambda r: r["count"], reverse=True)
         return {"types": types, "predicates": predicates}
@@ -383,7 +444,7 @@ def distribution(conn: sqlite3.Connection) -> dict:
 def search_concepts(conn: sqlite3.Connection, query: str) -> list[dict]:
     """개념 **이름**에 이 글자가 든 것들을 찾는다 — 확인 화면 검색창용("이 글자가 든 개념이 있나"). 질의
     확장용 `concepts_matching_text()`(반대 방향 — "이 텍스트 안에 어떤 개념이 있나")와 헷갈리지 말 것.
-    [{"name", "type", "document_ids"}], 많아도 `_MAX_SEARCH_RESULTS`개까지."""
+    [{"name", "type", "document_ids", "snippet"}], 많아도 `_MAX_SEARCH_RESULTS`개까지."""
     if not query.strip() or not _available():
         return []
     try:
@@ -398,6 +459,7 @@ def search_concepts(conn: sqlite3.Connection, query: str) -> list[dict]:
                     "name": name,
                     "type": row["type"].value,
                     "document_ids": sorted(_documents_for_concept(store, name)),
+                    "snippet": _snippet_for_concept(store, name),
                 })
         return out[:_MAX_SEARCH_RESULTS]
     except Exception as exc:  # noqa: BLE001
@@ -407,7 +469,7 @@ def search_concepts(conn: sqlite3.Connection, query: str) -> list[dict]:
 
 def full_graph(conn: sqlite3.Connection) -> dict:
     """전체 개념·관계를 한 번에 — "찾기"(이름을 알아야 함) 대신 그래프 전체를 그리는 화면용(2026-12-29,
-    "찾기 방법 이외의 시각화" 제안 1번). [{"nodes": [{"name","type","degree"}], "edges": [{"source","target","predicate"}]}].
+    "찾기 방법 이외의 시각화" 제안 1번). [{"nodes": [{"name","type","degree","snippet"}], "edges": [{"source","target","predicate"}]}].
     연결이 가장 많은 `_MAX_GRAPH_NODES`개로 자른다 — 문서가 쌓일수록 개념이 수백 건으로 늘 수 있는데, 다
     그리면 화면이 뭉개지고 뭘 봐야 할지도 안 보인다. 잘려 나간 개념은 그대로 "이름으로 찾기"로 찾는다."""
     if not _available():
@@ -433,7 +495,9 @@ def full_graph(conn: sqlite3.Connection) -> dict:
         if truncated:
             names = sorted(names, key=lambda n: degree.get(n, 0), reverse=True)[:_MAX_GRAPH_NODES]
         kept = set(names)
-        nodes = [{"name": n, "type": types[n], "degree": degree.get(n, 0)} for n in names]
+        # 잘려 나간 이름은 조회하지 않는다 — 어차피 화면에 안 그려진다.
+        nodes = [{"name": n, "type": types[n], "degree": degree.get(n, 0), "snippet": _snippet_for_concept(store, n)}
+                 for n in names]
         edges = [e for e in edges if e["source"] in kept and e["target"] in kept]
         return {"nodes": nodes, "edges": edges, "truncated": truncated}
     except Exception as exc:  # noqa: BLE001

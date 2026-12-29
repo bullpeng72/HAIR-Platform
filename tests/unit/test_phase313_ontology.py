@@ -65,7 +65,7 @@ def test_ingest_document_extracts_grounded_concepts_only(client_and_conn):
     assert concepts == {"HAIR-Platform": "시스템", "에이전트 거버넌스": "프로세스"}
 
     related = ontology.related_concepts(conn, "HAIR-Platform")
-    assert related == [{"name": "에이전트 거버넌스", "predicate": "포함한다"}]
+    assert related == [{"name": "에이전트 거버넌스", "predicate": "포함한다", "snippet": text}]
 
 
 def test_ingest_document_drops_relation_when_either_side_not_grounded(client_and_conn):
@@ -314,7 +314,30 @@ def test_full_graph_returns_all_nodes_and_edges_with_degree(client_and_conn):
     assert names["HAIR-Platform"]["type"] == "시스템"
     assert names["HAIR-Platform"]["degree"] == 1
     assert names["에이전트 거버넌스"]["degree"] == 1
+    assert names["HAIR-Platform"]["snippet"] == "HAIR-Platform은 에이전트 거버넌스 기능을 제공한다."
     assert graph["edges"] == [{"source": "HAIR-Platform", "target": "에이전트 거버넌스", "predicate": "포함한다"}]
+
+
+def test_snippet_shows_where_the_concept_came_from_and_truncates_long_context(client_and_conn):
+    """"온톨로지 내용이 좀 더 의미 있는 설명이 되도록"(2026-12-29, 사용자 요청) — 개념이 왜 뽑혔는지 원문
+    근거를 보여준다. 문맥이 길면 개념 이름 둘레 한 줄로 잘린다(`_SNIPPET_WINDOW`)."""
+    _, conn = client_and_conn
+    admin_id = _admin_id(conn)
+    prefix = "앞쪽 설명이 아주 길게 이어진다. " * 5
+    text = prefix + "HAIR-Platform은 핵심 시스템이다. " + "뒤쪽 설명도 길게 이어진다. " * 5
+    result = _ingest(conn, admin_id, "snip.md", text, llm_return=json.dumps({
+        "concepts": [{"name": "HAIR-Platform", "type": "시스템"}], "relations": [],
+    }))
+    assert result["concept_count"] == 1
+
+    found = ontology.search_concepts(conn, "HAIR-Platform")
+    assert len(found) == 1
+    snippet = found[0]["snippet"]
+    assert snippet is not None
+    assert "HAIR-Platform" in snippet
+    assert snippet.startswith("…")  # 앞쪽이 잘렸다
+    assert snippet.endswith("…")  # 뒤쪽도 잘렸다
+    assert len(snippet) < len(text)
 
 
 def test_full_graph_truncates_to_highest_degree_nodes(client_and_conn):
@@ -356,7 +379,9 @@ def test_ontology_endpoints_require_admin_or_manager_and_search_enriches_results
     assert len(results) == 1
     assert results[0]["name"] == "HAIR-Platform"
     assert results[0]["documents"] == ["i.md"]  # 문서 ID가 아니라 파일명으로 풀어줌
-    assert results[0]["related"] == [{"name": "에이전트 거버넌스", "predicate": "포함한다"}]
+    assert results[0]["snippet"] == "HAIR-Platform은 에이전트 거버넌스 기능을 제공한다."
+    assert results[0]["related"] == [{"name": "에이전트 거버넌스", "predicate": "포함한다",
+                                       "snippet": "HAIR-Platform은 에이전트 거버넌스 기능을 제공한다."}]
     assert doc["document_id"]  # 위에서 쓴 doc 참조(lint용)
 
     _login(client, "manager1", "managerpass")
@@ -413,4 +438,37 @@ def test_ontology_distribution_endpoint_requires_admin_or_manager(client_and_con
     assert resp.status_code == 200, resp.text
     data = resp.json()
     assert {t["label"] for t in data["types"]} == {"시스템", "프로세스"}
-    assert data["predicates"] == [{"label": "포함한다", "count": 1}]
+    assert data["predicates"] == [{"label": "포함한다", "count": 1,
+                                    "items": [{"source": "HAIR-Platform", "target": "에이전트 거버넌스"}],
+                                    "truncated": False}]
+
+
+def test_distribution_items_show_which_concepts_and_relations_make_up_each_bucket(client_and_conn):
+    """사용자 지적(2026-12-29) — "프로세스 3건이 어떤 내용인지 표시 안 됨". 막대 옆 숫자뿐 아니라 그 버킷의
+    실제 멤버(개념 이름·관계 양끝)까지 돌려줘야 펼쳐서 확인할 수 있다."""
+    _, conn = client_and_conn
+    admin_id = _admin_id(conn)
+    _ingest(conn, admin_id, "p.md", "HAIR-Platform은 에이전트 거버넌스 기능을 제공한다.", llm_return=_GROUNDED_JSON)
+
+    dist = ontology.distribution(conn)
+    types = {t["label"]: t for t in dist["types"]}
+    assert types["프로세스"]["items"] == ["에이전트 거버넌스"]
+    assert types["프로세스"]["truncated"] is False
+    predicates = {p["label"]: p for p in dist["predicates"]}
+    assert predicates["포함한다"]["items"] == [{"source": "HAIR-Platform", "target": "에이전트 거버넌스"}]
+
+
+def test_distribution_items_truncate_past_max_dist_items(client_and_conn):
+    _, conn = client_and_conn
+    admin_id = _admin_id(conn)
+    concepts = [{"name": f"개념{i}", "type": "기타"} for i in range(5)]
+    _ingest(conn, admin_id, "q.md", "개념0 개념1 개념2 개념3 개념4", llm_return=json.dumps({
+        "concepts": concepts, "relations": [],
+    }))
+
+    with patch("hair_platform.ontology._MAX_DIST_ITEMS", 2):
+        dist = ontology.distribution(conn)
+    row = dist["types"][0]
+    assert row["count"] == 5
+    assert len(row["items"]) == 2
+    assert row["truncated"] is True

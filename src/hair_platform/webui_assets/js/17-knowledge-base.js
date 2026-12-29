@@ -90,7 +90,7 @@ function _ontologyStatusLine(s) {
 // 나열("A(포함한다) · B(적용받는다)")이라 많으면 한눈에 안 들어왔다. 찾은 개념을 가운데 두고 관련 개념을
 // 둘레에 배치하는 작은 그래프로 바꾼다. 전체 그래프(`_ontologyGraphSvg`)와 같은 색·레이아웃 감각을 쓰되,
 // 중심이 하나뿐이라 훨씬 단순하다(원형 배치 중심에 노드 하나만 고정).
-function _ontologyEgoSvg(center, centerType, related) {
+function _ontologyEgoSvg(center, centerType, centerSnippet, related) {
   if (!related.length) return '<span class="muted">-</span>';
   const n = related.length, R = Math.max(54, n * 16), pad = 50;
   const cx = R + pad, cy = R + pad, size = (R + pad) * 2;
@@ -103,24 +103,28 @@ function _ontologyEgoSvg(center, centerType, related) {
     '<line x1="' + cx + '" y1="' + cy + '" x2="' + p.x + '" y2="' + p.y + '" stroke="#ccc" stroke-width="1.5">' +
     "<title>" + esc(center) + " — " + esc(related[i].predicate) + " → " + esc(related[i].name) + "</title></line>"
   ).join("");
+  // 근거 문장(2026-12-29, 사용자 요청 "온톨로지 내용이 좀 더 의미 있는 설명이 되도록")도 호버에 같이 보인다 —
+  // 왜 이 개념이 나왔는지 바로 확인 가능.
   const nodesSvg = sats.map((p, i) => {
     const shortName = related[i].name.length > 9 ? related[i].name.slice(0, 8) + "…" : related[i].name;
+    const tip = esc(related[i].name) + "(" + esc(related[i].predicate) + ")" + (related[i].snippet ? "\n" + esc(related[i].snippet) : "");
     return '<g><circle cx="' + p.x + '" cy="' + p.y + '" r="7" fill="#999" stroke="#fff" stroke-width="1.5">' +
-      "<title>" + esc(related[i].name) + "(" + esc(related[i].predicate) + ")</title></circle>" +
+      "<title>" + tip + "</title></circle>" +
       '<text x="' + p.x + '" y="' + (p.y + 18) + '" text-anchor="middle" font-size="10">' + esc(shortName) + "</text></g>";
   }).join("");
+  const centerTip = esc(center) + (centerSnippet ? "\n" + esc(centerSnippet) : "");
   return '<svg width="' + size + '" height="' + size + '">' + edgesSvg +
-    '<circle cx="' + cx + '" cy="' + cy + '" r="10" fill="' + centerColor + '" stroke="#fff" stroke-width="2"><title>' + esc(center) + "</title></circle>" +
+    '<circle cx="' + cx + '" cy="' + cy + '" r="10" fill="' + centerColor + '" stroke="#fff" stroke-width="2"><title>' + centerTip + "</title></circle>" +
     '<text x="' + cx + '" y="' + (cy - 16) + '" text-anchor="middle" font-size="11" font-weight="bold">' + esc(center) + "</text>" +
     nodesSvg + "</svg>";
 }
 function _ontologySearchRowsHtml(results) {
   return table(["개념", "타입", "나온 문서", "관련 개념(1단계)"], results.map(r => [
-    esc(r.name),
+    esc(r.name) + (r.snippet ? '<br><span class="muted" style="font-size:.85em">"' + esc(r.snippet) + '"</span>' : ""),
     esc(r.type),
     r.documents.length ? r.documents.map(esc).join(", ") : '<span class="muted">-</span>',
     r.related.length
-      ? _ontologyEgoSvg(r.name, r.type, r.related) +
+      ? _ontologyEgoSvg(r.name, r.type, r.snippet, r.related) +
         '<details class="muted"><summary>글로 보기</summary>' + r.related.map(x => esc(x.name) + "(" + esc(x.predicate) + ")").join(" · ") + "</details>"
       : '<span class="muted">-</span>',
   ]), { empty: "일치하는 개념이 없습니다 — 띄어쓰기·철자를 확인해 보세요.", noFilter: true });
@@ -161,7 +165,8 @@ function _ontologyGraphSvg(graph) {
     const shortName = node.name.length > 10 ? node.name.slice(0, 9) + "…" : node.name;
     return '<g class="ontology-node" data-node="' + escAttr(node.name) + '" tabindex="0">' +
       '<circle cx="' + p.x + '" cy="' + p.y + '" r="' + r + '" fill="' + color + '" stroke="#fff" stroke-width="1.5">' +
-      "<title>" + esc(node.name) + "(" + esc(node.type) + ") — 연결 " + node.degree + "개</title></circle>" +
+      "<title>" + esc(node.name) + "(" + esc(node.type) + ") — 연결 " + node.degree + "개" +
+      (node.snippet ? "\n" + esc(node.snippet) : "") + "</title></circle>" +
       '<text x="' + p.x + '" y="' + (p.y + r + 12) + '" text-anchor="middle" font-size="10">' + esc(shortName) + "</text></g>";
   }).join("");
   const legend = Object.keys(_ONTOLOGY_TYPE_COLOR).filter(t => nodes.some(nd => nd.type === t)).map(t =>
@@ -234,6 +239,26 @@ function _kbDistSection(title, rows) {
   return '<h3>' + esc(title) + '</h3>' + _kbDistBarSvg(rows) +
     '<details class="muted"><summary>숫자로 보기</summary><ul>' +
     rows.map(r => '<li>' + esc(r.label) + ": " + r.count + "건</li>").join("") + '</ul></details>';
+}
+// 온톨로지 분포 막대 전용(2026-12-29, 사용자 지적 — "프로세스 3건이 어떤 내용인지 표시 안 됨", "그래프
+// 내용과 숫자로 보기 내용 동일(중복기능)") — `_kbDistSection()`의 "숫자로 보기"는 막대 옆 숫자를 글로 또
+// 한 번 반복할 뿐이라 여기서는 의미가 없었다. 대신 버킷을 펼치면 실제 멤버(개념 이름·관계 양끝)를 보여줘
+// "어떤 내용인지"에 바로 답한다.
+function _ontologyTypeDistSection(rows) {
+  if (!rows.length || !rows.some(r => r.count)) return "<h3>개념 — 타입별</h3><p class=\"muted\">데이터가 없습니다.</p>";
+  return "<h3>개념 — 타입별</h3>" + _kbDistBarSvg(rows) + rows.filter(r => r.count).map(r =>
+    '<details class="muted"><summary>' + esc(r.label) + " " + r.count + "건 — 어떤 개념인지 보기</summary><ul>" +
+    r.items.map(n => "<li>" + esc(n) + "</li>").join("") +
+    (r.truncated ? '<li class="muted">…더 있음 — 위 "이름으로 찾기"로 확인</li>' : "") + "</ul></details>"
+  ).join("");
+}
+function _ontologyPredicateDistSection(rows) {
+  if (!rows.length || !rows.some(r => r.count)) return "<h3>관계 — 종류별</h3><p class=\"muted\">데이터가 없습니다.</p>";
+  return "<h3>관계 — 종류별</h3>" + _kbDistBarSvg(rows) + rows.filter(r => r.count).map(r =>
+    '<details class="muted"><summary>' + esc(r.label) + " " + r.count + "건 — 어떤 관계인지 보기</summary><ul>" +
+    r.items.map(e => "<li>" + esc(e.source) + " — " + esc(r.label) + " → " + esc(e.target) + "</li>").join("") +
+    (r.truncated ? '<li class="muted">…더 있음 — 위 "이름으로 찾기"로 확인</li>' : "") + "</ul></details>"
+  ).join("");
 }
 
 async function renderKnowledgeBase(content) {
@@ -395,16 +420,20 @@ async function renderKnowledgeBase(content) {
     '<section class="card" data-section-group="graph"><h2>온톨로지(지식 그래프)</h2>' +
     helpBox(
       '<ul class="muted help-list">' +
-      '<li>지식 문서에서 자동으로 뽑힌 개념·관계입니다 — 검색 순위를 살짝 올리는 보조 신호로만 쓰이고, 검색 결과를 걸러내지는 않습니다.</li>' +
-      '<li>문서에 실제로 없는 이름은 걸러지므로(근거 없는 개념 방지), 뽑힌 개념은 모두 원문에서 확인할 수 있습니다.</li>' +
+      '<li><b>개념</b>이란 — 문서 안에서 AI가 고른 핵심 명사입니다. 조직·사람·제품·프로세스·정책·시스템·기타, 7가지 중 하나로 분류됩니다.</li>' +
+      '<li><b>관계</b>란 — "A — 포함한다 → B"처럼 개념 둘을 잇는 (주어-동사-목적어) 묶음입니다. 동사(관계말)는 정해진 목록이 아니라 AI가 문맥에서 그때그때 고른 표현이라, 같은 뜻이어도 문서마다 다르게 적힐 수 있습니다.</li>' +
+      '<li>문서를 등록할 때 AI가 <b>한 번</b> 읽고 뽑습니다(문서가 길면 앞부분만 분석 — 비용·안정성 때문) — 문서당 개념·관계 각각 최대 30개까지만 저장됩니다.</li>' +
+      '<li>원문에 글자 그대로 없는 이름은 자동으로 걸러지므로(근거 없는 개념 방지), 뽑힌 개념은 모두 원문에서 확인할 수 있습니다 — 그래프·검색 결과에 뜨는 짧은 인용이 그 근거입니다.</li>' +
+      '<li>검색 순위를 살짝 올리는 보조 신호로만 쓰이고, 검색 결과를 걸러내지는 않습니다.</li>' +
+      '<li>같은 대상이라도 표현이 다르면(예: "HAIR-Platform" vs "본 시스템") 서로 다른 개념으로 남습니다 — 비슷한 이름이 여러 개 보이면 이 때문입니다.</li>' +
       '<li>여기서는 보기만 합니다 — 내용을 바꾸려면 원본 문서를 고치고 다시 등록하세요.</li>' +
       '</ul>'
     ) +
     '<p class="muted">' + _ontologyStatusLine(ontologyStatus) + '</p>' +
     (ontologyStatus.available
       ? (ontologyGraph.nodes.length ? "<h3>전체 그래프</h3>" + _ontologyGraphSvg(ontologyGraph) : "") +
-        _kbDistSection("개념 — 타입별", ontologyDist.types) +
-        _kbDistSection("관계 — 종류별", ontologyDist.predicates) +
+        _ontologyTypeDistSection(ontologyDist.types) +
+        _ontologyPredicateDistSection(ontologyDist.predicates) +
         '<h3>이름으로 찾기</h3>' +
         '<form class="inline" id="ontology-search-form">' +
         '<input id="ontology-search-q" placeholder="개념 이름으로 찾기(예: 2026 휴가 정책)" aria-label="개념 이름으로 찾기" style="flex:1;min-width:220px">' +

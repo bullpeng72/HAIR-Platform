@@ -414,6 +414,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                 "type": r["type"],
                 "documents": [filenames.get(d, f"#{d}") for d in r["document_ids"]],
                 "related": ontology.related_concepts(conn, r["name"]),
+                "snippet": r.get("snippet"),
             }
             for r in results
         ]
