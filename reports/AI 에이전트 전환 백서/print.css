@@ -1,3 +1,12 @@
+/* 화면(HTML)에만 적용: 본문 줄 길이를 가독성 좋은 폭으로 제한한다.
+   #main은 사이드바를 뺀 나머지 폭을 그대로 쓰므로(html_book.css 참고) 최대폭이
+   없었다 — 와이드 모니터에서는 "이 장의 결론" 콜아웃을 포함한 본문 전체가
+   화면 끝까지 늘어져 한 줄이 지나치게 길어졌다. 인쇄(PDF)는 페이지 폭 자체가
+   이미 제한돼 있어 이 규칙이 필요 없다. */
+@media screen {
+  .chapter-section { max-width: 760px; margin-left: auto; margin-right: auto; }
+}
+
 /* 인쇄(PDF)에만 적용: 본문 9.5pt, 줄 간격 1.55, 출처 두 단. 화면(HTML)은 그대로다. */
 @media print {
   body { line-height: 1.55 !important; }
