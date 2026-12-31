@@ -39,7 +39,7 @@ HAIR(Human-AI Resource Management)는 사람과 AI 에이전트를 하나의 조
 
 ### 1.1 경쟁 구도에서 본 포지션
 
-최근 들어 "에이전트를 기업에 어떻게 들여놓을 것인가"를 다루는 제품이 빠르게 늘고 있습니다 — Meta Muse(소비자용 에이전트, 기업용은 추후 목표)·Salesforce Agentforce·Microsoft Copilot Studio·Google Gemini Enterprise·ServiceNow AI Control Tower처럼 **자사 생태계에 에이전트를 번들링**하는 제품군, OpenAI가 시작해 OpenClaw Foundation에 기증하고 Red Hat·Nvidia가 공동 개발하는 오픈소스 컨트롤 플레인 **OpenClaw Enterprise**(OCE)처럼 **에이전트 실행 인프라를 표준화**하는 제품군, 그리고 **Paperclip**처럼 **사람+에이전트 혼합 조직도·예산·리뷰 단계를 오픈소스로 제공**하는 제품군입니다.
+최근 들어 "에이전트를 기업에 어떻게 들여놓을 것인가"를 다루는 제품이 빠르게 늘고 있습니다 — Meta Muse(소비자용 에이전트, 기업용은 추후 목표)·Salesforce Agentforce·Microsoft Copilot Studio·Google Gemini Enterprise·ServiceNow Super Intelligence Control Tower(2026.10 전 AI Control Tower에서 개명)처럼 **자사 생태계에 에이전트를 번들링**하는 제품군, OpenAI가 시작해 OpenClaw Foundation에 기증하고 Red Hat·Nvidia가 공동 개발하는 오픈소스 컨트롤 플레인 **OpenClaw Enterprise**(OCE)처럼 **에이전트 실행 인프라를 표준화**하는 제품군, 그리고 **Paperclip**처럼 **사람+에이전트 혼합 조직도·예산·리뷰 단계를 오픈소스로 제공**하는 제품군입니다.
 
 이 중 OCE는 HAIR-Platform과 가장 자주 비교됩니다 — 둘 다 셀프호스팅·오픈소스·모델 벤더 중립이기 때문입니다. 다만 다루는 층위가 다릅니다. OCE의 공식 발표는 스스로 "**Pre-1.0 · 오늘은 내부 파일럿 워크로드용**"이라 밝히고 있고, 멀티테넌시·보안 경계를 **인프라 레벨**에서 표준화하는 데 초점이 있습니다. HAIR-Platform은 그 위에서, 에이전트 한 기(機)가 실제로 **누구 책임이고, 무엇을 근거로 승인받고, 성과를 어떻게 평가받는지**까지 다룹니다.
 
