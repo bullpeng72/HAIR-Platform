@@ -1,0 +1,8 @@
+title: "HAIR-Platform 이용가이드"
+callouts:
+  tip_markers: ["💡", "⚠️", "📷"]
+exclude:
+  - book.yaml
+  - README.md
+  - readme.md
+  - 화면캡처_기획.md

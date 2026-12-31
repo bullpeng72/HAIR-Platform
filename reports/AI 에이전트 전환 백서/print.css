@@ -1,0 +1,22 @@
+/* 인쇄(PDF)에만 적용: 본문 9.5pt, 줄 간격 1.55, 출처 두 단. 화면(HTML)은 그대로다. */
+@media print {
+  body { line-height: 1.55 !important; }
+  p, li { font-size: 9.5pt !important; }
+  p { margin: 0 0 7px !important; }
+  ul, ol { margin: 4px 0 8px !important; }
+  li { margin: 0 0 3px !important; }
+  h1 { font-size: 18pt !important; margin: 0 0 10px !important; }
+  h2 { font-size: 13.5pt !important; margin: 15px 0 7px !important; padding-bottom: 3px !important; }
+  h3 { font-size: 11.5pt !important; margin: 11px 0 5px !important; }
+  table { font-size: 8.5pt !important; margin: 7px 0 10px !important; }
+  th, td { padding: 4px 8px !important; line-height: 1.45 !important; }
+  blockquote, .tip-box { margin: 8px 0 !important; padding: 8px 12px !important; }
+  pre { margin: 8px 0 !important; padding: 9px 13px !important; line-height: 1.5 !important; }
+  .mermaid { margin: 8px 0 !important; padding: 8px !important; }
+  main:has(a[id="ref-1"]) { columns: 2; column-gap: 22px; }
+  main:has(a[id="ref-1"]) h1, main:has(a[id="ref-1"]) blockquote, main:has(a[id="ref-1"]) .tip-box { column-span: all; }
+  p:has(> a[id^="ref-"]) { font-size: 7.6pt !important; line-height: 1.4 !important; margin: 0 0 4px !important; }
+  th, td { word-break: keep-all; overflow-wrap: break-word; }
+  td:first-child, th:first-child { min-width: 4.4em; }
+  td:last-child { min-width: 3.4em; }
+}

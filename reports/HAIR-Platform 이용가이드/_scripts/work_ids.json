@@ -1,0 +1,12 @@
+{
+  "brief1_id": 1,
+  "task1_id": 1,
+  "brief2_id": 2,
+  "task2_id": 2,
+  "brief3_id": 3,
+  "brief4_id": 4,
+  "brief4_task_ids": [
+    3,
+    4
+  ]
+}

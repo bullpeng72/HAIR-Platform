@@ -47,7 +47,15 @@ node_modules/
 htmlcov/
 
 # 로컬 산출 보고서 — 저장소에 커밋·푸시하지 않는다(2026-12-14, 사용자 지시).
-reports/
+# 단, 백서·이용가이드는 예외로 커밋 대상에 포함한다(2026-12-31, 사용자 지시).
+# 단, 그 안의 빌드 산출물(HTML·PDF)은 소스가 아니라 재빌드 가능한 결과물이므로 계속 제외한다.
+reports/*
+!reports/AI 에이전트 전환 백서/
+!reports/HAIR-Platform 이용가이드/
+reports/AI 에이전트 전환 백서/*.html
+reports/AI 에이전트 전환 백서/pdf/
+reports/HAIR-Platform 이용가이드/*.html
+reports/HAIR-Platform 이용가이드/pdf/
 research_notes/
 
 # Claude Code 스킬 설치 도구(find-skills) 로컬 산출물 — 저장소에 커밋·푸시하지 않는다(2026-12-14, 사용자 지시).
