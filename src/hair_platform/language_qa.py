@@ -53,14 +53,29 @@ REPAIR_SYSTEM = (
 )
 
 
-def enabled() -> bool:
+def enabled(conn=None, actor_id: int | None = None) -> bool:
     """한국어 결과물 전용 교정 — 조직 결과물 언어가 한국어일 때만(2026-11-22). 다른 언어로 일하는
-    조직에서 켜 두면 일본어·중국어 결과물을 한국어로 바꿔 망가뜨린다."""
+    조직에서 켜 두면 일본어·중국어 결과물을 한국어로 바꿔 망가뜨린다.
+
+    부서별 예외(2027-01-01, 사용성 개선 제안) — 개발·연구처럼 영어 전문용어를 자연스럽게 섞어 쓰는
+    부서를 admin이 예외로 등록하면(`org_policy.set_language_qa_exempt_departments`) 그 부서 소속
+    actor의 결과물은 교정하지 않는다. `conn`·`actor_id`를 둘 다 받았을 때만 부서를 조회한다(둘 중
+    하나라도 없으면 기존과 같이 조직 전체 설정만 본다)."""
     from hair_platform import org_policy
 
     if org_policy.output_language() != org_policy.DEFAULT_OUTPUT_LANGUAGE:
         return False
-    return os.environ.get("HAIR_LANGUAGE_QA", "1") != "0"
+    if os.environ.get("HAIR_LANGUAGE_QA", "1") == "0":
+        return False
+    if conn is not None and actor_id is not None and org_policy.language_qa_exempt_departments():
+        row = conn.execute(
+            "SELECT department FROM human_pool WHERE user_id = ? AND department IS NOT NULL "
+            "AND TRIM(department) != '' ORDER BY department DESC LIMIT 1",
+            (actor_id,),
+        ).fetchone()
+        if row and org_policy.is_language_qa_exempt(row[0]):
+            return False
+    return True
 
 
 def _is_html(text: str) -> bool:
@@ -458,7 +473,7 @@ def repair_output(
     사전에 없는 낱말 교정(2026-12-06 평가 실측 — 영업 제안 메일의 "품질검스")도 여기서 한다. 지금까지는
     파이프라인 단계만 `korean_lexicon.repair_words`를 거쳐, 대화·단독 실행·결과물·Agent 테스트에는 지어낸
     낱말이 그대로 남았다. `evidence`(요청·근거 자료)에 나온 낱말은 고치지 않는다."""
-    if not enabled():
+    if not enabled(conn, actor_id):
         return text
     text, narration_removed = strip_narration(text)
     if narration_removed:

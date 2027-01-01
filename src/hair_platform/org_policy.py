@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import datetime
+import json
 import re
 import sqlite3
 
@@ -67,6 +68,19 @@ def refresh(conn: sqlite3.Connection) -> None:
         ai_row = None
     mode = ai_row[0] if ai_row and ai_row[0] in AI_ASSIGNMENT_MODES else DEFAULT_AI_ASSIGNMENT_MODE
     _STATE["ai_assignment_approval"] = mode
+    try:
+        lq_row = conn.execute("SELECT language_qa_exempt_departments FROM org_policy WHERE id = 1").fetchone()
+    except sqlite3.OperationalError:  # 버전 44 이전 DB
+        lq_row = None
+    depts: list = []
+    if lq_row and lq_row[0]:
+        try:
+            parsed = json.loads(lq_row[0])
+            if isinstance(parsed, list):
+                depts = [str(d).strip() for d in parsed if str(d).strip()]
+        except (json.JSONDecodeError, TypeError):
+            depts = []
+    _STATE["language_qa_exempt_departments"] = depts
     pattern = (row[0] if row and row[0] else None) or DEFAULT_PATTERN
     hint = (row[1] if row and row[1] else None) or DEFAULT_HINT
     try:
@@ -299,3 +313,63 @@ def set_output_language(conn: sqlite3.Connection, actor_id: int, code: str) -> d
     )
     conn.commit()
     return output_language_policy()
+
+
+# 언어 교정 예외 부서(2027-01-01, 사용성 개선 제안 — Claude·Muse 같은 보편적 AI에 익숙한 직원 고려). 개발·연구처럼
+# 영어 전문용어(API·latency·변수명 등)를 자연스럽게 섞어 쓰는 부서는, `language_qa`의 한자·사전에 없는 낱말 자동
+# 교정이 의도와 다르게 결과를 "고쳐버리는" 마찰이 된다. admin이 부서명을 등록하면 그 부서(하위 부서 포함)는 뺀다.
+DEFAULT_LANGUAGE_QA_EXEMPT_DEPARTMENTS: list[str] = []
+_STATE["language_qa_exempt_departments"] = DEFAULT_LANGUAGE_QA_EXEMPT_DEPARTMENTS
+_MAX_EXEMPT_DEPARTMENTS = 50
+_MAX_DEPARTMENT_NAME_CHARS = 100
+
+
+def language_qa_exempt_departments() -> list[str]:
+    return list(_STATE.get("language_qa_exempt_departments", DEFAULT_LANGUAGE_QA_EXEMPT_DEPARTMENTS))
+
+
+def is_language_qa_exempt(department: str | None) -> bool:
+    """`department`(예: `human_pool.department`의 "개발팀/백엔드")가 예외 목록에 등록된 부서 자신이거나
+    그 하위 부서면 True. 예외 목록이 비어 있으면(기본) 항상 False."""
+    if not department:
+        return False
+    department = department.strip()
+    if not department:
+        return False
+    return any(department == exempt or department.startswith(exempt + "/") for exempt in language_qa_exempt_departments())
+
+
+def set_language_qa_exempt_departments(conn: sqlite3.Connection, actor_id: int, departments: object) -> dict:
+    """언어 교정 예외 부서 설정(admin). `departments`는 API 요청 본문에서 그대로 온 값이라 실제
+    목록인지 여기서 확인한다(pydantic이 형식을 보장하지 않는 `dict = Body(...)` 경로)."""
+    from hair_platform import audit
+
+    if not isinstance(departments, list):
+        raise ValueError("departments는 목록이어야 합니다")
+    if len(departments) > _MAX_EXEMPT_DEPARTMENTS:
+        raise ValueError(f"부서는 최대 {_MAX_EXEMPT_DEPARTMENTS}개까지 등록할 수 있습니다")
+    cleaned: list[str] = []
+    seen: set[str] = set()
+    for item in departments:
+        name = str(item).strip()
+        if not name:
+            continue
+        if len(name) > _MAX_DEPARTMENT_NAME_CHARS:
+            raise ValueError(f"부서명은 {_MAX_DEPARTMENT_NAME_CHARS}자를 넘을 수 없습니다")
+        if name not in seen:
+            seen.add(name)
+            cleaned.append(name)
+    before = language_qa_exempt_departments()
+    conn.execute(
+        "INSERT INTO org_policy (id, language_qa_exempt_departments) VALUES (1, ?) "
+        "ON CONFLICT(id) DO UPDATE SET language_qa_exempt_departments = excluded.language_qa_exempt_departments",
+        (json.dumps(cleaned, ensure_ascii=False),),
+    )
+    refresh(conn)
+    after = language_qa_exempt_departments()
+    audit.record(
+        conn, actor_id, "org_policy_language_qa_exempt_changed", "org_policy", 1,
+        before={"departments": before}, after={"departments": after},
+    )
+    conn.commit()
+    return {"departments": after}

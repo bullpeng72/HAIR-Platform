@@ -541,6 +541,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             "retention": {"days": org_policy.retention_days(conn), "min": org_policy.RETENTION_MIN, "max": org_policy.RETENTION_MAX},
             "oversight": org_policy.oversight(conn),
             "deck_defaults": presentation_deck.org_defaults(conn),
+            "language_qa_exempt_departments": org_policy.language_qa_exempt_departments(),
         }
 
     @app.put("/api/org-policy")
@@ -610,6 +611,15 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         """조직 결과물 언어(2026-11-22) — 에이전트 지시에 반영, 한국어가 아니면 언어 교정을 끈다."""
         try:
             return org_policy.set_output_language(conn, user["id"], payload.code)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.put("/api/org-policy/language-qa-exempt")
+    def set_language_qa_exempt_endpoint(payload: dict = Body(...), user: sqlite3.Row = Depends(require_role(Role.ADMIN))):
+        """언어 교정 예외 부서(2027-01-01) — 개발·연구처럼 영어 전문용어를 자연스럽게 섞어 쓰는 부서는
+        한자·사전에 없는 낱말 자동 교정에서 뺀다(부서명, 하위 부서 포함)."""
+        try:
+            return org_policy.set_language_qa_exempt_departments(conn, user["id"], payload.get("departments"))
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 

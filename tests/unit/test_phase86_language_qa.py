@@ -20,6 +20,14 @@ def _admin_id(conn):
     return conn.execute("SELECT id FROM users WHERE username = 'admin1'").fetchone()["id"]
 
 
+@pytest.fixture(autouse=True)
+def _restore_exempt_departments():
+    yield
+    from hair_platform import org_policy
+
+    org_policy._STATE["language_qa_exempt_departments"] = list(org_policy.DEFAULT_LANGUAGE_QA_EXEMPT_DEPARTMENTS)
+
+
 def test_detects_han_kana_and_broken_chars_only_in_visible_korean_text():
     html = (
         "<!DOCTYPE html><html><head><style>.x{content:'中'}</style></head><body>"
@@ -124,6 +132,31 @@ def test_disabled_by_env(monkeypatch, client_and_conn):
     monkeypatch.setenv("HAIR_LANGUAGE_QA", "0")
     text = _KO + "\n3个月内"
     assert language_qa.repair_output(conn, text, "ollama", "m", 1, "test") == text
+
+
+def test_exempt_department_skips_correction_but_others_still_get_it(client_and_conn):
+    """부서별 예외(2027-01-01, 사용성 개선 제안) — 개발팀은 예외 등록, 다른 부서는 그대로 교정된다."""
+    from hair_platform import org_policy
+
+    _client, conn = client_and_conn
+    admin_id = _admin_id(conn)
+    conn.execute(
+        "INSERT INTO human_pool (name, role, department, user_id) VALUES ('개발자', '백엔드 개발자', '개발팀/백엔드', ?)",
+        (admin_id,),
+    )
+    conn.commit()
+    org_policy.set_language_qa_exempt_departments(conn, admin_id, ["개발팀"])
+
+    text = _KO + "\n3个月内"
+    assert language_qa.repair_output(conn, text, "ollama", "m", admin_id, "test") == text  # 예외 부서라 그대로
+
+    # 예외 목록을 비우면(다른 부서 취급과 동일하게) 같은 actor도 다시 교정 대상이다.
+    org_policy.set_language_qa_exempt_departments(conn, admin_id, [])
+    with patch(
+        "hair_platform.llm.resolve_provider_and_model", return_value=("ollama", "m")
+    ), patch("hair_platform.llm.call_llm", side_effect=lambda *a, **k: json.dumps(["3개월 내"])):
+        fixed = language_qa.repair_output(conn, text, "ollama", "m", admin_id, "test")
+    assert "3개월 내" in fixed and "个" not in fixed
 
 
 # ---------- 모델별 생성 옵션(2026-11-21, "특정 모델만을 위한 하드코딩은 없도록") ----------

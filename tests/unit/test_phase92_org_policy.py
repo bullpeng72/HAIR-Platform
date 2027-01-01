@@ -24,6 +24,7 @@ def _restore_policy():
         pattern=org_policy.DEFAULT_PATTERN,
         hint=org_policy.DEFAULT_HINT,
         regex=org_policy.re.compile(org_policy.DEFAULT_PATTERN),
+        language_qa_exempt_departments=list(org_policy.DEFAULT_LANGUAGE_QA_EXEMPT_DEPARTMENTS),
     )
 
 
@@ -138,3 +139,48 @@ def test_legacy_named_team_gets_flag_once_on_migration():
     teams.set_team_reset_protection(conn, actor, team_id, False)
     db.init_schema(conn)
     assert _team(conn, team_id)["protect_on_reset"] is False
+
+
+# ---------- 3. 언어 교정 예외 부서(2027-01-01, 사용성 개선 제안) ----------
+
+def test_default_has_no_exempt_departments(client_and_conn):
+    _client, conn = client_and_conn
+    org_policy.refresh(conn)
+    assert org_policy.language_qa_exempt_departments() == []
+    assert org_policy.is_language_qa_exempt("개발팀") is False
+    assert org_policy.is_language_qa_exempt(None) is False
+
+
+def test_admin_sets_exempt_departments_and_it_matches_subdepartments(client_and_conn):
+    client, conn = client_and_conn
+    _login(client, "admin1", "adminpass")
+    resp = client.put("/api/org-policy/language-qa-exempt", json={"departments": ["개발팀", " 연구소 "]})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["departments"] == ["개발팀", "연구소"]
+    assert org_policy.is_language_qa_exempt("개발팀") is True
+    assert org_policy.is_language_qa_exempt("개발팀/백엔드") is True  # 하위 부서도 포함
+    assert org_policy.is_language_qa_exempt("개발팀이 아님") is False  # 접두어만 같은 건 아니다
+    assert org_policy.is_language_qa_exempt("마케팅팀") is False
+
+
+def test_non_admin_cannot_set_exempt_departments(client_and_conn):
+    client, _conn = client_and_conn
+    _login(client, "member1", "memberpass")
+    resp = client.put("/api/org-policy/language-qa-exempt", json={"departments": ["개발팀"]})
+    assert resp.status_code == 403
+
+
+def test_invalid_exempt_department_payload_rejected(client_and_conn):
+    client, _conn = client_and_conn
+    _login(client, "admin1", "adminpass")
+    assert client.put("/api/org-policy/language-qa-exempt", json={"departments": "개발팀"}).status_code == 400
+    too_many = {"departments": [f"팀{i}" for i in range(51)]}
+    assert client.put("/api/org-policy/language-qa-exempt", json=too_many).status_code == 400
+
+
+def test_exempt_departments_survive_restart(client_and_conn):
+    client, conn = client_and_conn
+    _login(client, "admin1", "adminpass")
+    client.put("/api/org-policy/language-qa-exempt", json={"departments": ["개발팀"]})
+    db.init_schema(conn)  # 재기동 시늉 — 캐시를 DB에서 다시 읽는다
+    assert org_policy.language_qa_exempt_departments() == ["개발팀"]

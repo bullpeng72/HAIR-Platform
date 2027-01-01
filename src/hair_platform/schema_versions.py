@@ -559,6 +559,15 @@ def _v43_sso_columns(conn: sqlite3.Connection) -> None:
         )
 
 
+def _v44_language_qa_exempt_departments(conn: sqlite3.Connection) -> None:
+    """버전 44 — 언어 교정 예외 부서(2027-01-01, 사용성 개선 제안 — 개발·연구처럼 영어 전문용어를
+    자연스럽게 섞어 쓰는 부서는 한자·사전에 없는 낱말 자동 교정(`language_qa`)에서 뺄 수 있게 한다.
+    비어 있으면(기본) 지금까지처럼 모든 부서에 적용된다."""
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(org_policy)")}
+    if cols and "language_qa_exempt_departments" not in cols:
+        conn.execute("ALTER TABLE org_policy ADD COLUMN language_qa_exempt_departments TEXT")
+
+
 # (버전, 이름, 적용 함수). 번호는 1부터 빠짐없이 늘어난다 — 지운 단계의 번호를 다시 쓰지 않는다.
 MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (BASELINE_VERSION, "baseline-2026-12-02", _baseline),
@@ -604,6 +613,7 @@ MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (41, "audit-log-hash-chain-2026-12-29", _v41_audit_log_hash_chain),
     (42, "granular-budgets-2026-12-29", _v42_granular_budgets),
     (43, "sso-columns-2026-12-29", _v43_sso_columns),
+    (44, "language-qa-exempt-departments-2027-01-01", _v44_language_qa_exempt_departments),
 ]
 
 
