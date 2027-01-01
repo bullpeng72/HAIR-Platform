@@ -41,8 +41,8 @@ hair check     # .env + 셸 환경변수를 합쳐 보여주고 흔한 실수를
 
 - AI 모델 API 키(Anthropic·OpenAI), 로컬 Ollama 주소, Tavily(웹 검색) 키 — 전부 선택, 비워도 됩니다.
 - 세션 서명 키 — 127.0.0.1 밖으로 띄울 계획이면 꼭 만드세요(03장에서 다시 다룹니다).
+- GitHub 토큰, 메일 알림(SMTP) — 필요할 때만.
 - **서버 운영**(작업 프로세스 embedded/external, 시간대) — 기본은 embedded로 Enter만 치면 되고, external로 바꾸려면 20장을 먼저 읽으세요. 여기서 정한 값이 `.env`의 `HAIR_WORKER_MODE`가 되어 `hair serve`·`hair worker` 둘 다에 적용됩니다.
-- 메일 알림(SMTP), GitHub 토큰 — 필요할 때만.
 - **첫 admin 계정** — 계정이 하나도 없으면 아이디·비밀번호를 물어 그 자리에서 만듭니다. 이 한 번으로 `.env` 저장과 관리자 계정 생성이 끝납니다. 건너뛰었거나 `hair reset-data` 뒤 다시 만들 때는 `hair bootstrap-admin -u <아이디> -p <비밀번호>`를 따로 씁니다.
 
 `hair check`는 `.env`에 적은 값과 실제 셸 환경변수(셸이 우선)를 합쳐 보여주고, 기본 DB 경로까지 함께 봐서 연동 비밀값이 비어 있는지, 작업 프로세스(20장)가 떠 있는지까지 점검합니다.
