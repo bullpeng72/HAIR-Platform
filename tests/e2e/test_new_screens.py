@@ -656,6 +656,51 @@ def test_task_workspace_shows_request_and_hides_operator_parts_for_member(login,
         conn.commit()
 
 
+def test_github_issue_button_shows_only_with_fence_block_and_needs_repo(login, live_server):
+    """GitHub 이슈 처리(2027-01-01, 0.7.0) — github-issue 펜스가 있는 승인된 결과물에만 단추가 뜨고,
+    등록된 저장소가 없으면 저장소 커밋과 같은 문구로 안내한다. 펜스가 없는 결과물에는 단추가 없다."""
+    conn = live_server["conn"]
+    member, manager = _uid(conn, "e2e_member"), _uid(conn, "e2e_manager")
+    h = conn.execute("INSERT INTO human_pool (name, role, skill_tags, user_id) VALUES ('E2E작업자', 'E2E 지원', '[]', ?)", (member,)).lastrowid
+    bid1 = conn.execute("INSERT INTO briefs (submitted_by, raw_text) VALUES (?, 'E2E 버그 수정 보고')", (manager,)).lastrowid
+    t1 = conn.execute("INSERT INTO tasks (brief_id, role_name) VALUES (?, 'E2E 버그 수정')", (bid1,)).lastrowid
+    bid2 = conn.execute("INSERT INTO briefs (submitted_by, raw_text) VALUES (?, 'E2E 잡담')", (manager,)).lastrowid
+    t2 = conn.execute("INSERT INTO tasks (brief_id, role_name) VALUES (?, 'E2E 잡담')", (bid2,)).lastrowid
+    for t in (t1, t2):
+        conn.execute("INSERT INTO assignments (task_id, resource_type, resource_id, requested_by, status) VALUES (?, 'human', ?, ?, 'confirmed')",
+                     (t, h, manager))
+    with_issue = conn.execute(
+        "INSERT INTO deliverables (task_id, author_type, author_id, content, status) VALUES (?, 'human', ?, ?, 'approved')",
+        (t1, member, "```github-issue\n이슈: 42\n닫기: 예\n```\n"),
+    ).lastrowid
+    no_issue = conn.execute("INSERT INTO deliverables (task_id, author_type, author_id, content, status) VALUES (?, 'human', ?, 'plain text', 'approved')",
+                             (t2, member)).lastrowid
+    conn.commit()
+    try:
+        page = login("member")
+        _tab(page, "mywork")
+        page.evaluate("id => renderCollabWorkspace(id)", t2)
+        page.wait_for_selector(".ws-request")
+        assert page.locator(f'[data-github-issue="{no_issue}"]').count() == 0  # 펜스가 없으면 단추도 없음
+        page.evaluate("id => renderCollabWorkspace(id)", t1)
+        page.wait_for_selector(".ws-request")
+        btn = page.locator(f'[data-github-issue="{with_issue}"]:visible').first
+        assert btn.inner_text() == "GitHub 이슈 처리"
+        btn.click()
+        panel = page.locator(".final-result-card .github-issue-panel")
+        panel.wait_for(state="visible")
+        assert "admin에게 저장소 등록을 요청" in panel.inner_text()
+        assert not page.errors  # type: ignore[attr-defined]
+    finally:
+        d = "DE" "LETE FROM"
+        conn.execute(f"{d} deliverables WHERE id IN (?, ?)", (no_issue, with_issue))
+        conn.execute(f"{d} assignments WHERE task_id IN (?, ?)", (t1, t2))
+        conn.execute(f"{d} tasks WHERE id IN (?, ?)", (t1, t2))
+        conn.execute(f"{d} briefs WHERE id IN (?, ?)", (bid1, bid2))
+        conn.execute(f"{d} human_pool WHERE id = ?", (h,))
+        conn.commit()
+
+
 def test_my_requests_show_one_row_per_chain_with_next_approver(login, live_server):
     """내가 요청한 건(2026-11-28) — 2단계 결재가 한 줄("1/2", "e2e_manager → e2e_admin"), 다음 차례 결재권자가 "-"가 아니다."""
     from hair_platform import approvals

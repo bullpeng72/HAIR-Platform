@@ -1,13 +1,13 @@
 /* global ATTACH_ACCEPT, GATE_SHORT_NAMES, ME, QUALITY_CHECK_LABELS, QUALITY_DETAIL_ROLES, STATUS_GROUPS, TABS */
-/* global _briefTaskCount, _fmtCost, _fmtMs, _fmtTokens, _hasPathedCode, _hasTable, _homeWizardLink */
-/* global _loadTaskConversation, _renderAdhocCrewForm, _renderMarkdown, _showPartialOutput, answerCardHtml, api */
-/* global apiUpload, approvalDecisionCardHtml, automatedDecisionHtml, bindDecisionCards, briefConfirmButton */
-/* global confirmLeaveUnsaved, confirmModal, contentTypeForRun, contentTypeSelectHtml, crewAdvancedOptionsHtml */
-/* global crewAdvancedOptionsPayload, currentTab, decideApproval, deckActionsHtml, downloadDeliverable, esc */
-/* global escAttr, fetchModelsByProvider, fmtTime, helpBox, knowledgeSubmitButton, label, modelSelectHtml */
-/* global modelSelectValue, pickReturnStageModal, qs, qualityCheckStatus, qualitySummaryHtml, renderContent */
-/* global renderTaskList, renderTextDiff, runFeedbackHtml, scrollMotion, selectTab, setScreenAddress, showMsg */
-/* global statusBadge, table, taskChangesButton, textInputModal, wireCrewAdvancedOptions, wireDeckOptions */
+/* global _briefTaskCount, _fmtCost, _fmtMs, _fmtTokens, _hasGithubIssueBlock, _hasPathedCode, _hasTable */
+/* global _homeWizardLink, _loadTaskConversation, _renderAdhocCrewForm, _renderMarkdown, _showPartialOutput */
+/* global answerCardHtml, api, apiUpload, approvalDecisionCardHtml, automatedDecisionHtml, bindDecisionCards */
+/* global briefConfirmButton, confirmLeaveUnsaved, confirmModal, contentTypeForRun, contentTypeSelectHtml */
+/* global crewAdvancedOptionsHtml, crewAdvancedOptionsPayload, currentTab, decideApproval, deckActionsHtml */
+/* global downloadDeliverable, esc, escAttr, fetchModelsByProvider, fmtTime, helpBox, knowledgeSubmitButton, label */
+/* global modelSelectHtml, modelSelectValue, pickReturnStageModal, qs, qualityCheckStatus, qualitySummaryHtml */
+/* global renderContent, renderTaskList, renderTextDiff, runFeedbackHtml, scrollMotion, selectTab, setScreenAddress */
+/* global showMsg, statusBadge, table, taskChangesButton, textInputModal, wireCrewAdvancedOptions, wireDeckOptions */
 /* global wireProviderModelSelect, withBusy, workTitleHtml */
 /* exported _dueCell, _renderSkillLevels, _wsBack, _wsFocus, _wsUnfocus, openTaskWorkspace, pollExecutionJob */
 /* exported renderBoard, renderCollabWorkspace, renderGallery, renderMyWork, setupMentionAutocomplete */
@@ -854,11 +854,15 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
     // 저장소에 커밋(2026-11-24, P0-3 2단계) — 결재를 마친 결과물만, admin만(저장소 등록과 같은 경계).
     // 저장소에 올리기(2026-11-28) — admin은 main 커밋·PR, 참가자(manager·member)는 PR만
     (d.status === "approved" && ME.role !== "viewer" ? '<button class="small" data-repo-commit="' + d.id + '">' + (ME.role === "admin" ? "저장소에 커밋" : "저장소에 PR 올리기") + "</button>" : "") +
+    // GitHub 이슈 처리(2027-01-01, 0.7.0) — 결재를 마친 결과물에 github-issue 펜스가 있을 때만(repo-commit과 같은 접근 권한)
+    (d.status === "approved" && ME.role !== "viewer" && _hasGithubIssueBlock(d.content)
+      ? '<button class="small" data-github-issue="' + d.id + '">GitHub 이슈 처리</button>' : "") +
     '</div>' +
     (d.automated_decision ? automatedDecisionHtml(d.id, d.automated_decision) : "") +
     '<div class="deliverable-history" id="history-' + d.id + '" hidden></div>' +
     '<div class="edit-proposal-panel" id="edit-proposal-' + d.id + '" hidden></div>' +
     '<div class="repo-commit-panel" id="repo-commit-' + d.id + '" hidden></div>' +
+    '<div class="github-issue-panel" id="github-issue-' + d.id + '" hidden></div>' +
     evidenceBlock +
     promptBlock +
     decideActions +
@@ -934,7 +938,9 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
       (_hasPathedCode(finalResult.content) ? '<button class="small" data-export-docx="' + finalResult.id + '" data-export-fmt="zip">파일로 받기(zip)</button>' : "") +
       (ME.role !== "viewer" && _hasPathedCode(finalResult.content)
         ? '<button class="small" data-repo-commit="' + finalResult.id + '">' + (ME.role === "admin" ? "저장소에 커밋" : "저장소에 PR 올리기") + "</button>" : "") +
-      '</div><div class="deliverable-history" hidden></div><div class="repo-commit-panel" hidden></div>' +
+      (ME.role !== "viewer" && _hasGithubIssueBlock(finalResult.content)
+        ? '<button class="small" data-github-issue="' + finalResult.id + '">GitHub 이슈 처리</button>' : "") +
+      '</div><div class="deliverable-history" hidden></div><div class="repo-commit-panel" hidden></div><div class="github-issue-panel" hidden></div>' +
       '</div>'
     : '<p class="muted">아직 승인된 최종 결과물이 없습니다 — 아래는 진행 중인 이력입니다.</p>';
 
@@ -1831,6 +1837,84 @@ async function renderCollabWorkspace(taskId, containerId = "mywork-detail") {
               }
             };
           });
+        } catch (e) { showMsg("global-msg", e.message, "error"); }
+      };
+    };
+  });
+  // GitHub 이슈 처리(2027-01-01, 0.7.0) — 결과물 안 github-issue 펜스에 또렷이 적힌 이슈만, 미리보기 점검을
+  // 모두 통과해야 "처리"를 누를 수 있다(github_issues.py와 같은 정책 — 추측하지 않음, 되돌릴 수 없음).
+  detail.querySelectorAll("[data-github-issue]").forEach(btn => {
+    btn.onclick = async () => {
+      const id = btn.dataset.githubIssue;
+      const card = btn.closest(".final-result-card, .deliverable-card");
+      const box = (card && card.querySelector(".github-issue-panel")) || document.getElementById("github-issue-" + id);
+      if (!box.hidden) { box.hidden = true; return; }
+      let repos = [];
+      try { repos = ME.role === "admin" ? (await api("GET", "/api/code-repositories")).filter(r => r.is_active)
+        : await api("GET", "/api/code-repositories/available"); }
+      catch (e) { showMsg("global-msg", e.message, "error"); return; }
+      if (!repos.length) {
+        box.innerHTML = '<p class="muted">등록된 코드 저장소가 없습니다 — ' + (ME.role === "admin" ? '"연동 설정"에서 먼저 저장소를 등록하세요.' : "admin에게 저장소 등록을 요청하세요.") + "</p>";
+        box.hidden = false;
+        return;
+      }
+      box.innerHTML =
+        '<div class="u-wrap inline">' +
+        '<select class="gi-repo">' + repos.map(r => '<option value="' + escAttr(r.name) + '">' + esc(r.name) + "</option>").join("") + "</select>" +
+        '<button class="small gi-preview">미리보기</button></div>' +
+        '<p class="muted">결과물 안 <code>```github-issue</code> 블록에 또렷이 적힌 이슈 번호·닫기·코멘트만 씁니다(추측하지 않음). GitHub 저장소이고 ' +
+        '서버에 <code>HAIR_GITHUB_TOKEN</code>(Issues 쓰기 권한)이 있어야 합니다.</p>' +
+        '<div class="gi-result"></div><div class="gi-history"></div>';
+      box.hidden = false;
+      api("GET", "/api/deliverables/" + id + "/github-issue-actions").then(rows => {
+        if (!rows.length) return;
+        box.querySelector(".gi-history").innerHTML = "<h5>지난 처리</h5><ul>" + rows.map(r =>
+          "<li>" + esc(r.repository) + ' · <a href="' + escAttr(r.issue_url) + '" target="_blank" rel="noopener">#' + r.issue_number + "</a>" +
+          (r.closed ? " · 닫음" : "") + (r.comment_url ? ' · <a href="' + escAttr(r.comment_url) + '" target="_blank" rel="noopener">코멘트</a>' : "") +
+          (r.error ? ' · <span class="msg error">' + esc(r.error) + "</span>" : "") +
+          "</li>").join("") + "</ul>";
+      }).catch(() => {});
+      const result = box.querySelector(".gi-result");
+      box.querySelector(".gi-preview").onclick = async () => {
+        const repository = box.querySelector(".gi-repo").value;
+        try {
+          const p = await api("POST", "/api/deliverables/" + id + "/github-issue/preview", { repository });
+          const checks = p.checks.map(c =>
+            "<li>" + (c.ok ? "✅ " : "❌ ") + esc(c.name) + (c.detail ? ' <span class="muted">— ' + esc(c.detail) + "</span>" : "") + "</li>"
+          ).join("");
+          const actions = p.actions.map(a =>
+            "<li>#" + a.issue + (a.close ? " · 닫기" : "") +
+            (a.comment ? " · 코멘트: " + esc(a.comment.slice(0, 80)) + (a.comment.length > 80 ? "…" : "") : "") + "</li>"
+          ).join("");
+          result.innerHTML =
+            "<ul>" + checks + "</ul>" +
+            (actions ? "<p>처리할 동작</p><ul>" + actions + "</ul>" : "") +
+            (p.skipped_blocks.length ? '<p class="muted">이슈 번호·동작이 없어 건너뛴 블록: ' + p.skipped_blocks.map(s => "<code>" + esc(s) + "</code>").join(", ") + "</p>" : "") +
+            (p.ok
+              ? '<div class="inline"><button class="small primary gi-apply" title="이슈마다 닫기·코멘트를 실제로 씁니다. 되돌릴 수 없습니다.">처리</button>' +
+                (p.already_done ? '<label class="inline"><input type="checkbox" class="gi-force"> 이미 처리한 결과물이지만 다시 처리(코멘트 중복 주의)</label>' : "") + "</div>"
+              : '<p class="msg error">통과하지 못한 점검이 있어 처리할 수 없습니다.</p>');
+          const applyBtn = result.querySelector(".gi-apply");
+          if (applyBtn) {
+            applyBtn.onclick = async () => {
+              applyBtn.disabled = true;
+              const force = result.querySelector(".gi-force");
+              try {
+                const r = await api("POST", "/api/deliverables/" + id + "/github-issue", {
+                  repository, force: !!(force && force.checked),
+                });
+                result.innerHTML = "<ul>" + r.results.map(x =>
+                  "<li>" + (x.error ? "❌ #" + x.issue + " — " + esc(x.error) : "✅ #" + x.issue +
+                    (x.closed ? " 닫음" : "") + (x.comment_url ? " · 코멘트 남김" : "") +
+                    ' · <a href="' + escAttr(x.issue_url) + '" target="_blank" rel="noopener">이슈 보기</a>') +
+                  "</li>").join("") + "</ul>";
+                showMsg("global-msg", "GitHub 이슈를 처리했습니다.", "ok");
+              } catch (e) {
+                applyBtn.disabled = false;
+                showMsg("global-msg", e.message, "error");
+              }
+            };
+          }
         } catch (e) { showMsg("global-msg", e.message, "error"); }
       };
     };

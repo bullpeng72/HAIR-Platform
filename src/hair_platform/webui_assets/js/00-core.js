@@ -3,7 +3,7 @@
 /* global openMyNotifyDialog, openTaskWorkspace, refresh, renderConversationDetail, selectTab */
 /* exported GATE_SHORT_NAMES, QUALITY_CHECK_LABELS, QUALITY_DETAIL_ROLES, QUALITY_FINDING_TEXT, ROLE_NAMES */
 /* exported _HISTORY_MODE_LABEL, _conversationContextBadge, _fmtCost, _fmtMs, _fmtTokens, _focusIsInOpenDialog */
-/* exported _hasPathedCode, _homeWizardLink, _meIsDeveloper, _meIsDeveloperCache */
+/* exported _hasGithubIssueBlock, _hasPathedCode, _homeWizardLink, _meIsDeveloper, _meIsDeveloperCache */
 /* exported _reloadConversationMessagesInPlace, _renderContextChip, _renderMarkdown, _setSkillSelectDisplay */
 /* exported _skillContextPolicies, api, apiUpload, confirmLeaveUnsaved, confirmModal, decideApproval */
 /* exported downloadDeliverable, esc, escAttr, flushPendingDeletes, fmtTime, isPendingDelete, localOnlyToggleHtml */
@@ -36,6 +36,13 @@ function _hasPathedCode(text) {
   if (!text || text.indexOf("```") < 0) return false;
   return /```[^\n]*\n\s*(#|\/\/|\x3c!--)\s*[\w.\-/]+\.\w+/.test(text) ||
     /(`[\w.\-/]+\.\w+`|\*\*[\w.\-/]+\.\w+\*\*|#{1,6}\s+[\w.\-/]+\.\w+|파일:\s*[\w.\-/]+\.\w+)\s*\n```/.test(text);
+}
+
+// github-issue 펜스 블록이 있는가(2027-01-01, 0.7.0 — GitHub 이슈 닫기·코멘트) — 서버(github_issues.extract_actions)와
+// 같은 펜스 언어만 본다(다른 코드 펜스와 헷갈리지 않게). 이슈 번호·닫기·코멘트 유무까지는 보지 않는다(그건 서버 미리보기가
+// 점검으로 알려 줌) — 버튼을 보여줄지만 빠르게 가른다.
+function _hasGithubIssueBlock(text) {
+  return !!text && /```github-issue\b/i.test(text);
 }
 
 // 개발 역할인가(2026-11-28, 개발 신입 관점) — 사람 인력의 역할이 개발 계열이면 개발 Agent·스킬을 기본으로 보여 준다.
