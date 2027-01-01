@@ -29,6 +29,16 @@ def test_auto_skill_only_for_company_questions_with_indexed_knowledge(client_and
     assert conversation_jobs.auto_knowledge_skill(conn, "") is None
 
 
+def test_auto_skill_covers_cs_refund_questions(client_and_conn):
+    """실서버 전수 테스트(2027-01-01)로 찾은 버그 — "환불" 같은 CS 질문이 목록에 없어 스킬을 못 골라
+    근거 없이 답했다."""
+    _, conn = client_and_conn
+    _chunk(conn)
+    assert conversation_jobs.auto_knowledge_skill(conn, "단순 변심으로 환불을 요청하면 배송비는 누가 부담하나요?") == "내부지식검색"
+    assert conversation_jobs.auto_knowledge_skill(conn, "반품 접수는 어떻게 하나요?") == "내부지식검색"
+    assert conversation_jobs.auto_knowledge_skill(conn, "A/S 신청 절차 알려줘") == "내부지식검색"
+
+
 def _run(conn, conv_id, admin):
     job_id = conversation_jobs.start_default_ai_job(conn, conv_id, admin)
     with patch("hair_platform.agent_runtime.retrieve_context", return_value="[근거1] 국내 출장비 일비는 하루 3만 원") as rc, \
