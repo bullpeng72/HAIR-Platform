@@ -285,6 +285,36 @@ def test_gc112_link_and_unlink_agent_tool(client_and_conn):
     assert pool_registry.list_agent_tool_ids(conn, agent_id) == []
 
 
+def test_link_and_unlink_agent_skill(client_and_conn):
+    """실측(2027-01-01, 전수 기능 테스트)으로 찾은 빈틈 — 도구는 `link_agent_tool()`로 만든 뒤에도 붙일 수
+    있었는데 Skill은 그런 함수가 아예 없어, 만든 뒤 Agent에 새 Skill을 쓰게 하려면 DB를 직접 고쳐야 했다."""
+    _client, conn = client_and_conn
+    admin_id = conn.execute("SELECT id FROM users WHERE username = 'admin1'").fetchone()["id"]
+    cur = conn.execute(
+        "INSERT INTO agent_pool (role_name, skill_tags, status) VALUES "
+        "('기획자', '[\"요구사항정의\"]', 'active')"
+    )
+    agent_id = cur.lastrowid
+    conn.commit()
+
+    other = next(s for s in pool_registry.list_skills(conn) if s["name"] != "요구사항정의")
+    other_id, other_name = other["id"], other["name"]
+
+    with pytest.raises(ValueError):
+        pool_registry.link_agent_skill(conn, admin_id, 999999, other_id)
+    with pytest.raises(ValueError):
+        pool_registry.link_agent_skill(conn, admin_id, agent_id, 999999)
+
+    after = pool_registry.link_agent_skill(conn, admin_id, agent_id, other_id)
+    assert after == ["요구사항정의", other_name]
+
+    # 같은 연결을 다시 걸어도(멱등) 에러가 안 나고 중복도 안 생긴다.
+    assert pool_registry.link_agent_skill(conn, admin_id, agent_id, other_id) == after
+
+    after = pool_registry.unlink_agent_skill(conn, admin_id, agent_id, other_id)
+    assert after == ["요구사항정의"]
+
+
 def test_gc113_resolve_pool_tools_combines_skill_match_and_explicit_link(
     client_and_conn,
 ):

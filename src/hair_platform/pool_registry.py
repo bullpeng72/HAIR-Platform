@@ -672,6 +672,51 @@ def list_agent_tool_ids(conn: sqlite3.Connection, agent_id: int) -> list[int]:
     return [r["tool_pool_id"] for r in rows]
 
 
+def link_agent_skill(conn: sqlite3.Connection, actor_id: int, agent_id: int, skill_id: int) -> list[str]:
+    """만든 뒤의 Agent에 Skill을 하나 더 붙인다(실측, 2027-01-01 전수 기능 테스트로 찾은 빈틈 — 도구는
+    `link_agent_tool()`로 후속 연결이 됐지만 스킬은 만들 때만 고를 수 있어, 새로 만든 스킬을 기존 Agent에
+    쓰려면 admin이 DB를 직접 고쳐야 했다). `skill_tags`(이름 배열)에 그 스킬 이름을 더한다 — 이미 있으면
+    그대로."""
+    agent = conn.execute("SELECT skill_tags FROM agent_pool WHERE id = ?", (agent_id,)).fetchone()
+    if agent is None:
+        raise ValueError("agent_not_found")
+    skill = conn.execute("SELECT name FROM skill_pool WHERE id = ?", (skill_id,)).fetchone()
+    if skill is None:
+        raise ValueError("skill_not_found")
+    before = json.loads(agent["skill_tags"] or "[]")
+    if skill["name"] in before:
+        return before
+    after = [*before, skill["name"]]
+    conn.execute("UPDATE agent_pool SET skill_tags = ? WHERE id = ?", (json.dumps(after, ensure_ascii=False), agent_id))
+    from hair_platform import agent_changes
+
+    agent_changes.record(conn, actor_id, agent_id, "agent_skill_link", {"skill_tags": before}, {"skill_tags": after})
+    audit.record(conn, actor_id, "agent_skill_linked", "agent_pool", agent_id, before={"skill_tags": before}, after={"skill_tags": after})
+    conn.commit()
+    return after
+
+
+def unlink_agent_skill(conn: sqlite3.Connection, actor_id: int, agent_id: int, skill_id: int) -> list[str]:
+    """`link_agent_skill()`의 반대 — 떼어낸다(스킬 자체는 지우지 않는다)."""
+    agent = conn.execute("SELECT skill_tags FROM agent_pool WHERE id = ?", (agent_id,)).fetchone()
+    if agent is None:
+        raise ValueError("agent_not_found")
+    skill = conn.execute("SELECT name FROM skill_pool WHERE id = ?", (skill_id,)).fetchone()
+    if skill is None:
+        raise ValueError("skill_not_found")
+    before = json.loads(agent["skill_tags"] or "[]")
+    if skill["name"] not in before:
+        return before
+    after = [s for s in before if s != skill["name"]]
+    conn.execute("UPDATE agent_pool SET skill_tags = ? WHERE id = ?", (json.dumps(after, ensure_ascii=False), agent_id))
+    from hair_platform import agent_changes
+
+    agent_changes.record(conn, actor_id, agent_id, "agent_skill_unlink", {"skill_tags": before}, {"skill_tags": after})
+    audit.record(conn, actor_id, "agent_skill_unlinked", "agent_pool", agent_id, before={"skill_tags": before}, after={"skill_tags": after})
+    conn.commit()
+    return after
+
+
 def resolve_static_augmentation_targets(
     conn: sqlite3.Connection,
     skills: list[str],

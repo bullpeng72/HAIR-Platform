@@ -248,6 +248,36 @@ def test_adding_tools_to_a_live_agent_waits_for_an_admin(client_and_conn):
     assert client.post(f"/api/agent-changes/{change}/revert").status_code == 403 and linked() == 0
 
 
+def test_adding_skills_to_a_live_agent_waits_for_an_admin(client_and_conn):
+    """실측(2027-01-01, 전수 기능 테스트)으로 찾은 빈틈 — Skill은 Agent를 만들 때만 고를 수 있고 만든 뒤에는
+    붙일 방법이 없었다. 도구 연결과 같은 규칙(쓰는 중인 Agent에 admin이 아니면 요청으로 남는다)으로 고친다."""
+    import json
+
+    client, conn = client_and_conn
+    agent = conn.execute("SELECT id, skill_tags FROM agent_pool WHERE status = 'active' LIMIT 1").fetchone()
+    agent_id, before_tags = agent["id"], json.loads(agent["skill_tags"])
+    skill_id, skill_name = conn.execute(
+        "SELECT id, name FROM skill_pool WHERE name NOT IN ({}) LIMIT 1".format(  # noqa: S608 — 고정 배열만
+            ",".join("?" * len(before_tags))
+        ),
+        before_tags,
+    ).fetchone()
+    path, tags = f"/api/agent-pool/{agent_id}/skills/{skill_id}", lambda: json.loads(
+        conn.execute("SELECT skill_tags FROM agent_pool WHERE id = ?", (agent_id,)).fetchone()[0])
+    _login(client, "manager1")
+    req = client.post(path).json()["pending_request_id"]
+    assert req and skill_name not in tags() and client.post(path).json()["pending_request_id"] == req  # 두 번 눌러도 하나
+    assert client.post(f"/api/agent-change-requests/{req}/decide", json={"approve": True}).status_code == 403
+    admin = _uid(conn, "admin1")
+    assert [i for i in inbox.get_inbox(conn, admin, "admin") if i["type"] == "agent_change_request"]
+    _login(client, "admin1")
+    assert client.post(f"/api/agent-change-requests/{req}/decide", json={"approve": True}).status_code == 200
+    assert skill_name in tags() and client.get("/api/agent-change-requests").json() == []
+    # 떼는 것은 바로(도구와 같은 규칙)
+    _login(client, "manager1")
+    assert client.delete(path).status_code == 200 and skill_name not in tags()
+
+
 def test_adding_an_outside_server_waits_but_other_settings_do_not(client_and_conn):
     client, conn = client_and_conn
     agent = conn.execute("SELECT id FROM agent_pool WHERE status = 'active' LIMIT 1").fetchone()[0]

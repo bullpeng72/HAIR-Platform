@@ -577,6 +577,47 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         pool_registry.unlink_agent_tool(conn, user["id"], agent_id, tool_pool_id)
         return {"agent_id": agent_id, "tool_pool_id": tool_pool_id}
 
+    @app.post("/api/agent-pool/{agent_id}/skills/{skill_id}", status_code=201)
+    def link_agent_skill_endpoint(
+        agent_id: int,
+        skill_id: int,
+        user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER)),
+    ):
+        """만든 뒤의 Agent에 Skill을 하나 더 붙인다(2027-01-01, 전수 기능 테스트로 찾은 빈틈 — 예전엔 Skill을
+        Agent 만들 때만 고를 수 있었다). 도구 연결과 같은 규칙: 쓰는 중(active)인 Agent에 admin이 아닌 사람이
+        붙이면 요청으로 남아 admin 승인을 받는다."""
+        from hair_platform import agent_change_requests
+
+        if agent_change_requests.needs_approval(conn, user, agent_id):
+            skill = conn.execute("SELECT name FROM skill_pool WHERE id = ?", (skill_id,)).fetchone()
+            agent = conn.execute("SELECT skill_tags FROM agent_pool WHERE id = ?", (agent_id,)).fetchone()
+            if skill is not None and agent is not None and skill["name"] not in json.loads(agent["skill_tags"] or "[]"):
+                request_id = agent_change_requests.request(conn, user["id"], agent_id, agent_change_requests.AGENT_SKILL, {"skill_id": skill_id})
+                return {"agent_id": agent_id, "skill_id": skill_id, "pending_request_id": request_id}
+        try:
+            skill_tags = pool_registry.link_agent_skill(conn, user["id"], agent_id, skill_id)
+        except ValueError as exc:
+            detail = "에이전트를 찾을 수 없습니다" if str(exc) == "agent_not_found" else "스킬을 찾을 수 없습니다"
+            raise HTTPException(status_code=404, detail=detail) from exc
+        from hair_platform import agent_ownership
+
+        warning = (f"자율 등급을 올린 지 {agent_ownership.SCOPE_FREEZE_DAYS}일 안에 스킬을 더 붙였습니다 — 문제가 생기면 원인을 가리기 "
+                   "어려우니 결과를 눈여겨보세요(월간 포트폴리오에 표시됩니다)") if agent_ownership.widened_both(conn, agent_id) else None
+        return {"agent_id": agent_id, "skill_id": skill_id, "skill_tags": skill_tags, "warning": warning}
+
+    @app.delete("/api/agent-pool/{agent_id}/skills/{skill_id}")
+    def unlink_agent_skill_endpoint(
+        agent_id: int,
+        skill_id: int,
+        user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER)),
+    ):
+        try:
+            skill_tags = pool_registry.unlink_agent_skill(conn, user["id"], agent_id, skill_id)
+        except ValueError as exc:
+            detail = "에이전트를 찾을 수 없습니다" if str(exc) == "agent_not_found" else "스킬을 찾을 수 없습니다"
+            raise HTTPException(status_code=404, detail=detail) from exc
+        return {"agent_id": agent_id, "skill_id": skill_id, "skill_tags": skill_tags}
+
     def _latest_test(agent_id: int) -> dict:
         from hair_platform import agent_tests
 

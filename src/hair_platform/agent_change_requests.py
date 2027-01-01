@@ -11,7 +11,7 @@ import sqlite3
 
 from hair_platform import audit, db
 
-TOOL, MCP, SKILL = "tool_link", "mcp", "skill_tools"
+TOOL, MCP, SKILL, AGENT_SKILL = "tool_link", "mcp", "skill_tools", "agent_skill_link"
 
 
 def needs_approval(conn: sqlite3.Connection, user: sqlite3.Row, agent_id: int) -> bool:
@@ -70,6 +70,9 @@ def _summary(conn: sqlite3.Connection, kind: str, payload: dict) -> str:
         ids = payload.get("default_tool_pool_ids") or []
         tools = [r[0] for r in conn.execute(f"SELECT name FROM tool_pool WHERE id IN ({','.join('?' * len(ids))})", ids)]  # noqa: S608 — 물음표만
         return f"스킬 '{row[0] if row else '삭제된 스킬'}'에 연결(이 스킬을 쓰는 에이전트 모두): " + ", ".join([*tools, *(payload.get("includes") or [])])
+    if kind == AGENT_SKILL:
+        row = conn.execute("SELECT name FROM skill_pool WHERE id = ?", (payload["skill_id"],)).fetchone()
+        return f"이 에이전트에 스킬 연결: {row[0] if row else '삭제된 스킬'}"
     return "MCP 서버: " + (", ".join(str(s.get("url") or s.get("command") or "?") for s in payload["mcp_servers"]) or "없음")
 
 
@@ -102,6 +105,8 @@ def decide(conn: sqlite3.Connection, user_id: int, request_id: int, approve: boo
                 pool_registry.link_agent_tool(conn, user_id, row["agent_id"], payload["tool_pool_id"])
             elif row["kind"] == SKILL:
                 pool_registry.update_skill(conn, user_id, payload.pop("skill_id"), **payload)
+            elif row["kind"] == AGENT_SKILL:
+                pool_registry.link_agent_skill(conn, user_id, row["agent_id"], payload["skill_id"])
             else:
                 a = conn.execute("SELECT llm_provider, llm_model FROM agent_pool WHERE id = ?", (row["agent_id"],)).fetchone()
                 agent_runtime.set_model_config(conn, row["agent_id"], user_id, a["llm_provider"], a["llm_model"], payload["mcp_servers"], exact=True)

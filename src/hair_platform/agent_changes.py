@@ -19,7 +19,7 @@ from datetime import datetime, timedelta, timezone
 EFFECT_WINDOW_DAYS = 30
 MIN_EFFECT_SAMPLE = 3
 KINDS = {"persona": "역할/인격", "model": "모델", "tuning": "파인튜닝", "tool_link": "도구 연결", "tool_unlink": "도구 해제",
-         "revert": "되돌리기"}
+         "agent_skill_link": "스킬 연결", "agent_skill_unlink": "스킬 해제", "revert": "되돌리기"}
 FIELD_LABELS = {"goal": "목표", "backstory": "배경", "expected_output": "기대 산출물", "llm_provider": "모델 제공자",
                 "llm_model": "모델", "mcp_servers": "MCP 서버", "tuning_config": "파인튜닝", "tool_pool_id": "도구"}
 
@@ -51,6 +51,10 @@ def record(conn: sqlite3.Connection, actor_id: int, agent_id: int, kind: str, be
     if kind in ("tool_link", "tool_unlink"):
         tool = conn.execute("SELECT name FROM tool_pool WHERE id = ?", (after.get("tool_pool_id") or before.get("tool_pool_id"),)).fetchone()
         summary = f"{KINDS[kind]} — {tool[0] if tool else '삭제된 도구'}"
+    elif kind in ("agent_skill_link", "agent_skill_unlink"):
+        diff = (set(after.get("skill_tags") or []) - set(before.get("skill_tags") or [])) | \
+               (set(before.get("skill_tags") or []) - set(after.get("skill_tags") or []))
+        summary = f"{KINDS[kind]} — " + ", ".join(sorted(diff))
     else:
         summary = f"{KINDS.get(kind, kind)} — " + ", ".join(str(FIELD_LABELS.get(k) or k) for k in changed)
     try:

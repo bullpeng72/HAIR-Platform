@@ -479,7 +479,7 @@ function _onboardTestHtml(a) {
 
 // 설정 창의 구역 10개를 네 묶음으로(2026-12-11) — 한 줄로 길게 늘어서 찾기 어려웠다. 고른 묶음은 다시 그려도 유지한다.
 // "개요"(2026-12-18, 화면 중복 점검) — 이 에이전트의 책임자·자율·비용·품질·위험을 한곳에. 설정 창을 열면 먼저 보인다.
-const _AS_TABS = [["개요", ["개요"]], ["기본", ["기본", "역할/인격"]], ["능력", ["도구 연결", "파인튜닝", "대화 컨텍스트", "최적화 추천"]], ["품질", ["테스트", "변경 기록"]], ["운영", []]];
+const _AS_TABS = [["개요", ["개요"]], ["기본", ["기본", "역할/인격"]], ["능력", ["도구 연결", "스킬 연결", "파인튜닝", "대화 컨텍스트", "최적화 추천"]], ["품질", ["테스트", "변경 기록"]], ["운영", []]];
 let _agentSettingsTab = "기본";
 function _applyAgentSettingsTabs(overlay) {
   const sections = [...overlay.querySelectorAll(".as-body .as-section")];
@@ -643,6 +643,9 @@ async function renderAgentPool(content) {
   const tools = canExecute ? await api("GET", "/api/tool-pool") : [];
   const toolNameById = {};
   tools.forEach(t => { toolNameById[t.id] = t.name; });
+  // 만든 뒤의 Agent에 Skill 후속 연결(2027-01-01, 전수 기능 테스트로 찾은 빈틈 — 예전엔 Skill을 Agent 만들
+  // 때만 고를 수 있었다). 도구 연결과 같은 자리·같은 규칙으로 둔다.
+  const skills = canExecute ? await api("GET", "/api/skill-pool") : [];
   const changeRequests = canExecute ? await api("GET", "/api/agent-change-requests") : [];  // 관리자 확인을 기다리는 도구·MCP 추가(2026-12-11)
   // 소속·책임자·자율 등급(2026-12-23, "AI 에이전트 관리·에이전트 소속·책임 통합") — 예전엔 "에이전트 소속·책임자"
   // 탭에서만 고쳤다. 같은 에이전트를 보다가 바로 고칠 수 있게 ⚙ 설정의 "운영" 탭으로 옮긴다(이 화면이 유일한
@@ -679,6 +682,7 @@ async function renderAgentPool(content) {
     '<li>에이전트 결과물을 지식베이스에 남기려면 <b>대화 메시지</b>나 <b>승인된 산출물</b>(결과물·업무 화면)에서 "지식베이스로 보내기"를 누르세요 — admin 결재 후 등록됩니다.</li>' +
     '<li><b>MCP 서버(JSON)</b>에 예: [{"url":"http://localhost:8000/mcp","transport":"streamable-http"}] 형태로 넣으면 이 에이전트가 일할 때(대화 @멘션·업무 실행·팀·파이프라인) 그 서버의 도구가 붙습니다. 무엇을 하는 도구인지 알 수 없어 외부 데이터·쓰기 도구로 다룹니다(외부 데이터를 읽은 실행에서는 사람 승인으로 넘어감). 빈 칸으로 두고 저장하면 기존 설정을 그대로 둡니다.</li>' +
     '<li><b>도구 연결</b>은 아래에서 "도구·스킬"에 등록된 도구를 골라 연결하면, 스킬 매칭과 무관하게 그 에이전트에 도구가 하나 더 붙습니다.</li>' +
+    '<li><b>스킬 연결</b>은 만들 때 고른 스킬 말고 나중에 만든(또는 빠뜨린) 스킬을 같은 자리에서 더 붙이거나 뗄 수 있습니다(2027-01-01 — 예전엔 스킬은 만들 때만 고를 수 있었습니다).</li>' +
     // 사용자 요청(2026-10-13, "AI Agent에도 이름을 지정하고... AI
     // 에이전트 목록 포함 AI 에이전트 지정 항목이나 호출시(채팅 포함)에도
     // 활용될 수 있도록 개선") — "역할"(생성 당시 역할, 예: "백엔드
@@ -772,6 +776,16 @@ async function renderAgentPool(content) {
             "연결됨: " + (a.linked_tool_ids.length
               ? a.linked_tool_ids.map(id => esc(toolNameById[id] || ("#" + id))).join(", ")
               : "없음(스킬 기반 자동 연결은 별도)")));
+        const skillOptions = skills.length
+          ? skills.map(s => '<option value="' + s.id + '">' + esc(s.name) + " (#" + s.id + ")" +
+              (a.skill_tags.includes(s.name) ? " — 있음" : "") + '</option>').join("")
+          : '<option value="">(등록된 스킬 없음)</option>';
+        settings += _asSection("스킬 연결", "", "만든 뒤에도 Skill을 더 붙이거나 뗄 수 있습니다 — 도구 연결과 같은 자리입니다.",
+          _asRow("스킬", "",
+            '<select id="linkskill-' + a.id + '" aria-label="연결할 스킬">' + skillOptions + '</select>' +
+            '<button class="small" data-link-skill="' + a.id + '">연결</button>' +
+            '<button class="small" data-unlink-skill="' + a.id + '">해제</button>',
+            "가진 스킬: " + (a.skill_tags.length ? a.skill_tags.map(esc).join(", ") : "없음")));
         settings += tuningFormHtml(a);
         settings += personaFormHtml(a);
         settings += contextPolicyFormHtml(a);
@@ -1101,6 +1115,30 @@ async function renderAgentPool(content) {
       try {
         await api("DELETE", "/api/agent-pool/" + id + "/tools/" + toolId);
         showMsg("global-msg", "도구 연결을 해제했습니다.", "ok");
+        refresh();
+      } catch (e) { showMsg("global-msg", e.message, "error"); }
+    };
+  });
+  content.querySelectorAll("[data-link-skill]").forEach(btn => {
+    btn.onclick = async () => {
+      const id = btn.dataset.linkSkill;
+      const skillId = document.getElementById("linkskill-" + id).value;
+      if (!skillId) { showMsg("global-msg", "연결할 스킬을 선택하세요.", "error"); return; }
+      try {
+        const res = await api("POST", "/api/agent-pool/" + id + "/skills/" + skillId);
+        showMsg("global-msg", res.pending_request_id ? "관리자에게 확인을 요청했습니다 — 승인하면 스킬이 연결됩니다." : "스킬을 연결했습니다." + (res.warning ? " " + res.warning : ""), "ok");
+        refresh();
+      } catch (e) { showMsg("global-msg", e.message, "error"); }
+    };
+  });
+  content.querySelectorAll("[data-unlink-skill]").forEach(btn => {
+    btn.onclick = async () => {
+      const id = btn.dataset.unlinkSkill;
+      const skillId = document.getElementById("linkskill-" + id).value;
+      if (!skillId) { showMsg("global-msg", "해제할 스킬을 선택하세요.", "error"); return; }
+      try {
+        await api("DELETE", "/api/agent-pool/" + id + "/skills/" + skillId);
+        showMsg("global-msg", "스킬 연결을 해제했습니다.", "ok");
         refresh();
       } catch (e) { showMsg("global-msg", e.message, "error"); }
     };
