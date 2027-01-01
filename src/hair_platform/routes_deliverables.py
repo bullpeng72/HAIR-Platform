@@ -33,6 +33,7 @@ from hair_platform.models import (
     DeliverableCommentCreate,
     DeliverableContentUpdate,
     EditProposalCreate,
+    GithubIssueActionRequest,
     RepoCommitRequest,
 )
 
@@ -357,6 +358,41 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         _commit_access(deliverable_id, user, None)
 
         return repo_commit.history(conn, deliverable_id)
+
+    # 결과물 → GitHub 이슈 쓰기(2027-01-01, 0.7.0 — `github_issues.py`). `repo_commit`과 같은 접근 권한 —
+    # admin은 제한 없음, 그 할 일의 참가자(manager·member)는 결재를 마친 자기 결과물만.
+    @app.post("/api/deliverables/{deliverable_id}/github-issue/preview")
+    def preview_deliverable_github_issue(
+        deliverable_id: int, payload: GithubIssueActionRequest, user: sqlite3.Row = Depends(get_current_user)
+    ):
+        from hair_platform import github_issues
+
+        _commit_access(deliverable_id, user, "pr")
+        try:
+            return github_issues.plan(conn, deliverable_id, payload.repository)
+        except github_issues.IssueActionError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/deliverables/{deliverable_id}/github-issue")
+    def apply_deliverable_github_issue(
+        deliverable_id: int, payload: GithubIssueActionRequest, user: sqlite3.Row = Depends(get_current_user)
+    ):
+        from hair_platform import github_issues
+
+        _commit_access(deliverable_id, user, "pr")
+        try:
+            return github_issues.apply(conn, deliverable_id, payload.repository, user, payload.force)
+        except github_issues.IssueActionError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.get("/api/deliverables/{deliverable_id}/github-issue-actions")
+    def list_deliverable_github_issue_actions(
+        deliverable_id: int, user: sqlite3.Row = Depends(get_current_user)
+    ):
+        from hair_platform import github_issues
+
+        _commit_access(deliverable_id, user, None)
+        return github_issues.history(conn, deliverable_id)
 
     @app.get("/api/deliverables/{deliverable_id}/export.docx")
     def export_deliverable_docx(

@@ -639,6 +639,10 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
     from hair_platform import repo_commit
 
     repo_commit.ensure_schema(conn)
+    # 결과물 → GitHub 이슈 쓰기(2027-01-01, 0.7.0 — `github_issues.py`).
+    from hair_platform import github_issues
+
+    github_issues.ensure_schema(conn)
     # 결과물 부분 재작성 제안(2026-11-24, P1-6 — `edit_proposals.py`).
     from hair_platform import edit_proposals
 

@@ -1197,6 +1197,13 @@ class RepoCommitRequest(BaseModel):
     mode: Literal["main", "pr"] = "main"
 
 
+class GithubIssueActionRequest(BaseModel):
+    """결과물 → GitHub 이슈 쓰기(2027-01-01, 0.7.0). 동작은 결과물 안 `github-issue` 블록에서 읽는다."""
+
+    repository: str = Field(min_length=1, max_length=60)
+    force: bool = False
+
+
 class AuxiliaryLlmConfigUpdate(BaseModel):
     """보조 작업 모델(2026-11-24, P0-2) — 언어·수치 교정용. 둘 다 비우면(None/빈 문자열) 해제."""
 
