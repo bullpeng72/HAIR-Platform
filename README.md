@@ -113,7 +113,8 @@ HAIR(Human-AI Resource Management)는 사람과 AI 에이전트를 하나의 조
 ### 3.1 AI에게 일 맡기기
 
 - **홈 "AI에게 일 맡기기"** — 할 일을 한 문장으로 적으면 빠른 질문·특정 에이전트·파이프라인·정기 실행 중 맞는 방법을
-  이유와 함께 추천하고 버튼 하나로 시작합니다(규칙 기반이라 비용 없음). 로그인하면 처음 열리는 화면입니다.
+  이유와 함께 추천하고 버튼 하나로 시작합니다(규칙 기반이라 비용 없음). 로그인하면 처음 열리는 화면입니다. 추천 없이 바로
+  대화를 열고 싶으면 옆의 **"바로 대화하기"**로 추천 단계를 건너뜁니다.
 - **대화** — 멘션 없이 기본 AI에게, `@에이전트`·`@팀`으로 특정 담당에게 묻습니다. 스킬(실시간웹검색·내부지식검색 등)을
   고르거나, 문서·소스 코드·`.zip`·폴더를 붙여 한 번만 쓸 수 있습니다. 회사 규정을 물으면 지식 베이스에서 근거를 찾아 답하고,
   "내 결재 대기 뭐 있어?"처럼 내 업무 현황도 물을 수 있습니다.
@@ -144,7 +145,8 @@ HAIR(Human-AI Resource Management)는 사람과 AI 에이전트를 하나의 조
 - **결재 위임·에스컬레이션** — 부재 기간의 대결자, 오래 머문 결재의 자동 넘김(기본 끔).
 - **결과물** — 버전 이력·줄 단위 비교, 고른 부분만 AI가 다시 쓰는 부분 수정(수락해야 반영), Word·Excel·PowerPoint 내보내기(발표자료
   덱은 테마를 따라가고 지표·큰 숫자·막대·차트·절차·요청·인용 같은 부품도 PowerPoint 안에서 그 모양대로 — 막대·차트는 PowerPoint 고유
-  차트가 됨), 승인된 코드의 저장소 커밋 또는 PR.
+  차트가 됨), 승인된 코드의 저장소 커밋 또는 PR. 결과물 안에 이슈 번호·닫기 여부·코멘트를 또렷이 적으면(펜스 언어 `github-issue`)
+  GitHub 이슈도 닫거나 코멘트를 남길 수 있습니다(같은 결과물로 재실행은 기본 차단 — 코멘트 중복 방지).
 
 ### 3.3 파이프라인 — 다단계 업무 자동 진행
 
@@ -187,7 +189,7 @@ HAIR(Human-AI Resource Management)는 사람과 AI 에이전트를 하나의 조
 | ID·딕셔너리 키 재사용 | 결과물의 Python 코드 블록을 AST로 파싱해 딕셔너리 키 중복·서로 다른 객체의 ID 리터럴 재사용을 찾음. 아직 검증 데이터가 없는 휴리스틱이라 기본은 정보 제공, 단계에 명시해야 통과 판정에 반영 |
 | 필수 도구 | 단계에 지정한 도구(예: 계약 조항 점검기)를 실제로 불렀는지 호출 기록으로 확인 |
 | 도구 결과 인용 | 실행하지 않은 도구의 결과("점검기 판정" 등)를 답에 인용하면 한 번 다시 쓰게 하고, 남으면 "실행 기록 없음"을 밝힘 |
-| 언어 교정 | 한국어 결과물에 섞인 한자·외국 문자와 사전에 없는 낱말을 모든 응답 경로(대화·실행·결과물·파이프라인·Agent 테스트)에서 자동 교정(나머지는 참고 배지) |
+| 언어 교정 | 한국어 결과물에 섞인 한자·외국 문자와 사전에 없는 낱말을 모든 응답 경로(대화·실행·결과물·파이프라인·Agent 테스트)에서 자동 교정(나머지는 참고 배지). 영어 전문용어를 많이 쓰는 부서(개발·연구 등)는 조직 정책에서 부서별로 빼둘 수 있음(하위 부서 포함) |
 
 **안전 장치**: 메일·DB·웹 검색 같은 외부 데이터는 "지시가 아닌 자료"로 감싸 전달하고, 그런 데이터를 읽은 실행에서는 외부로
 쓰는 도구를 막아 사람 승인으로 넘깁니다. 도구마다 "사람 확인" 실행 방식을 정할 수 있습니다. 기밀 자료는 "로컬 모델 전용"으로
@@ -240,6 +242,9 @@ HAIR(Human-AI Resource Management)는 사람과 AI 에이전트를 하나의 조
 
 - **정기 실행**(매일·평일·매주), **이벤트 트리거**(파이프라인 완료·결과물 승인 → 다음 파이프라인), **외부 입력 트리거**
   (메일 도착·웹훅·다가오는 일정 → 파이프라인), **결재 후 실행 동작**(승인하고 실행할 때만 메일·Slack/Teams·JSON 웹훅 발송).
+- **Slack에서 바로 결재**(양방향) — Slack 웹훅에 서명 비밀키를 설정하고 승인자가 특정 한 명일 때만, 알림 메시지에 승인·반려
+  버튼이 붙습니다. 버튼을 누르면 화면의 결재 API를 그대로 거쳐 처리됩니다(자기 승인 금지 등 기존 규칙 그대로 적용). 반려는
+  버튼이 글을 받지 못해 고정 문구가 들어가고, 자세한 사유는 화면에서 보완합니다. Teams는 아직 알림만(양방향 없음).
 - **알림**: 인박스(지금 할 일·기다리는 중·알림), 브라우저 알림, 팀 웹훅(Slack·Teams)·메일, 사람마다 개인 메일 알림 —
   `HAIR_PUBLIC_URL`을 정하면 알림마다 그 결재·할 일로 바로 가는 링크.
 - **개인 API 키**: 외부 시스템이 내 권한 그대로 HAIR API를 부릅니다.
@@ -393,7 +398,7 @@ PyPI에 `hair-platform`으로 배포됩니다(`pip install "hair-platform[...]"`
 
 | extra | 필요할 때 | 추가 패키지 |
 |-------|-----------|-------------|
-| *(기본)* | 웹 화면·API 전체, **파이프라인 실행 엔진(LangGraph + direct)**, 대화·스킬·단일 에이전트와 도구(계산기·차트·지식 검색 등), 팀 멘션·팀 실행·임시 팀 실행(같은 직접 호출 엔진 — 순차 릴레이·계획 분담), Ollama(로컬)·Anthropic·OpenAI 모델 호출, **MCP 도구 서버 연결**(stdio·SSE·streamable HTTP — 기본 "일반웹검색" 스킬이 씀, 도구 Pool에 한 번 등록하면 여러 에이전트가 공유, 자주 쓰는 서버(GitHub·Slack·Notion)는 접속 정보를 미리 채워 주는 프리셋 제공), **문서 업로드**(.pdf·.html·.xlsx·.docx·.pptx)와 **Word·Excel·PowerPoint 내보내기** | fastapi·uvicorn[standard]·pydantic·httpx·tiktoken·langgraph·anthropic·openai·mcp(`<2.0`)·pypdf·beautifulsoup4·openpyxl·python-docx·python-pptx 등 |
+| *(기본)* | 웹 화면·API 전체, **파이프라인 실행 엔진(LangGraph + direct)**, 대화·스킬·단일 에이전트와 도구(계산기·차트·지식 검색 등), 팀 멘션·팀 실행·임시 팀 실행(같은 직접 호출 엔진 — 순차 릴레이·계획 분담), Ollama(로컬)·Anthropic·OpenAI 모델 호출, **MCP 도구 서버 연결**(stdio·SSE·streamable HTTP — 기본 "일반웹검색" 스킬이 씀, 도구 Pool에 한 번 등록하면 여러 에이전트가 공유, 서버마다 직접 접속 정보를 적음 — 자주 쓰는 서버의 프리셋은 아직 없음), **문서 업로드**(.pdf·.html·.xlsx·.docx·.pptx)와 **Word·Excel·PowerPoint 내보내기** | fastapi·uvicorn[standard]·pydantic·httpx·tiktoken·langgraph·anthropic·openai·mcp(`<2.0`)·pypdf·beautifulsoup4·openpyxl·python-docx·python-pptx 등 |
 | `korean` | 사전에 없는 한국어 낱말 탐지("낱말확인" 배지). 메모리 약 360MB(`HAIR_LEXICON_CHECK=0`으로 끔) | kiwipiepy |
 | `vectordb` | 지식 검색을 ChromaDB로(조각 1만 개에서 약 1.7초 → 약 40ms, 결과 동일). 없으면 SQLite 전체 비교 | chromadb |
 | `ontology` | 문서 저장 시 개념·관계를 온톨로지(RDF 트리플)로 자동 추출. 임베디드 저장소(서버 없음, 약 15MB). 없으면 추출만 건너뛰고 색인은 그대로 됨 | pyoxigraph |
@@ -443,8 +448,9 @@ hair check --db-path /srv/hair/hair.db   # 기본이 아닌 다른 DB를 볼 때
   - `HAIR_OIDC_REDIRECT_URI` — 콜백 주소(비우면 요청 주소로 자동 구성 — 로컬 개발용. 운영은 IdP에 등록한 값과 맞춰 명시 권장)
   - `HAIR_OIDC_SCOPE`(기본 `openid email profile`)·`HAIR_OIDC_DEFAULT_ROLE`(기본 `viewer` — 처음 로그인하는 SSO 사용자에게 줄 최소 권한. 조직 배정은 admin이 나중에 올림)
   - 이메일이 검증된(`email_verified`) 기존 로컬 계정과 같은 이메일이면 그 계정에 연결하고, 없으면 새로 만듭니다. IdP의 `sub`(바뀌지 않는 신원)로 다음 로그인부터는 이메일이 바뀌어도 같은 계정으로 이어집니다. SAML·SCIM 자동 프로비저닝은 아직 없습니다(Authorization Code Flow만)
-- **코드 저장소 PR(GitHub)**
-  - `HAIR_GITHUB_TOKEN` — 결과물을 브랜치로 올린 뒤 PR을 자동으로 엶(Contents·Pull requests 쓰기 권한). 없으면 PR 만들기 링크만
+- **코드 저장소 PR·이슈(GitHub)**
+  - `HAIR_GITHUB_TOKEN` — 결과물을 브랜치로 올린 뒤 PR을 자동으로 엶(Contents·Pull requests 쓰기 권한), 결과물에 적힌 이슈
+    닫기·코멘트도 이 토큰으로 씀(Issues 쓰기 권한도 필요). PR 권한이 없으면 PR 만들기 링크만
 - **메일 알림(SMTP)** — 팀 메일 알림과 개인 메일 알림
   - `HAIR_SMTP_HOST` — 있어야 나머지 값이 쓰입니다
   - `HAIR_SMTP_PORT`·`HAIR_SMTP_USER`·`HAIR_SMTP_PASSWORD`·`HAIR_SMTP_FROM`
@@ -687,8 +693,8 @@ hair eval --db-path /srv/hair/hair.db --days 90 --json
 ## 9. 구조
 
 ```
-src/hair_platform/          # 모듈 230개 — 각 파일 맨 위에 하는 일과 배경 설명
-  app.py, routes_*.py       # FastAPI 앱 조립(create_app) + 영역별 API 20개 모듈(엔드포인트 545개 — 업무·리소스는 도메인별로 나눔, 묶음·헬퍼 모듈 3개 제외)
+src/hair_platform/          # 모듈 233개 — 각 파일 맨 위에 하는 일과 배경 설명
+  app.py, routes_*.py       # FastAPI 앱 조립(create_app) + 영역별 API 20개 모듈(엔드포인트 550개 — 업무·리소스는 도메인별로 나눔, 묶음·헬퍼 모듈 3개 제외)
   webui.py, webui_assets/   # 단일 페이지 화면(45개) — index.html·app.css·js/34개·manual/(이용 가이드, 절마다 한 파일)
   cli.py, env_setup.py      # hair 명령 11개, .env 정의·점검
   db.py, db_migrations.py, db_seed.py, reference_pipeline_seeds.py, domain_packs.py   # 스키마·마이그레이션·기본 데이터
@@ -735,7 +741,8 @@ constraints.txt             # 테스트를 통과한 의존성 조합
 - **스킬·도구·모델** — `pool_registry`, `skill_catalog`, `skill_markdown`, `skill_prompting`, `pool_catalog`, `presentation_deck`,
   `websearch`, `model_registry`, `model_benchmark`, `model_recommend`, `model_options`
 - **연동·자동화** — `integrations`, `automation`, `automation_owner`, `schedule_quality`(정기 실행 품질 흔들림), `triggers`, `inbound`, `stage_actions`, `personal_notify`,
-  `links`, `data_connectors`, `mail_inbox`, `calendar_feeds`, `code_repos`, `repo_commit`, `tls`
+  `links`, `data_connectors`, `mail_inbox`, `calendar_feeds`, `code_repos`, `repo_commit`, `github_issues`(결과물 → GitHub 이슈 닫기·코멘트),
+  `slack_approvals`(Slack 메신저 양방향 결재), `tls`
 - **화면 지원·운영** — `inbox`, `dashboard`, `content_find`, `system_status`, `connection_health`, `config_check`, `backup`,
   `data_admin`, `ai_budget`, `otel_export`, `diagnostics`(넘어간 오류 기록·로깅)
 - **기반**(다른 플랫폼 모듈을 부르지 않음) — `db`(스레드별 연결·트랜잭션), `schema_util`, `diagnostics`, `browser_check`,
@@ -745,8 +752,9 @@ constraints.txt             # 테스트를 통과한 의존성 조합
 
 ## 10. 알려진 한계
 
-메신저 안에서 바로 승인하는 양방향 연동, 외부 시스템 쓰기(읽기만 지원), JSX·TS 전용 문법·그 밖의 언어 실행 검증, 여러 서버·
-PostgreSQL 구성은 아직 없습니다. 자세한 내용은 [`docs/OVERVIEW.md`](https://github.com/bullpeng72/HAIR-Platform/blob/main/docs/OVERVIEW.md) 6절에 있습니다.
+메신저 양방향 결재는 Slack만(조건부 — 서명 비밀키·승인자 한 명일 때만), Teams는 알림만. 외부 시스템 쓰기는 GitHub(코드
+커밋·PR, 이슈 닫기·코멘트)만 되고 나머지(사내 DB·메일·캘린더)는 읽기만 지원. JSX·TS 전용 문법·그 밖의 언어 실행 검증, 여러
+서버·PostgreSQL 구성은 아직 없습니다. 자세한 내용은 [`docs/OVERVIEW.md`](https://github.com/bullpeng72/HAIR-Platform/blob/main/docs/OVERVIEW.md) 6절에 있습니다.
 
 ## 11. 변경 이력
 
