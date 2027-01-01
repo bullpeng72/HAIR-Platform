@@ -117,7 +117,7 @@ def test_pause_sends_one_notification_and_again_only_if_new_owner_also_leaves(cl
     conn.commit()
     integrations.set_notify_config(conn, admin, "https://hooks.example.com/x", ["automation_paused"], [])
     sent = []
-    with patch.object(integrations, "send_webhook", side_effect=lambda url, text: sent.append(text) or (True, None)):
+    with patch.object(integrations, "send_webhook", side_effect=lambda url, text, blocks=None: sent.append(text) or (True, None)):
         assert integrations.run_notifications(conn) == 0
         conn.execute("UPDATE users SET is_active = 0 WHERE id = ?", (mgr,))
         conn.commit()
