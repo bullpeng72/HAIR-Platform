@@ -698,6 +698,10 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
 
     integrations.ensure_notify_schema(conn)
     automation.ensure_schema(conn)
+    # Slack 양방향 결재(2027-01-01, 사용성 개선 제안 — `slack_approvals.py`).
+    from hair_platform import slack_approvals
+
+    slack_approvals.ensure_schema(conn)
     # 대화 컨텍스트 정책(2026-11-20, `context_policy.py` 참고) — 스킬별 기본값,
     # Agent별 덮어쓰기(NULL = 스킬에서 계산), 메시지 단위 요청/적용 기록.
     _ensure_column(

@@ -136,7 +136,7 @@ def ensure_notify_schema(conn: sqlite3.Connection) -> None:
         "ok INTEGER NOT NULL DEFAULT 1, error TEXT)"
     )
     for column in ("notify_webhook_url", "notify_events", "notify_last_error", "notify_last_sent_at",
-                   "notify_emails", "notify_email_last_error"):
+                   "notify_emails", "notify_email_last_error", "slack_signing_secret"):
         if not any(r[1] == column for r in conn.execute("PRAGMA table_info(org_policy)")):
             conn.execute(f"ALTER TABLE org_policy ADD COLUMN {column} TEXT")
 
@@ -273,17 +273,43 @@ def seed_existing_events(conn: sqlite3.Connection, channel: str = "") -> int:
     return len(keys)
 
 
-def send_webhook(url: str, text: str) -> tuple[bool, str | None]:
-    """Slack·Teams 수신 웹훅이 공통으로 받는 `{"text": ...}` 형식으로 보낸다."""
+def send_webhook(url: str, text: str, blocks: list[dict] | None = None) -> tuple[bool, str | None]:
+    """Slack·Teams 수신 웹훅이 공통으로 받는 `{"text": ...}` 형식으로 보낸다. `blocks`(Slack 양방향
+    결재, 2027-01-01)를 주면 같이 싣는다 — Teams 웹훅은 모르는 칸이라 그냥 무시하지만, 호출하는
+    쪽(`run_notifications`)이 애초에 Slack URL일 때만 넘긴다."""
     import httpx
 
+    payload: dict[str, object] = {"text": text}
+    if blocks:
+        payload["blocks"] = blocks
     try:
-        resp = httpx.post(url, json={"text": text}, timeout=5.0)
+        resp = httpx.post(url, json=payload, timeout=5.0)
         if resp.status_code >= 400:
             return False, f"HTTP {resp.status_code}: {resp.text[:160]}"
         return True, None
     except httpx.HTTPError as exc:
         return False, f"{type(exc).__name__}: {exc}"[:200]
+
+
+def is_slack_webhook(url: str) -> bool:
+    return "hooks.slack.com" in (url or "")
+
+
+def slack_signing_secret(conn: sqlite3.Connection) -> str | None:
+    row = conn.execute("SELECT slack_signing_secret FROM org_policy WHERE id = 1").fetchone()
+    return row["slack_signing_secret"] if row and row["slack_signing_secret"] else None
+
+
+def set_slack_signing_secret(conn: sqlite3.Connection, actor_id: int, secret: str | None) -> dict:
+    """Slack 앱의 Signing Secret 등록(admin) — 인터랙티브 버튼(승인/반려) 콜백을 검증하는 데만 쓴다.
+    비우면 양방향 결재 버튼을 더 이상 보내지 않는다(문자 알림은 그대로)."""
+    secret = (secret or "").strip() or None
+    conn.execute("INSERT OR IGNORE INTO org_policy (id) VALUES (1)")
+    conn.execute("UPDATE org_policy SET slack_signing_secret = ? WHERE id = 1", (secret,))
+    audit.record(conn, actor_id, "slack_signing_secret_changed", "org_policy", 1,
+                 after={"configured": secret is not None})
+    conn.commit()
+    return {"configured": secret is not None}
 
 
 # ---------- 메일 알림(2026-11-24, P1-5 남은 항목 — "Slack·메일 알림") ----------
@@ -348,6 +374,23 @@ def send_email(recipients: list[str], subject: str, text: str) -> tuple[bool, st
         return False, (tls.explain(exc) or f"{type(exc).__name__}: {exc}")[:200]
 
 
+def _slack_approval_blocks(conn: sqlite3.Connection, webhook_url: str, key: str, kind: str, text: str) -> list[dict] | None:
+    """결재 대기 알림이 Slack이고 Signing Secret이 등록돼 있으면 승인/반려 버튼을 함께 보낸다(2027-01-01,
+    양방향 결재). 승인자가 특정 한 명이 아니면(`approver_id IS NULL` — "admin/manager 누구나") 버튼이
+    누구 자격으로 결정할지 정할 수 없어 문자만 보낸다(기존과 같음)."""
+    if kind != "approval_pending" or not is_slack_webhook(webhook_url) or not slack_signing_secret(conn):
+        return None
+    from hair_platform import slack_approvals
+
+    approval_id = int(key.split(":")[1])
+    row = conn.execute("SELECT approver_id, status FROM approvals WHERE id = ?", (approval_id,)).fetchone()
+    if row is None or row["status"] != "pending" or row["approver_id"] is None:
+        return None
+    approve_token = slack_approvals.issue_token(conn, approval_id, row["approver_id"], "approved")
+    reject_token = slack_approvals.issue_token(conn, approval_id, row["approver_id"], "rejected")
+    return slack_approvals.build_blocks(text, approve_token, reject_token)
+
+
 def run_notifications(conn: sqlite3.Connection) -> int:
     """새 이벤트를 채널(웹훅·메일)마다 한 번씩 보내고 보낸 건수를 돌려준다. 둘 다 없으면 아무것도 안 한다."""
     cfg = get_notify_config(conn)
@@ -370,7 +413,7 @@ def run_notifications(conn: sqlite3.Connection) -> int:
             if suffix:
                 ok, err = send_email(cfg["emails"], text.split(":")[0][:120], text)
             else:
-                ok, err = send_webhook(cfg["webhook_url"], text)
+                ok, err = send_webhook(cfg["webhook_url"], text, blocks=_slack_approval_blocks(conn, cfg["webhook_url"], key, _kind, text))
             conn.execute("INSERT OR IGNORE INTO notification_log (event_key, ok, error) VALUES (?, ?, ?)",
                          (key + suffix, int(ok), err))
             conn.execute(

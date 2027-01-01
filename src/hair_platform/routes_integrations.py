@@ -13,6 +13,7 @@ from __future__ import annotations
 import sqlite3
 
 from fastapi import Body, Depends, FastAPI, HTTPException, Request
+from fastapi.routing import APIRoute
 
 from hair_platform import diagnostics  # 삼킨 오류 기록(2026-12-02)
 from hair_platform.auth import Role, get_current_user, require_role
@@ -363,6 +364,84 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                       else f"메일 수신자는 {integrations.MAX_NOTIFY_EMAILS}명까지입니다" if msg == "too_many_emails"
                       else msg)
             raise HTTPException(status_code=400, detail=detail) from exc
+
+    # ---------- Slack 양방향 결재(2027-01-01, 사용성 개선 제안 — `slack_approvals.py`) ----------
+    @app.get("/api/integrations/slack")
+    def get_slack_config_endpoint(user: sqlite3.Row = Depends(require_role(Role.ADMIN))):
+        from hair_platform import integrations
+
+        return {"configured": integrations.slack_signing_secret(conn) is not None,
+                "is_slack_webhook": integrations.is_slack_webhook(integrations.get_notify_config(conn)["webhook_url"])}
+
+    @app.put("/api/integrations/slack-signing-secret")
+    def set_slack_signing_secret_endpoint(payload: dict = Body(...), user: sqlite3.Row = Depends(require_role(Role.ADMIN))):
+        """Slack 앱(Basic Information → Signing Secret)에서 그대로 복사해 붙인다. 인터랙티브 버튼
+        (승인/반려)을 켜려면 Slack 앱에서 Interactivity Request URL도 이 서버의
+        `/api/integrations/slack/interactive`로 등록해야 한다(admin이 Slack 쪽에서 직접)."""
+        from hair_platform import integrations
+
+        return integrations.set_slack_signing_secret(conn, user["id"], payload.get("secret"))
+
+    def _find_decide_endpoint():
+        """`/api/approvals/{approval_id}/decide`의 원본 함수 — 결재 판단 로직(배정 확정·파이프라인
+        재개·수치 확인 등)을 여기서 다시 만들지 않고 그대로 부르기 위해서다. FastAPI는 `Depends(...)`를
+        매개변수 기본값으로만 쓰므로, 인자를 직접 다 채워 부르면 그 라우트와 똑같이 동작한다."""
+        for route in app.routes:
+            if isinstance(route, APIRoute) and route.path == "/api/approvals/{approval_id}/decide" and "POST" in (route.methods or ()):
+                return route.endpoint
+        return None
+
+    @app.post("/api/integrations/slack/interactive")
+    async def slack_interactive_endpoint(request: Request):
+        """Slack이 인터랙티브 버튼(승인/반려)을 누르면 호출하는 콜백 — HAIR 로그인 없이 Slack 서명만으로
+        확인한다. 결정 자체는 `/api/approvals/{id}/decide`를 그대로 불러 처리하므로, 그 라우트의 모든
+        검사(자기 승인 금지·지정 승인자·수치 확인 등)가 여기서도 똑같이 적용된다."""
+        from fastapi import BackgroundTasks
+
+        from hair_platform import integrations, slack_approvals
+        from hair_platform.models import ApprovalDecision
+
+        secret = integrations.slack_signing_secret(conn)
+        if not secret:
+            raise HTTPException(status_code=404, detail="슬랙 연동이 설정되지 않았습니다")
+        body = await request.body()
+        if not slack_approvals.verify_signature(
+            secret, request.headers.get("x-slack-request-timestamp", ""), body,
+            request.headers.get("x-slack-signature", ""),
+        ):
+            raise HTTPException(status_code=401, detail="서명이 유효하지 않습니다")
+        import json as _json
+        import urllib.parse
+
+        form = urllib.parse.parse_qs(body.decode("utf-8"))
+        try:
+            action_payload = _json.loads((form.get("payload") or [""])[0])
+        except ValueError:
+            raise HTTPException(status_code=400, detail="payload 형식이 아닙니다") from None
+        actions = action_payload.get("actions") or []
+        if not actions:
+            return {"response_type": "ephemeral", "text": "처리할 동작이 없습니다."}
+        claim = slack_approvals.consume_token(conn, actions[0].get("value") or "")
+        if claim is None:
+            return {"response_type": "ephemeral", "text": "이미 처리됐거나 오래된 버튼입니다 — HAIR 화면에서 확인하세요."}
+        actor = conn.execute("SELECT * FROM users WHERE id = ?", (claim["actor_id"],)).fetchone()
+        if actor is None or not actor["is_active"] or actor["role"] not in (Role.ADMIN.value, Role.MANAGER.value):
+            return {"response_type": "ephemeral", "text": "이 계정으로는 처리할 수 없습니다 — HAIR 화면에서 확인하세요."}
+        endpoint = _find_decide_endpoint()
+        if endpoint is None:
+            return {"response_type": "ephemeral", "text": "서버 설정 오류로 처리하지 못했습니다 — HAIR 화면에서 확인하세요."}
+        approve = claim["decision"] == "approved"
+        # 반려는 사유가 필수(`_check_decision_input`) — 버튼은 글을 못 받으니 기본 문구를 넣는다. 자세한
+        # 사유는 화면에서 보완하도록 안내한다(Slack 모달로 입력을 받는 건 이 시범 범위 밖).
+        reason = None if approve else "Slack에서 반려함 — 자세한 사유는 HAIR 화면에서 보완하세요."
+        try:
+            endpoint(approval_id=claim["approval_id"], payload=ApprovalDecision(approve=approve, reason=reason),
+                     background_tasks=BackgroundTasks(), user=actor)
+        except HTTPException as exc:
+            return {"response_type": "ephemeral", "text": f"처리하지 못했습니다({exc.detail}) — HAIR 화면에서 확인하세요."}
+        label = "승인" if claim["decision"] == "approved" else "반려"
+        return {"response_type": "in_channel", "replace_original": True,
+                "text": f"#{claim['approval_id']} 결재를 {label}했습니다."}
 
     @app.post("/api/integrations/notify/test")
     def test_notify_endpoint(user: sqlite3.Row = Depends(require_role(Role.ADMIN))):
