@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+import json
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -110,6 +111,7 @@ def test_gc71_set_model_config_custom_model_overrides_default(client_and_conn):
         "id": agent_id,
         "llm_provider": "openai",
         "llm_model": "gpt-custom",
+        "warning": None,
     }
 
 
@@ -135,3 +137,53 @@ def test_gc72_execute_uses_agent_stored_model_config_by_default(client_and_conn)
     assert call_args[0] == "ollama"  # 저장된 provider를 그대로 썼다.
     assert call_args[1] == "llama3.1"  # 저장된 model을 그대로 썼다.
     assert call_args[3] == "설계해줘"
+
+
+def test_set_model_config_warns_when_model_cannot_call_tools(client_and_conn):
+    """실측(2027-01-01, 전수 기능 테스트)으로 찾은 빈틈 — "모델 추천"은 도구 호출 불가 모델을 걸러내지만,
+    실제 저장 경로(이 엔드포인트)는 이 점검을 전혀 안 거쳐 저장 시점엔 경고가 없었다. 막지는 않되 경고는
+    뜨게 고쳤다(agent_optimizer.tool_compatibility_warning)."""
+    client, conn = client_and_conn
+    agent_id = conn.execute(
+        "INSERT INTO agent_pool (role_name, skill_tags, status) VALUES (?, ?, ?)",
+        ("도구 쓰는 에이전트", "[]", "active"),
+    ).lastrowid
+    tool_id = conn.execute("INSERT INTO tool_pool (name, kind) VALUES (?, 'custom_python')", ("전용 도구",)).lastrowid
+    conn.execute("INSERT INTO agent_tool_links (agent_id, tool_pool_id) VALUES (?, ?)", (agent_id, tool_id))
+    admin_id = conn.execute("SELECT id FROM users WHERE username = 'admin1'").fetchone()[0]
+    no_tools_id = conn.execute("INSERT INTO model_registry (provider, name) VALUES ('ollama', 'no-tools-model')").lastrowid
+    details = {"mode": "full", "checks": {"tools": {"passed": False}}, "capabilities": ["completion"]}
+    conn.execute("INSERT INTO model_benchmarks (model_registry_id, tested_by, status, latency_seconds, mode, details) "
+                 "VALUES (?, ?, 'success', 2.0, 'full', ?)", (no_tools_id, admin_id, json.dumps(details)))
+    conn.commit()
+
+    _login(client, "manager1", "managerpass")
+    with patch("hair_platform.llm.call_llm"):
+        resp = client.patch(f"/api/agent-pool/{agent_id}/model", json={"provider": "ollama", "model": "no-tools-model"})
+    assert resp.status_code == 200, resp.text
+    assert "도구 호출 불가" in resp.json()["warning"]
+
+    resp = client.patch(f"/api/agent-pool/{agent_id}/model", json={"provider": "ollama", "model": "llama3.1"})
+    assert resp.status_code == 200
+    assert resp.json()["warning"] is None  # 모델 목록에 등록(성능 테스트)이 안 된 모델은 판단하지 않는다.
+
+
+def test_link_agent_tool_warns_when_current_model_cannot_call_tools(client_and_conn):
+    """같은 점검을 "도구 연결" 엔드포인트에도 붙였다 — 도구를 나중에 붙여 needs가 새로 생기는 경우."""
+    client, conn = client_and_conn
+    agent_id = conn.execute(
+        "INSERT INTO agent_pool (role_name, skill_tags, status, llm_provider, llm_model) VALUES (?, ?, ?, ?, ?)",
+        ("도구 연결 테스트", "[]", "active", "ollama", "no-tools-model-2"),
+    ).lastrowid
+    tool_id = conn.execute("INSERT INTO tool_pool (name, kind) VALUES (?, 'custom_python')", ("새 도구",)).lastrowid
+    admin_id = conn.execute("SELECT id FROM users WHERE username = 'admin1'").fetchone()[0]
+    mid = conn.execute("INSERT INTO model_registry (provider, name) VALUES ('ollama', 'no-tools-model-2')").lastrowid
+    details = {"mode": "full", "checks": {"tools": {"passed": False}}, "capabilities": ["completion"]}
+    conn.execute("INSERT INTO model_benchmarks (model_registry_id, tested_by, status, latency_seconds, mode, details) "
+                 "VALUES (?, ?, 'success', 2.0, 'full', ?)", (mid, admin_id, json.dumps(details)))
+    conn.commit()
+
+    _login(client, "admin1", "adminpass")
+    resp = client.post(f"/api/agent-pool/{agent_id}/tools/{tool_id}")
+    assert resp.status_code == 201, resp.text
+    assert "도구 호출 불가" in resp.json()["warning"]

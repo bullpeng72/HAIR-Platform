@@ -322,10 +322,13 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             raise HTTPException(
                 status_code=404, detail="에이전트를 찾을 수 없습니다"
             ) from exc
+        agent_row = conn.execute("SELECT * FROM agent_pool WHERE id = ?", (agent_id,)).fetchone()
+        warning = agent_optimizer.tool_compatibility_warning(conn, agent_row, resolved_provider, resolved_model) if agent_row else None
         return {
             "id": agent_id,
             "llm_provider": resolved_provider,
             "llm_model": resolved_model,
+            "warning": warning,
             **({"pending_request_id": request_id} if request_id else {}),
         }
 
@@ -564,9 +567,16 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             raise HTTPException(status_code=404, detail=detail) from exc
         from hair_platform import agent_ownership
 
-        warning = (f"자율 등급을 올린 지 {agent_ownership.SCOPE_FREEZE_DAYS}일 안에 도구를 더 붙였습니다 — 문제가 생기면 원인을 가리기 "
-                   "어려우니 결과를 눈여겨보세요(월간 포트폴리오에 표시됩니다)") if agent_ownership.widened_both(conn, agent_id) else None
-        return {"agent_id": agent_id, "tool_pool_id": tool_pool_id, "warning": warning}
+        warnings = []
+        if agent_ownership.widened_both(conn, agent_id):
+            warnings.append(f"자율 등급을 올린 지 {agent_ownership.SCOPE_FREEZE_DAYS}일 안에 도구를 더 붙였습니다 — 문제가 생기면 원인을 가리기 "
+                             "어려우니 결과를 눈여겨보세요(월간 포트폴리오에 표시됩니다)")
+        agent_row = conn.execute("SELECT * FROM agent_pool WHERE id = ?", (agent_id,)).fetchone()
+        if agent_row:
+            compat = agent_optimizer.tool_compatibility_warning(conn, agent_row, agent_row["llm_provider"], agent_row["llm_model"])
+            if compat:
+                warnings.append(compat)
+        return {"agent_id": agent_id, "tool_pool_id": tool_pool_id, "warning": " / ".join(warnings) or None}
 
     @app.delete("/api/agent-pool/{agent_id}/tools/{tool_pool_id}")
     def unlink_agent_tool_endpoint(

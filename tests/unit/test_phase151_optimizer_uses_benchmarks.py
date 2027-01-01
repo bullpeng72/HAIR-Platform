@@ -100,6 +100,38 @@ def test_all_models_unusable_keeps_current_with_guidance():
     assert rec["changed"] is False and "모두 이 에이전트에 맞지 않습니다" in rec["note"]
 
 
+def test_tool_compatibility_warning_on_model_save_and_tool_link():
+    """실측(2027-01-01, 전수 기능 테스트)으로 찾은 빈틈 — `recommend_model()`은 도구 호출 불가 모델을 추천에서
+    걸러내지만, 실제 "Agent별 모델 저장"·"도구 연결" 저장 경로는 이 점검을 전혀 안 거쳐 저장 시점엔 경고가
+    전혀 없었다(그 모델로 실행하면 매번 도구를 못 불러 실패하는데도). `tool_compatibility_warning()`은 그
+    점검을 저장 시점에도(막지 않고) 보여 준다."""
+    conn = _conn()
+    _model(conn, "exaone3.5:7.8b", {**CHECKS_OK, "tools": {"passed": False}})
+    _model(conn, "ornith-35b", CHECKS_OK)
+    row = conn.execute("SELECT id FROM agent_pool WHERE role_name = '채용 담당자'").fetchone()
+    agent_id = row[0]
+
+    # 도구를 쓰는 에이전트에 도구 호출 불가 모델을 저장 — 경고가 떠야 한다.
+    conn.execute("UPDATE agent_pool SET llm_provider = 'ollama', llm_model = 'exaone3.5:7.8b' WHERE id = ?", (agent_id,))
+    conn.commit()
+    agent_row = conn.execute("SELECT * FROM agent_pool WHERE id = ?", (agent_id,)).fetchone()
+    warning = opt.tool_compatibility_warning(conn, agent_row, "ollama", "exaone3.5:7.8b")
+    assert warning is not None and "도구 호출 불가" in warning
+
+    # 도구 호출 되는 모델이면 경고 없음.
+    assert opt.tool_compatibility_warning(conn, agent_row, "ollama", "ornith-35b") is None
+
+    # 아직 성능 테스트를 안 한 모델은 판단하지 않는다(경고 없음).
+    assert opt.tool_compatibility_warning(conn, agent_row, "ollama", "untested-model") is None
+
+    # 도구를 안 쓰는 에이전트라면 같은 모델이라도 경고 없음.
+    no_tools_row = conn.execute("SELECT * FROM agent_pool WHERE role_name = '업무 요구사항 분석가'").fetchone()
+    assert opt.tool_compatibility_warning(conn, no_tools_row, "ollama", "exaone3.5:7.8b") is None
+
+    # provider/model이 비어 있으면(아직 설정 안 함) 경고 없음.
+    assert opt.tool_compatibility_warning(conn, agent_row, None, None) is None
+
+
 def test_llm_refinement_never_sees_excluded_models(monkeypatch):
     conn = _conn()
     _model(conn, "exaone3.5:7.8b", {**CHECKS_OK, "tools": {"passed": False}})

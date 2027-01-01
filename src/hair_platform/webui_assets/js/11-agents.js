@@ -1076,7 +1076,7 @@ async function renderAgentPool(content) {
       }
       try {
         const res = await api("PATCH", "/api/agent-pool/" + id + "/model", payload);
-        showMsg("global-msg", "모델 설정을 저장했습니다 — 다음 실행부터 적용됩니다." + (res.pending_request_id ? " 새 MCP 서버는 관리자가 승인하면 붙습니다." : ""), "ok");
+        showMsg("global-msg", "모델 설정을 저장했습니다 — 다음 실행부터 적용됩니다." + (res.pending_request_id ? " 새 MCP 서버는 관리자가 승인하면 붙습니다." : "") + (res.warning ? " " + res.warning : ""), "ok");
         refresh();
       } catch (e) { showMsg("global-msg", e.message, "error"); }
     };

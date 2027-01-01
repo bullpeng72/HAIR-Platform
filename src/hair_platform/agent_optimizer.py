@@ -308,6 +308,23 @@ def model_fitness(m: dict, needs: dict | None) -> dict:
     return out
 
 
+def tool_compatibility_warning(conn: sqlite3.Connection, agent_row, provider: str | None, model: str | None) -> str | None:
+    """Agent별 모델 저장·도구 연결 시점에 바로 알려 준다(실측 확인, 2027-01-01, 전수 기능 테스트로 찾은 빈틈) —
+    `recommend_model()`은 도구 호출 불가 모델을 추천에서 걸러내지만(`model_fitness`), 실제 저장 경로
+    (`PATCH /api/agent-pool/{id}/model`, 도구 연결)는 이 점검을 전혀 거치지 않아 저장 시점엔 아무 경고도
+    없었다 — 그 모델로 실행하면 매번 도구를 못 불러 실패한다. 막지는 않는다(성능 테스트가 아직 없을 수도,
+    admin이 알면서 다른 이유로 고를 수도 있어서) — 같은 판단을 저장 시점에도 보여만 준다."""
+    if not provider or not model:
+        return None
+    needs = agent_needs(conn, agent_row)
+    if not needs.get("tools"):
+        return None
+    m = next((x for x in model_registry.list_models(conn) if x["provider"] == provider and x["name"] == model), None)
+    if m is None:
+        return None
+    return model_fitness(m, needs)["reason"] or None
+
+
 def recommend_model(
     conn: sqlite3.Connection,
     tier: str,
