@@ -164,6 +164,24 @@ def test_gc_reset_data_without_yes_cancels_on_non_y_answer(
     conn.close()
 
 
+def test_gc_reset_data_without_yes_and_no_stdin_gives_clean_message(
+    tmp_path, capsys, monkeypatch
+):
+    """실측(2027-01-01, 전수 기능 테스트)으로 찾은 버그 — 표준입력이 없는(cron·CI 등) 비대화형 실행에서
+    `--yes` 없이 부르면 EOFError traceback이 그대로 떴다. `--yes`를 쓰라는 안내와 함께 깔끔히 취소돼야 한다."""
+    db_path = str(tmp_path / "hair.db")
+
+    def _eof(_prompt):
+        raise EOFError
+
+    monkeypatch.setattr("builtins.input", _eof)
+    code = cli.main(["reset-data", "-d", db_path])
+    assert code == 1
+    out = capsys.readouterr().out
+    assert "--yes" in out and "취소했습니다" in out
+    assert "Traceback" not in out
+
+
 def test_gc_reset_data_then_bootstrap_admin_end_to_end(tmp_path, capsys, monkeypatch):
     """CLI epilog이 안내하는 실제 흐름(리셋 → 재부트스트랩)을 그대로
     실행해본다."""

@@ -151,3 +151,25 @@ def test_cli_backup_list_restore_and_reset_takes_a_backup_first(live_db, capsys)
     archive = next(b["path"] for b in backup.list_backups(backup.backup_dir(path)) if "before-reset" in b["name"])
     assert cli.main(["restore", archive, "--db-path", path, "--yes"]) == 0
     assert _briefs(path) == ["백업 전 업무"]  # 초기화를 되돌렸다
+
+
+def test_cli_restore_without_yes_and_no_stdin_gives_clean_message(live_db, capsys, monkeypatch):
+    """실측(2027-01-01, 전수 기능 테스트)으로 찾은 버그 — 표준입력이 없는 비대화형 실행에서 `--yes` 없이
+    부르면 EOFError traceback이 그대로 떴다. `--yes`를 쓰라는 안내와 함께 깔끔히 취소돼야 한다."""
+    from hair_platform import cli
+
+    path, conn = live_db
+    conn.close()
+    assert cli.main(["backup", "--db-path", path]) == 0
+    capsys.readouterr()
+    archive = backup.list_backups(backup.backup_dir(path))[0]["path"]
+
+    def _eof(_prompt):
+        raise EOFError
+
+    monkeypatch.setattr("builtins.input", _eof)
+    code = cli.main(["restore", archive, "--db-path", path])
+    assert code == 1
+    out = capsys.readouterr().out
+    assert "--yes" in out and "취소했습니다" in out
+    assert "Traceback" not in out

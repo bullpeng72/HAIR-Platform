@@ -681,11 +681,22 @@ def _cmd_reindex_vectors(args: argparse.Namespace) -> int:
     return 0
 
 
+def _confirm(prompt: str) -> str:
+    """`input()`을 감싸 표준입력이 없는(파이프·cron·CI 등) 비대화형 실행에서 `EOFError` traceback 대신 `--yes`를
+    쓰라는 안내를 보여준다(2027-01-01, 전수 기능 테스트로 찾은 버그 — 이용가이드 20장에 이미 `--yes` 필요를
+    문서화했지만 코드는 안 고쳐져 있었다)."""
+    try:
+        return input(prompt)
+    except EOFError:
+        print("\n입력을 받을 수 없는 환경입니다(표준입력 없음) — 확인 없이 바로 실행하려면 --yes를 붙이세요.")
+        return ""
+
+
 def _cmd_reset_data(args: argparse.Namespace) -> int:
     from hair_platform import data_admin, db
 
     if not args.yes:
-        answer = input(
+        answer = _confirm(
             f"'{args.db_path}'의 운영 데이터를 전부 지웁니다 — 되돌릴 수 없습니다.\n"
             "  지움: 사용자·사람 인력·부서·인사 발령·업무·결재·대화·결과물·실행 이력·평가 기록/리포트·지식 베이스·정기 실행·트리거·API 키·"
             "모델 등록·활동 기록·AI 사용량, 팀('초기화 시 보호' 팀 제외)\n"
@@ -797,8 +808,8 @@ def _cmd_restore(args: argparse.Namespace) -> int:
     print(f"백업: {args.archive}\n  만든 시각 {info.get('created_at')} · HAIR {info.get('hair_version')} · 이유 {info.get('reason')}"
           + (" · 지식 벡터 포함" if info.get("vectors") else ""))
     if not args.yes:
-        answer = input(f"'{args.db_path}'를 이 백업으로 바꿉니다. hair serve·hair worker를 껐나요? 지금 데이터는 "
-                       "'.before-restore-<시각>'으로 옆에 남겨 둡니다. 계속할까요? [y/N] ")
+        answer = _confirm(f"'{args.db_path}'를 이 백업으로 바꿉니다. hair serve·hair worker를 껐나요? 지금 데이터는 "
+                          "'.before-restore-<시각>'으로 옆에 남겨 둡니다. 계속할까요? [y/N] ")
         if answer.strip().lower() != "y":
             print("취소했습니다.")
             return 1
