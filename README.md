@@ -10,7 +10,7 @@ HAIR(Human-AI Resource Management)는 사람과 AI 에이전트를 하나의 조
 |---|---|
 | **형태** | Python 패키지 하나(`hair-platform`) — 웹 화면·API·CLI(`hair`)가 함께 들어 있고, 데이터는 SQLite 파일 하나 |
 | **AI 모델** | Anthropic·OpenAI(클라우드) 또는 Ollama(로컬, 무료) — 에이전트마다 다르게 고를 수 있음 |
-| **규모(지금 기준)** | 화면 45개 · API 550개 · 기본 에이전트 39개 · 스킬 85개 · 도구 24개 · 파이프라인 템플릿 8개 · 테스트 3,429건 이상(단위+통합+화면+기본 설치) |
+| **규모(지금 기준)** | 화면 45개 · API 559개 · 기본 에이전트 39개 · 스킬 85개 · 도구 24개 · 파이프라인 템플릿 8개 · 테스트 3,429건 이상(단위+통합+화면+기본 설치) |
 | **버전** | 0.7.0(`pyproject.toml`) — 변경 이력은 맨 아래 |
 | **라이선스** | MIT |
 
@@ -46,7 +46,7 @@ HAIR(Human-AI Resource Management)는 사람과 AI 에이전트를 하나의 조
 | 항목 | OpenClaw Enterprise(OCE, 공개 자료 기준) | HAIR-Platform |
 |---|---|---|
 | 성격 | 영속적 에이전트를 위한 컨트롤 플레인(실행 인프라 레이어) | 사람·AI 혼합 조직의 업무 전체(요청·배정·결재·평가) 운영 플랫폼 |
-| 성숙도 | "Pre-1.0 · 오늘은 내부 파일럿 워크로드용"(공식 발표문 그대로), 1.0과 레퍼런스 아키텍처 모두 미공개 | 0.7.0 · 화면 45개 · API 550개 · 테스트 3,429건+로 운영 가능 |
+| 성숙도 | "Pre-1.0 · 오늘은 내부 파일럿 워크로드용"(공식 발표문 그대로), 1.0과 레퍼런스 아키텍처 모두 미공개 | 0.7.0 · 화면 45개 · API 559개 · 테스트 3,429건+로 운영 가능 |
 | 배포 | 자체 인프라에 docker-compose(로컬)/Kubernetes(운영) | 단일 Python 패키지 + SQLite 한 파일, `hair serve` 한 명령 |
 | 모델·구성요소 | 하니스·모델·샌드박스를 조직이 직접 골라 교체(벤더 중립) | Anthropic·OpenAI·Ollama 등 에이전트별로 선택, 코드 수정 없이 전환 |
 | 멀티테넌시 | 팀 단위 분리 + "trusted/untrusted" 하드 경계(격리 메커니즘은 공개 자료에 없음) | 단일 조직 설치가 기본 전제, 그 안에서 부서·직급별 결재선·권한을 구분 |
@@ -694,7 +694,7 @@ hair eval --db-path /srv/hair/hair.db --days 90 --json
 
 ```
 src/hair_platform/          # 모듈 233개 — 각 파일 맨 위에 하는 일과 배경 설명
-  app.py, routes_*.py       # FastAPI 앱 조립(create_app) + 영역별 API 20개 모듈(엔드포인트 550개 — 업무·리소스는 도메인별로 나눔, 묶음·헬퍼 모듈 3개 제외)
+  app.py, routes_*.py       # FastAPI 앱 조립(create_app) + 영역별 API 20개 모듈(엔드포인트 559개 — 업무·리소스는 도메인별로 나눔, 묶음·헬퍼 모듈 3개 제외)
   webui.py, webui_assets/   # 단일 페이지 화면(45개) — index.html·app.css·js/34개·manual/(이용 가이드, 절마다 한 파일)
   cli.py, env_setup.py      # hair 명령 11개, .env 정의·점검
   db.py, db_migrations.py, db_seed.py, reference_pipeline_seeds.py, domain_packs.py   # 스키마·마이그레이션·기본 데이터
