@@ -163,7 +163,7 @@ async function renderIntegrations(content) {
       (notify.last_error ? " · ⚠ " + esc(notify.last_error) : "") + "</span></div></div>" +
       "<h3>코드 저장소(admin)</h3>" +
       '<p class="muted">이 서버 PC에 있는 Git 저장소(클론한 폴더)를 등록하면, <b>코드저장소조회</b> 스킬이 있는 개발 에이전트(코드베이스 분석가·개발자·코드 검증가·AA)가 파일 목록·내용·코드 검색·최근 커밋을 직접 읽습니다. ' +
-      '<b>읽기 전용</b>이고 <b>커밋된 파일만</b> 보입니다 — 미커밋 변경, <code>.gitignore</code>로 빠진 파일, <code>.env</code>·키 같은 비밀 파일은 읽지 않습니다. 최신 코드를 보게 하려면 그 폴더에서 <code>git pull</code>을 해 두세요. 승인된 결과물은 결과물 카드의 "저장소에 커밋"으로 점검을 모두 통과할 때만 main에 로컬 커밋할 수 있습니다(push 없음).</p>' +
+      '<b>읽기 전용</b>이고 <b>커밋된 파일만</b> 보입니다 — 미커밋 변경, <code>.gitignore</code>로 빠진 파일, <code>.env</code>·키 같은 비밀 파일은 읽지 않습니다. 최신 코드를 보게 하려면 그 폴더에서 <code>git pull</code>을 해 두세요. 승인된 결과물은 결과물 카드의 "저장소에 커밋"으로 점검을 모두 통과할 때만 admin은 main에 로컬 커밋(push 없음)하거나 새 브랜치로 PR을 올릴 수 있고, 그 밖의 구성원·매니저는 새 브랜치에 커밋해 push·PR까지 됩니다(main은 그대로).</p>' +
       '<form id="repo-form" class="u-wrap inline">' +
       '<input id="repo-name" placeholder="이름(예: shop-api)" required maxlength="60">' +
       '<input class="u-minw-18" id="repo-path" placeholder="서버 경로(예: /Users/me/src/shop-api)" required>' +
