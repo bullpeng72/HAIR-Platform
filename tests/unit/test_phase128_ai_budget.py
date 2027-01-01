@@ -61,6 +61,23 @@ def test_unpriced_local_models_do_not_count(client_and_conn):
     ai_budget.check(ids["member1"])  # 단가 없는 모델(로컬) — 0원
 
 
+def test_ollama_model_with_registered_price_is_not_exempt(client_and_conn):
+    """실서버 전수 테스트(2027-01-01)로 찾은 버그 — 예전엔 provider가 ollama면 "모델 목록"에 admin이 실제로
+    등록한 단가를 무시하고 무조건 공짜로 쳐서, 로컬 모델 에이전트는 한도가 전혀 안 걸렸다. 단가를 등록하면
+    다른 provider와 똑같이 한도가 걸려야 한다."""
+    _client, conn = client_and_conn
+    ids = _ids(conn)
+    ai_budget.save(conn, ids["admin1"], {"user_monthly_usd": 1})
+    conn.execute("INSERT INTO model_registry (provider, name, price_input_per_1m, price_output_per_1m) "
+                 "VALUES ('ollama', 'priced-local', 1.0, 0.0)")
+    conn.execute("INSERT INTO llm_usage (provider, model, prompt_tokens, completion_tokens, user_id) "
+                 "VALUES ('ollama', 'priced-local', 2000000, 0, ?)", (ids["member1"],))
+    conn.commit()
+    with pytest.raises(ai_budget.BudgetExceeded, match="내 AI 비용 한도"):
+        ai_budget.check(ids["member1"], "ollama", "priced-local")
+    ai_budget.check(ids["member1"], "ollama", "qwen-local")  # 단가를 등록 안 한 다른 Ollama 모델은 여전히 공짜
+
+
 def test_viewer_ai_can_be_disabled(client_and_conn):
     _client, conn = client_and_conn
     ids = _ids(conn)

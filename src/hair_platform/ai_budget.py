@@ -4,8 +4,11 @@
 **사용자별 한도**와 **조직 전체 한도**(USD)를 정하고, viewer의 AI 호출 허용 여부를 정한다. 모두 기본값은 "제한 없음·
 허용"이라 설정하기 전에는 동작이 바뀌지 않는다.
 
-- 비용 = 이번 달(UTC 1일부터) `llm_usage` 토큰 × "모델 목록" 단가. 단가를 등록하지 않은 모델(로컬 Ollama 등)은
-  0으로 센다 — 금액이 들지 않는 호출을 막지 않는다.
+- 비용 = 이번 달(UTC 1일부터) `llm_usage` 토큰 × "모델 목록" 단가. 단가를 등록하지 않은 모델(로컬 Ollama 등 —
+  기본값)은 0으로 센다 — 금액이 들지 않는 호출을 막지 않는다. admin이 "모델 목록"에서 그 모델에 단가(명목
+  단가라도)를 등록하면 provider와 무관하게 그 값대로 셈한다(`is_unpriced()` 참고 — 2027-01-01 전에는 Ollama만
+  등록한 단가를 무시하고 무조건 공짜로 쳐서, 로컬 모델 에이전트의 "폭주(무한 재시도 등)" 방지 한도(아래)까지
+  못 걸던 버그가 있었다).
 - 막는 곳: AI를 부르기 직전(`llm.call_llm`·`llm.call_llm_with_tools`(팀·크루·파이프라인 단계도 이 두 곳을 거친다)). 넘었으면 호출하지
   않고 `BudgetExceeded`(사람이 읽을 사유)를 올린다 — 실행 실패로 인박스에 남는다.
 - 누구의 사용인지: 작업 입구에서 정한 요청자(`knowledge_access.current_viewer()`, P1-5와 같은 문맥)를 사용 기록
@@ -223,11 +226,19 @@ def set_run_budget(conn: sqlite3.Connection, actor_id: int, template_id: int, ru
 
 
 def is_unpriced(conn: sqlite3.Connection, provider: str | None, model: str | None) -> bool:
-    """단가를 등록하지 않은 모델(로컬 Ollama 등 — 금액이 들지 않음)인지. 모르면 False(한도 적용 쪽)."""
+    """단가를 등록하지 않은 모델(로컬 Ollama 등 — 기본은 금액이 안 들어 한도를 안 본다)인지. 모르면 False(한도
+    적용 쪽).
+
+    실측(2027-01-01, 전수 기능 테스트)으로 찾은 버그 — 예전엔 `provider == "ollama"`면 "모델 목록"에 admin이
+    실제로 등록한 단가(`model_registry.price_input_per_1m`/`price_output_per_1m` — 화면에 입력 칸이 있고
+    저장도 된다)를 무시하고 무조건 단가 없음으로 쳐서, 로컬 모델은 한 달 조직·사용자 한도는 물론
+    에이전트·파이프라인 실행의 "폭주(무한 재시도 등)" 방지 한도(둘 다 이번 달 비용 누적을 보는 방식이라
+    단가가 0이면 아무리 불러도 누적이 0에서 안 움직인다)까지 전혀 못 거는 빈틈이 있었다. 다른 provider와
+    똑같이 레지스트리를 그대로 본다 — 단가를 등록 안 했으면(기본값) 여전히 공짜로 보고 한도를 안 걸지만,
+    admin이 그 Ollama 모델에 명목 단가라도 등록하면(전기·장비 감가상각 등 이유로) 그 값대로 한도가 실제로
+    걸린다."""
     if not provider or not model:
         return False
-    if provider == "ollama":
-        return True
     try:
         row = conn.execute(
             "SELECT price_input_per_1m, price_output_per_1m FROM model_registry WHERE provider = ? AND name = ?",
