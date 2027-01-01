@@ -700,6 +700,9 @@ function _uxEffectHtml(e, h, pct) {
   return "<h3>개선 효과</h3>" + table(["지표", "지금", "목표(제안)"], [
     ["맡기기 추천을 그대로 고른 비율", pct(e.wizard.accept_rate) + goal(e.wizard.accept_rate, e.wizard.accept_rate >= 0.8) +
       ' <span class="muted">추천 ' + e.wizard.shown + "번 · 맨 앞 " + e.wizard.picked_first + " · 다른 것 " + e.wizard.picked_other + "</span>", "80% 이상"],
+    // "바로 대화하기"(2027-01-01, 진입 마찰 완화) 사용 횟수 — 추천 없이 바로 대화로 간 횟수. 목표는 없음(많을수록
+    // 나쁘다고 볼 것도, 좋다고 볼 것도 아니다 — 추천을 덜 거친다는 뜻일 뿐, 참고용으로만 보여준다).
+    ["바로 대화하기(추천 없이) 사용", String(e.wizard.quick_chat), "참고용"],
     ["결과 평가 응답률(끝난 실행 중 \"쓸 만했나\"에 답함)", pct(e.feedback.rate) + ' <span class="muted">' + e.feedback.answered + " / " + e.feedback.completed_runs + "</span>", "지금의 2배"],
     ["실패 뒤 이어서 실행까지(평균)", h(e.resume.mean_hours) + goal(e.resume.mean_hours, e.resume.mean_hours <= 24) + ' <span class="muted">' + e.resume.n + "번</span>", "하루 이내"],
     ["계정을 만든 뒤 첫 업무 요청까지(중앙값)", h(e.first_request.median_hours) + ' <span class="muted">새 계정 ' + e.first_request.new_users + " 중 " + e.first_request.n + "명</span>", "짧을수록"],

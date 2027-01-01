@@ -654,7 +654,8 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         from hair_platform import ux_metrics
 
         kind = str(payload.get("kind") or "")
-        if kind not in ("menu_search", "wizard_shown", "wizard_pick"):  # 실패 뒤 다시 실행은 서버가 직접 센다
+        # 실패 뒤 다시 실행은 서버가 직접 센다. home_quick_chat(2027-01-01, 진입 마찰 완화)은 화면에서만 아는 일이라 여기서 받는다.
+        if kind not in ("menu_search", "wizard_shown", "wizard_pick", "home_quick_chat"):
             return
         ux_metrics.record_event(conn, kind, str(payload.get("key") or ""), user["role"])
 

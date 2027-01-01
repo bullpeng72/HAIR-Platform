@@ -174,7 +174,7 @@ def test_effect_events_keep_only_known_shapes(client_and_conn):
     assert ux_metrics.record_event(conn, "resume_after_failure", "failed", "admin", 1.0)
     e = ux_metrics.report(conn, 30)["effect"]
     assert e["menu_search"][0] == {"key": "agentpool", "n": 2, "total": 0.0}
-    assert e["wizard"] == {"shown": 1, "picked_first": 1, "picked_other": 0, "accept_rate": 1.0}
+    assert e["wizard"] == {"shown": 1, "picked_first": 1, "picked_other": 0, "accept_rate": 1.0, "quick_chat": 0}
     assert e["resume"] == {"n": 2, "mean_hours": 2.0}
     assert set(e) == {"menu_search", "wizard", "resume", "feedback", "first_request"}
     # 첫 요청까지 — 계정을 만든 감사 기록 시각부터 그 사람의 첫 업무 요청까지
@@ -187,6 +187,19 @@ def test_effect_events_keep_only_known_shapes(client_and_conn):
     # 사람별 기록이 없다 — 표에 사용자 칸이 없다
     cols = {r[1] for r in conn.execute("PRAGMA table_info(ui_events)")}
     assert cols == {"day", "kind", "key", "role", "n", "total"}
+
+
+def test_home_quick_chat_event_recorded_and_reported(client_and_conn):
+    """바로 대화하기(2027-01-01, 진입 마찰 완화) — 추천 없이 대화로 간 횟수만 센다. 다른 값은 버린다."""
+    from hair_platform import ux_metrics
+
+    client, conn = client_and_conn
+    assert ux_metrics.record_event(conn, "home_quick_chat", "used", "member") is True
+    assert ux_metrics.record_event(conn, "home_quick_chat", "other", "member") is False
+    _login(client, "member1", "memberpass")
+    assert client.post("/api/ux/event", json={"kind": "home_quick_chat", "key": "used"}).status_code == 204
+    e = ux_metrics.report(conn, 30)["effect"]
+    assert e["wizard"]["quick_chat"] == 2
 
 
 def test_calibration_uses_same_window_as_quarterly_review(client_and_conn):

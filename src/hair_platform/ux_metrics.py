@@ -35,7 +35,10 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
 
 
 EVENT_KINDS = {"menu_search": _SCREEN_RE, "wizard_shown": re.compile(r"^(chat|agent|pipeline|brief|schedule|other)$"),
-               "wizard_pick": re.compile(r"^(first|other)$"), "resume_after_failure": re.compile(r"^(failed|interrupted)$")}
+               "wizard_pick": re.compile(r"^(first|other)$"), "resume_after_failure": re.compile(r"^(failed|interrupted)$"),
+               # 진입 마찰 완화(2027-01-01, 사용성 개선 제안 — Claude·Muse 같은 보편적 AI에 익숙한 직원 고려). 홈의
+               # "AI에게 일 맡기기" 칸에서 추천(`/api/wizard/recommend`) 없이 바로 대화를 여는 지름길을 썼는지.
+               "home_quick_chat": re.compile(r"^used$")}
 
 
 def ensure_events_schema(conn: sqlite3.Connection) -> None:
@@ -74,6 +77,7 @@ def _effect_report(conn: sqlite3.Connection, since: str) -> dict:
     searched = _events(conn, "menu_search", since)
     shown = sum(r["n"] for r in _events(conn, "wizard_shown", since))
     picks = {r["key"]: r["n"] for r in _events(conn, "wizard_pick", since)}
+    quick_chat = sum(r["n"] for r in _events(conn, "home_quick_chat", since))
     resumed = _events(conn, "resume_after_failure", since)
     n_res = sum(r["n"] for r in resumed)
     runs = conn.execute("SELECT COUNT(*) FROM pipeline_runs WHERE status = 'completed' AND finished_at >= datetime('now', ?)",
@@ -93,7 +97,8 @@ def _effect_report(conn: sqlite3.Connection, since: str) -> dict:
     return {
         "menu_search": searched[:10],
         "wizard": {"shown": shown, "picked_first": picks.get("first", 0), "picked_other": picks.get("other", 0),
-                   "accept_rate": round(picks.get("first", 0) / shown, 3) if shown else None},
+                   "accept_rate": round(picks.get("first", 0) / shown, 3) if shown else None,
+                   "quick_chat": quick_chat},
         "resume": {"n": n_res, "mean_hours": round(sum(r["total"] for r in resumed) / n_res, 2) if n_res else None},
         "feedback": {"completed_runs": runs, "answered": answered, "rate": round(answered / runs, 3) if runs else None},
         "first_request": {**_quantiles(first), "new_users": new_users},

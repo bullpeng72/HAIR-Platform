@@ -71,3 +71,18 @@ def test_intent_choice_and_one_click_split(login, live_server):
     page.wait_for_function("document.getElementById('global-msg').innerText.includes('할 일 2개')")
     assert conn.execute("SELECT COUNT(*) FROM tasks WHERE brief_id = ?", (brief_id,)).fetchone()[0] == 2
     assert not page.errors  # type: ignore[attr-defined]
+
+
+def test_home_quick_chat_skips_recommendation_step(login, live_server):
+    """바로 대화하기(2027-01-01, 진입 마찰 완화) — "추천 받기" 왕복 없이 대화를 바로 열고 글을 채운다."""
+    conn = live_server["conn"]
+    page = login("member")
+    _tab(page, "home")
+    page.fill("#wizard-text", "유지보수 계약서 손해배상 조항 검토해 줘")
+    page.click("#wizard-quick-chat")
+    page.wait_for_function("currentTab === 'conversations'")
+    assert page.input_value("#conv-message-input") == "유지보수 계약서 손해배상 조항 검토해 줘"
+    assert page.locator("[data-wizard-pick]").count() == 0  # 추천 화면은 거치지 않았다
+    page.wait_for_function("document.getElementById('global-msg').innerText.includes('확인 후 보내기')")
+    assert conn.execute("SELECT SUM(n) FROM ui_events WHERE kind = 'home_quick_chat' AND key = 'used'").fetchone()[0] == 1
+    assert not page.errors  # type: ignore[attr-defined]

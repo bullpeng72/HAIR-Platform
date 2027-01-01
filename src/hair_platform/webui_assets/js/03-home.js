@@ -70,7 +70,11 @@ async function renderHome(content) {
           '<label class="wizard-intent-opt"><input type="radio" name="wizard-intent" value="' + v + '"' + (v ? "" : " checked") + "> " + l + "</label>").join("") +
         "</div>" +
         '<div class="wizard-box"><textarea id="wizard-text" rows="3" placeholder="예: 3분기 부서 예산 집행 실적을 분석해 경영진 보고서를 써 줘 / 매주 월요일 지난주 실적 보고서 / 유지보수 계약서 손해배상 조항 검토"></textarea>' +
-        '<div class="wizard-actions"><span class="muted">Ctrl(⌘)+Enter로도 추천받을 수 있습니다</span><button class="primary" id="wizard-go">추천 받기</button></div></div>' +
+        // 바로 대화하기(2027-01-01, 사용성 개선 제안 — Claude·Muse처럼 결재·이력이 필요 없는 질문은 추천 단계 없이
+        // 한 번에 대화를 연다. "추천 받기"는 결과를 결재·이력으로 남겨야 할 때만 쓰면 된다.
+        '<div class="wizard-actions"><span class="muted">Ctrl(⌘)+Enter로도 추천받을 수 있습니다</span>' +
+        '<button class="primary" id="wizard-go">추천 받기</button>' +
+        '<button class="small" id="wizard-quick-chat" title="결재·이력이 필요 없는 질문이면 추천 단계 없이 바로 대화를 엽니다">바로 대화하기</button></div></div>' +
         '<div id="wizard-result"></div><p id="wizard-live" class="sr-only" aria-live="polite"></p></section>'
       : "") +
     ctNudge + today + firstDay +
@@ -108,6 +112,20 @@ async function renderHome(content) {
   if (wizardText && wizardBtn) wizardText.addEventListener("keydown", (ev) => {
     if (ev.key === "Enter" && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); wizardBtn.click(); }
   });
+  const quickChatBtn = document.getElementById("wizard-quick-chat");
+  if (quickChatBtn) quickChatBtn.onclick = () => _quickChat(content);
+}
+
+// 바로 대화하기(2027-01-01, 사용성 개선 제안) — "추천 받기"의 `/api/wizard/recommend` 왕복 없이 바로 대화를 연다.
+// `_startWizardPick`의 chat 경로를 그대로 쓴다(agent 전용 분기는 kind가 "agent"일 때만 타므로 안전하다).
+async function _quickChat(content) {
+  const text = document.getElementById("wizard-text").value.trim();
+  if (!text) { showMsg("global-msg", "물어볼 내용을 먼저 적어 주세요", "error"); return; }
+  const btn = document.getElementById("wizard-quick-chat");
+  if (btn) btn.disabled = true;
+  api("POST", "/api/ux/event", { kind: "home_quick_chat", key: "used" }).catch(() => {});
+  try { await _startWizardPick({ kind: "chat" }, text); } catch (e) { showMsg("global-msg", e.message, "error"); }
+  if (btn) btn.disabled = false;
 }
 
 // AI에게 일 맡기기(2026-11-24, P2-8) — 추천은 서버(`wizard.py`, LLM 없음), 실행은 기존 API를 이어 부른다
