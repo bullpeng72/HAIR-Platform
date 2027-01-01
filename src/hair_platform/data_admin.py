@@ -598,6 +598,7 @@ _FACTORY_RESET_WIPE_TABLES: tuple[str, ...] = (
     "org_units", "org_concurrent", "personnel_orders", "agent_change_requests",  # 조직·에이전트 변경 요청(2026-12-11) — 사람을 지우므로 함께(직급 체계 job_levels는 남김)
     "inbox_dismissals",
     "login_locks",  # 로그인 잠금(2026-12-01) — 사용자를 지우므로 함께
+    "slack_action_tokens",  # Slack 버튼 승인·반려 1회용 토큰(0.7.0) — 결재와 함께 지우는 임시 기록
     "user_notify_prefs",
     "goals",  # 목표(2026-12-01)
     "knowledge_candidates",  # 지식 후보(2026-12-01) — 실행이 지워지므로 함께
@@ -648,6 +649,7 @@ _FACTORY_RESET_WIPE_TABLES: tuple[str, ...] = (
     # 결과물 → 저장소 커밋 기록·저장소 등록(2026-11-24, P0-3) — 등록은 이 서버의 경로라 모델
     # 레지스트리처럼 운영 설정으로 함께 지운다(저장소 자체·그 안의 커밋은 건드리지 않는다).
     "deliverable_repo_commits",
+    "deliverable_issue_actions",  # 결과물 → GitHub 이슈 닫기·코멘트 기록(0.7.0) — 저장소 커밋 기록과 같이 지운다
     "deliverable_edit_proposals",  # 부분 재작성 제안(2026-11-24, P1-6)
     "code_repositories",
     "connection_health",  # 연결 상태(2026-11-26, 개선 계획 2-3)

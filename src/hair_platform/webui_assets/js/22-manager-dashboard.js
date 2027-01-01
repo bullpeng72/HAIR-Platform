@@ -131,7 +131,7 @@ function _briefFunnelHtml(counts, total) {
     const n = counts[k] || 0;
     return '<div class="stat-row"><span>' + lbl + '</span>' +
       '<span class="u-bar-track">' +
-      '<span style="display:block;height:0.8em;background:#4a90d9;border-radius:3px;width:' +
+      '<span aria-hidden="true" style="display:block;height:0.8em;background:#4a90d9;border-radius:3px;width:' +
       Math.round((n / max) * 100) + '%"></span></span><span>' + n + '</span></div>';
   }).join("");
   const off = (counts.declined || 0) + (counts.withdrawn || 0);
@@ -159,7 +159,7 @@ async function renderDashboard(content) {
   const workloadRows = d.workload.map(w =>
     '<div class="stat-row"><span>' + esc(label(w.resource_type)) + " " + esc(w.name || "#" + w.resource_id) + '</span>' +
     '<span class="u-bar-track">' +
-    '<span style="display:block;height:0.8em;background:#4a90d9;border-radius:3px;width:' +
+    '<span aria-hidden="true" style="display:block;height:0.8em;background:#4a90d9;border-radius:3px;width:' +
     Math.round((w.in_progress_count / maxWorkload) * 100) + '%"></span></span>' +
     '<span>' + w.in_progress_count + '</span></div>'
   ).join("") || '<p class="muted">진행 중인 업무가 없습니다.</p>';

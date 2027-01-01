@@ -67,7 +67,7 @@ def test_notifications_seed_history_then_send_new_events_once(client_and_conn, m
     conn.execute("INSERT INTO approvals (requested_by, subject_type, subject_id) VALUES (?, 'assignment', 999)", (admin,))
     conn.commit()
     sent: list[str] = []
-    monkeypatch.setattr(integrations, "send_webhook", lambda url, text: (sent.append(text) or (True, None)))
+    monkeypatch.setattr(integrations, "send_webhook", lambda url, text, blocks=None: (sent.append(text) or (True, None)))
 
     _login(client, "admin1", "adminpass")
     resp = client.put("/api/integrations/notify", json={"webhook_url": "https://hooks.example/abc", "events": ["approval_pending"]})
@@ -94,7 +94,7 @@ def test_failed_send_is_recorded(client_and_conn, monkeypatch):
     integrations.set_notify_config(conn, admin, "https://hooks.example/x", ["approval_pending"])
     conn.execute("INSERT INTO approvals (requested_by, subject_type, subject_id) VALUES (?, 'assignment', 5)", (admin,))
     conn.commit()
-    monkeypatch.setattr(integrations, "send_webhook", lambda url, text: (False, "HTTP 404: no_service"))
+    monkeypatch.setattr(integrations, "send_webhook", lambda url, text, blocks=None: (False, "HTTP 404: no_service"))
     integrations.run_notifications(conn)
     assert integrations.get_notify_config(conn)["last_error"] == "HTTP 404: no_service"
 

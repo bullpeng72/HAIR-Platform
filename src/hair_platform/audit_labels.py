@@ -17,6 +17,7 @@ WORDS: dict[str, str] = {
     "registry": "레지스트리", "run": "실행", "execution": "실행", "approval": "결재", "user": "사용자", "tool": "도구",
     "schedule": "정기 실행", "policy": "정책", "knowledge": "지식", "skill": "스킬", "message": "메시지",
     "inbound": "외부 입력", "generation": "생성", "crew": "Crew", "comment": "댓글", "automation": "자동화",
+    "slack": "Slack", "signing": "서명", "secret": "시크릿", "github": "GitHub", "issue": "이슈", "exempt": "예외",  # 0.7.0
     "assignment": "배정", "template": "템플릿", "submission": "제출", "resource": "자원", "repository": "저장소",
     "performance": "성과", "participant": "참여자", "mention": "멘션", "mail": "메일", "language": "언어",
     "inbox": "수신함", "document": "문서", "delegation": "위임", "data": "데이터", "calendar": "캘린더",

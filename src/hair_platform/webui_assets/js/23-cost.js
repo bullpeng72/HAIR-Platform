@@ -144,8 +144,8 @@ async function renderCost(content) {
     if (dailyBox) {
       dailyBox.innerHTML = "<h2>일별 비용 추이(최근 30일)" + _costAnomalyBadge(daily.daily) + "</h2>" +
         helpBox('<ul class="muted help-list"><li>그날 실제로 쓴 AI 모델 호출 금액의 합계입니다(아래 "업무별·에이전트별"과 같은 실제 사용료 — 위 표의 수동 단가 추정이 아닙니다).</li>' +
-          '<li><span class="gate-badge gate-warn" style="background:rgba(214,145,32,0.75)">■</span> 단가를 등록하지 않은 모델이 섞인 날 — 그만큼 금액이 실제보다 적게 잡힙니다.</li>' +
-          '<li><span class="gate-badge gate-warn" style="background:rgba(217,74,74,0.85)">■</span> 그 전 7일 평균의 1.5배를 넘게 쓴 날(관제 화면과 같은 기준).</li></ul>') +
+          '<li><span class="gate-badge gate-warn" style="background:rgba(214,145,32,0.75)" aria-label="주황 표시">■</span> 단가를 등록하지 않은 모델이 섞인 날 — 그만큼 금액이 실제보다 적게 잡힙니다.</li>' +
+          '<li><span class="gate-badge gate-warn" style="background:rgba(217,74,74,0.85)" aria-label="빨강 표시">■</span> 그 전 7일 평균의 1.5배를 넘게 쓴 날(관제 화면과 같은 기준).</li></ul>') +
         _costRenderDailyChart(daily.daily);
       _costInitDailyChart(daily.daily);
     }
