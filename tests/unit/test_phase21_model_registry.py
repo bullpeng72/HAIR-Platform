@@ -582,3 +582,39 @@ def test_gc231_delete_model_after_benchmark_does_not_500(client_and_conn):
     assert after == 0
     remaining_ids = [r["id"] for r in client.get("/api/model-registry").json()]
     assert model_id not in remaining_ids
+
+
+def test_model_registry_error_messages_are_korean_not_raw_codes(client_and_conn):
+    """실측(2027-01-01, 전수 기능 테스트)으로 찾은 버그 — `model_registry.py`·`model_options.py`는 내부
+    분기용 영문 코드(예: "negative_price")로 `ValueError`를 내는데, 일부 라우트가 그 문자열을 그대로
+    `detail`에 실어 화면에 영어 코드가 떴다. 전부 한국어 문장으로 보여야 한다.
+
+    Pydantic이 요청 단계에서 이미 막는 값(음수 단가·범위 밖 top_p 등)은 API로는 재현이 안 되므로(422로
+    먼저 막힘), 그 경로는 `_model_registry_error()`를 직접 불러 검증한다 — 그래도 그 코드 경로(내부
+    직접 호출·Pydantic 제약이 나중에 느슨해지는 경우)가 안전하게 한국어로 실패해야 한다."""
+    from hair_platform import routes_models
+
+    client, _conn = client_and_conn
+    _login(client, "admin1", "adminpass")
+
+    # API로 실제 재현 가능한 경로(Pydantic이 막지 않는 값).
+    model_id = client.post(
+        "/api/model-registry", json={"provider": "ollama", "name": "error-message-check:latest"}
+    ).json()["id"]
+    resp = client.post("/api/model-registry", json={"provider": "ollama", "name": "   "})
+    assert resp.status_code == 400 and "empty_name" not in resp.json()["detail"]
+    resp = client.patch(f"/api/model-registry/{model_id}/context-window", json={"context_window": -5})
+    assert resp.status_code == 400 and "context_window_must_be_positive" not in resp.json()["detail"]
+    resp = client.patch("/api/model-registry/999999/pricing", json={"price_input_per_1m": 1})
+    assert resp.status_code == 404 and resp.json()["detail"] == "모델을 찾을 수 없습니다"
+
+    # Pydantic이 요청 단계에서 막는 값 — 비즈니스 로직 매핑 자체를 직접 검증.
+    for code, must_not_contain in [
+        ("negative_price", "negative_price"),
+        ("top_p_out_of_range", "top_p_out_of_range"),
+        ("unsupported_provider:foo", "unsupported_provider"),
+        ("invalid_optimization_tier:bar", "invalid_optimization_tier"),
+    ]:
+        http_exc = routes_models._model_registry_error(ValueError(code))
+        assert http_exc.status_code == 400
+        assert must_not_contain not in http_exc.detail

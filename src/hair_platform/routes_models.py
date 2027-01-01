@@ -48,6 +48,39 @@ from hair_platform.models import (
 )
 
 
+# "모델 목록" 오류 메시지 한국어화(2027-01-01, 전수 기능 테스트로 찾은 버그) — `model_registry.py`·
+# `model_options.py`는 내부 분기용 영문 코드 문자열(예: "negative_price", "unsupported_provider:foo")로
+# `ValueError`를 낸다. 일부 라우트는 `model_not_found`만 한국어로 옮기고 나머지는 `detail=str(exc)`로 그
+# 코드를 그대로 화면에 띄웠다 — 전부 여기서 옮긴다.
+_MODEL_REGISTRY_ERROR_KO: dict[str, tuple[int, str]] = {
+    "model_not_found": (404, "모델을 찾을 수 없습니다"),
+    "empty_name": (400, "모델 이름을 입력하세요"),
+    "negative_price": (400, "단가는 0 이상이어야 합니다"),
+    "context_window_must_be_positive": (400, "컨텍스트 한도는 1 이상이어야 합니다"),
+    "max_concurrent_out_of_range": (400, "동시 실행 상한은 1~64입니다"),
+    "top_p_out_of_range": (400, "top_p는 0보다 크고 1 이하여야 합니다"),
+    "top_k_out_of_range": (400, "top_k는 1~1000이어야 합니다"),
+    "max_output_tokens_out_of_range": (400, "최대 출력 토큰은 256~1,000,000이어야 합니다"),
+}
+_MODEL_REGISTRY_ERROR_PREFIX_KO: dict[str, str] = {
+    "unsupported_provider": "지원하지 않는 provider입니다",
+    "invalid_optimization_tier": "알 수 없는 tier입니다",
+    "unsupported_sampling_option": "지원하지 않는 생성 옵션입니다",
+    "invalid_sampling_option": "생성 옵션 값이 올바르지 않습니다",
+}
+
+
+def _model_registry_error(exc: ValueError) -> HTTPException:
+    code = str(exc)
+    if code in _MODEL_REGISTRY_ERROR_KO:
+        status_code, detail = _MODEL_REGISTRY_ERROR_KO[code]
+        return HTTPException(status_code=status_code, detail=detail)
+    prefix, sep, rest = code.partition(":")
+    if sep and prefix in _MODEL_REGISTRY_ERROR_PREFIX_KO:
+        return HTTPException(status_code=400, detail=f"{_MODEL_REGISTRY_ERROR_PREFIX_KO[prefix]}: {rest}")
+    return HTTPException(status_code=400, detail=code)
+
+
 def register(app: FastAPI, conn: sqlite3.Connection) -> None:
     """모델·설정 API 라우트를 `app`에 등록한다(`create_app()`이 부른다)."""
     @app.get("/api/model-registry")
@@ -118,7 +151,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                 conn, user["id"], payload.provider, payload.name
             )
         except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
+            raise _model_registry_error(exc) from exc
         except sqlite3.IntegrityError as exc:
             raise HTTPException(
                 status_code=409, detail="이미 등록된 모델입니다"
@@ -160,11 +193,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                 conn, user["id"], model_id, payload.optimization_tiers
             )
         except ValueError as exc:
-            if str(exc) == "model_not_found":
-                raise HTTPException(
-                    status_code=404, detail="모델을 찾을 수 없습니다"
-                ) from exc
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
+            raise _model_registry_error(exc) from exc
         return {"id": model_id, "optimization_tiers": payload.optimization_tiers}
 
     @app.patch("/api/model-registry/{model_id}/context-window")
@@ -182,11 +211,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                 conn, user["id"], model_id, payload.context_window
             )
         except ValueError as exc:
-            if str(exc) == "model_not_found":
-                raise HTTPException(
-                    status_code=404, detail="모델을 찾을 수 없습니다"
-                ) from exc
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
+            raise _model_registry_error(exc) from exc
         return {"id": model_id, "context_window": payload.context_window}
 
     @app.patch("/api/model-registry/{model_id}/version")
@@ -197,7 +222,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         try:
             changed = model_registry.set_version(conn, user["id"], model_id, payload.version_id)
         except ValueError as exc:
-            raise HTTPException(status_code=404, detail="모델을 찾을 수 없습니다") from exc
+            raise _model_registry_error(exc) from exc
         return {"id": model_id, "version_id": (payload.version_id or "").strip() or None, "changed": changed}
 
     @app.post("/api/model-registry/refresh-versions")
@@ -218,9 +243,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         try:
             model_registry.set_max_concurrent(conn, user["id"], model_id, payload.max_concurrent)
         except ValueError as exc:
-            if str(exc) == "model_not_found":
-                raise HTTPException(status_code=404, detail="모델을 찾을 수 없습니다") from exc
-            raise HTTPException(status_code=400, detail="동시 실행 상한은 1~64입니다") from exc
+            raise _model_registry_error(exc) from exc
         return {"id": model_id, "max_concurrent": payload.max_concurrent}
 
     @app.patch("/api/model-registry/{model_id}/sampling-options")
@@ -236,11 +259,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                 conn, user["id"], model_id, payload.model_dump(exclude_none=True)
             )
         except ValueError as exc:
-            if str(exc) == "model_not_found":
-                raise HTTPException(
-                    status_code=404, detail="모델을 찾을 수 없습니다"
-                ) from exc
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
+            raise _model_registry_error(exc) from exc
         return {"id": model_id, "sampling_options": saved}
 
     # 컨텍스트 한도·생성 옵션 추천(2026-11-26 사용자 요청 — `model_recommend.py`). 조회는 채워 주기만 하고, 적용은 저장한다.
@@ -304,9 +323,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                 conn, user["id"], model_id, payload.price_input_per_1m, payload.price_output_per_1m
             )
         except ValueError as exc:
-            if str(exc) == "model_not_found":
-                raise HTTPException(status_code=404, detail="모델을 찾을 수 없습니다") from exc
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
+            raise _model_registry_error(exc) from exc
         return {"id": model_id, **saved}
 
     @app.get("/api/llm-usage")
