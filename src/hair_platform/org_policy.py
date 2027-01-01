@@ -316,8 +316,10 @@ def set_output_language(conn: sqlite3.Connection, actor_id: int, code: str) -> d
 
 
 # 언어 교정 예외 부서(2027-01-01, 사용성 개선 제안 — Claude·Muse 같은 보편적 AI에 익숙한 직원 고려). 개발·연구처럼
-# 영어 전문용어(API·latency·변수명 등)를 자연스럽게 섞어 쓰는 부서는, `language_qa`의 한자·사전에 없는 낱말 자동
-# 교정이 의도와 다르게 결과를 "고쳐버리는" 마찰이 된다. admin이 부서명을 등록하면 그 부서(하위 부서 포함)는 뺀다.
+# 한자를 실제로 병기하거나(예: "변수(變數)") 외부 라이브러리 오류 메시지 등에 CJK 문자가 정상적으로 섞여 들어오는
+# 부서는, `language_qa`의 한자·일본어 가나·깨진 문자 자동 교정이 의도와 다르게 결과를 "고쳐버리는" 마찰이 된다
+# (영어 단어는 애초에 이 검사 대상이 아니다 — `language_qa._ISSUE_RE` 참고). admin이 부서명을 등록하면 그
+# 부서(하위 부서 포함)는 뺀다.
 DEFAULT_LANGUAGE_QA_EXEMPT_DEPARTMENTS: list[str] = []
 _STATE["language_qa_exempt_departments"] = DEFAULT_LANGUAGE_QA_EXEMPT_DEPARTMENTS
 _MAX_EXEMPT_DEPARTMENTS = 50

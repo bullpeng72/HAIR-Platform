@@ -616,8 +616,9 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
 
     @app.put("/api/org-policy/language-qa-exempt")
     def set_language_qa_exempt_endpoint(payload: dict = Body(...), user: sqlite3.Row = Depends(require_role(Role.ADMIN))):
-        """언어 교정 예외 부서(2027-01-01) — 개발·연구처럼 영어 전문용어를 자연스럽게 섞어 쓰는 부서는
-        한자·사전에 없는 낱말 자동 교정에서 뺀다(부서명, 하위 부서 포함)."""
+        """언어 교정 예외 부서(2027-01-01) — 개발·연구처럼 한자를 실제로 병기하거나 CJK 문자가 정상적으로
+        섞여 들어오는 부서는 한자·일본어 가나·깨진 문자 자동 교정에서 뺀다(부서명, 하위 부서 포함 — 영어
+        단어는 애초에 검사 대상이 아니다)."""
         try:
             return org_policy.set_language_qa_exempt_departments(conn, user["id"], payload.get("departments"))
         except ValueError as exc:
