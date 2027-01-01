@@ -427,22 +427,38 @@ def test_gc_eval_help_describes_the_summary(capsys):
     assert "results/" not in out  # 예전 스텁 측정의 결과 파일은 없다
 
 
+def _readme_text() -> str:
+    from pathlib import Path
+
+    return (Path(__file__).resolve().parents[2] / "README.md").read_text(encoding="utf-8")
+
+
 def test_gc_reset_data_help_matches_wipe_tables_and_agent_count(capsys):
+    # `--help`는 가독성을 위해 2026-12-31에 요약으로 바뀌었다 — 표 단위 전체 목록은
+    # README.md "7.3 데이터 초기화" 절이 맡고, 새로 지우게/남기게 된 항목은 거기서 빠지지 않게 본다.
     from hair_platform import data_admin
     from hair_platform import db as db_module
 
-    out = _sub_help(capsys, "reset-data")
+    readme = _readme_text()
     conn = db_module.get_connection(":memory:")
     db_module.init_schema(conn)
     agents = conn.execute("SELECT COUNT(*) AS c FROM agent_pool").fetchone()["c"]
-    assert f"에이전트(기본 {agents}종)" in out
-    # 이번에 새로 지우게 된/남기게 된 항목이 설명에 빠지지 않게.
+    assert f"기본 에이전트 {agents}종" in readme
     assert "evaluation_reports" in data_admin._FACTORY_RESET_WIPE_TABLES
-    for phrase in ("평가 HTML 리포트", "정기 실행", "이벤트 트리거", "API 키", "모델 성능 테스트", "평가 기준 설정"):
-        assert phrase in out
+    for phrase in ("평가 HTML 리포트", "정기 실행", "이벤트 트리거", "API 키", "모델 성능 테스트", "평가 기준"):
+        assert phrase in readme
+
+    out = _sub_help(capsys, "reset-data")
+    assert "README.md" in out and "7.3" in out
 
 
 def test_gc_serve_help_lists_env_vars(capsys):
+    # HAIR_EVAL_HTML_REPORT·HAIR_COOKIE_SECURE·HAIR_TRUSTED_ORIGINS는 2026-12-31부터 가독성을 위해
+    # --help 요약에서 빠지고 README.md "환경변수" 절에만 있다 — --help엔 가장 핵심적인 것만 남는다.
     out = _sub_help(capsys, "serve")
-    for var in ("HAIR_PLATFORM_SECRET_KEY", "HAIR_EVAL_HTML_REPORT", "HAIR_COOKIE_SECURE", "HAIR_TRUSTED_ORIGINS"):
+    for var in ("HAIR_PLATFORM_SECRET_KEY", "HAIR_WORKER_MODE", "HAIR_SESSION_IDLE_HOURS"):
         assert var in out
+
+    readme = _readme_text()
+    for var in ("HAIR_EVAL_HTML_REPORT", "HAIR_COOKIE_SECURE", "HAIR_TRUSTED_ORIGINS"):
+        assert var in readme

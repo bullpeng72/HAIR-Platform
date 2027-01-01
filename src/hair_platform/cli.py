@@ -162,14 +162,9 @@ def _build_parser() -> argparse.ArgumentParser:
         "init",
         help=".env 환경변수 설정 + 첫 관리자 계정 만들기(최초 1회, 대화형)",
         description=(
-            "LLM API 키·세션 서명 키·메일(SMTP) 알림·작업 프로세스(HAIR_WORKER_MODE)·시간대 등 필수 중심의\n"
-            "환경변수를 하나씩 물어보고 .env 파일로 저장한 뒤, 계정이 하나도 없으면 이어서 첫 관리자(admin)\n"
-            "계정까지 만든다(2026-12-24 — 예전엔 'hair init' 다음에 꼭 'hair bootstrap-admin'을 따로 해야\n"
-            "했다). 메일 알림·플랫폼 공통 기본 LLM(관리자 로그인 뒤 화면에서 정해도 됨)·고급 옵션은 원할 때만\n"
-            "묻는다. 전부 선택(optional)이다 — 아무것도 입력하지 않아도 서버는 뜬다. 이미 .env가 있으면 기존\n"
-            "값을 보여주고 Enter로 그대로 둘 수 있다(덮어쓰지 않음). 사내 DB·메일 수신함·캘린더 연동의\n"
-            "비밀값은 연동 설정 화면에서 정한 환경변수 이름으로 .env에 직접 추가한다\n"
-            "(예: HAIR_DB_SALES_PASSWORD=...) — 그대로 보존된다."
+            "환경변수(LLM API 키·세션 서명 키 등)를 하나씩 물어 .env로 저장하고, 계정이 없으면 첫 관리자\n"
+            "계정까지 만든다. 전부 선택(optional) — 아무것도 안 넣어도 서버는 뜬다. 기존 .env가 있으면 값을\n"
+            "보여주고 Enter로 그대로 둘 수 있다(덮어쓰지 않음)."
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
@@ -177,13 +172,12 @@ def _build_parser() -> argparse.ArgumentParser:
             "  hair init                                대화형으로 하나씩 묻고 .env 저장 + 첫 관리자 계정까지\n"
             "  hair init --yes                          묻지 않고 .env만 저장(세션 서명 키가 없으면 자동 생성)\n"
             "  hair init --yes --admin-user admin --admin-password 'change-me'   묻지 않고 .env 저장 + 관리자 계정도 생성\n"
-            "  hair init --path config/.env             다른 경로에 저장\n"
             "\n"
-            "묻는 그룹(필수 중심) — LLM Provider API 키 · 로컬 LLM(Ollama) · 외부 웹 검색(Tavily) · 서버/보안 ·\n"
-            "  코드 저장소 PR(GitHub) · 서버 운영(작업 프로세스·시간대)\n"
-            "원할 때만 묻는 그룹 — 메일(SMTP) 알림 · 플랫폼 공통 기본 LLM(웹 화면 설정 → 모델 관리에서도 정함) ·\n"
-            "  고급 옵션(로그인 세션·HTTPS 쿠키·검색 엔진·자동 검사 끄기·백업 등)\n"
-            "계정이 이미 있으면 관리자 계정 생성은 건너뛴다(그 뒤 계정 추가는 로그인 후 사용자 관리 화면에서).\n"
+            "묻는 것(필수 중심) — LLM Provider API 키 · 로컬 LLM(Ollama) · 웹 검색(Tavily) · 서버/보안 ·\n"
+            "  코드 저장소 PR(GitHub) · 작업 프로세스·시간대\n"
+            "원할 때만 — 메일(SMTP) 알림 · 플랫폼 공통 기본 LLM(웹 화면 모델 관리에서도 정함) · 고급 옵션\n"
+            "계정이 이미 있으면 관리자 계정 생성은 건너뛴다(그 뒤 계정은 로그인 후 사용자 관리 화면에서).\n"
+            "사내 DB·메일·캘린더 연동의 비밀값은 연동 설정 화면이 알려주는 이름으로 .env에 직접 추가한다.\n"
             "저장한 값 확인: hair check\n"
         ),
     )
@@ -205,12 +199,9 @@ def _build_parser() -> argparse.ArgumentParser:
         "check",
         help=".env/환경변수 점검",
         description=(
-            "현재 .env 파일과 셸 환경변수를 합쳐(셸 쪽이 우선 — python-dotenv 기본 동작과 동일) 환경변수가\n"
-            "어떻게 설정돼 있는지 보여주고, provider/API 키 불일치·SMTP 설정 누락·잘못된 값(작업 방식·시간대·\n"
-            "0/1 플래그·숫자) 같은 흔한 실수를 찾아낸다. --db-path의 DB가 있으면 연동 설정(사내 DB·메일 수신함·\n"
-            "캘린더)에 등록된 비밀 환경변수가 채워졌는지와, HAIR_WORKER_MODE=external일 때 작업 프로세스가\n"
-            "떠 있는지도 본다. 설치된 핵심 패키지(crewai 등) 버전이 검증된 조합과 다르면 경고도 한다.\n"
-            "값을 바꾸지는 않는다(점검만)."
+            "지금 설정된 환경변수(.env + 셸, 셸 우선)를 보여주고 흔한 실수(API 키 불일치·SMTP 누락·\n"
+            "잘못된 값)를 찾는다. DB가 있으면 연동 비밀값·작업 프로세스 상태·패키지 버전 궁합도 함께 본다.\n"
+            "값은 바꾸지 않는다(점검만)."
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
@@ -242,32 +233,18 @@ def _build_parser() -> argparse.ArgumentParser:
             "  hair serve --no-browser                  브라우저 자동 열기 끄기\n"
             "  hair serve --db-path :memory: --reload   휘발성 DB로 임시 실행 + 자동 재시작\n"
             "\n"
-            "사내망 접속(같은 네트워크의 다른 PC에서도 접속):\n"
+            "사내망 접속(같은 네트워크의 다른 PC에서도):\n"
             "  hair init   # HAIR_PLATFORM_SECRET_KEY를 물어보면 자동 생성해 .env에 저장\n"
-            "  hair serve --host 0.0.0.0 --no-browser   다른 PC에서 "
-            "http://<이 PC의 사내망 IP>:8000/\n"
-            "  · 키를 정하지 않으면 기동할 때 경고가 뜬다. 첫 기동 때 만든 무작위 키를 DB 파일에 저장해 쓰므로,\n"
-            "    DB 파일을 읽을 수 있는 사람은 로그인을 위조할 수 있다.\n"
-            "  · 여러 명이 쓰는 서버에는 --reload를 쓰지 않는다 — 파일이 바뀔 때마다 재시작돼 모든 접속이 끊긴다.\n"
-            "  · HTTPS(리버스 프록시)로 운영하면 HAIR_COOKIE_SECURE=1. 프록시가 바깥 주소를 Host·X-Forwarded-Host로\n"
-            "    넘기지 않아 화면의 저장·실행이 \"다른 사이트에서 보낸 요청\"으로 막히면 그 주소를 HAIR_TRUSTED_ORIGINS에 적는다.\n"
+            "  hair serve --host 0.0.0.0 --no-browser   다른 PC에서 http://<이 PC의 사내망 IP>:8000/\n"
+            "  · 키를 안 정하면 기동 시 경고가 뜬다 — DB 파일을 읽을 수 있는 사람이 로그인을 위조할 수 있다.\n"
+            "  · 여러 명이 쓰는 서버엔 --reload를 쓰지 않는다(파일이 바뀔 때마다 재시작돼 모든 접속이 끊김).\n"
+            "  · HTTPS(리버스 프록시)로 운영하면 HAIR_COOKIE_SECURE=1, 필요시 HAIR_TRUSTED_ORIGINS도.\n"
             "\n"
-            "관련 환경변수(.env에 넣어도 된다 — 설정은 hair init, 점검은 hair check):\n"
-            "  HAIR_PLATFORM_SECRET_KEY      세션 서명 키(사내망 공개 시 필수)\n"
-            "  HAIR_SESSION_IDLE_HOURS=12    이 시간 동안 쓰지 않은 로그인을 끊음(0이면 끔)\n"
-            "  HAIR_COOKIE_SECURE=1          로그인 쿠키를 HTTPS에서만 보냄(HTTPS로 운영할 때)\n"
-            "  HAIR_TRUSTED_ORIGINS=<주소>   리버스 프록시 뒤에서 주소가 다를 때, 화면 요청을 받아 줄 출처(쉼표 구분)\n"
-            "  HAIR_EVAL_HTML_REPORT=0       평가마다 만드는 Gate A-G HTML 리포트(결과물 카드 "
-            "\"평가 리포트\") 끄기\n"
-            "  HAIR_OLLAMA_MAX_CONCURRENT=1  Ollama 모델에 한 번에 보내는 호출 수(기본 1 — Ollama 서버 자체가 기본으로\n"
-            "                                한 모델에 요청을 하나씩 처리하므로, 이 값만 올려선 실제로 빨라지지 않는다.\n"
-            "                                OLLAMA_NUM_PARALLEL도 함께 올려야 함 — 0이면 상한 없음, 모델별 값은\n"
-            "                                모델 등록 '동시 실행 상한')\n"
-            "  HAIR_WORKER_MODE=external        AI 실행을 별도 작업 프로세스(hair worker)로 — 웹 서버를\n"
-            "                                   재시작해도 실행 유지. hair worker를 같은 --db-path로 함께 띄운다\n"
-            "  HAIR_TIMEZONE=Asia/Seoul         캘린더 일정을 보여 줄 시간대(기본: 서버 PC 시간대)\n"
-            "  전체 목록·지금 값: hair check, 설정: hair init, 자세히는 README \"환경변수\"·이용 가이드\n"
-            "  Gate별 통과 기준·응답 시간 SLA는 서버 화면 \"평가 기준\"(admin)에서 바꾼다.\n"
+            "주요 환경변수(.env — 설정: hair init, 점검: hair check, 전체 목록: README \"환경변수\"):\n"
+            "  HAIR_PLATFORM_SECRET_KEY    세션 서명 키(사내망 공개 시 필수)\n"
+            "  HAIR_SESSION_IDLE_HOURS=12  이 시간 쓰지 않으면 로그아웃(0=끔)\n"
+            "  HAIR_WORKER_MODE=external   AI 실행을 별도 프로세스(hair worker)로 — 서버 재시작해도 유지\n"
+            "  HAIR_TIMEZONE=Asia/Seoul    캘린더 시간대(기본: 서버 PC 시간대)\n"
         ),
     )
     p_serve.add_argument(
@@ -305,20 +282,19 @@ def _build_parser() -> argparse.ArgumentParser:
         "worker",
         help="작업 프로세스 실행(웹 서버를 재시작해도 파이프라인·에이전트 실행 유지)",
         description=(
-            "대화 응답·에이전트·팀 실행·파이프라인·지식 등록을 웹 서버와 다른 프로세스에서 실행한다.\n"
-            "웹 서버를 HAIR_WORKER_MODE=external로 띄우면 서버는 작업을 기록만 하고 이 프로세스가 가져가 실행한다.\n"
-            "작업 프로세스는 하나만 실행한다(살아 있는 다른 작업 프로세스가 있으면 시작을 거부)."
+            "AI 실행(대화·에이전트·팀·파이프라인·지식 등록)을 웹 서버와 별도 프로세스에서 처리한다 —\n"
+            "HAIR_WORKER_MODE=external일 때 서버는 작업을 기록만 하고 이 프로세스가 가져가 실행한다.\n"
+            "한 번에 하나만 뜬다(살아 있는 다른 작업 프로세스가 있으면 시작을 거부)."
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
             "예시(터미널 두 개 — 같은 --db-path):\n"
             "  HAIR_WORKER_MODE=external hair serve\n"
             "  HAIR_WORKER_MODE=external hair worker\n"
-            "또는 .env에 HAIR_WORKER_MODE=external을 넣고 hair serve / hair worker(hair init의 '서버 운영'에서도 설정).\n"
-            "작업 프로세스는 웹 서버와 같은 .env(API 키·연동 비밀값 등)를 읽는다 — 같은 폴더에서 실행하세요.\n"
-            "상태 확인: 화면 설정 → 운영 관리 → 시스템 상태의 '작업 큐'(admin) 또는 hair check --db-path <DB>.\n"
-            "무엇이 돌고 무엇이 차례를 기다리는지(AI 모델 호출 포함)는 화면 머리글 '⏳ 작업'에서 보고 중단한다.\n"
-            "작업 프로세스를 재시작하면 실행 중이던 작업은 '중단됨'이 되고 화면에서 이어서 실행할 수 있다.\n"
+            "(또는 .env에 HAIR_WORKER_MODE=external을 넣고 그냥 hair serve / hair worker — hair init에서도 설정)\n"
+            "같은 .env가 있는 폴더에서 실행한다(API 키·연동 비밀값 등을 서버와 공유).\n"
+            "상태 확인: 화면 설정 → 운영 관리 → 시스템 상태의 '작업 큐'(admin), 또는 hair check --db-path <DB>.\n"
+            "재시작하면 실행 중이던 작업은 '중단됨'이 되고 화면에서 이어서 실행할 수 있다.\n"
         ),
     )
     p_worker.add_argument("--db-path", default=env_setup.default_path("hair.db"), help=f"SQLite DB 파일 경로(웹 서버와 같은 파일, {_DB_HELP})")
@@ -329,11 +305,10 @@ def _build_parser() -> argparse.ArgumentParser:
         "bootstrap-admin",
         help="첫 관리자(admin) 계정을 따로/다시 만들기(hair init이 이미 만들었으면 필요 없음)",
         description=(
-            "첫 관리자(admin) 계정을 만든다. 계정이 하나도 없을 때만 동작한다(설치 직후·hair reset-data 직후).\n"
-            "'hair init'이 대화형으로 실행됐다면 보통 그 안에서 이미 만들어져 이 명령이 따로 필요 없다 —\n"
-            "묻지 않고 스크립트로 만들 때(hair init --yes --admin-user/--admin-password), 또는\n"
-            "hair reset-data로 계정이 전부 지워진 뒤 다시 만들 때 쓴다. 그 뒤의 계정은 이 관리자로 로그인해\n"
-            "화면 설정 → 운영 관리 → 사용자 관리에서 만든다(API로는 POST /api/users)."
+            "첫 관리자(admin) 계정을 만든다 — 계정이 하나도 없을 때만 동작한다. 'hair init'을 대화형으로\n"
+            "실행했으면 보통 거기서 이미 만들어져 따로 필요 없다 — 묻지 않고 스크립트로 만들 때, 또는\n"
+            "hair reset-data 뒤 계정이 전부 지워진 다음 다시 만들 때 쓴다. 그 뒤 계정은 이 관리자로 로그인해\n"
+            "화면 설정 → 운영 관리 → 사용자 관리에서 만든다."
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="예시:\n  hair bootstrap-admin -u admin -p 'change-me'\n",
@@ -353,10 +328,9 @@ def _build_parser() -> argparse.ArgumentParser:
         "reindex-vectors",
         help="지식 베이스 벡터 DB를 SQLite 원본에 맞춰 다시 만들기(비용 없음)",
         description=(
-            "지식 베이스(knowledge_chunks)의 벡터 검색 색인(ChromaDB, <db>-vectors 폴더)을 SQLite 원본에\n"
-            "맞춘다. SQLite에 저장된 임베딩을 그대로 쓰므로 임베딩 API를 다시 부르지 않는다(비용 없음).\n"
-            "평소에는 검색할 때 자동으로 맞춰지므로 필요 없다 — 색인 폴더를 지웠거나 옮겼을 때,\n"
-            "또는 --rebuild로 처음부터 다시 만들 때 쓴다."
+            "지식 베이스 벡터 검색 색인(ChromaDB, <db>-vectors 폴더)을 SQLite 원본에 맞춘다. 저장된\n"
+            "임베딩을 그대로 쓰므로 비용은 없다. 평소엔 검색할 때 자동으로 맞춰져 필요 없다 — 색인 폴더를\n"
+            "지웠거나 옮겼을 때, 또는 --rebuild로 처음부터 다시 만들 때 쓴다."
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="예시:\n  hair reindex-vectors\n  hair reindex-vectors --rebuild\n",
@@ -372,39 +346,16 @@ def _build_parser() -> argparse.ArgumentParser:
     p_reset = sub.add_parser(
         "reset-data",
         help="운영 데이터 전부 초기화(에이전트·도구·스킬·파이프라인 템플릿은 유지, 팀은 '초기화 시 보호' 팀만 유지)",
-        # 지우는 범위는 data_admin._FACTORY_RESET_WIPE_TABLES와 맞춘다(테이블을 추가하면 여기도 갱신).
+        # 지우는 범위는 data_admin._FACTORY_RESET_WIPE_TABLES와 맞춘다(표 단위 전체 목록은 README "7.3" 참고).
         description=(
-            "운영 중 쌓인 데이터를 지운다. 되돌릴 수 없다.\n"
+            "운영 중 쌓인 데이터를 지운다. 되돌릴 수 없다(기본은 지우기 전 자동 백업).\n"
             "\n"
-            "지움:\n"
-            "  - 사용자 계정·로그인 세션·로그인 잠금·개인 API 키, 사람 인력(human_pool)\n"
-            "  - 부서(조직도)·겸직·인사 발령 기록, 에이전트에 도구·MCP를 붙이는 승인 요청\n"
-            "  - 업무 요청·할 일·배정(이력)·결재·결과물(댓글·버전·부분 수정 제안·저장소 커밋 기록)\n"
-            "  - 대화·업로드 문서·지식 조각(VectorDB)·온톨로지(RDF, 선택 설치)·지식 등록 요청\n"
-            "  - AI 에이전트 만들기 작업·팀/파이프라인 실행 이력(실행 버전·피드백·비교 실행)·실행 작업\n"
-            "  - 사람 작업 단계의 할 일·파일, 도구 실행 요청·호출 기록, 로컬 전용 표시, OpenTelemetry 내보내기 기록\n"
-            "  - 아낀 시간 재배치 메모, 사고 포스트모템(킬스위치 발동 건의 함정 분류·재발 방지 기록)·사고 대응 단계 기록·역할표\n"
-            "  - 자동화된 결정 거부·설명 요구, 월간 포트폴리오 결정, 결정권 매트릭스·겸임자 근거 확인 기록,\n"
-            "    지워지는 자료(지식 문서·메일함·사내 DB·캘린더)에 걸린 금지선\n"
-            "  - 프로세스 학습(배운 점·좋은 예시·변경 기록)·결재 도우미 추천·업무 안내서 확인·자동화 후보 숨김·지식 후보·\n"
-            "    지식 패턴 확인 기록(거짓 조직기억 방지)\n"
-            "  - 부재·결재 위임·스킬 수준·작업 시간 기록·배정 못 한 기록, 에이전트 시험 실행 기록, 사기·역량유지 분기 점검\n"
-            "  - 인박스 숨김·개인 메일 알림 설정, 목표(목표별 성과), 내 도우미\n"
-            "  - Gate 평가 기록·평가 HTML 리포트·LLM 사용량 기록·화면 사용 기록(사용 경험 지표)\n"
-            "  - 모델 등록(단가·생성 옵션)·모델 성능 테스트 기록·임베딩 설정·플랫폼 공통 기본/보조/백업 모델 설정\n"
-            "  - 코드 저장소·사내 DB·메일 수신함·캘린더 연동, 도구-에이전트 연결, 정기 실행·이벤트 트리거·\n"
-            "    외부 입력(고객 메일·웹훅 본문)·외부 입력 트리거(실행 기록 포함)·결재 후 실행 동작, 알림 기록, 연결 상태 기록\n"
-            "  - 활동 기록(audit_log), 팀/팀원('초기화 시 보호'를 켠 팀은 남김)\n"
+            "지움 — 계정·조직·부재/위임, 업무·배정·결재·결과물, 대화·지식·연동 설정, 에이전트/팀/파이프라인\n"
+            "      실행 이력, 평가·사용량·사용 경험 기록, 거버넌스 기록(결정·포트폴리오·금지선 등), 활동 기록.\n"
+            "남김 — 에이전트(기본 39종)·도구·스킬·파이프라인 템플릿(재기동 시 기본값을 채우는 기준 데이터 —\n"
+            "      단 책임자·모델 지정·비용·성과점수는 비움), 조직/평가/비용 설정류, '초기화 시 보호' 팀.\n"
             "\n"
-            "남김:\n"
-            "  - 에이전트(기본 39종)·도구·스킬·파이프라인 템플릿(서버를 다시 켤 때 기본값이 채워지는 기준 데이터).\n"
-            "    단 에이전트의 비용·성과점수·모델 지정·책임자·소속 부서·마지막 결과물은 비우고, 기본 에이전트는 '활성'으로\n"
-            "    되돌린다(관리자가 만든 에이전트는 상태 유지). 에이전트 시험 문항과 에이전트·스킬 변경 기록도 남긴다.\n"
-            "  - 조직 정책(사번 형식·결과물 언어·알림 설정·AI 배정 결재·발표자료 기본값)·검색 설정\n"
-            "  - 평가 기준 설정(Gate별 통과 기준·SLA·평가 프로필·LLM 채점)·AI 사용 한도·사람 1시간 비용·결재 에스컬레이션 설정\n"
-            "  - 직급 체계(직급·직책)·세션 서명 키·보호 팀\n"
-            "  - 가치 가설 카드·자동화된 결정 표시, 지식 티어별 보존기한·퇴사자 지식 정책, 도구·에이전트 금지선,\n"
-            "    외부 도구 출처 검토·벤더 계약 확인·조직 확인 항목(운영 표준 거버넌스 설정)"
+            "표 단위 전체 목록: README.md \"7.3 데이터 초기화\" 절"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
