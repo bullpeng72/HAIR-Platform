@@ -39,7 +39,7 @@
 
 ```bash
 hair backup                                   # 수동으로 지금 바로 백업(.tar.gz)
-hair restore backups/hair-backup-....tar.gz   # 백업 파일로 복원
+hair restore backups/hair-backup-....tar.gz   # 백업 파일로 복원(되돌릴지 묻는 확인 프롬프트가 뜬다 — 스크립트 등 묻지 않고 바로 할 때는 --yes)
 ```
 
 > 💡 **복원하기 전 `hair serve`·`hair worker`를 먼저 끄세요.** 복원은 지금 DB를 지우지 않고 `<db>.before-restore-<시각>`으로 옮겨 둔 뒤 백업 시점으로 되돌리므로, 되돌리기 전 상태로 다시 돌아갈 파일은 남아 있습니다. 다만 백업 이후에 쌓인 데이터(새 업무 요청·결재·결과물)는 복원하면 화면에서 보이지 않게 됩니다.

@@ -14,7 +14,7 @@
 | `reindex-vectors` | 지식 베이스 벡터 DB를 SQLite 원본에 맞춰 다시 만들기(비용 없음, 17장) | `hair reindex-vectors --rebuild` |
 | `reset-data` | 운영 데이터 전부 초기화 — **되돌릴 수 없음**(20장) | `hair reset-data --yes` |
 | `backup` | 데이터 백업(DB + 지식 벡터를 `.tar.gz` 한 파일로, 서버가 켜져 있어도 일관된 사본, 20장) | `hair backup` |
-| `restore` | 백업으로 되돌리기(서버를 끄고 실행, 20장) | `hair restore backups/hair-backup-....tar.gz` |
+| `restore` | 백업으로 되돌리기(서버를 끄고 실행, 20장) — 되돌릴지 묻는 확인이 뜬다(생략하려면 `--yes`) | `hair restore backups/hair-backup-....tar.gz --yes` |
 | `export-all` | 열린 형식(JSON Lines zip)으로 통째로 내보내기 — 비밀번호·키·토큰은 빠짐 | `hair export-all --out hair-export.zip` |
 | `eval` | 평가 요약 — 팀 평균 점수·확인할 점 정확도·Gate별 사람 판정 일치(읽기 전용, 06장) | `hair eval` |
 
@@ -50,7 +50,7 @@ HAIR_WORKER_MODE=external hair worker --concurrency 4   # 웹 서버와는 별�
 
 ```bash
 hair backup                                      # 수동으로 지금 바로 백업
-hair restore backups/hair-backup-20261224.tar.gz # hair serve·hair worker를 먼저 끄고 실행
+hair restore backups/hair-backup-20261224.tar.gz --yes # hair serve·hair worker를 먼저 끄고 실행(확인 프롬프트 생략은 --yes)
 hair reset-data --yes                            # 되돌릴 수 없음 — 반드시 먼저 backup
 hair bootstrap-admin -u admin -p 'change-me'     # reset-data 뒤 첫 admin 계정 다시 만들기
 ```
