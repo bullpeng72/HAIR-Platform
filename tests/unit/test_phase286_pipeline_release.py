@@ -195,6 +195,19 @@ def test_only_an_admin_may_open_it_without_a_trial(web):
     assert client.patch(f"/api/pipeline-templates/{empty}/active", json={"is_active": True, "exception_reason": "그냥"}).status_code == 409
 
 
+def test_exception_does_not_bypass_blocking_design_problems(web):
+    """11장 line 37: "설계 점검에 ⛔ 문제가 남아 있으면 이 예외 버튼도 쓸 수 없습니다" — admin
+    예외(exception_reason)는 시운전만 건너뛰어야지, ⛔(block) 설계 문제까지 건너뛰면 안 된다."""
+    client, conn, login = web
+    tid = client.post("/api/pipeline-templates", json={"name": "점검 예외 테스트"}).json()["id"]
+    _stage(conn, tid, "작성")
+    assert _codes(conn, tid) == {("block", "no_final"), ("block", "no_human")}
+    url = f"/api/pipeline-templates/{tid}/active"
+    r = client.patch(url, json={"is_active": True, "exception_reason": "급해서 그냥 켠다"})
+    assert r.status_code == 409, r.json()
+    assert pipeline_release.is_draft(conn, tid)
+
+
 def test_design_problems_block_the_trial(web):
     client, conn, login = web
     tid = client.post("/api/pipeline-templates", json={"name": "직접 만든 것"}).json()["id"]

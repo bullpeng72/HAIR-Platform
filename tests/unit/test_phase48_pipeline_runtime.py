@@ -828,7 +828,8 @@ def test_approval_resume_keeps_original_requester_not_the_approver(client_and_co
         json={
             "name": "요구분석",
             "mode": "single",
-            "agents": [{"role_name": "요구사항 분석가", "instructions": ""}],
+            "agents": [{"role_name": "요구사항 분석가", "instructions": "요구사항을 분석해 목록으로 정리하세요."}],
+            "instructions": "요구사항을 분석해 목록으로 정리하세요.",
             "requires_human_approval": True,
         },
     )
@@ -837,8 +838,10 @@ def test_approval_resume_keeps_original_requester_not_the_approver(client_and_co
         json={
             "name": "코드 검증",
             "mode": "single",
-            "agents": [{"role_name": "코드 검증가", "instructions": ""}],
+            "agents": [{"role_name": "코드 검증가", "instructions": "코드를 검증하고 결과를 적으세요."}],
+            "instructions": "코드를 검증하고 결과를 적으세요.",
             "min_gate_pass_ratio": 1.0,
+            "is_primary_deliverable": True,
         },
     )
     stage2_id = r.json()["id"]
@@ -926,7 +929,8 @@ def test_pipeline_builder_http_endpoints_round_trip():
             json={
                 "name": "요구분석",
                 "mode": "single",
-                "agents": [{"role_name": "요구사항 분석가", "instructions": ""}],
+                "agents": [{"role_name": "요구사항 분석가", "instructions": "요구사항을 분석해 목록으로 정리하세요."}],
+                "instructions": "요구사항을 분석해 목록으로 정리하세요.",
                 "requires_human_approval": True,
             },
         )
@@ -939,9 +943,11 @@ def test_pipeline_builder_http_endpoints_round_trip():
                 "name": "설계",
                 "mode": "sequential_relay",
                 "agents": [
-                    {"role_name": "AA", "instructions": "a"},
-                    {"role_name": "DA", "instructions": "b"},
+                    {"role_name": "AA", "instructions": "요구사항을 받아 아키텍처 설계안을 작성하세요."},
+                    {"role_name": "DA", "instructions": "아키텍처 설계안을 받아 상세 설계로 보완하세요."},
                 ],
+                "instructions": "요구사항을 받아 아키텍처 설계안을 작성하고 상세 설계로 보완하세요.",
+                "is_primary_deliverable": True,
             },
         )
         assert r.status_code == 201, r.text

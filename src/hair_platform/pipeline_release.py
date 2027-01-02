@@ -132,6 +132,10 @@ def release(conn: sqlite3.Connection, actor_id: int, template_id: int, *, admin:
                 raise PermissionError("예외로 켜는 것은 admin만 할 수 있습니다")
             if not conn.execute("SELECT 1 FROM pipeline_stages WHERE pipeline_template_id = ?", (template_id,)).fetchone():
                 raise NotReady("단계가 없는 파이프라인은 켤 수 없습니다")
+            # 예외는 "시운전"만 건너뛴다 — 설계 점검의 ⛔(막는 문제)는 admin도 그대로 고쳐야 한다(11장).
+            blocked = pipeline_design.blockers(pipeline_design.check(conn, template_id))
+            if blocked:
+                raise NotReady("설계 점검을 먼저 고쳐 주세요: " + " / ".join(p["text"] for p in blocked[:3]))
             audit.record(conn, actor_id, "pipeline_released_by_exception", "pipeline_template", template_id, after={"reason": reason[:500]})
         else:
             blocked = pipeline_design.blockers(pipeline_design.check(conn, template_id))
