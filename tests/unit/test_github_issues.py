@@ -244,3 +244,29 @@ def test_route_forbidden_for_non_participant_member(client_and_conn, repo, monke
     _login(client, "member1", "memberpass")
     resp = client.post(f"/api/deliverables/{did}/github-issue/preview", json={"repository": "shop-api"})
     assert resp.status_code == 403
+
+
+# ---------- 미등록 저장소(실측 보안 라운드, 2027-01-02) — plan()/apply()가 부르는 repo_commit._repo()는
+# github_issues.IssueActionError가 아니라 repo_commit.CommitError(형제 클래스, 상속관계 아님)를 던지는데,
+# 라우트가 IssueActionError만 잡아 500으로 그대로 노출됐다.
+
+
+def test_route_preview_unknown_repository_is_400_not_500(client_and_conn):
+    client, conn = client_and_conn
+    admin = conn.execute("SELECT * FROM users WHERE username = 'admin1'").fetchone()
+    did = _deliverable(conn, admin, GOOD)
+    _login(client, "admin1", "adminpass")
+    resp = client.post(f"/api/deliverables/{did}/github-issue/preview", json={"repository": "no-such-repo"})
+    assert resp.status_code == 400, resp.text
+    assert "no-such-repo" in resp.json()["detail"]
+
+
+def test_route_apply_unknown_repository_is_400_not_500(client_and_conn, monkeypatch):
+    monkeypatch.setenv("HAIR_GITHUB_TOKEN", "test-token")
+    client, conn = client_and_conn
+    admin = conn.execute("SELECT * FROM users WHERE username = 'admin1'").fetchone()
+    did = _deliverable(conn, admin, GOOD)
+    _login(client, "admin1", "adminpass")
+    resp = client.post(f"/api/deliverables/{did}/github-issue", json={"repository": "no-such-repo"})
+    assert resp.status_code == 400, resp.text
+    assert "no-such-repo" in resp.json()["detail"]

@@ -365,24 +365,24 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
     def preview_deliverable_github_issue(
         deliverable_id: int, payload: GithubIssueActionRequest, user: sqlite3.Row = Depends(get_current_user)
     ):
-        from hair_platform import github_issues
+        from hair_platform import github_issues, repo_commit
 
         _commit_access(deliverable_id, user, "pr")
         try:
             return github_issues.plan(conn, deliverable_id, payload.repository)
-        except github_issues.IssueActionError as exc:
+        except (github_issues.IssueActionError, repo_commit.CommitError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.post("/api/deliverables/{deliverable_id}/github-issue")
     def apply_deliverable_github_issue(
         deliverable_id: int, payload: GithubIssueActionRequest, user: sqlite3.Row = Depends(get_current_user)
     ):
-        from hair_platform import github_issues
+        from hair_platform import github_issues, repo_commit
 
         _commit_access(deliverable_id, user, "pr")
         try:
             return github_issues.apply(conn, deliverable_id, payload.repository, user, payload.force)
-        except github_issues.IssueActionError as exc:
+        except (github_issues.IssueActionError, repo_commit.CommitError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.get("/api/deliverables/{deliverable_id}/github-issue-actions")

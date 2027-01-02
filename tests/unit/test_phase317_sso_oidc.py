@@ -206,6 +206,18 @@ def test_oidc_login_route_redirects_to_idp_when_enabled(client_and_conn, oidc_en
     assert resp.headers["location"].startswith(f"{ISSUER}/authorize?")
 
 
+def test_oidc_login_route_returns_502_not_500_when_idp_unreachable(client_and_conn, oidc_env):
+    """실측 보안 라운드(2027-01-02) — `HAIR_OIDC_ISSUER`가 오타거나 네트워크 문제로 IdP discovery
+    (`_discover`)가 실패하면 예전엔 처리 안 된 httpx 예외가 그대로 500으로 샜다."""
+    import httpx
+
+    client, _conn = client_and_conn
+    with patch.object(oidc, "_discover", side_effect=httpx.ConnectError("name resolution failed")):
+        resp = client.get("/auth/oidc/login", follow_redirects=False)
+    assert resp.status_code == 502, resp.text
+    assert "IdP" in resp.json()["detail"]
+
+
 def test_oidc_callback_rejects_state_mismatch(client_and_conn, oidc_env):
     client, _conn = client_and_conn
     with patch.object(oidc, "_discover", return_value={"authorization_endpoint": f"{ISSUER}/authorize"}):

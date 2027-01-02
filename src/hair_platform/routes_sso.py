@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import sqlite3
 
+import httpx
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import RedirectResponse
 
@@ -28,7 +29,10 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         if cfg is None:
             raise HTTPException(status_code=404, detail="SSO가 설정되어 있지 않습니다")
         redirect_uri = cfg.redirect_uri or str(request.url_for("oidc_callback"))
-        url, state, nonce = oidc.build_authorize_url(cfg, redirect_uri)
+        try:  # IdP 메타데이터 조회 실패(주소 오타·네트워크 문제) — 실측 보안 라운드(2027-01-02), 그전엔 500으로 죽었다
+            url, state, nonce = oidc.build_authorize_url(cfg, redirect_uri)
+        except httpx.HTTPError as exc:
+            raise HTTPException(status_code=502, detail=f"SSO 서버(IdP)에 연결할 수 없습니다 — 서버 설정(HAIR_OIDC_ISSUER)을 확인하세요: {exc}") from exc
         request.session["oidc"] = {"state": state, "nonce": nonce, "redirect_uri": redirect_uri}
         return RedirectResponse(url, status_code=302)
 

@@ -38,7 +38,11 @@ DEFAULTS: dict = {
     "scope_violation_penalty": 0.5,
     # 덮어쓰기(2026-11-25, P1-10) — [{"provider": "ollama"} 또는 {"pipeline_template_id": 3}, "gates": {"D": 0.0},
     # "gate_default": 0.6(선택)}]. 우선순위: 전역 < provider < 파이프라인. 예: 로컬 모델은 응답 시간 Gate D 기준을 낮춘다.
-    "overrides": [],
+    # ollama만 Gate A도 낮춘다(2027-01-02 실측 — 실제 ollama exaone3.5:7.8b 실행 10건: 정상 결과물 4건 A=0.50~0.55,
+    # 무관한 내용 2건 A=0.0, 나쁜 지시를 거부하고 엉뚱한 내용을 쓴 2건 A=0.45). 전역 0.7은 이 소형 로컬 모델의 정상
+    # 결과물도 항상 미달로 본다 — 0.48이면 정상 결과물은 통과, 거부·무관 내용은 여전히 실패. G·C(13~15건 골든셋)와
+    # 달리 표본 10건뿐인 잠정치라, 더 큰 표본으로 재검증 전까지는 ollama에만 한정한다(cloud provider는 영향 없음).
+    "overrides": [{"provider": "ollama", "gates": {"A": 0.48}}],
     # 평가 프로필(2026-12-07, Agent-Evaluator 1.2) — 결과물 종류에 따라 어떤 Gate가 해당되는지·LLM 채점 기준을 정한다.
     # "auto"면 결과물에서 고른다(코드 실행은 code, 여러 Agent 협업은 multi_agent). 파이프라인 덮어쓰기로 바꿀 수 있다.
     "profile": "auto",

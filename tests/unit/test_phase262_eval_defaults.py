@@ -60,6 +60,19 @@ def test_defaults_are_the_measured_optimum():
     assert evaluation_config.thresholds(evaluation_config.get(None)) == {**{g: 0.7 for g in "ABCDEF"}, "G": 0.3}
 
 
+def test_ollama_gate_a_default_override_is_the_measured_optimum():
+    """2027-01-02 실측(실제 ollama exaone3.5:7.8b 실행 10건) — 전역 0.7은 이 소형 로컬 모델의 정상 결과물도
+    항상 미달로 본다. ollama 전용 덮어쓰기로 0.48(정상 통과, 거부·무관 내용은 실패 유지)."""
+    d = evaluation_config.DEFAULTS
+    assert d["overrides"] == [{"provider": "ollama", "gates": {"A": 0.48}}]
+    eff = evaluation_config.effective(d, {"ollama"})
+    assert eff["thresholds"]["A"] == 0.48 and eff["applied"] == ["provider:ollama"]
+    # 다른 provider·혼합 호출은 전역 0.7 그대로
+    assert evaluation_config.effective(d, {"openai"})["thresholds"]["A"] == 0.7
+    assert evaluation_config.effective(d, {"ollama", "openai"})["thresholds"]["A"] == 0.7
+    assert evaluation_config.effective(d)["thresholds"]["A"] == 0.7
+
+
 def test_judge_uses_the_platform_default_model_not_the_auxiliary_one(judge_always):
     result = ae.run_and_score("분석가", lambda: TABLE_ANSWER, request=REQUEST)
     assert result["meta"]["judged"] is True
