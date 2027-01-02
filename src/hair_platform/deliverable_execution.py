@@ -198,6 +198,17 @@ def start_agent_execution(
         ).fetchone()
     agent_id = agent_assignment["resource_id"]
 
+    # 실측 버그(2027-01-02, 직접 테스트) — 단일 Agent 실행 경로만 `agent_pool.status`를 전혀 확인하지
+    # 않아, 긴급정지(halted)·퇴역(deprecated)시킨 에이전트도 이미 confirmed 배정이 남아있으면 계속
+    # 실행됐다(22장 "퇴역 — 새 일에 배정·실행되지 않지만"·`agent_ownership.py`의 "halted면 모든 실행을
+    # 막는다" 약속과 실제 동작이 어긋남). 팀 실행(`teams.active_agent_member_ids`)·즉석 Crew(아래
+    # `some_agents_not_active`)는 이미 `status = 'active'`만 허용하므로 같은 기준으로 맞춘다.
+    agent_status = conn.execute(
+        "SELECT status FROM agent_pool WHERE id = ?", (agent_id,)
+    ).fetchone()
+    if agent_status is None or agent_status["status"] != "active":
+        raise LookupError("agent_not_active")
+
     # 실측으로 발견한 갭(2026-09-28, 리뷰 2회차) — 이 함수는 원래 같은
     # task에 이미 'running' job이 있어도 확인 없이 새 job을 또 만들었다.
     # Web UI는 버튼을 비활성화해 막지만, 빠른 연속 클릭이나 여러

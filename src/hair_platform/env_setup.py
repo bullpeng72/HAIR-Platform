@@ -236,7 +236,11 @@ def parse_env_file(path: Path) -> dict[str, str]:
     """`.env` 파일에서 `KEY=VALUE` 줄만 뽑는다(주석·빈 줄은 건너뜀).
     python-dotenv와 같은 간단한 포맷만 지원한다 — 따옴표로 감싼 값은 벗긴다."""
     values: dict[str, str] = {}
-    if not path.exists():
+    # 실측 버그(2027-01-02, 직접 테스트) — `--path`에 디렉터리를 주면 `exists()`는 True인데
+    # `read_text()`가 `IsADirectoryError`를 던져 `hair check`/`hair init`이 traceback으로
+    # 죽었다(`hair serve`/`worker`는 `load_dotenv()`만 써서 디렉터리를 조용히 무시 — 비대칭이었다).
+    # 파일이 아니면(디렉터리 포함) 빈 값으로 — 없는 파일과 똑같이 취급한다.
+    if not path.is_file():
         return values
     for raw in path.read_text(encoding="utf-8").splitlines():
         line = raw.strip()

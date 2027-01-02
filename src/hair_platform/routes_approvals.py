@@ -367,10 +367,17 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         subject_type = approval["subject_type"]
         subject_id = approval["subject_id"]
         with db.transaction(conn):  # 결재 결정 전체를 함께 확정·함께 취소(2026-12-01, P0-1)
-            conn.execute(
-                "UPDATE approvals SET status = ?, approved_by = ? WHERE id = ?",
+            # 실측 버그(2027-01-02, 직접 동시 테스트 — 30회 중 29회 재현) — 위 `_check_approval_pending()`의
+            # SELECT는 이 트랜잭션(쓰기 잠금) 밖이라, 거의 동시에 들어온 두 요청이 둘 다 status='pending'을
+            # 보고 통과한 뒤 각자 UPDATE해 버려서 같은 승인이 승인·반려 둘 다로 처리됐다(감사 기록도 모순).
+            # `WHERE status='pending'`을 걸고 실제로 바뀐 행이 없으면(먼저 들어온 다른 요청이 이미 처리) 같은
+            # 409 메시지로 막는다 — 두 번째 요청은 이 시점엔 이미 커밋된 최신 상태를 보게 된다(BEGIN IMMEDIATE).
+            cur = conn.execute(
+                "UPDATE approvals SET status = ?, approved_by = ? WHERE id = ? AND status = 'pending'",
                 (new_status, user["id"], approval_id),
             )
+            if cur.rowcount == 0:
+                raise HTTPException(status_code=409, detail="이미 처리된 승인입니다")
             if numeric_verdicts:
                 audit.record(conn, user["id"], "numeric_claims_reviewed", "approval", approval_id,
                              after={"verdicts": numeric_verdicts, "subject_type": approval["subject_type"],

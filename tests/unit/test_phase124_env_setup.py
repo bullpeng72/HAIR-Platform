@@ -33,6 +33,14 @@ def test_parse_env_file_missing_file_returns_empty(tmp_path):
     assert env_setup.parse_env_file(tmp_path / "nope.env") == {}
 
 
+def test_parse_env_file_directory_path_returns_empty_not_crash(tmp_path):
+    """실측 버그(2027-01-02, 직접 테스트) — `--path`에 디렉터리를 주면(예: 실수로
+    파일명을 빠뜨림) `exists()`는 True인데 `read_text()`가 `IsADirectoryError`를
+    던져 `hair check`/`hair init`이 traceback으로 죽었다. 없는 파일과 똑같이
+    빈 값으로 처리해야 한다."""
+    assert env_setup.parse_env_file(tmp_path) == {}
+
+
 def test_leftover_assignments_preserves_unknown_keys(tmp_path):
     path = tmp_path / ".env"
     path.write_text("ANTHROPIC_API_KEY=sk-abc\nCUSTOM_FLAG=1\n", encoding="utf-8")

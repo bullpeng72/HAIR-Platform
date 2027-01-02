@@ -1065,10 +1065,14 @@ def create_comment(
     호출부가 또 같은 조회를 반복하지 않는다.
 
     **`actor_role`(실측 버그, 2027-01-02, 직접 테스트) — 이 결과물을 읽기·결재·삭제·
-    저장소 커밋까지 할 수 있는 admin/manager가, 자신이 초대/배정되지 않은 업무에선
-    댓글만 403으로 못 달던 갭을 메운다. 이 파일의 다른 모든 쓰기/읽기 액션(`routes_deliverables.py`
-    의 history·sections·suggest-fix 등)은 전부 라우트에서 `user["role"] not in ("admin","manager")`로
-    예외를 두는데, 댓글 POST만 라우트가 role을 안 넘겨 예외가 적용 안 됐다."""
+    저장소 커밋까지 할 수 있는 admin이, 자신이 초대/배정되지 않은 업무에선 댓글만
+    403으로 못 달던 갭을 메운다. **admin만** 예외다 — manager는 `test_gc235_non_
+    participant_decider_can_attach_reason_as_deliverable_comment`(test_phase23_
+    review_fixes.py)가 의도적으로 지키는 대로, 참가자가 아니면 여전히 직접 댓글은
+    403이고(결재 체인은 조직도 매니저 체인 기준이라 참가자가 아닌 매니저가 흔함), 자기가
+    실제로 결정할 수 있는 결재에 한해 `reason`을 실어 `record_decision_comment()`로만
+    남긴다 — 이 파일의 다른 읽기/삭제 액션(`routes_deliverables.py`의 history·suggest-fix
+    등)이 admin·manager 둘 다 예외인 것과는 의도적으로 다른 기준이다(쓰기 vs 읽기·관리)."""
     d = conn.execute(
         "SELECT task_id FROM deliverables WHERE id = ?", (deliverable_id,)
     ).fetchone()
@@ -1076,7 +1080,7 @@ def create_comment(
         raise ValueError("deliverable_not_found")
     if not content or not content.strip():
         raise ValueError("empty_content")
-    if actor_role not in ("admin", "manager") and not can_comment_on_task(conn, d["task_id"], actor_id):
+    if actor_role != "admin" and not can_comment_on_task(conn, d["task_id"], actor_id):
         raise PermissionError("not_a_participant")
 
     cur = conn.execute(

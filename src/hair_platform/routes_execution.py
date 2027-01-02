@@ -141,6 +141,11 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
                     status_code=409,
                     detail="이미 실행 중인 작업이 있습니다 — 완료를 기다려 주세요",
                 ) from None
+            if str(exc) == "agent_not_active":
+                raise HTTPException(
+                    status_code=409,
+                    detail="배정된 에이전트가 긴급정지·퇴역 상태라 실행할 수 없습니다 — 다시 배정하세요",
+                ) from None
             raise HTTPException(
                 status_code=409,
                 detail="이 업무에 확정된 AI 에이전트 배정이 없습니다",

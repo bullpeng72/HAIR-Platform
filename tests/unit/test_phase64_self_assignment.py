@@ -193,6 +193,60 @@ def test_assigning_an_agent_needs_approval_when_the_policy_says_so(ai_approval_r
     assert result["approval_id"] is not None
 
 
+def test_concurrent_duplicate_assignment_still_blocked_at_commit(
+    ai_approval_required, client_and_conn, monkeypatch
+):
+    """실측 버그(2027-01-02, 실제 동시 요청으로 재현 — 15회 중 14회, 별도 프로세스로 뜬 서버에 진짜
+    동시 HTTP 요청을 쏴서 확인함) — `create_assignment_request()`의 `_refuse_duplicate()`(SELECT)가
+    쓰기 잠금(`db.transaction()`의 `BEGIN IMMEDIATE`) **밖**에 있어서, 같은 task·같은 agent에 거의
+    동시에 들어온 두 배정 요청이 둘 다 "중복 없음"을 보고 통과해 같은 에이전트가 두 번 배정됐다.
+    "두 요청 다 중복이 없는 걸 봤다"는 상황을, 첫 번째 `_refuse_duplicate()` 호출(트랜잭션 진입 전의
+    사전 확인)만 no-op으로 만들어 재현한다 — 고치기 전엔 트랜잭션 안에 재확인이 없어 그대로 두 번째
+    INSERT도 성공했고, 트랜잭션 진입 후 재확인을 넣은 지금은 그 두 번째 호출(진짜 `_refuse_duplicate`)
+    이 막아야 한다."""
+    client, conn = client_and_conn
+    _login(client, "admin1", "adminpass")
+    task_id = _make_task(client)
+    admin_id = conn.execute(
+        "SELECT id FROM users WHERE username = 'admin1'"
+    ).fetchone()["id"]
+    cur = conn.execute(
+        "INSERT INTO agent_pool (role_name, skill_tags, status) VALUES "
+        "('백엔드 개발자', '[]', 'active')"
+    )
+    agent_id = cur.lastrowid
+    conn.commit()
+
+    first = assignments.create_assignment_request(conn, task_id, "agent", agent_id, admin_id)
+    assert first["status"] == "requested"
+
+    call_count = {"n": 0}
+    original = assignments._refuse_duplicate
+
+    def fake_refuse_duplicate(*args, **kwargs):
+        call_count["n"] += 1
+        if call_count["n"] == 1:  # 트랜잭션 진입 전의 사전 확인 — 아직 중복이 없었다고 "stale"하게 가정
+            return None
+        return original(*args, **kwargs)  # 트랜잭션 안의 재확인 — 실제로 막혀야 한다
+
+    monkeypatch.setattr(assignments, "_refuse_duplicate", fake_refuse_duplicate)
+
+    try:
+        assignments.create_assignment_request(conn, task_id, "agent", agent_id, admin_id)
+        raised = False
+    except ValueError as exc:
+        raised = True
+        assert str(exc) == "already_assigned"
+    assert raised, "트랜잭션 안의 재확인이 중복 배정을 막지 못했다"
+
+    count = conn.execute(
+        "SELECT COUNT(*) AS c FROM assignments WHERE task_id = ? AND resource_type = 'agent' "
+        "AND resource_id = ? AND status IN ('requested', 'confirmed')",
+        (task_id, agent_id),
+    ).fetchone()["c"]
+    assert count == 1
+
+
 def test_self_assignment_replaces_existing_confirmed_assignment(client_and_conn):
     """replaces_assignment_id가 있는 셀프 재배정도 resolve_assignment_
     decision()의 supersede 로직을 그대로 받는지 확인."""

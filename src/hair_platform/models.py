@@ -116,7 +116,10 @@ class UserStatusUpdate(BaseModel):
 class BriefSubmission(BaseModel):
     """규칙기반 스텁. 실제 LLM 기반 해석기 연동은 이후 버전에서 이뤄진다."""
 
-    raw_text: str
+    # 실측 버그(2027-01-02, 직접 테스트) — 길이 제한이 전혀 없어 15만 자도 그대로 201로 들어가,
+    # 업무 요청 목록 화면이 그 전체를 그대로 돌려받았다. 다른 자유 입력 필드("request", 778·789행)와
+    # 같은 2만 자로 맞춘다 — 일반적인 업무 요청 본문으로 충분히 넉넉한 길이다.
+    raw_text: str = Field(max_length=20_000)
     # 대화에서 전환한 업무 요청(2026-11-23, P1-4) — 어느 대화에서 왔는지 남기고 대화에 전환 사실을 적는다.
     source_conversation_id: int | None = None
 

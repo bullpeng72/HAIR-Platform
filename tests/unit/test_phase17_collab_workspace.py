@@ -367,9 +367,10 @@ def test_gc137_deliverable_comments_use_parent_task_participant_check(
     )
     assert resp.status_code == 403
 
-    # 실측 버그(2027-01-02, 직접 테스트) — admin/manager는 같은 결과물을 읽기·결재·삭제까지
+    # 실측 버그(2027-01-02, 직접 테스트) — admin은 같은 결과물을 읽기·결재·삭제까지
     # 할 수 있는데(GET /comments는 이미 admin/manager 예외가 있었다) 댓글 POST만 참가자가
-    # 아니면 403이었다. 이 업무에 배정/초대되지 않은 admin도 댓글을 달 수 있어야 한다.
+    # 아니면 403이었다. 이 업무에 배정/초대되지 않은 admin도 댓글을 달 수 있어야 한다
+    # (manager는 여전히 참가자 전용 — `test_gc235_...`가 의도적으로 지키는 대로).
     _login(client, "admin1", "adminpass")
     resp = client.post(
         f"/api/deliverables/{deliverable_id}/comments",
@@ -447,6 +448,46 @@ def test_gc139_self_approval_blocked_then_admin_approves(client_and_conn):
     row = next(d for d in resp.json() if d["id"] == deliverable_id)
     assert row["status"] == "approved"
     assert row["approval_id"] is None
+
+
+def test_gc186_stale_pending_read_still_blocked_at_commit(client_and_conn, monkeypatch):
+    """실측 버그(2027-01-02, 실제 동시 요청으로 재현 — 30회 중 29회, 별도 프로세스로 뜬 서버에 진짜
+    동시 HTTP 요청을 쏴서 확인함 — in-process `TestClient`는 요청을 내부적으로 직렬화해 같은 방식으로는
+    재현되지 않는다) — `decide_approval()`의 `_check_approval_pending()`(SELECT)이 쓰기 잠금
+    (`db.transaction()`의 `BEGIN IMMEDIATE`) **밖**에 있어서, 같은 승인에 거의 동시에 들어온 두
+    요청이 둘 다 status='pending'을 보고 통과한 뒤 각자 UPDATE해 버렸다(승인·반려 둘 다 처리된 것처럼
+    감사 기록이 남음). 그 "두 요청 다 pending을 봤다"는 상황을, 두 번째 요청에서 `_check_approval_
+    pending()`이 통과하도록 monkeypatch로 그대로 재현한다 — 고치기 전엔 그 뒤 UPDATE가 그대로 먹혀
+    200이 났고, `WHERE status='pending'` 가드를 넣은 지금은 커밋 단계에서 409로 막혀야 한다."""
+    client, conn = client_and_conn
+    _brief_id, task_id, _agent_id = _setup_agent_requester_task(client)
+    deliverable_id, row = _execute_agent_and_get_deliverable(client, task_id)
+    approval_id = row["approval_id"]
+
+    _login(client, "admin1", "adminpass")
+    resp = client.post(f"/api/approvals/{approval_id}/decide", json={"approve": True})
+    assert resp.status_code == 200, resp.text
+
+    # 두 번째 요청 입장에서 "내가 읽었을 때는 아직 pending이었다"는 그 순간을 재현한다.
+    monkeypatch.setattr(
+        "hair_platform.routes_approvals._check_approval_pending", lambda approval: None
+    )
+    resp2 = client.post(
+        f"/api/approvals/{approval_id}/decide",
+        json={"approve": False, "reason": "다시 해 주세요"},
+    )
+    assert resp2.status_code == 409, resp2.text
+    assert resp2.json()["detail"] == "이미 처리된 승인입니다"
+
+    # 먼저 커밋된 승인만 반영되고, 막힌 두 번째 요청은 아무것도 바꾸지 않았어야 한다.
+    final = conn.execute("SELECT status FROM deliverables WHERE id = ?", (deliverable_id,)).fetchone()
+    assert final["status"] == "approved"
+    audit_rows = conn.execute(
+        "SELECT action FROM audit_log WHERE subject_type = 'approval' AND subject_id = ? "
+        "AND action LIKE 'approval_%'",
+        (approval_id,),
+    ).fetchall()
+    assert [r["action"] for r in audit_rows] == ["approval_approved"]
 
 
 def test_gc140_reject_sets_deliverable_status_rejected(client_and_conn):
@@ -1219,6 +1260,28 @@ def test_gc155_failed_job_shows_friendly_message_for_known_errors(client_and_con
     assert (
         row["error"] == "에이전트가 더 이상 활성 상태가 아닙니다(오프보딩됐을 수 있습니다)"
     )
+
+
+def test_gc185_deprecated_agent_cannot_start_new_execution(client_and_conn):
+    """실측 버그(2027-01-02, 직접 테스트) — `test_gc155`는 "job을 만든 뒤 실행 전에 오프보딩"만
+    다뤘다. 그보다 훨씬 흔한 경우(에이전트를 먼저 긴급정지/퇴역시킨 뒤, 그 배정이 그대로 남아있는
+    업무에서 실행을 *새로* 거는 경우)는 `start_agent_execution()`이 `agent_pool.status`를 전혀
+    확인하지 않아 그대로 실행됐다 — 팀/즉석 Crew 실행 경로는 이미 `status='active'`만 허용하는데
+    단일 Agent 실행 경로만 빠져 있었다(22장·`agent_ownership.py`의 "halted면 모든 실행을 막는다"는
+    약속과 실제 동작이 어긋났다)."""
+    client, conn = client_and_conn
+    _brief_id, task_id, agent_id = _setup_agent_requester_task(client)
+
+    conn.execute("UPDATE agent_pool SET status = 'deprecated' WHERE id = ?", (agent_id,))
+    conn.commit()
+
+    _login(client, "manager1", "managerpass")
+    resp = client.post(f"/api/tasks/{task_id}/execute-agent", json={})
+    assert resp.status_code == 409, resp.text
+    assert "퇴역" in resp.json()["detail"]
+    assert conn.execute(
+        "SELECT COUNT(*) AS c FROM agent_execution_jobs WHERE task_id = ?", (task_id,)
+    ).fetchone()["c"] == 0
 
 
 def test_gc156_failed_execution_is_recorded_in_audit_log(client_and_conn):

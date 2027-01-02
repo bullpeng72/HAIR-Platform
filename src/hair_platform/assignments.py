@@ -133,6 +133,11 @@ def create_assignment_request(
     confirmed_by_policy = resource_type in ("agent", "pipeline") and org_policy.ai_assignment_approval() == "skip"
 
     with db.transaction(conn):  # 함께 확정·함께 취소(2026-12-01, P0-1)
+        # 실측 버그(2027-01-02, 직접 동시 테스트 — 15회 중 14회 재현) — 위 `_refuse_duplicate()`는 이
+        # 트랜잭션(BEGIN IMMEDIATE, 쓰기 잠금) 밖이라, 거의 동시에 들어온 두 요청이 둘 다 중복이 없는
+        # 상태를 보고 통과해 같은 task에 같은 자원이 두 번 배정됐다. 쓰기 잠금을 잡은 뒤 다시 한번
+        # 확인한다 — 먼저 들어온 다른 요청이 그사이 커밋했으면(BEGIN IMMEDIATE가 직렬화) 여기서 잡힌다.
+        _refuse_duplicate(conn, task_id, resource_type, resource_id, replaces_assignment_id)
         cur = conn.execute(
             "INSERT INTO assignments "
             "(task_id, resource_type, resource_id, requested_by, status, "
