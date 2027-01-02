@@ -300,3 +300,19 @@ def test_security_check_bulk_api_endpoint_role_and_default_scope(client_and_conn
     status = agent_tests.security_status(conn, aid)
     assert status["ok"] is True and status["now"] == "모두 통과" and status["stale"] is False
     assert client.post("/api/agent-pool/security-check/bulk", json={"agent_ids": "오류"}).status_code == 400
+
+
+def test_stale_cluster_button_calls_bulk_endpoint_with_stale_ids_not_just_inbox():
+    """실측(2027-01-02, 에이전트 관리 테스트) — "일괄 재확인" 버튼이 인박스 탭으로만 보냈는데, 인박스의
+    "보안 일괄 점검" 카드는 한 번도 안 돌린 에이전트만 찾아서(`security_unchecked()`) 모델 변경으로
+    "재확인 필요"(stale)가 된 경우는 인박스에 아무 카드도 없었다 — 버튼 툴팁의 "한꺼번에 다시 돌릴 수
+    있습니다"가 거짓이었다. 벌크 엔드포인트가 이미 명시적 `agent_ids`를 받으므로(SEC-02), 인박스를 거치지
+    않고 이 화면에서 바로 그 stale 에이전트 id들로 돌리도록 고쳤다."""
+    from pathlib import Path
+
+    js = (Path(__file__).resolve().parents[2] / "src/hair_platform/webui_assets/js/11-agents.js").read_text()
+    assert "data-rerun-stale-security" in js
+    assert '/api/agent-pool/security-check/bulk", { agent_ids: staleAgents.map(a => a.id) }' in js
+    # "일괄 재확인" 버튼 자체는 더 이상 인박스로 보내지 않는다(다른 두 버튼 — 승인 대기·보안 시나리오
+    # 미설치 — 은 여전히 인박스가 맞는 목적지라 data-goto-* 그대로 둔다).
+    assert 'data-goto-inbox="1" title="인박스의 \'보안 일괄 점검\'에서 한꺼번에 다시 돌릴 수 있습니다">일괄 재확인' not in js

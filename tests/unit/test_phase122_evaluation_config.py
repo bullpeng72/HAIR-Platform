@@ -141,3 +141,16 @@ def test_pipeline_override_applies_inside_that_pipeline_run(client_and_conn):
     text = "3분기 매출은 55억 원으로 목표 대비 105.8%이므로 달성했다."
     with llm_usage.scope(pipeline_run_id=run):
         assert agent_evaluation.run_and_score("분석가", lambda: text, request="분석가")["gate_scores"]["A"]["passed"] is True
+
+
+def test_gate_threshold_number_inputs_accept_any_decimal_not_just_0_05_steps():
+    """실측(2027-01-02, 에이전트 관리 테스트) — `step="0.05"`짜리 HTML5 number 입력은 그 배수가 아닌
+    값을 브라우저가 거부해(네트워크 요청 자체가 안 나감, 에러 토스트도 없음) 저장이 조용히 실패했다.
+    이 플랫폼이 실제로 기본 덮어쓰기로 내보내는 ollama Gate A 값(0.48)부터가 0.05의 배수가 아니라,
+    이 화면에 덮어쓰기가 하나라도 있으면(클린 설치부터 있음) 평가 기준 저장이 영구적으로 막혀 있었다."""
+    from pathlib import Path
+
+    js = (Path(__file__).resolve().parents[2] / "src/hair_platform/webui_assets/js/26-admin.js").read_text()
+    assert 'step="0.05"' not in js
+    # Gate 기준·덮어쓰기·채점 비율 입력칸 7곳 전부 step="any"로 바뀌어 있어야 한다(0~1 범위 자체는 서버가 검증한다).
+    assert js.count('step="any"') >= 7

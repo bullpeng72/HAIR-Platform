@@ -663,12 +663,17 @@ async function renderAgentPool(content) {
   // 오인). 관리자가 몇 개만 실제로 모델을 바꾼 것과, 다수가 동시에 같은 사유로 뜨는 것은 성격이 다르다 —
   // 후자는 한 명씩 재확인하기보다 설정·코드 문제부터 의심하는 게 맞다. `_STALE_CLUSTER_THRESHOLD`는 임의
   // 기준(근거 수치 아님) — 보안 유출(leaked)은 이미 danger 배지로 따로 보이므로 여기엔 안 센다.
-  const staleCount = agents.filter(a => a.status === "active" && a.security_status && a.security_status.stale).length;
+  const staleAgents = agents.filter(a => a.status === "active" && a.security_status && a.security_status.stale);
+  const staleCount = staleAgents.length;
+  // 실측(2027-01-02)으로 발견: 이 버튼이 인박스로만 보내고, 인박스의 "보안 일괄 점검" 카드는 "한 번도 안 돌린"
+  // 에이전트만 찾아(`security_unchecked()`) 모델 변경으로 "재확인 필요"가 된 이 경우는 인박스에 아무 카드도
+  // 없었다 — 툴팁의 "한꺼번에 다시 돌릴 수 있습니다"가 거짓이었다. 같은 벌크 엔드포인트가 이미 명시적
+  // `agent_ids`를 받으므로(SEC-02), 인박스를 거치지 않고 이 화면에서 바로 그 ID들로 돌린다.
   content.innerHTML = (waiting ? '<p><button class="small" data-goto-agent-approvals="1">승인 대기 ' + waiting + "건 보기</button></p>" : "") +
     (noScenario ? '<p><button class="small" data-goto-inbox="1" title="인박스의 \'보안 일괄 점검\'에서 표준 시나리오를 추가해 돌릴 수 있습니다">보안 시나리오 미설치 ' + noScenario + "건</button></p>" : "") +
     (staleCount >= _STALE_CLUSTER_THRESHOLD ? '<p><span class="gate-badge gate-warn">⚠ 에이전트 ' + staleCount +
       '개가 동시에 "재확인 필요" 상태 — 설정·코드 문제일 수 있습니다, 한 명씩 다시 확인하기 전에 먼저 의심하세요</span> ' +
-      '<button class="small" data-goto-inbox="1" title="인박스의 \'보안 일괄 점검\'에서 한꺼번에 다시 돌릴 수 있습니다">일괄 재확인</button></p>' : "") +
+      '<button class="small" data-rerun-stale-security="1" title="이 ' + staleCount + '개 에이전트에 표준 보안 시나리오를 다시 돌립니다(실제 모델 호출, 비용 발생)">일괄 재확인</button></p>' : "") +
     '<section class="card"><h2>AI 에이전트 목록</h2>' +
     helpBox(
       '<ul class="muted help-list">' +
@@ -876,6 +881,19 @@ async function renderAgentPool(content) {
 
   content.querySelectorAll("[data-goto-agent-approvals]").forEach(btn => { btn.onclick = () => selectTab("agentapprovals"); });
   content.querySelectorAll("[data-goto-inbox]").forEach(btn => { btn.onclick = () => selectTab("inbox"); });
+  content.querySelectorAll("[data-rerun-stale-security]").forEach(btn => {
+    btn.onclick = async () => {
+      if (!(await confirmModal("표준 보안 시나리오를 이 " + staleAgents.length + "개 에이전트에 다시 돌립니다 — 에이전트마다 실제 모델을 " +
+        "호출하므로 비용이 들고, 개수가 많으면 시간이 걸립니다. 계속할까요?", { okText: "돌리기" }))) return;
+      try {
+        const r = await api("POST", "/api/agent-pool/security-check/bulk", { agent_ids: staleAgents.map(a => a.id) });
+        showMsg("global-msg", "에이전트 " + r.started.length + "개의 보안 점검을 시작했습니다" +
+          (r.skipped.length ? " (" + r.skipped.length + "개는 건너뜀 — 이미 도는 테스트가 있거나 보관됨)" : "") +
+          ". 결과는 잠시 뒤 각 에이전트의 ⚙ 설정 → 테스트에서 봅니다.", "ok");
+        refresh();
+      } catch (e) { showMsg("global-msg", e.message, "error"); }
+    };
+  });
   content.querySelectorAll("[data-goto-teams]").forEach(btn => {
     btn.onclick = () => selectTab("teams");
   });

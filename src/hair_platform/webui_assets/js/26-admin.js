@@ -236,8 +236,8 @@ function _ecOverrideRowHtml(ov, gateIds, templates, profiles) {
   return '<tr class="ec-ov-row"><td><select class="ec-ov-target">' +
     opts.map(o => '<option value="' + escAttr(o[0]) + '"' + (o[0] === target ? " selected" : "") + ">" + esc(o[1]) + "</option>").join("") +
     "</select></td>" +
-    '<td><input type="number" step="0.05" min="0" max="1" class="u-w-5 ec-ov-default" value="' + (ov.gate_default !== undefined ? ov.gate_default : "") + '" placeholder="그대로"></td>' +
-    gateIds.map(g => '<td><input type="number" step="0.05" min="0" max="1" class="ec-ov-gate" data-gate="' + g + '" value="' +
+    '<td><input type="number" step="any" min="0" max="1" class="u-w-5 ec-ov-default" value="' + (ov.gate_default !== undefined ? ov.gate_default : "") + '" placeholder="그대로"></td>' +
+    gateIds.map(g => '<td><input type="number" step="any" min="0" max="1" class="ec-ov-gate" data-gate="' + g + '" value="' +
       ((ov.gates || {})[g] !== undefined ? ov.gates[g] : "") + '" placeholder="-" class="u-w-42"></td>').join("") +
     // 평가 프로필 덮어쓰기(2026-12-07) — 파이프라인 대상에만 쓴다.
     '<td><select class="ec-ov-profile" aria-label="평가 프로필"><option value="">그대로</option>' +
@@ -257,7 +257,7 @@ async function renderEvaluationConfig(content) {
   const judge = cfg.judge || {};
   const gateRows = data.gate_ids.map(g =>
     "<tr><td><b>" + g + "</b> " + esc(_GATE_NAMES[g] || "") + "</td>" +
-    '<td><input type="number" step="0.05" min="0" max="1" class="u-w-7 ec-gate" data-gate="' + g + '" value="' +
+    '<td><input type="number" step="any" min="0" max="1" class="u-w-7 ec-gate" data-gate="' + g + '" value="' +
     (cfg.gates[g] !== undefined ? cfg.gates[g] : "") + '" placeholder="기본(' + cfg.gate_default + ')"></td></tr>'
   ).join("");
   content.innerHTML =
@@ -267,15 +267,15 @@ async function renderEvaluationConfig(content) {
     '<form id="ec-form">' +
     '<h3>Gate별 통과 기준(0~1)</h3>' +
     '<p class="muted">비운 Gate는 기본 기준을 씁니다. 점수가 기준 이상이면 통과입니다.</p>' +
-    '<label>기본 기준 <input class="u-w-7" type="number" step="0.05" min="0" max="1" id="ec-default" value="' + cfg.gate_default + '"></label>' +
+    '<label>기본 기준 <input class="u-w-7" type="number" step="any" min="0" max="1" id="ec-default" value="' + cfg.gate_default + '"></label>' +
     '<div class="table-wrap"><table><thead><tr><th>Gate</th><th>통과 기준</th></tr></thead><tbody>' + gateRows + "</tbody></table></div>" +
     '<h3>LLM 채점</h3>' +
     '<p class="muted">결과물 일부를 AI 모델이 직접 읽고 근거 설명을 채점해 규칙 기반 점수와 함께 Gate G(근거 설명)에 반영합니다(A·C는 규칙 점수만으로 사람 판정과 이미 맞아 그대로 둡니다 — 채점 이유는 평가 리포트에 남습니다). 이 플랫폼의 모델 큐·백업 모델·개인정보 규칙을 그대로 거치고, 작업 목록에 "평가 채점"으로 보입니다. 기본은 켬·비율 0.2(결과물 다섯 건에 한 번 모델 호출 하나)이고, 대화 답은 채점하지 않습니다. 다만 규칙 점검이 문제를 찾은 결과물(근거 없는 숫자·출처와 다른 인용·다루지 않은 조건 등)과 사람 승인을 받는 파이프라인 단계는 비율과 상관없이 늘 채점합니다. 모델을 비우면 <b>플랫폼 공통 기본 모델</b>로 채점합니다(없으면 채점 안 함). 결과물을 쓴 모델이 자기 답을 채점하면 후하게 보는 경향이 있어(평가 리포트가 알립니다), 독립적인 채점이 중요하면 다른 계열의 모델을 지정하세요. <b>G 반영 비중</b>은 근거 설명(Gate G)에서 LLM 채점이 차지하는 몫이고 나머지는 추론 표지 규칙 점수입니다.</p>' +
     '<label><input type="checkbox" id="ec-judge-enabled"' + (judge.enabled ? " checked" : "") + "> LLM 채점 사용</label> " +
-    '<label>채점 비율 <input class="u-w-5" type="number" step="0.05" min="0" max="1" id="ec-judge-rate" value="' + (judge.sample_rate !== undefined ? judge.sample_rate : 0.2) + '"></label> ' +
+    '<label>채점 비율 <input class="u-w-5" type="number" step="any" min="0" max="1" id="ec-judge-rate" value="' + (judge.sample_rate !== undefined ? judge.sample_rate : 0.2) + '"></label> ' +
     '<label>모델 종류 <select id="ec-judge-provider"><option value="">플랫폼 기본</option>' + ["ollama", "openai", "anthropic"].map(p => '<option value="' + p + '"' + (judge.provider === p ? " selected" : "") + ">" + p + "</option>").join("") + "</select></label> " +
     '<label>모델 이름 <input class="u-w-14" type="text" id="ec-judge-model" value="' + escAttr(judge.model || "") + '" placeholder="플랫폼 기본 모델"></label> ' +
-    '<label>G 반영 비중 <input class="u-w-5" type="number" step="0.05" min="0" max="1" id="ec-judge-blend" value="' + (judge.blend_weight !== undefined ? judge.blend_weight : 0.7) + '"></label>' +
+    '<label>G 반영 비중 <input class="u-w-5" type="number" step="any" min="0" max="1" id="ec-judge-blend" value="' + (judge.blend_weight !== undefined ? judge.blend_weight : 0.7) + '"></label>' +
     // 독립 채점 모델(2026-12-09) — 결과물을 쓴 모델이 채점 모델과 같을 때만 대신 채점
     '<p class="muted"><b>독립 채점 모델</b>(선택) — 결과물을 쓴 모델이 위 채점 모델과 같을 때만 이 모델이 대신 채점합니다. 다른 모델이 쓴 결과물은 위 모델이 그대로 채점합니다. 비우면 늘 위 모델로 채점합니다. 다른 계열의 작은 모델이면 충분합니다(골든셋 실측: 7.8B 모델이 판정은 같고 3.4배 빨랐습니다).</p>' +
     '<label>독립 채점 모델 종류 <select id="ec-judge-ind-provider"><option value="">쓰지 않음</option>' + ["ollama", "openai", "anthropic"].map(p => '<option value="' + p + '"' + (judge.independent_provider === p ? " selected" : "") + ">" + p + "</option>").join("") + "</select></label> " +
@@ -299,7 +299,7 @@ async function renderEvaluationConfig(content) {
     '<textarea id="ec-markers" aria-label="근거 표지 낱말(한 줄에 하나)" rows="4" class="ec-markers">' + esc(cfg.reasoning_markers.join(String.fromCharCode(10))) + "</textarea>" +
     '<h3>도구 범위 위반 감점</h3>' +
     '<p class="muted">허용 범위 밖 도구를 쓰면 해당 점수에서 이만큼 뺍니다(0~1).</p>' +
-    '<input class="u-w-7" type="number" step="0.05" min="0" max="1" id="ec-penalty" aria-label="감점 비율" value="' + cfg.scope_violation_penalty + '">' +
+    '<input class="u-w-7" type="number" step="any" min="0" max="1" id="ec-penalty" aria-label="감점 비율" value="' + cfg.scope_violation_penalty + '">' +
     '<h3>평가 프로필</h3>' +
     '<p class="muted">결과물 종류에 따라 해당하지 않는 Gate를 "측정 안 됨"으로 둡니다(예: 코드·표 결과물은 문장 속 근거로 재는 Gate G를 빼고, 여러 에이전트 협업에만 Gate F를 잽니다). "자동"이면 결과물을 보고 고릅니다. 파이프라인마다 다르게 쓰려면 위 덮어쓰기에서 고르세요.</p>' +
     '<select id="ec-profile" aria-label="평가 프로필">' + profiles.map(p => '<option value="' + escAttr(p[0]) + '"' + ((cfg.profile || "auto") === p[0] ? " selected" : "") + ">" + esc(p[1]) + "</option>").join("") + "</select>" +

@@ -505,6 +505,29 @@ def test_gc68_execute_endpoint_rbac_and_status_codes(client_and_conn):
     assert resp.json()["output"] == "완료된 작업 결과"
 
 
+def test_execute_endpoint_surfaces_model_call_failure_as_502_not_500(client_and_conn):
+    """실측(2027-01-02, 에이전트 관리 테스트) — bge-m3처럼 채팅을 지원하지 않는 모델로 직접 실행하면
+    `llm.py`가 `RuntimeError("... does not support chat")`를 던지는데, 벤치마크(`model_benchmark.py`)
+    경로와 달리 이 직접 실행 경로만 그 예외를 잡지 않아 상세 없는 500으로 그대로 샜다."""
+    client, conn = client_and_conn
+    cur = conn.execute(
+        "INSERT INTO agent_pool (role_name, skill_tags, status) VALUES (?, ?, ?)",
+        ("임베딩 전용 에이전트", '["python"]', "active"),
+    )
+    agent_id = cur.lastrowid
+    conn.commit()
+    _login(client, "manager1", "managerpass")
+
+    with patch("hair_platform.llm.call_llm", side_effect=RuntimeError(
+            'Ollama 요청 실패(HTTP 400): "bge-m3:latest" does not support chat')):
+        resp = client.post(
+            f"/api/agent-pool/{agent_id}/execute",
+            json={"prompt": "일해줘", "provider": "ollama", "model": "bge-m3:latest"},
+        )
+    assert resp.status_code == 502, resp.text
+    assert "does not support chat" in resp.json()["detail"]
+
+
 # ---------- 단일 Agent 출력 정리·이어쓰기 검사(2026-11-24, P0-3 실측 회귀) ----------
 # 로컬 모델이 답을 다 쓴 뒤 본문에 텍스트로 `<tool_call><function=…>`을 적었고, 그게 "끊긴 응답"으로
 # 판정돼 이어쓰기가 돌았으며, 이어쓰기 응답(영어 혼잣말 1만 자)이 결과물 끝에 그대로 붙었다.

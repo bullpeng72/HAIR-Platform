@@ -273,6 +273,11 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
             raise HTTPException(
                 status_code=409, detail="온보딩(active)된 에이전트만 실행할 수 있습니다"
             ) from exc
+        except RuntimeError as exc:
+            # 모델 호출 실패(Ollama HTTP 오류 등 `llm.py`가 던지는 RuntimeError) — 실측(2027-01-02)으로
+            # 발견: 이 직접 실행 경로만 처리가 빠져 있어 500(상세 없음)으로 그대로 샜다. 벤치마크
+            # (`model_benchmark.py`)는 같은 종류의 오류를 이미 친절한 메시지로 감싸고 있다.
+            raise HTTPException(status_code=502, detail=f"모델 호출에 실패했습니다: {exc}") from exc
         # 언어 품질 검사(2026-11-22 점검 — 대화·산출물 경로와 달리 이 직접 실행 API만
         # 빠져 있었다, `language_qa.py`).
         output = language_qa.repair_output(

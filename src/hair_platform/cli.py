@@ -893,6 +893,11 @@ def _cmd_init(args: argparse.Namespace) -> int:
     from hair_platform import env_setup
 
     path = Path(args.path)
+    if path.is_dir():
+        # 실측(2027-01-02) — 읽기 경로(parse_env_file)는 디렉터리를 조용히 빈 값 취급하도록 같은 날 고쳤는데,
+        # 쓰기 경로(write_text)는 그대로 둬 IsADirectoryError traceback으로 죽었다.
+        print(f"--path는 파일 경로여야 합니다: {path}은(는) 디렉터리입니다.")
+        return 1
     values = env_setup.parse_env_file(path)
     extra = env_setup.leftover_assignments(path)
 

@@ -164,6 +164,19 @@ def test_init_yes_flag_skips_prompts_and_autogenerates_secret_key(tmp_path):
     assert len(values["HAIR_PLATFORM_SECRET_KEY"]) == 64  # secrets.token_hex(32)
 
 
+def test_init_rejects_directory_path_instead_of_crashing(tmp_path, capsys):
+    """실측(2027-01-02) — `parse_env_file`(읽기 경로)는 디렉터리를 조용히 빈 값 취급하도록 같은 날
+    고쳤는데, `_cmd_init`의 쓰기 경로(`path.write_text`)는 그대로 둬 `IsADirectoryError` traceback으로
+    죽었다. `hair check --path <디렉터리>`는 정상인데 `hair init --path <같은 디렉터리>`만 죽는 비대칭이었다."""
+    a_directory = tmp_path / "not-a-file"
+    a_directory.mkdir()
+
+    code = cli.main(["init", "--yes", "--path", str(a_directory), "--db-path", str(tmp_path / "hair.db")])
+    assert code == 1
+    assert "디렉터리" in capsys.readouterr().out
+    assert a_directory.is_dir()  # 디렉터리 자체는 그대로(파일로 덮어쓰려 하지 않았다)
+
+
 def test_init_yes_flag_keeps_existing_secret_key(tmp_path):
     env_path = tmp_path / ".env"
     env_path.write_text("HAIR_PLATFORM_SECRET_KEY=already-set\n", encoding="utf-8")
