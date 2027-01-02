@@ -246,6 +246,23 @@ def test_cross_check_by_a_different_person_is_recorded(client_and_conn):
     assert conn.execute("SELECT 1 FROM audit_log WHERE action = 'agent_action_cross_checked' AND subject_id = ?", (aid,)).fetchone()
 
 
+def test_cross_check_is_not_recorded_twice_for_the_same_action(client_and_conn):
+    """실측(2027-01-02) — 인박스 카드는 재확인 즉시 사라지지만, API를 직접 두 번 부르면 같은 재확인이 감사로그에
+    중복 적재됐다(기능 영향은 없어도 조사를 혼란스럽게 한다)."""
+    _client, conn = client_and_conn
+    aid = _agent(conn, "auto")
+    admin = _user(conn, _uid(conn, "admin1"))
+    manager = _user(conn, _uid(conn, "manager1"))
+    agent_ownership.halt(conn, admin, aid, "의심스러운 산출물")
+    agent_ownership.cross_check(conn, manager, aid, "agent_halted")
+
+    with pytest.raises(ValueError, match="이미 재확인"):
+        agent_ownership.cross_check(conn, manager, aid, "agent_halted")
+
+    rows = conn.execute("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'agent_action_cross_checked' AND subject_id = ?", (aid,)).fetchone()
+    assert rows["n"] == 1
+
+
 def test_overdue_cross_checks_only_lists_unconfirmed_halts_past_24h(client_and_conn):
     _client, conn = client_and_conn
     recent = _agent(conn, "auto", name="최근 긴급정지")

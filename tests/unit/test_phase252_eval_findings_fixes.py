@@ -70,6 +70,44 @@ def test_no_retry_once_a_tool_has_run(monkeypatch):
     assert executed == ["send_mail"]
 
 
+# ---------- 1b. 생각(thinking) 자체를 지원하지 않는 모델(실측 2027-01-02) ----------
+
+def test_model_rejecting_thinking_is_retried_without_it(monkeypatch):
+    """"프레젠테이션 자료 작성자"(reasoning=true)가 exaone3.5:7.8b로 실행되면 매번
+    "does not support thinking"으로 실패했다 — think 필드를 빼고 한 번 다시 부른다."""
+    sent = []
+
+    def fake_ollama(model, system, prompt, timeout_seconds, **extra):
+        field = llm._think_field(model)
+        sent.append(field.get("think"))
+        if field:
+            raise _Unsupported('Ollama 요청 실패(HTTP 400): "no-think-model" does not support thinking')
+        return "답"
+
+    monkeypatch.setattr(llm, "_call_ollama", fake_ollama)
+    monkeypatch.setattr(model_options, "_NO_THINKING", set())
+    with llm.reasoning(True):
+        assert llm.call_llm("ollama", "no-think-model", "s", "p") == "답"
+    assert sent == [True, None]
+    # 다음 호출부터는 처음부터 think 필드 자체를 안 보낸다(학습됨)
+    with llm.reasoning(True):
+        assert llm.call_llm("ollama", "no-think-model", "s", "p") == "답"
+    assert sent[-1] is None
+
+
+def test_thinking_retry_does_not_apply_to_other_providers_or_errors(monkeypatch):
+    calls = []
+
+    def fake_anthropic(*_a, **_k):
+        calls.append(1)
+        raise _Unsupported("does not support thinking")
+
+    monkeypatch.setattr(llm, "_call_anthropic", fake_anthropic)
+    with pytest.raises(_Unsupported):
+        llm.call_llm("anthropic", "any-model", "s", "p")
+    assert calls == [1]  # provider가 ollama가 아니면 재시도하지 않는다
+
+
 # ---------- 2. 실행하지 않은 도구의 결과 인용 ----------
 
 class _Tool:

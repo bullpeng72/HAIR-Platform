@@ -101,12 +101,22 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         """사용자 요청(2026-11-16, "PIP로 배포 가능한 환경에서 생성된
         HTML을 수정할 수 있는 기능") 1단계 — Agent가 만든 HTML 산출물에
         색 대비 등의 버그가 있을 때 소스를 직접 고쳐 저장한다. 권한은
-        삭제와 동일(`deliverables.update_deliverable_content()` 참고)."""
+        삭제와 동일(`deliverables.update_deliverable_content()` 참고).
+        `base_content`가 실려 오고 그 사이 다른 사람이 먼저 바꿨으면(동시 편집 충돌, 2027-01-02) 409로
+        막고 지금 DB의 최신 내용을 함께 돌려줘 화면이 그걸로 다시 보여주고 선택(덮어쓰기/새로고침)하게 한다."""
         try:
             updated = deliverables.update_deliverable_content(
-                conn, deliverable_id, user["id"], user["role"], payload.content
+                conn, deliverable_id, user["id"], user["role"], payload.content, payload.base_content
             )
-        except ValueError:
+        except ValueError as exc:
+            if str(exc) == "content_conflict":
+                latest = deliverables.get_deliverable(conn, deliverable_id)
+                raise HTTPException(
+                    status_code=409,
+                    detail={"code": "content_conflict",
+                            "message": "저장하는 사이 다른 사람이 이 결과물을 먼저 고쳤습니다 — 최신 내용을 확인한 뒤 다시 반영하세요.",
+                            "current_content": latest["content"] if latest else None},
+                ) from None
             raise HTTPException(
                 status_code=404, detail="결과물을 찾을 수 없습니다"
             ) from None

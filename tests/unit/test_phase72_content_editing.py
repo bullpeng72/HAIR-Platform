@@ -249,6 +249,39 @@ def test_member_can_edit_own_draft_deliverable(client_and_conn):
     assert audit_row is not None
 
 
+def test_stale_base_content_is_rejected_as_conflict(client_and_conn):
+    """실측(2027-01-02, 직접 테스트 — 작성자가 저장한 직후 admin이 그전에 읽어 둔(더 오래된) 내용
+    기준으로 다시 저장하면 경고 없이 그대로 덮어썼다, Lost Update). `base_content`를 실어 보내면 그
+    사이 바뀌었는지 저장 직전 한 번 더 확인해 409로 막는다 — admin/manager가 유일하게 남의(작성자의)
+    초안을 편집할 수 있어 실제로 이 충돌이 나는 조합이다."""
+    client, conn = client_and_conn
+    _, task_id = _setup_member1_task(client, conn)
+    deliverable_id = _create_draft_deliverable(client, task_id, content="원본")
+
+    _login(client, "member1", "memberpass")
+    resp = client.patch(f"/api/deliverables/{deliverable_id}", json={"content": "member1이 고침"})
+    assert resp.status_code == 200, resp.text
+
+    _login(client, "admin1", "adminpass")
+    resp = client.patch(
+        f"/api/deliverables/{deliverable_id}",
+        json={"content": "admin이 예전 내용 기준으로 고침", "base_content": "원본"},
+    )
+    assert resp.status_code == 409, resp.text
+    assert resp.json()["detail"]["code"] == "content_conflict"
+    assert resp.json()["detail"]["current_content"] == "member1이 고침"
+
+    row = conn.execute("SELECT content FROM deliverables WHERE id = ?", (deliverable_id,)).fetchone()
+    assert row["content"] == "member1이 고침"  # 덮어써지지 않았다
+
+    # base_content가 최신과 일치하면(또는 아예 안 보내면) 그대로 저장된다 — 하위 호환 + 정상 경로
+    resp = client.patch(
+        f"/api/deliverables/{deliverable_id}",
+        json={"content": "admin이 최신 내용 보고 고침", "base_content": "member1이 고침"},
+    )
+    assert resp.status_code == 200, resp.text
+
+
 def test_non_author_member_cannot_edit_deliverable(client_and_conn):
     client, conn = client_and_conn
     _, task_id = _setup_member1_task(client, conn)

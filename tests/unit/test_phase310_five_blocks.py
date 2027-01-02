@@ -235,6 +235,11 @@ def test_a_lone_admin_raises_one_step_and_confirms_a_day_later(client_and_conn):
     assert client.post(confirm).status_code == 200
     assert agent_ownership.level_of(conn, aid) == "auto"
     assert agent_ownership.self_signed_exceptions(conn)[0]["agent_id"] == aid  # 분기 리뷰에서 다시 본다
+    # 실측(2027-01-02) — 확인 직후 자동화 루프의 재인증 tick이 같은 증거 부족 사유로 바로 강등시키면 이 예외가
+    # 무력화된다. 확인 자체가 재인증 시각을 남겨야 다음 재평가가 정상 주기까지 미뤄진다.
+    assert agent_ownership.due_for_requalification(conn) == []
+    assert agent_ownership.run_requalification(conn) == []
+    assert agent_ownership.level_of(conn, aid) == "auto"
 
 
 def test_a_lone_admin_never_puts_a_high_risk_agent_on_auto(client_and_conn):

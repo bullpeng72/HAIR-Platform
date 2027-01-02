@@ -395,7 +395,7 @@ def _call_llm_raw(
                 return _call_ollama(model, system, prompt, timeout_seconds, **extra)
         raise ValueError(f"지원하지 않는 provider입니다: {provider!r}")
 
-    return _retry_without_temperature(provider, model, _once)
+    return _retry_without_temperature(provider, model, lambda: _retry_without_thinking_if_unsupported(provider, model, _once))
 
 
 def _retry_without_temperature(provider: str, model: str, once):
@@ -414,6 +414,29 @@ def _retry_without_temperature(provider: str, model: str, once):
         from hair_platform import progress
 
         progress.report(audit_note)
+        return once()
+
+
+def _retry_without_thinking_if_unsupported(provider: str, model: str, once):
+    """실측(2027-01-02, 사용자 보고와 무관하게 직접 테스트 중 재현 — 기본 에이전트 "프레젠테이션 자료 작성자"의
+    `tuning_config.reasoning=true`가 `exaone3.5:7.8b`처럼 생각 자체를 지원하지 않는 모델을 만나면 매번
+    "does not support thinking" 400으로 그 자리에서 실패했다. `_retry_empty_without_thinking`은 **빈 답**에만
+    반응해 이 경우(요청 자체가 거절됨)는 못 잡는다 — 별도로 잡아 `think` 필드를 빼고 한 번 다시 부른다.
+    temperature 재시도와 같은 규칙(2026-12-06) — 도구가 이미 하나라도 실행됐으면 다시 부르지 않는다."""
+    if provider != "ollama":
+        return once()
+    executed = tool_calling._EXECUTED.get()
+    ran_before = len(executed) if executed is not None else 0
+    try:
+        return once()
+    except Exception as exc:
+        ran_now = (len(executed) if executed is not None else 0) > ran_before
+        if ran_now or not (model_options.rejects_thinking(exc) and model_options.disable_thinking(provider, model)):
+            raise
+        diagnostics.swallowed("llm.thinking_unsupported", exc)
+        from hair_platform import progress
+
+        progress.report(f"{provider}/{model}: 생각(thinking) 미지원 — 빼고 다시 호출")
         return once()
 
 
@@ -436,7 +459,9 @@ def reasoning(enabled: bool | None):
         _THINK.reset(token)
 
 
-def _think_field() -> dict:
+def _think_field(model: str) -> dict:
+    if model_options.thinking_disabled("ollama", model):  # 이 모델은 think 필드 자체를 거절했다 — 아예 안 보낸다
+        return {}
     value = _THINK.get()
     return {} if value is None else {"think": value}
 
@@ -622,7 +647,7 @@ def _call_with_tools_raw(provider: str, model: str, system: str, prompt: str, to
                 )
         raise ValueError(f"지원하지 않는 provider입니다: {provider!r}")
 
-    return _retry_without_temperature(provider, model, _once)
+    return _retry_without_temperature(provider, model, lambda: _retry_without_thinking_if_unsupported(provider, model, _once))
 
 
 _TOOL_CALL_LIMIT_EXCEEDED_MESSAGE = (
@@ -872,7 +897,7 @@ def _call_ollama_with_tools(
                 "messages": messages,
                 "tools": tool_schemas,
                 "stream": False,
-                **_think_field(), "options": model_options.request_options("ollama", model, temperature),
+                **_think_field(model), "options": model_options.request_options("ollama", model, temperature),
             },
             timeout_seconds or OLLAMA_LLM_TIMEOUT_SECONDS,
         )
@@ -909,7 +934,7 @@ def _call_ollama_with_tools(
                 "model": model,
                 "messages": messages,
                 "stream": False,
-                **_think_field(), "options": model_options.request_options("ollama", model, temperature),
+                **_think_field(model), "options": model_options.request_options("ollama", model, temperature),
             },
             timeout_seconds or OLLAMA_LLM_TIMEOUT_SECONDS,
         )
@@ -1024,7 +1049,7 @@ def _call_ollama(
                 {"role": "user", "content": prompt},
             ],
             "stream": False,
-            **_think_field(), "options": model_options.request_options("ollama", model, temperature, max_output_tokens),
+            **_think_field(model), "options": model_options.request_options("ollama", model, temperature, max_output_tokens),
         },
         # 사용자 보고(2026-10-14, "@개발자... -> 일부 응답이 실패했습니다:
         # timed out") — 실측으로 원인 확인: `conversation_jobs`에 정확히
@@ -1230,7 +1255,7 @@ def _stream_ollama(model, system, prompt, timeout_seconds, on_partial, temperatu
             "model": model,
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
             "stream": True,
-            **_think_field(), "options": model_options.request_options("ollama", model, temperature),
+            **_think_field(model), "options": model_options.request_options("ollama", model, temperature),
         },
         timeout=timeout_seconds or OLLAMA_LLM_TIMEOUT_SECONDS,
     ) as resp:
@@ -1312,6 +1337,10 @@ def _raise_ollama_error_with_detail(resp, exc: Exception) -> None:
             # 2026-12-11 — exaone3.5처럼 도구를 못 쓰는 모델을 도구 쓰는 에이전트에 두면 실행이 모두 이 오류로 끝났다
             else " — 이 모델은 도구를 쓸 수 없습니다. 에이전트 설정에서 도구를 쓸 수 있는 모델로 바꾸거나, 도구가 붙은 스킬을 빼세요."
             if "does not support tools" in detail
+            # 2027-01-02 — 보통은 위의 재시도(think 빼고 다시 호출)가 바로 잡아 이 메시지는 화면에 거의 안 보이지만,
+            # 재시도 자체가 실패했을 때(예: 도구가 이미 실행된 뒤)를 위한 안전망.
+            else " — 이 모델은 생각(thinking)을 지원하지 않습니다. 잠시 뒤 같은 요청이 자동으로 생각 없이 다시 시도됩니다."
+            if "does not support thinking" in detail
             else ""
         )
         raise RuntimeError(

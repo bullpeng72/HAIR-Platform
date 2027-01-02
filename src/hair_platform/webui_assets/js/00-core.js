@@ -665,13 +665,11 @@ function _buildArtifactParts(raw, contentType, rawForStorage) {
     : displayRaw;
   let previewHtml;
   if (contentType === "html") {
-    // 사용자 보고(2026-11-16, "슬라이드 이동 버튼 옆 전체화면 버튼
-    // 클릭시 아무 동작 안 함") — `allow="fullscreen"`/`allowfullscreen`
-    // 속성만으로는 부족했다. `sandbox` 속성이 있는 iframe은 그 안의
-    // 별도 토큰 `allow-fullscreen`이 없으면 Fullscreen API 자체가
-    // 거부된다(Permissions Policy의 `allow`와는 별개의, sandbox
-    // 전용 허용 토큰) — 이게 빠져 있었다.
-    previewHtml = '<iframe class="html-preview" sandbox="allow-scripts allow-fullscreen" allow="fullscreen" allowfullscreen ' +
+    // 사용자 보고(2026-11-16, "슬라이드 이동 버튼 옆 전체화면 버튼 클릭시 아무 동작 안 함")로 당시
+    // sandbox 속성에 별도 토큰을 추가했었는데, 실측(2027-01-02, 실제 Chromium) 결과 그 토큰은
+    // sandbox 표준에 없는 값이라 `sandbox.supports()`가 false를 반환하고 콘솔에 파싱 오류만 남겼다 —
+    // 전체화면이 된 건 애초에 바로 아래 allow="fullscreen"/allowfullscreen 덕분이었다.
+    previewHtml = '<iframe class="html-preview" sandbox="allow-scripts" allow="fullscreen" allowfullscreen ' +
       'srcdoc="' + escAttr(_injectSlideshowController(displayRaw)) + '"></iframe>';
   } else if (contentType === "code") {
     previewHtml = '<pre class="code-block">' + _highlightCode(displayRaw) + "</pre>";
@@ -1224,6 +1222,7 @@ document.addEventListener("click", async (ev) => {
     const rawEl = document.getElementById(id + "-raw");
     if (!preview || !editBox || !editTextarea || !rawEl) return;
     editTextarea.value = rawEl.value;
+    editBox.dataset.baseContent = rawEl.value;  // 동시 편집 충돌 감지(2027-01-02) — 저장 직전 이 값과 비교한다
     // 2단계("가벼운 코드 에디터") — HTML 수정에만 CodeMirror로 문법
     // 강조를 붙인다(htmlmixed 모드, CDN 로드 성공 시에만). CDN 로드
     // 실패 시 `typeof CodeMirror === "undefined"`라 그냥 지나가고
@@ -1341,10 +1340,12 @@ document.addEventListener("click", async (ev) => {
     const endpoint = kind === "message"
       ? "/api/conversations/" + conversationId + "/messages/" + targetId
       : "/api/deliverables/" + targetId;
+    // 결과물만 충돌 감지(2027-01-02) — 메시지 수정은 같은 엔드포인트가 base_content를 받지 않는다.
+    const body = kind === "message" ? { content: newContent } : { content: newContent, base_content: editBox.dataset.baseContent };
     saveArtifactBtn.disabled = true;
     if (statusEl) statusEl.textContent = "저장 중...";
     try {
-      await api("PATCH", endpoint, { content: newContent });
+      await api("PATCH", endpoint, body);
       const built = _buildArtifactParts(newContent, contentType);
       const previewEl = document.getElementById(id + "-preview");
       const rawEl = document.getElementById(id + "-raw");
@@ -1352,10 +1353,36 @@ document.addEventListener("click", async (ev) => {
       if (rawEl) rawEl.value = built.effectiveRaw;
       editTextarea.value = built.effectiveRaw;
       if (editTextarea._cm) editTextarea._cm.setValue(built.effectiveRaw);
+      editBox.dataset.baseContent = built.effectiveRaw;
       editBox.style.display = "none";
       showMsg("global-msg", "저장했습니다", "ok");
     } catch (e) {
-      showMsg("global-msg", e.message, "error");
+      if (e.detail && e.detail.code === "content_conflict") {
+        // 동시 편집 충돌(2027-01-02, 실측 — 작성자 저장 직후 admin/manager가 예전 내용 기준으로 다시
+        // 저장하면 경고 없이 덮어썼다) — 지금 쓴 내용을 지우지 않고, 덮어쓸지 사람이 직접 고르게 한다.
+        (async () => {
+          const ok = await confirmModal(
+            "저장하는 사이 다른 사람이 이 결과물을 먼저 고쳤습니다. 지금 내가 쓴 내용으로 덮어쓸까요? " +
+            "(그 사람의 변경이 없어집니다 — 예전 내용은 버전 이력에 남아 있습니다)",
+            { danger: true, okText: "내 내용으로 덮어쓰기" });
+          if (!ok) { showMsg("global-msg", "저장하지 않았습니다 — 창을 닫았다 다시 열면 최신 내용을 볼 수 있습니다", "error"); return; }
+          try {
+            await api("PATCH", endpoint, { content: newContent });
+            const built = _buildArtifactParts(newContent, contentType);
+            const previewEl = document.getElementById(id + "-preview");
+            const rawEl = document.getElementById(id + "-raw");
+            if (previewEl) { previewEl.innerHTML = built.previewHtml; previewEl.style.display = "block"; }
+            if (rawEl) rawEl.value = built.effectiveRaw;
+            editTextarea.value = built.effectiveRaw;
+            if (editTextarea._cm) editTextarea._cm.setValue(built.effectiveRaw);
+            editBox.dataset.baseContent = built.effectiveRaw;
+            editBox.style.display = "none";
+            showMsg("global-msg", "저장했습니다", "ok");
+          } catch (e2) { showMsg("global-msg", e2.message, "error"); }
+        })();
+      } else {
+        showMsg("global-msg", e.message, "error");
+      }
     } finally {
       saveArtifactBtn.disabled = false;
       if (statusEl) statusEl.textContent = "";
@@ -1788,6 +1815,8 @@ const ERROR_TEXT = {
   request_not_pending: "이미 처리된 요청입니다", submission_not_pending: "이미 처리된 제출입니다", not_in_draft_status: "초안 상태일 때만 할 수 있습니다",
   only_failed_items_can_be_retried: "실패한 항목만 다시 할 수 있습니다", assignment_not_cancellable: "이 배정은 취소할 수 없습니다",
   auto_approval_not_eligible: "자동 승인 조건을 아직 채우지 못했습니다", deliverable_not_approved: "승인된 결과물이 아닙니다",
+  // 동시 편집 충돌(2027-01-02) — 실제로는 구조화된 409(code+current_content)로 받아 별도 처리하지만, 혹시라도 문자열 그대로 새면 여기로.
+  content_conflict: "저장하는 사이 다른 사람이 이 결과물을 먼저 고쳤습니다 — 최신 내용을 확인한 뒤 다시 반영하세요",
   team_has_no_active_agents: "팀에 쓸 수 있는 AI 에이전트가 없습니다", too_long: "내용이 너무 깁니다", no_agents: "실행할 AI 에이전트를 한 명 이상 고르세요", numeric_review_required: "근거로 확인되지 않은 숫자를 하나씩 확인해야 승인할 수 있습니다", no_confirmed_agent_assignment: "확정된 AI 에이전트 배정이 없습니다",
   stage_role_not_active_or_missing: "단계에 지정한 역할의 에이전트가 없거나 꺼져 있습니다", some_agents_not_active: "꺼진 에이전트가 섞여 있습니다",
   no_agents_selected: "에이전트를 하나 이상 고르세요", no_categories: "받을 일을 하나 이상 고르세요", email_required: "메일 주소가 필요합니다",

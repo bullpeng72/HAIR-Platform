@@ -320,3 +320,28 @@ def test_standalone_view_page_links_powerpoint_for_decks(client_and_conn):
     _login(client, "admin1")
     assert f"/api/deliverables/{deck_id}/export.pptx" in client.get(f"/deliverables/{deck_id}/view").text
     assert "export.pptx" not in client.get(f"/deliverables/{text_id}/view").text
+
+
+def test_standalone_view_page_iframe_sandbox_has_no_invalid_token(client_and_conn):
+    """실측(2027-01-02) — "allow-fullscreen"은 유효한 sandbox 토큰이 아니라 매번 브라우저 콘솔에 파싱
+    경고가 떴다. 전체화면 허용은 allow="fullscreen"/allowfullscreen 속성으로 이미 따로 한다."""
+    client, conn = client_and_conn
+    tid = _task_with_requester(conn)
+    deck_id = conn.execute("INSERT INTO deliverables (task_id, author_type, author_id, content, content_type, status) "
+                           "VALUES (?, 'agent', 1, ?, 'html', 'approved')", (tid, presentation_deck.finalize(DECK))).lastrowid
+    conn.commit()
+    _login(client, "admin1")
+    html = client.get(f"/deliverables/{deck_id}/view").text
+    assert "allow-fullscreen" not in html
+    assert 'setAttribute("allow", "fullscreen")' in html and 'setAttribute("allowfullscreen", "")' in html
+
+
+def test_chat_artifact_preview_iframe_sandbox_has_no_invalid_token():
+    """실측(2027-01-02, 실제 Chromium) — "allow-fullscreen"은 sandbox 표준에 없는 값이라
+    `sandbox.supports()`가 false를 반환하고 콘솔에 파싱 오류만 남겼다(채팅 미리보기 쪽 iframe도 같은 값을
+    쓰고 있었다). 전체화면은 allow="fullscreen"/allowfullscreen 속성으로 이미 된다."""
+    from pathlib import Path
+
+    js = (Path(__file__).resolve().parents[2] / "src/hair_platform/webui_assets/js/00-core.js").read_text()
+    assert 'sandbox="allow-scripts allow-fullscreen"' not in js
+    assert 'sandbox="allow-scripts" allow="fullscreen" allowfullscreen' in js

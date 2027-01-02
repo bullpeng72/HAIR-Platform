@@ -101,7 +101,7 @@ def test_tools_are_not_run_twice(ollama):
         real.extend(next(scripts))
 
     with patch.object(tool_calling, "run_tool", return_value="42") as run, patch.object(tool_calling, "tool_schema_openai", return_value={}), \
-            patch.object(llm, "_think_field", side_effect=lambda: lines() or {}):
+            patch.object(llm, "_think_field", side_effect=lambda _model: lines() or {}):
         assert llm._call_ollama_with_tools("m", "s", "p", [Tool()], None, 5) == "바로 쓴 답"
     assert run.call_count == 1 and ollama["posts"][0]["think"] is False
     assert [m["role"] for m in ollama["posts"][0]["messages"]] == ["system", "user", "assistant", "tool"]

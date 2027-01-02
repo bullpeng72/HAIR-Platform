@@ -942,6 +942,11 @@ def cross_check(conn: sqlite3.Connection, user: sqlite3.Row, agent_id: int, acti
         raise LookupError("cross_check_nothing_to_confirm")
     if original["actor_id"] == user["id"]:
         raise PermissionError("발동한 사람과 다른 사람이 재확인해야 합니다")
+    # 실측(2027-01-02) — 인박스 카드는 재확인 즉시 사라져 보통 두 번 누를 일이 없지만, API를 직접 두 번 부르면
+    # 감사로그에 같은 재확인이 중복 적재됐다(기능엔 영향 없어도 조사 시 혼란을 준다).
+    if conn.execute("SELECT 1 FROM audit_log WHERE action = 'agent_action_cross_checked' AND subject_id = ? "
+                    "AND json_extract(after_value, '$.original_audit_id') = ?", (agent_id, original["id"])).fetchone():
+        raise ValueError("이미 재확인됐습니다")
     audit.record(conn, user["id"], "agent_action_cross_checked", "agent_pool", agent_id,
                 after={"checked_action": action, "original_audit_id": original["id"]})
     conn.commit()
@@ -1250,7 +1255,13 @@ def confirm_pending_level(conn: sqlite3.Connection, user: sqlite3.Row, agent_id:
             raise PermissionError("책임자만 확인할 수 있습니다")
         confirmed = {"confirmed_by_owner": True}
     level = a["level_pending"]
-    conn.execute("UPDATE agent_pool SET autonomy = ?, level_pending = NULL, level_pending_by = NULL WHERE id = ?", (level, agent_id))
+    # 실측(2027-01-02)으로 발견: 여기를 거치는 모든 상향은 증거가 모자라거나(short) 책임자 본인이 올린 경우라, 자동화
+    # 루프(`automation.py`)의 다음 30초 tick이 `due_for_requalification()`에서 "auto인데 last_requalified_at이
+    # NULL"로 바로 집어 `run_requalification()`의 풀 `evidence()` 기준으로 재평가해 같은 이유로 즉시 강등시켰다 —
+    # 방금 사람이 확인해 적용한 예외가 사실상 무력화됐다. 이 확인 자체가 사람의 재점검이므로 지금 시각을 재인증
+    # 시각으로 기록해, 다음 재평가는 정상 주기(REQUALIFY_DAYS)까지 미룬다.
+    conn.execute("UPDATE agent_pool SET autonomy = ?, level_pending = NULL, level_pending_by = NULL, "
+                 "last_requalified_at = datetime('now') WHERE id = ?", (level, agent_id))
     audit.record(conn, user["id"], "agent_autonomy_changed", "agent_pool", agent_id,
                  before={"autonomy": a["autonomy"]}, after={"autonomy": level, **confirmed})
     conn.commit()

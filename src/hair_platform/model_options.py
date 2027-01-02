@@ -307,6 +307,33 @@ def disable_temperature(provider: str, model: str) -> bool:
     return True
 
 
+# 생각(thinking) 자체를 지원하지 않는 Ollama 모델(실측 2027-01-02 — 기본 에이전트 "프레젠테이션 자료 작성자"의
+# `tuning_config.reasoning=true`가 `exaone3.5:7.8b`를 만나면 "does not support thinking"으로 매번 실패·중단했다,
+# 빈 답이 아니라 요청 자체가 거절돼 `_retry_empty_without_thinking`이 못 잡는다). temperature와 같은 방식 —
+# 한 번 거절당하면 이 프로세스가 끝날 때까지 그 모델에는 `think` 필드 자체를 아예 보내지 않는다(`true`→`false`로
+# 바꿔 다시 보내는 게 아니라 필드를 완전히 뺀다 — 생각 능력이 아예 없는 모델은 `think:false`조차 거절할 수 있어서).
+_NO_THINKING: set[tuple[str, str]] = set()
+
+
+def rejects_thinking(exc: BaseException) -> bool:
+    """이 오류가 "생각(thinking)을 지원하지 않음" 거절인지."""
+    text = str(exc).lower()
+    return "think" in text and any(w in text for w in ("unsupported", "not supported", "does not support"))
+
+
+def disable_thinking(provider: str, model: str) -> bool:
+    """이 모델에 `think` 필드를 더는 보내지 않는다. 이미 꺼져 있었으면 False(다시 보내도 소용없음)."""
+    key = (provider or "", model or "")
+    if key in _NO_THINKING:
+        return False
+    _NO_THINKING.add(key)
+    return True
+
+
+def thinking_disabled(provider: str, model: str) -> bool:
+    return (provider or "", model or "") in _NO_THINKING
+
+
 def request_options(provider: str, model: str, temperature: float | None = None,
                     max_output_tokens: int | None = None) -> dict:
     """실제 호출에 실을 생성 옵션 — 모델 목록 값(모델 공통) 위에 에이전트

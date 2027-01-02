@@ -495,9 +495,13 @@ class ConversationMessageContentUpdate(BaseModel):
 
 
 class DeliverableContentUpdate(BaseModel):
-    """위와 같은 목적, Task 산출물(deliverable)용."""
+    """위와 같은 목적, Task 산출물(deliverable)용.
+
+    `base_content`(2027-01-02, 동시 편집 충돌 감지) — 편집창을 열 때의 내용. 생략하면 충돌 검사를
+    하지 않는다(하위 호환)."""
 
     content: str
+    base_content: str | None = None
 
 
 class ContentFixSuggestRequest(BaseModel):

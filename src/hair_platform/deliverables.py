@@ -619,7 +619,8 @@ def delete_deliverable(
 
 
 def update_deliverable_content(
-    conn: sqlite3.Connection, deliverable_id: int, actor_id: int, role: str, content: str
+    conn: sqlite3.Connection, deliverable_id: int, actor_id: int, role: str, content: str,
+    base_content: str | None = None,
 ) -> dict:
     """`PATCH /api/deliverables/{id}` — 사용자 요청(2026-11-16, "PIP로
     배포 가능한 환경에서 생성된 HTML을 수정할 수 있는 기능 추가 제안")
@@ -628,7 +629,14 @@ def update_deliverable_content(
     `delete_deliverable()`과 동일하게 둔다(지울 수 있는 사람이면
     고칠 수도 있어야 자연스럽다 — admin/manager는 항상, 그 외엔 본인이
     작성한 draft 상태 결과물만; 제출 후에는 결재 이력이라 본인도 못
-    고친다 — 삭제와 같은 이유)."""
+    고친다 — 삭제와 같은 이유).
+
+    `base_content`(실측 2027-01-02 — 작성자가 저장한 직후 admin/manager가 그전에 읽어 둔(더 오래된)
+    내용 기준으로 다시 저장하면, 경고 한 줄 없이 그대로 덮어썼다 — Lost Update. RBAC상 이 충돌은
+    "작성자 vs admin/manager"로만 생긴다, 서로 다른 사람이 같은 초안을 동시에 고칠 수는 없어서).
+    편집 화면을 열 때의 내용을 실어 보내면, 저장 직전 지금 DB 내용과 다시 비교해 그 사이 다른 사람이
+    먼저 바꿨는지 잡아낸다. 보내지 않으면(예: `edit_proposals.accept()`처럼 자기 나름의 재배치 검사를
+    이미 끝낸 호출자) 예전처럼 검사하지 않는다 — 하위 호환."""
     row = conn.execute(
         "SELECT * FROM deliverables WHERE id = ?", (deliverable_id,)
     ).fetchone()
@@ -640,6 +648,8 @@ def update_deliverable_content(
         and row["status"] == "draft"
     ):
         raise PermissionError("not_allowed")
+    if base_content is not None and base_content != row["content"]:
+        raise ValueError("content_conflict")
     if content != row["content"]:
         # 수정 이력(2026-11-23, P1-6) — 덮어쓰기 전 내용을 남긴다(예전엔 그대로 사라졌다).
         conn.execute(

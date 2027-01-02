@@ -229,7 +229,7 @@ const content = (DATA.content_type === "html" || DATA.content_type === "code" ||
 if (DATA.content_type === "html") {{
   const iframe = document.createElement("iframe");
   iframe.className = "html-view";
-  iframe.sandbox = "allow-scripts allow-fullscreen";
+  iframe.sandbox = "allow-scripts";  // 실측(2027-01-02) — 예전 sandbox 값에 넣었던 전체화면 관련 토큰이 HTML 표준에 없는 값이라 매번 콘솔에 파싱 경고만 남겼다 — 전체화면 허용은 바로 아래 allow 속성들로 이미 한다
   iframe.setAttribute("allow", "fullscreen");
   iframe.setAttribute("allowfullscreen", "");
   iframe.srcdoc = injectSlideshowController(content);
