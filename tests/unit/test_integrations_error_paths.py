@@ -183,6 +183,53 @@ def test_notify_test_reports_channel_failure(client_and_conn):
     assert r.json()["ok"] is False and "웹훅: 연결 거부" in r.json()["error"]
 
 
+# ------------------------------------------------------------------ 웹훅 SSRF(실측 보안 리뷰, 2027-01-02)
+# 저장 시점엔 리터럴 IP만 막는다(도메인 이름의 실제 DNS 판정은 발송 직전에만 — 테스트에선 항상 mock돼
+# 실행 안 됨, `integrations.py`의 `_is_ssrf_unsafe_host` 주석 참고).
+
+
+@pytest.mark.parametrize("bad_url", [
+    "http://169.254.169.254/latest/meta-data/iam/security-credentials/",  # 클라우드 메타데이터
+    "http://127.0.0.1:8000/admin",  # 루프백
+    "http://10.0.0.5/internal",  # 사설망
+    "http://[::1]/x",  # IPv6 루프백
+])
+def test_notify_webhook_rejects_literal_private_ip(client_and_conn, bad_url):
+    client, _conn = client_and_conn
+    _login(client, "admin1", "adminpass")
+    r = client.put("/api/integrations/notify", json={"webhook_url": bad_url, "events": [], "emails": []})
+    assert r.status_code == 400, r.text
+    assert "사설망" in r.json()["detail"]
+
+
+def test_notify_webhook_accepts_public_looking_domain(client_and_conn):
+    """도메인 이름은 저장 시점엔 DNS를 하지 않으므로(테스트 환경이 외부 네트워크에 의존하지
+    않게) 리터럴 IP가 아니면 그대로 저장된다 — 실제 위험 판정은 발송 시점(`send_webhook`)의 몫."""
+    client, _conn = client_and_conn
+    _login(client, "admin1", "adminpass")
+    r = client.put("/api/integrations/notify", json={"webhook_url": "https://hooks.example.com/x", "events": [], "emails": []})
+    assert r.status_code == 200, r.text
+
+
+def test_send_webhook_refuses_when_host_resolves_to_private_ip(monkeypatch):
+    """도메인이 사설 IP로 풀리면(DNS rebinding 포함) 실제 발송을 막는다 — httpx.post는 아예 불리지
+    않아야 한다."""
+    from hair_platform import integrations
+
+    monkeypatch.setattr(
+        "socket.getaddrinfo",
+        lambda host, *a, **kw: [(2, 1, 6, "", ("169.254.169.254", 0))],
+    )
+
+    def _must_not_call(*a, **kw):
+        raise AssertionError("사설 IP로 풀렸는데도 httpx.post가 호출됐다")
+
+    monkeypatch.setattr("httpx.post", _must_not_call)
+    ok, err = integrations.send_webhook("https://attacker-controlled.example/x", "hello")
+    assert ok is False
+    assert err == "허용되지 않는 주소입니다"
+
+
 # ------------------------------------------------------------------ 정기 실행·이벤트 트리거 — 존재하지 않는 id
 
 

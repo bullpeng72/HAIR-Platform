@@ -360,6 +360,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         except ValueError as exc:
             msg = str(exc)
             detail = ("웹훅 URL은 http:// 또는 https://로 시작해야 합니다" if msg == "invalid_webhook_url"
+                      else "사설망·내부망 주소는 웹훅으로 쓸 수 없습니다" if msg == "webhook_url_not_allowed"
                       else "메일 주소 형식이 맞지 않습니다: " + msg.split(":", 1)[1] if msg.startswith("invalid_emails")
                       else f"메일 수신자는 {integrations.MAX_NOTIFY_EMAILS}명까지입니다" if msg == "too_many_emails"
                       else msg)

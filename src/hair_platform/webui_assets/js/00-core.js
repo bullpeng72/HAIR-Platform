@@ -1754,6 +1754,7 @@ const ERROR_TEXT = {
   not_a_task_participant: "이 업무에 참여하지 않아 할 수 없습니다",
   not_allowed_to_delete_this_message: "내가 보낸 메시지이거나 대화를 만든 사람만 지울 수 있습니다",
   not_allowed_to_edit_this_message: "내가 보낸 메시지이거나 대화를 만든 사람만 고칠 수 있습니다",
+  webhook_url_not_allowed: "사설망·내부망 주소는 웹훅으로 쓸 수 없습니다",
   not_creator: "만든 사람만 할 수 있습니다", not_owner: "책임자만 할 수 있습니다", not_requester: "맡긴 사람만 할 수 있습니다",
   not_the_author: "작성한 사람만 할 수 있습니다", not_the_submitter: "제출한 사람만 할 수 있습니다",
   viewer_cannot_submit: "열람 전용 계정은 제출할 수 없습니다", viewer_cannot_log_time: "열람 전용 계정은 작업 시간을 적을 수 없습니다",

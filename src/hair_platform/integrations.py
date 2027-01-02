@@ -172,13 +172,48 @@ def _valid_email(value: str) -> bool:
     return re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", value) is not None
 
 
+def _is_unsafe_ip(addr: str) -> bool:
+    """사설망·루프백·링크로컬(클라우드 메타데이터 `169.254.169.254` 포함) IP인지(실측 보안
+    리뷰, 2027-01-02 — admin이 저장한 웹훅 URL을 30초 주기 자동 발송 루프와
+    `/api/integrations/notify/test`가 그대로 호출해, 내부망·메타데이터 엔드포인트로 서버가
+    대신 요청을 보내는 SSRF가 가능했다)."""
+    import ipaddress
+
+    ip = ipaddress.ip_address(addr)
+    return ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved or ip.is_unspecified
+
+
+def _is_ssrf_unsafe_host(hostname: str) -> bool:
+    """호스트가 실제로 어느 IP로 풀리는지까지 DNS로 확인한다 — 문자열 검사만으론 도메인이
+    나중에(또는 DNS rebinding으로) 사설 IP를 가리키는 경우를 못 잡는다. **실제 발송 직전에만
+    부른다**(URL 저장 시점엔 안 부른다 — 저장 검증에서 DNS를 하면 테스트가 외부 네트워크에
+    의존하게 된다, `tests/conftest.py`의 "테스트는 같은 PC 안만 허용한다" 원칙과 충돌). 도메인이
+    여러 IP로 풀릴 수 있어 **하나라도** 사설/내부 대역이면 막는다."""
+    import socket
+
+    try:
+        addrs = {str(info[4][0]) for info in socket.getaddrinfo(hostname, None)}
+    except OSError:
+        return True  # 이름을 못 풀면 보내 봤자 실패하니 막아도 손해가 없다
+    return any(_is_unsafe_ip(addr) for addr in addrs)
+
+
 def set_notify_config(conn: sqlite3.Connection, actor_id: int, webhook_url: str, events: list[str],
                       emails: list[str] | None = None) -> dict:
     import json
+    from urllib.parse import urlparse
 
     url = (webhook_url or "").strip()
     if url and not (url.startswith("https://") or url.startswith("http://")):
         raise ValueError("invalid_webhook_url")
+    if url:
+        host = urlparse(url).hostname or ""
+        try:  # 호스트가 IP 리터럴로 직접 적혀 있으면(DNS 없이) 여기서 바로 막는다
+            literal_unsafe = _is_unsafe_ip(host)
+        except ValueError:
+            literal_unsafe = False  # 도메인 이름 — 실제 위험 판정은 발송 직전에(DNS 필요, 테스트 환경에선 안 함)
+        if literal_unsafe:
+            raise ValueError("webhook_url_not_allowed")
     unknown = [e for e in events if e not in NOTIFY_EVENTS]
     if unknown:
         raise ValueError(f"unknown_events:{','.join(unknown)}")
@@ -278,14 +313,17 @@ def send_webhook(url: str, text: str, blocks: list[dict] | None = None) -> tuple
     결재, 2027-01-01)를 주면 같이 싣는다 — Teams 웹훅은 모르는 칸이라 그냥 무시하지만, 호출하는
     쪽(`run_notifications`)이 애초에 Slack URL일 때만 넘긴다."""
     import httpx
+    from urllib.parse import urlparse
 
+    if _is_ssrf_unsafe_host(urlparse(url).hostname or ""):  # 실제 발송 직전에만 DNS로 확인(SSRF, 2027-01-02)
+        return False, "허용되지 않는 주소입니다"
     payload: dict[str, object] = {"text": text}
     if blocks:
         payload["blocks"] = blocks
     try:
-        resp = httpx.post(url, json=payload, timeout=5.0)
+        resp = httpx.post(url, json=payload, timeout=5.0, follow_redirects=False)
         if resp.status_code >= 400:
-            return False, f"HTTP {resp.status_code}: {resp.text[:160]}"
+            return False, f"HTTP {resp.status_code}"  # 응답 본문은 돌려주지 않는다(SSRF로 내부 응답을 엿보는 것 방지)
         return True, None
     except httpx.HTTPError as exc:
         return False, f"{type(exc).__name__}: {exc}"[:200]
