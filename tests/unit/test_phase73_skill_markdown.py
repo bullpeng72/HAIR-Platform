@@ -337,6 +337,41 @@ def test_parse_skill_markdown_rejects_unknown_tool_native_id():
         assert "no_such_tool" in str(exc)
 
 
+def test_export_then_parse_preserves_custom_python_tool_connection(client_and_conn):
+    """실측 버그(2027-01-02, 직접 테스트 — "재무 지표 계산기" 같은 custom_python 도구를 연결한
+    스킬을 내보낸 뒤 그대로 다시 가져오면 도구 연결이 경고 없이 빠졌다). 이젠 `tool_name:`으로
+    담아 같은 DB 안에서는 그대로 복원돼야 한다."""
+    _client, conn = client_and_conn
+    tool_id = pool_registry.create_tool(
+        conn, 1, "재무도구테스트용 계산기", "매출·이익률 계산", "custom_python",
+        {"function_source": "def tool_fn(query):\n    return query\n"},
+    )
+    skill_id = pool_registry.create_skill(
+        conn, 1, "재무도구테스트", "지침 본문", default_tool_pool_ids=[tool_id], augmentation_mode="tool",
+    )
+    skill = next(s for s in pool_registry.list_skills(conn) if s["id"] == skill_id)
+    md = skill_markdown.export_skill_markdown(conn, skill)
+    assert "tool_name: 재무도구테스트용 계산기" in md
+    assert "tool:" not in md
+
+    fields = skill_markdown.parse_skill_markdown(conn, md)
+    assert fields["default_tool_pool_ids"] == [tool_id]
+
+
+def test_parse_skill_markdown_rejects_unknown_tool_name():
+    conn = db.get_connection(":memory:")
+    db.init_schema(conn)
+    md = (
+        "---\nname: 실패테스트2\naugmentation_mode: tool\ntool_name: 없는도구\n---\n\n"
+        "## 지침\n\n본문\n"
+    )
+    try:
+        skill_markdown.parse_skill_markdown(conn, md)
+        raise AssertionError("should have raised")
+    except ValueError as exc:
+        assert "없는도구" in str(exc)
+
+
 def test_parse_skill_markdown_rejects_missing_frontmatter():
     conn = db.get_connection(":memory:")
     db.init_schema(conn)

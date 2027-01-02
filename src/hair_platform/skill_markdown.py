@@ -42,11 +42,9 @@ _ALLOWED_CATEGORIES = ("sw_dev", "general")
 
 
 def _resolve_tool_native_id(conn: sqlite3.Connection, skill: dict) -> str | None:
-    """`default_tool_pool_ids`가 native Tool 1개만 가리킬 때만
-    frontmatter `tool:`로 내보낸다 — mcp_remote/mcp_stdio/custom_python
-    이나 여러 개를 가리키는 경우는 복원 가능한 단일 참조가 아니므로
-    생략한다(import 시 `default_tool_pool_ids=[]`로 남을 뿐, 데이터
-    손실 없음 — `description` 등 지시문은 그대로 보존됨)."""
+    """`default_tool_pool_ids`가 native Tool 1개만 가리킬 때 frontmatter
+    `tool:`(native_id)로 내보낸다 — 어느 설치에서나 같은 native_id로
+    다시 찾을 수 있는, 설치 간 이식 가능한 참조이기 때문이다."""
     tool_ids = skill.get("default_tool_pool_ids") or []
     if len(tool_ids) != 1:
         return None
@@ -56,6 +54,23 @@ def _resolve_tool_native_id(conn: sqlite3.Connection, skill: dict) -> str | None
     if row is None or row["kind"] != "native":
         return None
     return json.loads(row["config"]).get("native_id")
+
+
+def _resolve_tool_name(conn: sqlite3.Connection, skill: dict) -> str | None:
+    """실측 버그 보고(2027-01-02, 직접 테스트 — "재무 지표 계산기" 같은 custom_python 도구를 연결한
+    스킬을 내보낸 뒤 그대로 다시 가져오면 `default_tool_pool_ids`가 경고 없이 `[]`로 빠진다") — native가
+    아닌 단일 도구는 `tool_pool.name`(NOT NULL UNIQUE)으로 `tool_name:`에 담아 내보낸다. 이름은 이
+    데이터베이스 안에서만 뜻이 있어(다른 설치엔 같은 이름의 도구가 없을 수 있다) 설치 간 이식성은
+    `tool:`(native_id)만 못하지만, 10장이 권하는 "내보내기→수정→가져오기로 복제"는 같은 DB 안에서
+    일어나므로 이걸로 충분하다. `_resolve_tool_native_id()`가 이미 `tool:`을 쓰기로 고른 경우엔
+    호출하지 않는다(한 스킬에 `tool:`과 `tool_name:`을 같이 쓰지 않음)."""
+    tool_ids = skill.get("default_tool_pool_ids") or []
+    if len(tool_ids) != 1:
+        return None
+    row = conn.execute(
+        "SELECT name FROM tool_pool WHERE id = ? AND is_active = 1", (tool_ids[0],)
+    ).fetchone()
+    return row["name"] if row is not None else None
 
 
 def export_skill_markdown(conn: sqlite3.Connection, skill: dict) -> str:
@@ -70,6 +85,10 @@ def export_skill_markdown(conn: sqlite3.Connection, skill: dict) -> str:
     tool_native_id = _resolve_tool_native_id(conn, skill)
     if tool_native_id:
         lines.append(f"tool: {tool_native_id}")
+    else:
+        tool_name = _resolve_tool_name(conn, skill)
+        if tool_name:
+            lines.append(f"tool_name: {tool_name}")
     if skill.get("includes"):
         # 함께 적용할 스킬(2026-11-20) — 쉼표로 구분한 이름 목록.
         lines.append(f"includes: {', '.join(skill['includes'])}")
@@ -133,6 +152,7 @@ def parse_skill_markdown(conn: sqlite3.Connection, text: str) -> dict:
 
     default_tool_pool_ids: list[int] = []
     tool_native_id = fm.get("tool")
+    tool_name = fm.get("tool_name")
     if tool_native_id:
         row = conn.execute(
             "SELECT id, config FROM tool_pool "
@@ -145,6 +165,15 @@ def parse_skill_markdown(conn: sqlite3.Connection, text: str) -> dict:
         if match is None:
             raise ValueError(f"unknown_tool_native_id:{tool_native_id}")
         default_tool_pool_ids = [match["id"]]
+    elif tool_name:
+        # `tool_name:`(같은 DB 안에서만 뜻 있는 참조, `_resolve_tool_name()` 참고) — 못 찾으면
+        # 조용히 빈 목록으로 남기지 않고 바로 오류로 알린다(실측 버그: 예전엔 여기서 그냥 빠졌다).
+        row = conn.execute(
+            "SELECT id FROM tool_pool WHERE name = ? AND is_active = 1", (tool_name,)
+        ).fetchone()
+        if row is None:
+            raise ValueError(f"unknown_tool_name:{tool_name}")
+        default_tool_pool_ids = [row["id"]]
 
     sections = _parse_sections(m.group(2))
     return {

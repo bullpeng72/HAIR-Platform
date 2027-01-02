@@ -266,6 +266,13 @@ def _build_parser() -> argparse.ArgumentParser:
         help=f"SQLite DB 파일 경로({_DB_HELP}). ':memory:'를 주면 종료 시 전부 사라진다.",
     )
     p_serve.add_argument(
+        "--path",
+        default=env_setup.default_path(".env"),
+        help=f".env 파일 경로({_ENV_HELP}). --db-path로 DB를 격리해도 이 값을 따로 주지 않으면 API 키 등은 "
+        "여전히 기본 .env(보통 운영에 쓰는 실제 키)를 그대로 읽는다 — 테스트용 인스턴스를 띄울 땐 "
+        "빈 .env 경로를 같이 지정해야 실제 과금을 피한다.",
+    )
+    p_serve.add_argument(
         "--reload",
         action="store_true",
         help="코드 변경 시 자동 재시작(개발용, 기본 꺼짐)",
@@ -298,6 +305,11 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
     p_worker.add_argument("--db-path", default=env_setup.default_path("hair.db"), help=f"SQLite DB 파일 경로(웹 서버와 같은 파일, {_DB_HELP})")
+    p_worker.add_argument(
+        "--path",
+        default=env_setup.default_path(".env"),
+        help=f".env 파일 경로(웹 서버와 같은 파일, {_ENV_HELP})",
+    )
     p_worker.add_argument("--concurrency", type=int, default=4, help="동시에 실행할 작업 수(기본: 4)")
     p_worker.set_defaults(func=_cmd_worker)
 
@@ -497,8 +509,12 @@ def _open_browser_when_ready(url: str, timeout: float = BROWSER_WAIT_SECONDS, in
 def _cmd_serve(args: argparse.Namespace) -> int:
     # uvicorn의 `--reload`는 재시작마다 팩토리 함수를 인자 없이 다시
     # 호출한다 — 그 경로로 `db_path`를 전달할 수단이 환경변수 말고는
-    # 없다(`create_app()`이 `HAIR_PLATFORM_DB_PATH`를 보는 이유).
+    # 없다(`create_app()`이 `HAIR_PLATFORM_DB_PATH`를 보는 이유). `.env` 경로도 같은 이유로
+    # `HAIR_PLATFORM_ENV_PATH`에 담아 `create_app()`에 전달한다(2027-01-02 — 실측 사고: `--db-path`로
+    # DB만 격리하고 `--path`가 없던 시절엔 `.env`가 항상 홈 폴더의 실제 키를 읽어, 격리했다고 믿은
+    # 테스트 서버가 진짜 LLM 호출·과금을 일으켰다).
     os.environ["HAIR_PLATFORM_DB_PATH"] = args.db_path
+    os.environ["HAIR_PLATFORM_ENV_PATH"] = args.path
     # 자동화 루프(정기 실행·외부 알림, 2026-11-23 — `automation.py`)는 `hair serve`로 띄운 서버에서만
     # 돈다. 테스트·외부 uvicorn 실행에서는 이 값이 없어 돌지 않는다.
     os.environ.setdefault("HAIR_AUTOMATION", "1")
@@ -517,9 +533,9 @@ def _cmd_serve(args: argparse.Namespace) -> int:
     # 읽지만, 이 경고는 그보다 먼저(`uvicorn.run()` 호출 전) 평가돼
     # `.env`가 아직 안 읽힌 `os.environ`만 보고 있었다 — 실제로는
     # 안전한데 거짓 경고가 뜨는 상태. `create_app()`과 같은 시점에
-    # `load_dotenv()`를 먼저 호출해 같은 값을 보고 판단하게 한다. 홈 폴더에 `.env`가 없으면 `hair init`이
-    # 쓴 자리(`~/.hair/.env`)를 본다(2026-12-21 — `--path`를 받지 않는 명령이라 기본값 규칙을 그대로 따른다).
-    load_dotenv(env_setup.default_path(".env"))
+    # `load_dotenv()`를 먼저 호출해 같은 값을 보고 판단하게 한다(2027-01-02 — `--path`가 생긴
+    # 뒤로는 그 값을, 안 주면 기본값을 그대로 쓴다).
+    load_dotenv(args.path)
     if args.host not in ("127.0.0.1", "localhost", "::1") and not os.environ.get(
         "HAIR_PLATFORM_SECRET_KEY"
     ):
@@ -563,7 +579,7 @@ def _cmd_serve(args: argparse.Namespace) -> int:
 def _cmd_worker(args: argparse.Namespace) -> int:
     import signal
 
-    load_dotenv(env_setup.default_path(".env"))
+    load_dotenv(args.path)
     if args.db_path == ":memory:":
         print("작업 프로세스는 웹 서버와 같은 DB 파일을 써야 합니다(:memory:는 쓸 수 없음).", file=sys.stderr)
         return 2
