@@ -75,3 +75,13 @@ def test_report_sums_linked_work_and_reset_clears(client_and_conn):
     assert client.put(f"/api/pipeline-templates/{tid}/goal", json={"goal_id": None}).status_code == 200
     data_admin.reset_to_factory_state(conn)
     assert conn.execute("SELECT COUNT(*) FROM goals").fetchone()[0] == 0
+
+
+def test_report_rejects_invalid_days_with_400_not_500(client_and_conn):
+    """실측 버그(2027-01-02, 직접 테스트) — PERIOD_CHOICES(7·30·90·0) 밖의 days는 `/api/process-metrics`처럼
+    400으로 잡아야 한다. 고치기 전엔 `process_metrics._normalize_days()`의 ValueError가 안 잡혀 500이었다."""
+    client, _conn = client_and_conn
+    _login(client, "manager1", "managerpass")
+    r = client.get("/api/goals/report", params={"days": -5})
+    assert r.status_code == 400
+    assert "period_days_invalid" in r.json()["detail"]

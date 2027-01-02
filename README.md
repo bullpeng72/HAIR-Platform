@@ -494,6 +494,7 @@ hair check --db-path /srv/hair/hair.db   # 기본이 아닌 다른 DB를 볼 때
 | 변수 | 기본값 | 효과 |
 |------|--------|------|
 | `HAIR_PLATFORM_DB_PATH` | `:memory:` | SQLite DB 경로. 보통 `hair serve --db-path`가 자동으로 맞춤 |
+| `HAIR_PLATFORM_ENV_PATH` | 기본 `.env` 경로 | `.env` 경로. 보통 `hair serve --path`/`hair worker --path`가 자동으로 맞춤(`--reload` 재기동에도 값을 유지하기 위한 통로 — `HAIR_PLATFORM_DB_PATH`와 같은 이유) |
 | `HAIR_AUTOMATION` | `hair serve`가 `1`로 설정 | 정기 실행·트리거·알림 자동화 루프. `hair serve`로 띄운 서버에서만 돎(테스트·외부 uvicorn 실행에서는 꺼짐) |
 | `HAIR_STAGE_WATCHDOG_POLL_SECONDS` | `30` | 단계 멈춤 감시가 확인하는 간격(초). 시험용 |
 | `HAIR_EXECUTION_WATCHDOG_POLL_SECONDS` | `30` | 단독·임시 팀·팀 실행 멈춤 감시가 확인하는 간격(초). 시험용 |

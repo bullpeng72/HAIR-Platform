@@ -132,7 +132,13 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
     def goals_report_endpoint(days: int = 90, user: sqlite3.Row = Depends(require_role(Role.ADMIN, Role.MANAGER))):
         from hair_platform import goals
 
-        return goals.report(conn, days)
+        # 실측 버그(2027-01-02, 직접 테스트 — `days=-5` 등 PERIOD_CHOICES(7·30·90·0) 밖의 값을 주면
+        # `process_metrics._normalize_days()`의 ValueError가 안 잡혀 500이 떴다. 같은 값을 쓰는
+        # `/api/process-metrics`(routes_reports.py)는 이미 400으로 잡고 있었다 — 같은 처리로 맞춘다.
+        try:
+            return goals.report(conn, days)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.put("/api/briefs/{brief_id}/goal")
     def set_brief_goal_endpoint(brief_id: int, payload: dict = Body(...), user: sqlite3.Row = Depends(get_current_user)):  # noqa: B008

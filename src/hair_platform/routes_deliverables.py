@@ -576,7 +576,7 @@ def register(app: FastAPI, conn: sqlite3.Connection) -> None:
         무관하게 항상 저장돼야 한다."""
         try:
             result = deliverables.create_comment(
-                conn, deliverable_id, user["id"], payload.content
+                conn, deliverable_id, user["id"], payload.content, actor_role=user["role"]
             )
         except ValueError as exc:
             if str(exc) == "deliverable_not_found":

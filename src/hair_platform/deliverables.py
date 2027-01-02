@@ -1045,7 +1045,8 @@ def detect_mentioned_agents(
 
 
 def create_comment(
-    conn: sqlite3.Connection, deliverable_id: int, actor_id: int, content: str
+    conn: sqlite3.Connection, deliverable_id: int, actor_id: int, content: str,
+    actor_role: str | None = None,
 ) -> dict:
     """`POST /api/deliverables/{id}/comments` — 부모 task 기준으로
     참가자 판정을 재사용한다. Phase 1에서는 항상 author_type='human'
@@ -1061,7 +1062,13 @@ def create_comment(
     `dict`로 바꿨다 — `app.py`가 `@멘션`된 Agent가 있으면 댓글 저장
     *직후* `BackgroundTasks`로 트리거해야 하는데, 그러려면 이 함수가
     댓글을 만들면서 이미 계산한 `task_id`·멘션 목록을 그대로 돌려줘야
-    호출부가 또 같은 조회를 반복하지 않는다."""
+    호출부가 또 같은 조회를 반복하지 않는다.
+
+    **`actor_role`(실측 버그, 2027-01-02, 직접 테스트) — 이 결과물을 읽기·결재·삭제·
+    저장소 커밋까지 할 수 있는 admin/manager가, 자신이 초대/배정되지 않은 업무에선
+    댓글만 403으로 못 달던 갭을 메운다. 이 파일의 다른 모든 쓰기/읽기 액션(`routes_deliverables.py`
+    의 history·sections·suggest-fix 등)은 전부 라우트에서 `user["role"] not in ("admin","manager")`로
+    예외를 두는데, 댓글 POST만 라우트가 role을 안 넘겨 예외가 적용 안 됐다."""
     d = conn.execute(
         "SELECT task_id FROM deliverables WHERE id = ?", (deliverable_id,)
     ).fetchone()
@@ -1069,7 +1076,7 @@ def create_comment(
         raise ValueError("deliverable_not_found")
     if not content or not content.strip():
         raise ValueError("empty_content")
-    if not can_comment_on_task(conn, d["task_id"], actor_id):
+    if actor_role not in ("admin", "manager") and not can_comment_on_task(conn, d["task_id"], actor_id):
         raise PermissionError("not_a_participant")
 
     cur = conn.execute(

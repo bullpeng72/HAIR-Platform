@@ -20,6 +20,16 @@ def _validate_employee_id(value: str | None) -> str | None:
     return org_policy.validate_employee_id(value)
 
 
+def _validate_nonblank_username(value: str) -> str:
+    """실측 버그(2027-01-02, 직접 테스트 — `POST /api/users`에 `""`나 공백만 있는
+    username을 보내도 201로 계정이 만들어졌다). 로그인 자체가 뜻이 없는 빈 계정을
+    막는다 — 앞뒤 공백은 잘라 저장한다(로그인 때 입력한 공백도 같은 계정을 가리키게)."""
+    stripped = value.strip()
+    if not stripped:
+        raise ValueError("username은 비어 있을 수 없습니다")
+    return stripped
+
+
 LlmProvider = Literal["anthropic", "openai", "ollama"]
 # 사용자 요청(2026-10-07, "HAIR 협업 결과물이 코드, 마크다운, PPT, HTML
 # 등 다양할 수 있을텐데... Tier 2까지 진행해줘") — `deliverables.
@@ -57,6 +67,7 @@ class UserCreate(BaseModel):
     # 사람도 많음).
     employee_id: str | None = None
 
+    _check_username = field_validator("username")(_validate_nonblank_username)
     _check_employee_id = field_validator("employee_id")(_validate_employee_id)
 
 

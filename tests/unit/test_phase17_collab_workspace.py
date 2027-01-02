@@ -367,6 +367,16 @@ def test_gc137_deliverable_comments_use_parent_task_participant_check(
     )
     assert resp.status_code == 403
 
+    # 실측 버그(2027-01-02, 직접 테스트) — admin/manager는 같은 결과물을 읽기·결재·삭제까지
+    # 할 수 있는데(GET /comments는 이미 admin/manager 예외가 있었다) 댓글 POST만 참가자가
+    # 아니면 403이었다. 이 업무에 배정/초대되지 않은 admin도 댓글을 달 수 있어야 한다.
+    _login(client, "admin1", "adminpass")
+    resp = client.post(
+        f"/api/deliverables/{deliverable_id}/comments",
+        json={"content": "admin 확인차 남김"},
+    )
+    assert resp.status_code == 201, resp.text
+
 
 # ---------- Phase 2 — 산출물 승인 게이트(사용자 요청, 2026-09-28, "다음 단계 진행해줘") ----------
 
